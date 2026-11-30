@@ -151,6 +151,27 @@ defmodule MishkaCmsBuilderWeb.Live.KitAttrsTest do
     |> LazyHTML.attribute("data-value")
   end
 
+  # The click as LiveView's client sends it: the element's `phx-value-*` attributes, then its
+  # `value`, which a button without a `value` attribute still has, as "" (`View.extractMeta`).
+  defp browser_click(view, selector) do
+    [button] =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query(selector)
+      |> Enum.to_list()
+
+    [{_tag, attributes, _children}] = LazyHTML.to_tree(button)
+
+    values =
+      for {"phx-value-" <> key, value} <- attributes, into: %{}, do: {key, value}
+
+    [event] = LazyHTML.attribute(button, "phx-click")
+    value = attributes |> List.keyfind("value", 0, {"value", ""}) |> elem(1)
+
+    render_click(view, event, Map.put(values, "value", value))
+  end
+
   describe "a long list of read choices" do
     setup do
       register_plugin(PagedPlugin, "builder:attr:choices")
@@ -216,6 +237,46 @@ defmodule MishkaCmsBuilderWeb.Live.KitAttrsTest do
                ~s(#pb-attr-#{node.id}-product [data-role="pb-choice-picked"]),
                "Product 3"
              )
+    end
+
+    test "a press on a choice, as the browser sends it, writes its slug and shows its name",
+         %{conn: conn, site: site} do
+      {:ok, view, _html} = open_builder(conn, page_with!(site, ""))
+      node = inspect_block(view)
+      open_choices(view, node)
+
+      browser_click(view, "#pb-choice-#{node.id}-product-product-40")
+
+      picked = view |> editor() |> Map.fetch!(:tree) |> Tree.get(node.id)
+      assert Node.attr_text(picked, "product") == "product-40"
+
+      assert has_element?(
+               view,
+               ~s(#pb-attr-#{node.id}-product [data-role="pb-choice-picked"]),
+               "Product 40"
+             )
+
+      open_choices(view, node)
+      browser_click(view, "#pb-choice-default-#{node.id}-product")
+
+      cleared = view |> editor() |> Map.fetch!(:tree) |> Tree.get(node.id)
+      assert Node.attr_text(cleared, "product") == nil
+    end
+
+    test "a product read from the page address shows where it comes from, not a missing choice",
+         %{conn: conn, site: site} do
+      {:ok, view, _html} =
+        open_builder(conn, page_with!(site, ~s(product={@query_params["slug"]})))
+
+      node = inspect_block(view)
+
+      assert has_element?(
+               view,
+               ~s(#pb-attr-#{node.id}-product [data-role="pb-choice-picked"]),
+               "From the page address: slug"
+             )
+
+      refute render(view) =~ "(not offered)"
     end
 
     test "the default choice removes the product, and a gone one says so",

@@ -1,6 +1,7 @@
 # Changelog for MishkaCmsBuilder 0.0.3
 
 - A choice the Inspector reads from the site, such as a store block's product, is a searchable picker instead of a select of everything: it shows the chosen one's name even when it is far down the list, reads 15 at a time with Load more, and finds any by its name, so a site with thousands of products sends only what is drawn. The `builder:attr:choices` ask carries `query`, `limit` and `values`, and a plugin that ignores them still works, matched and cut by the editor
+- The picker's choices and default write what they show when pressed in the browser, and a block whose choice is bound to an expression shows it, `@query_params["slug"]` as "From the page address: slug", instead of a choice the site no longer offers. The Inspector's ƒx mark stores the bound text as plain text instead of removing the property
 
 # Changelog for MishkaCmsBuilder 0.0.2
 

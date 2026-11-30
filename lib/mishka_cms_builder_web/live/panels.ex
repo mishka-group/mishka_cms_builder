@@ -4400,8 +4400,17 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       {group,
        Enum.map(
          attrs,
-         &AttrChoices.resolved(&1, entry.name, scope, Node.attr_text(node, Inspector.name(&1)))
+         &AttrChoices.resolved(&1, entry.name, scope, held_choice(node, Inspector.name(&1)))
        )}
+    end
+  end
+
+  # An expression the block holds, such as `@query_params["slug"]`, is no choice of the site's, so
+  # its label is not asked for: the picker shows the expression itself.
+  defp held_choice(node, name) do
+    case Node.attr(node, name) do
+      {:expr, _source} -> nil
+      _text -> Node.attr_text(node, name)
     end
   end
 
@@ -4675,8 +4684,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             phx-value-kind="set_attr"
             phx-value-node_id={@node.id}
             phx-value-name={@name}
-            phx-value-value={@value}
             phx-value-value_kind="string"
+            value={@value}
             title={
               gettext("%{name} is bound to %{value} — press to store it as plain text instead",
                 name: @name,
@@ -5020,11 +5029,23 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         aria-expanded={to_string(@open?)}
         class="relative flex h-8 w-full items-center rounded-[8px] border border-[#ecebe6] bg-white ps-2 pe-8 text-left text-[12px] font-semibold text-[#3a382f]"
       >
-        <span :if={@value not in [nil, ""] and @picked} class="truncate" data-role="pb-choice-picked">
+        <span
+          :if={@expr?}
+          class="truncate font-['Space_Grotesk'] text-[#4f4bcc]"
+          data-role="pb-choice-picked"
+          title={gettext("Bound to %{value}: the block reads it as the page draws", value: @value)}
+        >
+          {bound_choice(@value)}
+        </span>
+        <span
+          :if={!@expr? and @value not in [nil, ""] and @picked}
+          class="truncate"
+          data-role="pb-choice-picked"
+        >
           {@picked}
         </span>
         <span
-          :if={@value not in [nil, ""] and !@picked}
+          :if={!@expr? and @value not in [nil, ""] and !@picked}
           class="truncate text-[#a5691a]"
           data-role="pb-choice-picked"
           title={gettext("The site no longer offers this choice.")}
@@ -5076,7 +5097,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             phx-click="choice_picked"
             phx-value-node_id={@node.id}
             phx-value-name={@name}
-            phx-value-value=""
+            value=""
             aria-selected={to_string(@value in [nil, ""])}
             class="truncate rounded-[6px] px-2 py-1.5 text-left text-[11.5px] font-medium text-[#8a877f] hover:bg-[#f2f1fc]"
           >
@@ -5090,9 +5111,9 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             phx-click="choice_picked"
             phx-value-node_id={@node.id}
             phx-value-name={@name}
-            phx-value-value={option_value(choice.value, @atom?)}
             phx-value-value_kind={option_kind(@atom?)}
-            aria-selected={to_string(chosen?(@value, choice.value))}
+            value={option_value(choice.value, @atom?)}
+            aria-selected={to_string(!@expr? and chosen?(@value, choice.value))}
             data-value={choice.value}
             class={[
               "truncate rounded-[6px] px-2 py-1.5 text-left text-[11.5px] font-semibold text-[#3a382f] hover:bg-[#f2f1fc]",
@@ -5581,6 +5602,19 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       </div>
     </div>
     """
+  end
+
+  # A picker bound to the page's address reads as where its value comes from; another expression
+  # reads as its source.
+  defp bound_choice(source) do
+    case Code.string_to_quoted(source, existing_atoms_only: true) do
+      {:ok, {{:., _, [Access, :get]}, _, [{:@, _, [{:query_params, _, _}]}, key]}}
+      when is_binary(key) ->
+        gettext("From the page address: %{key}", key: key)
+
+      _other ->
+        source
+    end
   end
 
   defp open_picker(%{node_id: node_id, name: name} = picker, node_id, name), do: picker
