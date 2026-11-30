@@ -1660,6 +1660,12 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   attr(:icon_picker, :string, default: nil)
   attr(:icon_query, :string, default: "")
   attr(:icon_library, :any, default: nil)
+
+  attr(:choice_picker, :map,
+    default: nil,
+    doc: "the open picker of a read choice: `%{node_id, name, query, limit}`"
+  )
+
   attr(:icon_variant, :string, default: nil)
   attr(:element_css, :string, default: "")
   attr(:element_css_error, :string, default: nil)
@@ -1831,6 +1837,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           icon_query={@icon_query}
           icon_library={@icon_library}
           icon_variant={@icon_variant}
+          choice_picker={@choice_picker}
           element_css={@element_css}
           element_css_error={@element_css_error}
           element_css_advice={@element_css_advice}
@@ -3137,6 +3144,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           icon_query={@icon_query}
           icon_variant={@icon_variant}
           icon_library={@icon_library}
+          choice_picker={@choice_picker}
           group_folds={@group_folds}
           typed={@typed}
           section={@section}
@@ -3901,6 +3909,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     doc: "the site being edited, `:site_id` and `:site_name`, which a kit's read choices are for"
   )
 
+  attr(:choice_picker, :map, default: nil, doc: "the open picker of a read choice")
+
   defp props(assigns) do
     assigns =
       assigns
@@ -3909,7 +3919,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         assigns.entry
         |> grouped_attrs()
         |> without(assigns.hidden)
-        |> with_read_choices(assigns.entry, assigns.scope)
+        |> with_read_choices(assigns.entry, assigns.scope, assigns.node)
       )
       |> assign(
         :extras,
@@ -3963,7 +3973,10 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           icon_query={@icon_query}
           icon_variant={@icon_variant}
           icon_library={@icon_library}
-          widget={Inspector.widget(attr, @entry.features, @entry)}
+          choice_picker={@choice_picker}
+          component={@entry.name}
+          scope={@scope}
+          widget={attr_widget(attr, @entry)}
           waiting_on={waiting_on(@shown_when, attr, @node, @entry)}
           section={@section}
         />
@@ -4379,11 +4392,32 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     |> Enum.reject(fn {_group, attrs} -> attrs == [] end)
   end
 
-  # AN ATTRIBUTE WHOSE CHOICES LIVE OUTSIDE THE BUNDLE, such as the site's products, is handed them
-  # here (`MishkaCmsBuilder.AttrChoices`), so its control is a select of their names.
-  defp with_read_choices(groups, entry, scope) do
+  # AN ATTRIBUTE WHOSE CHOICES LIVE OUTSIDE THE BUNDLE, such as the site's products, is marked
+  # here with the label of the value the block holds (`MishkaCmsBuilder.AttrChoices`), so its
+  # control is a searchable picker that reads one page of choices only while it is open.
+  defp with_read_choices(groups, entry, scope, node) do
     for {group, attrs} <- groups do
-      {group, Enum.map(attrs, &AttrChoices.resolved(&1, entry.name, scope))}
+      {group,
+       Enum.map(
+         attrs,
+         &AttrChoices.resolved(&1, entry.name, scope, held_choice(node, Inspector.name(&1)))
+       )}
+    end
+  end
+
+  # An expression the block holds, such as `@query_params["slug"]`, is no choice of the site's, so
+  # its label is not asked for: the picker shows the expression itself.
+  defp held_choice(node, name) do
+    case Node.attr(node, name) do
+      {:expr, _source} -> nil
+      _text -> Node.attr_text(node, name)
+    end
+  end
+
+  defp attr_widget(attr, entry) do
+    case AttrChoices.picker?(attr) do
+      true -> :read_choices
+      false -> Inspector.widget(attr, entry.features, entry)
     end
   end
 
@@ -4555,6 +4589,10 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     doc: "the switch this property shows behind, while off"
   )
 
+  attr(:choice_picker, :map, default: nil, doc: "the open picker of a read choice")
+  attr(:component, :string, default: nil, doc: "the component's name, which read choices ask for")
+  attr(:scope, :map, default: %{}, doc: "the site being edited, which read choices are for")
+
   attr(:section, :string,
     default: "page",
     doc: "the document that cannot be published without it"
@@ -4614,7 +4652,14 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       ]}
       phx-mounted={@focus == @name && JS.dispatch("pb:reveal")}
     >
-      <label class="block" title={Inspector.doc(@attr)}>
+      <%!-- A picker of read choices is a button and a popover, not one control: the label names its
+            search box, which exists only while it is open, so a press inside the popover never
+            presses the button that closes it. --%>
+      <label
+        class="block"
+        title={Inspector.doc(@attr)}
+        for={@widget == :read_choices && "pb-choice-query-#{@node.id}-#{@name}"}
+      >
         <span class="mb-1.5 flex items-center gap-1.5">
           <span class="min-w-0 flex-1 truncate text-[10.5px] font-bold text-[#3a382f]">
             {Inspector.label(@attr)}<span :if={@required?} class="text-[#d5544b]">*</span>
@@ -4639,8 +4684,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             phx-value-kind="set_attr"
             phx-value-node_id={@node.id}
             phx-value-name={@name}
-            phx-value-value={@value}
             phx-value-value_kind="string"
+            value={@value}
             title={
               gettext("%{name} is bound to %{value} — press to store it as plain text instead",
                 name: @name,
@@ -4951,6 +4996,152 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         <.select_chevron />
       </div>
     </.form>
+    """
+  end
+
+  # A CHOICE READ FROM THE SITE, such as a block's product, is a searchable picker: closed it shows
+  # the label of what the block holds, read alone; open it reads one page of the search
+  # (`MishkaCmsBuilder.AttrChoices.page/5`) and Load more reads a longer one. A site with thousands
+  # of products never sends them all to the panel, and product 201 can be found by its name.
+  defp widget_control(%{widget: :read_choices} = assigns) do
+    picker = open_picker(assigns.choice_picker, assigns.node.id, assigns.name)
+    {choices, more?} = choices_page(picker, assigns)
+
+    assigns =
+      assigns
+      |> assign(:open?, picker != nil)
+      |> assign(:query, (picker && picker.query) || "")
+      |> assign(:choices, choices)
+      |> assign(:more?, more?)
+      |> assign(:picked, AttrChoices.picked_label(assigns.attr))
+
+    ~H"""
+    <%!-- Away from the button AND the popover closes it, so pressing the button again closes it
+          instead of a close and an open arriving together. --%>
+    <div class="relative" data-role="pb-choice" phx-click-away={@open? && "choice_close"}>
+      <button
+        type="button"
+        id={"pb-attr-#{@name}"}
+        phx-click="choice_open"
+        phx-value-node_id={@node.id}
+        phx-value-name={@name}
+        aria-haspopup="listbox"
+        aria-expanded={to_string(@open?)}
+        class="relative flex h-8 w-full items-center rounded-[8px] border border-[#ecebe6] bg-white ps-2 pe-8 text-left text-[12px] font-semibold text-[#3a382f]"
+      >
+        <span
+          :if={@expr?}
+          class="truncate font-['Space_Grotesk'] text-[#4f4bcc]"
+          data-role="pb-choice-picked"
+          title={gettext("Bound to %{value}: the block reads it as the page draws", value: @value)}
+        >
+          {bound_choice(@value)}
+        </span>
+        <span
+          :if={!@expr? and @value not in [nil, ""] and @picked}
+          class="truncate"
+          data-role="pb-choice-picked"
+        >
+          {@picked}
+        </span>
+        <span
+          :if={!@expr? and @value not in [nil, ""] and !@picked}
+          class="truncate text-[#a5691a]"
+          data-role="pb-choice-picked"
+          title={gettext("The site no longer offers this choice.")}
+        >
+          {gettext("%{value} (not offered)", value: @value)}
+        </span>
+        <span :if={@value in [nil, ""]} class="truncate text-[#8a877f]">
+          {(default_text(@default) not in [nil, ""] &&
+              gettext("%{value} (default)", value: @default)) || gettext("Choose one")}
+        </span>
+        <.select_chevron />
+      </button>
+
+      <div
+        :if={@open?}
+        id={"pb-choice-picker-#{@node.id}-#{@name}"}
+        phx-mounted={menu_in()}
+        phx-remove={menu_out()}
+        class="absolute left-0 right-0 top-[36px] z-50 rounded-[12px] border border-[#ecebe6] bg-white p-2 shadow-[0_16px_44px_rgba(20,18,26,.2)]"
+      >
+        <form
+          id={"pb-choice-search-#{@node.id}-#{@name}"}
+          phx-change="choice_search"
+          phx-submit="choice_search"
+        >
+          <input
+            type="search"
+            id={"pb-choice-query-#{@node.id}-#{@name}"}
+            name="query"
+            value={@query}
+            placeholder={gettext("Search")}
+            autocomplete="off"
+            spellcheck="false"
+            phx-debounce="250"
+            phx-mounted={JS.focus()}
+            class="mb-1.5 h-[28px] w-full rounded-[7px] border border-[#ecebe6] bg-[#faf9f7] px-2 text-[11.5px] font-semibold text-[#1b1a18] placeholder:font-medium placeholder:text-[#a8a5a0] focus:border-[#c3c1f0] focus:outline-none"
+          />
+        </form>
+
+        <div
+          role="listbox"
+          class="flex max-h-[220px] flex-col gap-px overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          <button
+            :if={@query == ""}
+            type="button"
+            role="option"
+            id={"pb-choice-default-#{@node.id}-#{@name}"}
+            phx-click="choice_picked"
+            phx-value-node_id={@node.id}
+            phx-value-name={@name}
+            value=""
+            aria-selected={to_string(@value in [nil, ""])}
+            class="truncate rounded-[6px] px-2 py-1.5 text-left text-[11.5px] font-medium text-[#8a877f] hover:bg-[#f2f1fc]"
+          >
+            {gettext("— default —")}
+          </button>
+          <button
+            :for={choice <- @choices}
+            type="button"
+            role="option"
+            id={"pb-choice-#{@node.id}-#{@name}-#{choice.value}"}
+            phx-click="choice_picked"
+            phx-value-node_id={@node.id}
+            phx-value-name={@name}
+            phx-value-value_kind={option_kind(@atom?)}
+            value={option_value(choice.value, @atom?)}
+            aria-selected={to_string(!@expr? and chosen?(@value, choice.value))}
+            data-value={choice.value}
+            class={[
+              "truncate rounded-[6px] px-2 py-1.5 text-left text-[11.5px] font-semibold text-[#3a382f] hover:bg-[#f2f1fc]",
+              (chosen?(@value, choice.value) && "bg-[#f2f1fc] text-[#4f4bcc]") || ""
+            ]}
+          >
+            {choice.label}
+          </button>
+        </div>
+
+        <p
+          :if={@choices == []}
+          class="px-1 py-3 text-center text-[10.5px] font-medium text-[#a8a5a0]"
+        >
+          {gettext("Nothing matches “%{query}”.", query: @query)}
+        </p>
+
+        <button
+          :if={@more?}
+          type="button"
+          id={"pb-choice-more-#{@node.id}-#{@name}"}
+          phx-click="choice_more"
+          class="mt-1 h-[26px] w-full rounded-[7px] bg-[#f6f5f2] text-[10.5px] font-bold text-[#4f4bcc] hover:bg-[#f2f1fc]"
+        >
+          {gettext("Load more")}
+        </button>
+      </div>
+    </div>
     """
   end
 
@@ -5412,6 +5603,27 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     </div>
     """
   end
+
+  # A picker bound to the page's address reads as where its value comes from; another expression
+  # reads as its source.
+  defp bound_choice(source) do
+    case Code.string_to_quoted(source, existing_atoms_only: true) do
+      {:ok, {{:., _, [Access, :get]}, _, [{:@, _, [{:query_params, _, _}]}, key]}}
+      when is_binary(key) ->
+        gettext("From the page address: %{key}", key: key)
+
+      _other ->
+        source
+    end
+  end
+
+  defp open_picker(%{node_id: node_id, name: name} = picker, node_id, name), do: picker
+  defp open_picker(_picker, _node_id, _name), do: nil
+
+  defp choices_page(nil, _assigns), do: {[], false}
+
+  defp choices_page(%{query: query, limit: limit}, assigns),
+    do: AttrChoices.page(assigns.attr, assigns.component, assigns.scope, query, limit)
 
   # HOW DEEP THE PANEL DRAWS A COLLECTION INSIDE A COLLECTION. A tree's node holds its children and
   # each child its own; three levels inside the attribute's own list is a four-level outline, and past

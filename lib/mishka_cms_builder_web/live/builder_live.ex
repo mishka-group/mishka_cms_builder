@@ -29,6 +29,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   """
   use MishkaCmsCore.ExtensionLiveView
 
+  alias MishkaCmsBuilder.AttrChoices
   alias MishkaCmsBuilder.Collection
   alias MishkaCmsCore.Builder.Descriptor
   alias MishkaCmsCore.Builder.Events
@@ -1032,6 +1033,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     |> assign_new(:icon_query, fn -> "" end)
     |> assign_new(:icon_variant, fn -> "" end)
     |> assign_new(:icon_library, fn -> nil end)
+    |> assign_new(:choice_picker, fn -> nil end)
     |> assign_new(:right_tab, fn -> :layers end)
     |> assign_new(:left_w, fn -> 344 end)
     |> assign_new(:right_w, fn -> 300 end)
@@ -4179,6 +4181,61 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     else
       _nothing_to_choose -> {:noreply, socket}
     end
+  end
+
+  # A READ CHOICE IS PICKED FROM A SEARCH, never from the whole list. The open picker remembers what
+  # was typed and how many choices it draws; the Inspector reads that page alone while drawing it
+  # (`MishkaCmsBuilder.AttrChoices.page/5`). Pressing the open one again closes it.
+  def handle_event(
+        "choice_open",
+        %{"node_id" => node_id, "name" => name},
+        %{assigns: %{choice_picker: %{node_id: node_id, name: name}}} = socket
+      ),
+      do: {:noreply, assign(socket, :choice_picker, nil)}
+
+  def handle_event("choice_open", %{"node_id" => node_id, "name" => name}, socket) do
+    picker = %{node_id: node_id, name: name, query: "", limit: AttrChoices.page()}
+    {:noreply, assign(socket, :choice_picker, picker)}
+  end
+
+  def handle_event("choice_close", _params, socket),
+    do: {:noreply, assign(socket, :choice_picker, nil)}
+
+  def handle_event(
+        "choice_search",
+        %{"query" => query},
+        %{assigns: %{choice_picker: %{}}} = socket
+      )
+      when is_binary(query) do
+    picker = %{
+      socket.assigns.choice_picker
+      | query: String.slice(query, 0, 200),
+        limit: AttrChoices.page()
+    }
+
+    {:noreply, assign(socket, :choice_picker, picker)}
+  end
+
+  def handle_event("choice_more", _params, %{assigns: %{choice_picker: %{limit: limit}}} = socket) do
+    picker = %{socket.assigns.choice_picker | limit: limit + AttrChoices.page()}
+    {:noreply, assign(socket, :choice_picker, picker)}
+  end
+
+  def handle_event(event, _params, socket) when event in ~w(choice_search choice_more),
+    do: {:noreply, socket}
+
+  # PICKING is a decision, as with an icon: the property is written through the ordinary `op` path,
+  # one undo step, and the picker closes.
+  def handle_event("choice_picked", %{"node_id" => _id, "name" => _name} = params, socket) do
+    op =
+      params
+      |> Map.take(["node_id", "name", "value", "value_kind"])
+      |> Map.put_new("value", "")
+      |> Map.put("kind", "set_attr")
+
+    {:noreply, socket} = handle_event("op", op, socket)
+
+    {:noreply, assign(socket, :choice_picker, nil)}
   end
 
   def handle_event("icon_variant", %{"variant" => variant}, socket),
@@ -8347,6 +8404,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
           icon_query={@icon_query}
           icon_library={@icon_library}
           icon_variant={@icon_variant}
+          choice_picker={@choice_picker}
           element_css={@element_css}
           element_css_error={@element_css_error}
           element_css_advice={@element_css_advice}
