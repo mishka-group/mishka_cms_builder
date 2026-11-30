@@ -19,6 +19,7 @@ defmodule MishkaCmsBuilderWeb.Live.KitAttrsTest do
   use MishkaCmsBuilder.LiveCase
 
   alias MishkaCmsBuilder.AttrChoices
+  alias MishkaCmsBuilder.Test.Plugins.BuilderAttrChoicesPagedPlugin, as: PagedPlugin
   alias MishkaCmsBuilder.Test.Plugins.BuilderAttrChoicesPlugin, as: ChoicesPlugin
   alias MishkaCmsBuilderWeb.Live.Panels
 
@@ -114,11 +115,21 @@ defmodule MishkaCmsBuilderWeb.Live.KitAttrsTest do
 
     assert has_element?(
              view,
-             ~s(#pb-attr-#{node.id}-product option[value="photo-pack"]),
+             ~s(#pb-attr-#{node.id}-product [data-role="pb-choice-picked"]),
+             "Icon set"
+           )
+
+    refute has_element?(view, ~s(#pb-attr-#{node.id}-product [role="option"]))
+
+    open_choices(view, node)
+
+    assert has_element?(
+             view,
+             ~s(#pb-attr-#{node.id}-product [data-value="photo-pack"]),
              "Photo pack"
            )
 
-    assert has_element?(view, ~s(#pb-attr-#{node.id}-product option[selected]), "Icon set")
+    assert has_element?(view, ~s(#pb-attr-#{node.id}-product [aria-selected="true"]), "Icon set")
     assert has_element?(view, ~s(#pb-attr-#{node.id}-look option), "Light (follows the site)")
     assert has_element?(view, ~s(#pb-attr-#{node.id}-viewer [data-role="pb-attr-canvas-only"]))
     refute has_element?(view, ~s(#pb-attr-#{node.id}-current_user))
@@ -127,6 +138,118 @@ defmodule MishkaCmsBuilderWeb.Live.KitAttrsTest do
       for name <- ~w(product look viewer), do: :binary.match(html, "pb-attr-#{node.id}-#{name}")
 
     assert product < look and look < viewer
+  end
+
+  defp open_choices(view, node),
+    do: render_click(view, "choice_open", %{"node_id" => node.id, "name" => "product"})
+
+  defp offered(view, node) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(~s(#pb-attr-#{node.id}-product [role="option"][data-value]))
+    |> LazyHTML.attribute("data-value")
+  end
+
+  describe "a long list of read choices" do
+    setup do
+      register_plugin(PagedPlugin, "builder:attr:choices")
+      :ok
+    end
+
+    test "shows the held choice's label though it is far down the list, and reads one page",
+         %{conn: conn, site: site} do
+      {:ok, view, _html} = open_builder(conn, page_with!(site, ~s(product="product-1")))
+      node = inspect_block(view)
+
+      assert has_element?(
+               view,
+               ~s(#pb-attr-#{node.id}-product [data-role="pb-choice-picked"]),
+               "Product 1"
+             )
+
+      open_choices(view, node)
+      first = offered(view, node)
+
+      assert length(first) == AttrChoices.page()
+      assert hd(first) == "product-40"
+      refute "product-1" in first
+
+      render_click(view, "choice_more", %{})
+      assert length(offered(view, node)) == 2 * AttrChoices.page()
+
+      render_click(view, "choice_more", %{})
+      assert length(offered(view, node)) == 40
+      refute has_element?(view, "#pb-choice-more-#{node.id}-product")
+    end
+
+    test "a search finds a product past the first page and picking it writes it",
+         %{conn: conn, site: site} do
+      {:ok, view, _html} = open_builder(conn, page_with!(site, ""))
+      node = inspect_block(view)
+      open_choices(view, node)
+      assert has_element?(view, "#pb-choice-more-#{node.id}-product")
+
+      render_change(view, "choice_search", %{"query" => "product 3"})
+      found = offered(view, node)
+
+      assert "product-3" in found and "product-33" in found
+      assert length(found) == 11
+      refute has_element?(view, "#pb-choice-more-#{node.id}-product")
+
+      render_change(view, "choice_search", %{"query" => "nothing like it"})
+      assert offered(view, node) == []
+      assert render(view) =~ "Nothing matches"
+
+      render_change(view, "choice_search", %{"query" => "product 3"})
+
+      view
+      |> element("#pb-choice-#{node.id}-product-product-3")
+      |> render_click()
+
+      picked = view |> editor() |> Map.fetch!(:tree) |> Tree.get(node.id)
+      assert Node.attr_text(picked, "product") == "product-3"
+      refute has_element?(view, "#pb-choice-picker-#{node.id}-product")
+
+      assert has_element?(
+               view,
+               ~s(#pb-attr-#{node.id}-product [data-role="pb-choice-picked"]),
+               "Product 3"
+             )
+    end
+
+    test "the default choice removes the product, and a gone one says so",
+         %{conn: conn, site: site} do
+      {:ok, view, _html} = open_builder(conn, page_with!(site, ~s(product="sold-out")))
+      node = inspect_block(view)
+
+      assert has_element?(
+               view,
+               ~s(#pb-attr-#{node.id}-product [data-role="pb-choice-picked"]),
+               "sold-out (not offered)"
+             )
+
+      open_choices(view, node)
+      view |> element("#pb-choice-default-#{node.id}-product") |> render_click()
+
+      cleared = view |> editor() |> Map.fetch!(:tree) |> Tree.get(node.id)
+      assert Node.attr_text(cleared, "product") == nil
+    end
+  end
+
+  test "a source that answers its whole list is searched and cut by the editor", %{site: site} do
+    register_plugin(ChoicesPlugin, "builder:attr:choices")
+
+    attr = %{"name" => "product", "type" => "any", "opts" => %{"choices" => "acme:products"}}
+    scope = %{site_id: site.id, site_name: site.name}
+
+    assert {[%{value: "icon-set"}], false} =
+             AttrChoices.page(attr, "acme-library", scope, "ICON", 15)
+
+    assert {[%{value: "photo-pack"}], true} = AttrChoices.page(attr, "acme-library", scope, "", 1)
+
+    assert AttrChoices.picked_label(AttrChoices.resolved(attr, "acme-library", scope, "icon-set")) ==
+             "Icon set"
   end
 
   test "with nothing to read, the choice is a text box", %{conn: conn, site: site} do

@@ -1,3 +1,7 @@
+# Changelog for MishkaCmsBuilder 0.0.3
+
+- A choice the Inspector reads from the site, such as a store block's product, is a searchable picker instead of a select of everything: it shows the chosen one's name even when it is far down the list, reads 15 at a time with Load more, and finds any by its name, so a site with thousands of products sends only what is drawn. The `builder:attr:choices` ask carries `query`, `limit` and `values`, and a plugin that ignores them still works, matched and cut by the editor
+
 # Changelog for MishkaCmsBuilder 0.0.2
 
 - A save hands a block that shows something per visitor the page's visitor. Publish, autosave and "Keep as a draft" write `current_user={assigns[:current_user]}` on a block that declares `current_user`, so a draft's preview and the published page draw it for whoever looks
