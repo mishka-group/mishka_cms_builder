@@ -215,7 +215,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       single?: single?,
       holder: nil,
       mine?: not single? or not connected?(socket),
-      idle: nil
+      idle: nil,
+      yielded?: false
     })
     |> assign(:picked, nil)
     |> assign(:overlay, %{shown?: true})
@@ -272,18 +273,29 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       :ok ->
         socket
         |> adopt_from(socket.assigns.hold.holder)
-        |> update(:hold, &%{&1 | holder: nil, mine?: true})
+        |> update(:hold, &%{&1 | holder: nil, mine?: true, yielded?: false})
         |> idle_soon()
 
       {:held, pid, holder} ->
         Process.monitor(pid)
         DocumentSession.subscribe(holder.token)
+        take_back(pid, holder, actor, socket.assigns.hold)
 
         socket
         |> update(:hold, &%{&1 | holder: holder, mine?: false})
         |> adopt_from(holder)
     end
   end
+
+  # THE SAME ADMIN TAKES THEIR OWN HOLD BACK, SILENTLY: a reload, or a page that came back after the
+  # server restarted, finds the record held by this admin's own older page. That page is asked to
+  # let go (`:kind_hold_yield`) and answers `:kind_hold_yielded` once it has; this page then claims
+  # it and edits on from the older page's document. A page that let go stays watching until its
+  # admin presses "Edit here", so two tabs never pass the hold back and forth.
+  defp take_back(pid, %{actor_id: id}, %{id: id}, %{yielded?: false}),
+    do: send(pid, {:kind_hold_yield, self()})
+
+  defp take_back(_pid, _holder, _actor, _hold), do: :ok
 
   # TAKING OVER STARTS FROM WHAT THE HOLDER LEFT: its session's document becomes this one's.
   defp adopt_from(socket, %{token: token}) do
@@ -487,7 +499,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_event("close_window", _params, socket), do: {:halt, assign(socket, :window, nil)}
 
-  def handle_event("claim_hold", _params, socket), do: {:halt, claim(socket)}
+  def handle_event("claim_hold", _params, socket),
+    do: {:halt, socket |> update(:hold, &%{&1 | yielded?: false}) |> claim()}
 
   def handle_event("palette_tab", %{"tab" => tab}, socket),
     do: {:halt, assign(socket, :palette_tab, tab)}
@@ -626,6 +639,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp outcome(socket, {:error, reason}), do: put_flash(socket, :error, refused(reason))
   defp outcome(socket, :none), do: socket
 
+  defp watching(
+         %{assigns: %{hold: %{holder: %{actor_id: id}}, current_user: %{id: id}}} = socket
+       ),
+       do:
+         put_flash(
+           socket,
+           :error,
+           gettext("You are editing this in another tab. Press Edit here to edit it in this one.")
+         )
+
   defp watching(socket),
     do: put_flash(socket, :error, gettext("Someone else is editing this. You are watching."))
 
@@ -730,7 +753,35 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       ),
       do: {:halt, claim(socket)}
 
+  # Someone claimed it: a watcher follows the new holder, whose page and session may be new.
+  def handle_info(
+        {:builder_hold, %{reason: :claimed}},
+        %{assigns: %{hold: %{mine?: false}}} = socket
+      ),
+      do: {:halt, claim(socket)}
+
   def handle_info({:builder_hold, _summary}, socket), do: {:halt, socket}
+
+  # This admin's newer page asks for the hold: the last change is written, the hold let go without
+  # a word to the others, and the newer page told, which claims it and says so to everyone.
+  def handle_info({:kind_hold_yield, to}, %{assigns: %{hold: %{mine?: true}}} = socket) do
+    %{session: session} = socket.assigns
+
+    if session.dirty?,
+      do: Keeper.keep(session.token, writer(socket), @keep_patience, DocumentSession)
+
+    Hold.yield(session.section, session.resource_id)
+    send(to, :kind_hold_yielded)
+
+    {:halt, update(socket, :hold, &%{&1 | mine?: false, idle: nil, yielded?: true})}
+  end
+
+  def handle_info({:kind_hold_yield, _to}, socket), do: {:halt, socket}
+
+  def handle_info(:kind_hold_yielded, %{assigns: %{hold: %{mine?: false}}} = socket),
+    do: {:halt, claim(socket)}
+
+  def handle_info(:kind_hold_yielded, socket), do: {:halt, socket}
 
   def handle_info(
         {:DOWN, _ref, :process, _pid, _reason},

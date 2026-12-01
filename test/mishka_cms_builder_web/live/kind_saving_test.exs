@@ -143,4 +143,33 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
     assert second |> has_element?("#pb-graph[data-editable=true]")
     assert second |> has_element?("#pb-graph-container-done[data-x='700']")
   end
+
+  test "a reload takes the admin's own hold back without a word, and the old tab watches", %{
+    conn: conn
+  } do
+    {:ok, first, _html} = live(conn, @path)
+    assert_receive {:builder_hold, %{reason: :claimed, holder_id: me}}
+
+    place(first, "done", 700, 640)
+
+    {:ok, second, _html} = live(conn, @path)
+    render(second)
+    assert_receive {:builder_hold, %{reason: :claimed, holder_id: ^me}}
+
+    refute second |> has_element?("#pb-kind-watching")
+    assert second |> has_element?("#pb-graph[data-editable=true]")
+    assert second |> has_element?("#pb-graph-container-done[data-x='700']")
+    refute flashes(second) =~ "watching"
+
+    assert first |> has_element?("#pb-kind-watching", "You are editing it in another tab.")
+    assert first |> has_element?("#pb-graph[data-editable=false]")
+
+    place(first, "done", 900, 900)
+    assert flashes(first) =~ "another tab"
+
+    first |> element("#pb-kind-take-over") |> render_click()
+    render(second)
+    assert first |> has_element?("#pb-graph[data-editable=true]")
+    assert second |> has_element?("#pb-kind-watching", "You are editing it in another tab.")
+  end
 end

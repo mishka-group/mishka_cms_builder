@@ -76,6 +76,19 @@ defmodule MishkaCmsBuilder.Hold do
     end
   end
 
+  @doc """
+  The calling process lets the record go to another page of the same admin, without announcing
+  it: that page claims it next, and its `:claimed` is the one change the others hear. Answers
+  `:ok` whether or not the caller held it.
+  """
+  @spec yield(String.t(), String.t() | nil) :: :ok
+  def yield(section, resource_id) do
+    case holder(section, resource_id) do
+      {pid, _holder} when pid == self() -> Registry.unregister(__MODULE__, {section, resource_id})
+      _other -> :ok
+    end
+  end
+
   @doc "The calling process lets the record go, for `reason` (`:released` or `:expired`)."
   @spec release(String.t(), String.t() | nil, String.t() | nil, atom(), String.t() | nil) :: :ok
   def release(section, resource_id, actor_id, reason \\ :released, site_id \\ nil) do

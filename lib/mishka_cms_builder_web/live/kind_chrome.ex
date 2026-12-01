@@ -94,15 +94,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               id="pb-kind-watching"
               class="flex flex-none items-center gap-1.5 rounded-full bg-[#fdf8ea] px-2.5 py-0.5 text-[11px] font-bold text-[#7a5200]"
             >
-              {watching_line(@hold, @editors)}
+              {watching_line(@hold, @editors, @current_user)}
               <button
-                :if={@hold.holder == nil}
+                :if={@hold.holder == nil or own_hold?(@hold, @current_user)}
                 type="button"
                 id="pb-kind-take-over"
                 phx-click="claim_hold"
                 class="underline"
               >
-                {gettext("Edit it")}
+                {(own_hold?(@hold, @current_user) && gettext("Edit here")) || gettext("Edit it")}
               </button>
             </span>
           </div>
@@ -574,14 +574,21 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   defp kept(false, nil), do: gettext("Kept in this session")
   defp kept(false, time), do: gettext("Kept in this session · %{time}", time: time)
 
-  defp watching_line(%{holder: nil}, _editors), do: gettext("Nobody is editing it now.")
+  defp watching_line(%{holder: nil}, _editors, _user), do: gettext("Nobody is editing it now.")
 
-  defp watching_line(%{holder: %{actor_id: id}}, editors) do
+  defp watching_line(%{holder: %{actor_id: id}}, _editors, %{id: id}),
+    do: gettext("You are editing it in another tab.")
+
+  defp watching_line(%{holder: %{actor_id: id}}, editors, _user) do
     case Enum.find(editors, &(&1.id == id)) do
       %{name: name} -> gettext("%{name} is editing. You are watching.", name: name)
       nil -> gettext("Someone else is editing. You are watching.")
     end
   end
+
+  # The record is held by another page of this same admin: a tab they left open.
+  defp own_hold?(%{holder: %{actor_id: id}}, %{id: id}), do: true
+  defp own_hold?(_hold, _user), do: false
 
   defp selection_key({type, id}), do: "#{type}:#{id}"
   defp selection_key(nil), do: nil
