@@ -6,7 +6,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
   @moduledoc """
   What a kind draws over its document and hands its parts, on `MishkaCmsBuilder.Test.LiveKind`:
   the overlay its `overlay/3` makes of what it hears on its `topics/1`, a `:toggle_overlay` button
-  that hides it, the acting user handed to a rail tab, and a library drawn in sections and tiles.
+  that hides it, the acting user handed to a rail tab, a part's toast, and a library drawn in
+  sections and tiles.
   """
   use MishkaCmsBuilder.LiveCase
 
@@ -53,6 +54,34 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
 
     assert view |> has_element?("#live-fetch[data-marked=false]")
     assert view |> has_element?("#pb-kind-tool-run", "Show the run")
+  end
+
+  test "a kind's part says a sentence as a toast on the builder page", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    send(view.pid, {:kind_flash, :info, "The step is called Fetch now."})
+
+    assert flashes(view) =~ "The step is called Fetch now."
+  end
+
+  test "a kind's window closes itself once its work is done", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    view |> element("#pb-kind-top-open") |> render_click()
+    assert view |> has_element?("#pb-kind-window")
+
+    send(view.pid, :kind_close_window)
+
+    refute view |> has_element?("#pb-kind-window")
+  end
+
+  test "close_window/0 asks the calling page to close its window" do
+    assert MishkaCmsBuilderWeb.Live.KindHost.close_window() == :ok
+    assert_received :kind_close_window
+  end
+
+  test "flash/2 asks the calling page for the toast" do
+    assert MishkaCmsBuilderWeb.Live.KindHost.flash(:error, "It stays.") == :ok
+    assert_received {:kind_flash, :error, "It stays."}
   end
 
   test "a rail tab is handed the acting user", %{conn: conn} do

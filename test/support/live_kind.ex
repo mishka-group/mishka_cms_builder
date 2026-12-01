@@ -115,12 +115,24 @@ defmodule MishkaCmsBuilder.Test.LiveKind do
     tab(:who, label: "Who", render: {MishkaCmsBuilder.Test.LiveKind.Document, :rail})
   end
 
+  topbar do
+    action(:open, label: "Open", run: {:window, MishkaCmsBuilder.Test.LiveKind.Window})
+  end
+
   toolbar do
     action(:run,
       label: {MishkaCmsBuilder.Test.LiveKind.Document, :toggle_label},
       run: :toggle_overlay
     )
   end
+end
+
+defmodule MishkaCmsBuilder.Test.LiveKind.Window do
+  @moduledoc "A kind's window: one line."
+  use Phoenix.LiveComponent
+
+  @impl true
+  def render(assigns), do: ~H"<p id={@id}>A window</p>"
 end
 
 defmodule MishkaCmsBuilder.Test.LiveKind.Plugin do

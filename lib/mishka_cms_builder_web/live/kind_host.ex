@@ -44,6 +44,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   one key of the host's, `shown?`, which a `:toggle_overlay` button flips; it is handed to the
   canvas, to the node component, to every rail tab and window and to a `{module, function}` button
   label.
+
+  ## Toasts
+
+  A kind's rail tab, window or form runs in the builder page's process but cannot reach its flash:
+  a LiveComponent's `put_flash/3` reaches the page only from the component's own `handle_event/3`,
+  not from `update/2` or from a form's hook. Any of them calls `flash/2` instead, and the page shows
+  the sentence as a toast:
+
+      MishkaCmsBuilderWeb.Live.KindHost.flash(:info, gettext("The step is called %{name} now.", name: name))
+
+  A window a `{:window, module}` or `{:drawer, module}` button opened closes itself once its work
+  is done with `close_window/0`.
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -67,6 +79,23 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   # How long the page waits, on its way out, for the last change to be written.
   @keep_patience 2_000
+
+  @doc """
+  Shows `message` as a toast of `kind` (`:info` or `:error`) on the builder page this process
+  draws. Called from a kind's rail tab, window or form; outside a builder page it does nothing.
+  """
+  @spec flash(:info | :error, String.t()) :: :ok
+  def flash(kind, message) when kind in [:info, :error] and is_binary(message) do
+    send(self(), {:kind_flash, kind, message})
+    :ok
+  end
+
+  @doc "Closes the kind's window or drawer on the builder page this process draws."
+  @spec close_window() :: :ok
+  def close_window do
+    send(self(), :kind_close_window)
+    :ok
+  end
 
   @doc """
   Opens the kind whose key is `key` on the record `params["id"]` names, or sends the viewer back
@@ -719,6 +748,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_info(%Phoenix.Socket.Broadcast{event: "presence_diff"}, socket),
     do: {:halt, assign(socket, :editors, editors(socket, socket.assigns.session))}
+
+  def handle_info({:kind_flash, kind, message}, socket),
+    do: {:halt, put_flash(socket, kind, message)}
+
+  def handle_info(:kind_close_window, socket), do: {:halt, assign(socket, :window, nil)}
 
   def handle_info({:kind_overlay, :opened}, socket), do: {:halt, overlaid(socket, :opened)}
 
