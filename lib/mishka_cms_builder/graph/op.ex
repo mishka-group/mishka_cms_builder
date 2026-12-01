@@ -1,0 +1,399 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilder.Graph.Op do
+  @moduledoc """
+  One validated change to a `MishkaCmsBuilder.Graph`, the only thing that reaches one.
+
+  The graph's twin of `MishkaCmsCore.Runtime.Authoring.Op`: one struct with a `kind`, built from raw
+  event params with `build/1`, so a tampered payload is refused before the graph is touched and a
+  `builder:node:before_<kind>` plugin gets a typed struct to read or rewrite.
+
+  | Kind | Needs | Does |
+  |---|---|---|
+  | `:add_container` | `item` | adds a container; an `item` without an `id` gets one |
+  | `:add_node` | `item` | adds a node to `container` (none in a graph without containers), at `index` among its nodes or last |
+  | `:move_node` | `id`, `container` | moves a node to `index` among another (or its own) container's nodes |
+  | `:place` | `id`, `x`, `y` | puts a container's top left corner at `x`, `y` |
+  | `:rename` | `id`, `label` | renames a container, a node or an edge |
+  | `:set_data` | `id`, `path` | puts `value` at `path` in an item's `data`; `nil` takes the key out |
+  | `:remove_node` | `id` | removes a node and the edges that join it |
+  | `:remove_container` | `id` | removes a container, its nodes and every edge that joins any of them |
+  | `:add_edge` | `item` | adds an edge between two items that are there |
+  | `:set_edge` | `id`, `item` | changes an edge's `from`, `to`, `on`, `label`, `tone` or `max_visits` |
+  | `:remove_edge` | `id` | removes an edge |
+  | `:replace` | `graph` | puts a whole graph in place: a tidy, a restore, an assistant's change |
+
+  `apply_to/2` gives back a graph `MishkaCmsBuilder.Graph.builder/1` would accept, or a sentence
+  an admin can read. Whether the KIND allows the change (a node only in a container, a loop with a
+  cap) is not asked here: the session asks the kind's `check/3` first.
+  """
+  use GuardedStruct
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Container
+  alias MishkaCmsBuilder.Graph.Edge
+  alias MishkaCmsBuilder.Graph.Node
+
+  @kinds [
+    :add_container,
+    :add_node,
+    :move_node,
+    :place,
+    :rename,
+    :set_data,
+    :remove_node,
+    :remove_container,
+    :add_edge,
+    :set_edge,
+    :remove_edge,
+    :replace
+  ]
+
+  @required %{
+    add_container: [],
+    add_node: [],
+    move_node: [:id, :container],
+    place: [:id, :x, :y],
+    rename: [:id, :label],
+    set_data: [:id, :path],
+    remove_node: [:id],
+    remove_container: [:id],
+    add_edge: [:item],
+    set_edge: [:id, :item],
+    remove_edge: [:id],
+    replace: [:graph]
+  }
+
+  @edge_fields ~w(from to on label tone max_visits)
+
+  guardedstruct do
+    field(:kind, atom(),
+      enforce: true,
+      derives:
+        "validate(enum=Atom[add_container::add_node::move_node::place::rename::set_data::remove_node::remove_container::add_edge::set_edge::remove_edge::replace])"
+    )
+
+    field(:id, String.t(), derives: "sanitize(trim) validate(string, not_empty, max_len=80)")
+    field(:container, String.t(), derives: "sanitize(trim) validate(string, max_len=80)")
+    field(:index, integer(), derives: "validate(integer, min_len=0)")
+    field(:x, integer(), derives: "validate(integer)")
+    field(:y, integer(), derives: "validate(integer)")
+    field(:label, String.t(), derives: "sanitize(trim) validate(string, max_len=200)")
+    field(:path, list(), default: [], derives: "validate(list, max_len=16, each=[string])")
+    field(:value, any())
+    dynamic_field(:item)
+    dynamic_field(:graph)
+  end
+
+  @doc "Every kind of change a graph takes."
+  @spec kinds() :: [atom()]
+  def kinds, do: @kinds
+
+  @doc """
+  Builds an op from raw event params, with string or atom keys. Numbers that arrive as text are
+  read, and the fields the op's kind needs must be there: a `:place` without `x`, or a
+  `:set_data` without a `path`, is refused here.
+  """
+  @spec build(map()) :: {:ok, t()} | {:error, term()}
+  def build(params) when is_map(params) do
+    with {:ok, normalized} <- normalize(params),
+         {:ok, op} <- builder(normalized) do
+      validate_required(op)
+    end
+  end
+
+  defp normalize(params) do
+    params = Map.new(params, fn {key, value} -> {to_string(key), value} end)
+
+    with {:ok, kind} <- kind(params["kind"]) do
+      normalized =
+        %{
+          kind: kind,
+          id: params["id"],
+          container: params["container"],
+          index: integer(params["index"]),
+          x: integer(params["x"]),
+          y: integer(params["y"]),
+          label: params["label"],
+          path: path(params["path"]),
+          value: params["value"],
+          item: params["item"],
+          graph: params["graph"]
+        }
+        |> Enum.reject(fn {_key, value} -> is_nil(value) end)
+        |> Map.new()
+
+      {:ok, normalized}
+    end
+  end
+
+  defp kind(kind) when is_atom(kind) and kind in @kinds, do: {:ok, kind}
+
+  defp kind(kind) when is_binary(kind) do
+    case Enum.find(@kinds, &(Atom.to_string(&1) == kind)) do
+      nil -> refused(:kind, gettext("unknown kind"))
+      known -> {:ok, known}
+    end
+  end
+
+  defp kind(_kind), do: refused(:kind, gettext("kind is required"))
+
+  defp integer(value) when is_integer(value), do: value
+
+  defp integer(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {number, ""} -> number
+      _not_a_number -> value
+    end
+  end
+
+  defp integer(value) when is_float(value), do: round(value)
+  defp integer(value), do: value
+
+  defp path(path) when is_binary(path), do: String.split(path, ".", trim: true)
+  defp path(path), do: path
+
+  defp validate_required(%{kind: kind} = op) do
+    case Enum.reject(Map.fetch!(@required, kind), &present?(Map.get(op, &1))) do
+      [] ->
+        {:ok, op}
+
+      [missing | _rest] ->
+        refused(missing, gettext("%{field} is required for %{kind}", field: missing, kind: kind))
+    end
+  end
+
+  defp present?(nil), do: false
+  defp present?(""), do: false
+  defp present?([]), do: false
+  defp present?(map) when map == %{}, do: false
+  defp present?(_value), do: true
+
+  defp refused(field, message), do: {:error, [%{field: field, message: message}]}
+
+  @doc """
+  Applies a validated op to a graph.
+
+  Returns `{:ok, graph}`, `{:ok, graph, id}` for the ops that make an item the editor selects
+  next, or `{:error, sentence}`.
+  """
+  @spec apply_to(t(), Graph.t()) ::
+          {:ok, Graph.t()} | {:ok, Graph.t(), String.t()} | {:error, String.t()}
+  def apply_to(%{kind: :add_container, item: item}, graph) do
+    with {:ok, container} <- built(Container, minted(item, "c")),
+         :ok <- free(graph, container.id) do
+      {:ok, %{graph | containers: graph.containers ++ [container]}, container.id}
+    end
+  end
+
+  def apply_to(%{kind: :add_node} = op, graph) do
+    attrs = op.item |> minted("n") |> Map.put("container", op.container)
+
+    with {:ok, node} <- built(Node, attrs),
+         :ok <- free(graph, node.id),
+         :ok <- boxed(graph, op.container) do
+      {:ok, %{graph | nodes: placed(graph.nodes, node, op.index)}, node.id}
+    end
+  end
+
+  def apply_to(%{kind: :move_node} = op, graph) do
+    with {:ok, node} <- fetch(graph.nodes, op.id),
+         {:ok, _container} <- fetch(graph.containers, op.container) do
+      others = Enum.reject(graph.nodes, &(&1.id == op.id))
+      {:ok, %{graph | nodes: placed(others, %{node | container: op.container}, op.index)}}
+    end
+  end
+
+  def apply_to(%{kind: :place} = op, graph) do
+    with {:ok, _container} <- fetch(graph.containers, op.id) do
+      {:ok, %{graph | containers: changed(graph.containers, op.id, &%{&1 | x: op.x, y: op.y})}}
+    end
+  end
+
+  def apply_to(%{kind: :rename} = op, graph) do
+    with {:ok, collection} <- holding(graph, op.id) do
+      {:ok,
+       Map.update!(
+         graph,
+         collection,
+         &changed(&1, op.id, fn item -> %{item | label: op.label} end)
+       )}
+    end
+  end
+
+  def apply_to(%{kind: :set_data} = op, graph) do
+    with {:ok, collection} <- holding(graph, op.id) do
+      put = &%{&1 | data: data_at(&1.data || %{}, op.path, op.value)}
+      {:ok, Map.update!(graph, collection, &changed(&1, op.id, put))}
+    end
+  end
+
+  def apply_to(%{kind: :remove_node} = op, graph) do
+    with {:ok, _node} <- fetch(graph.nodes, op.id) do
+      {:ok, without(graph, MapSet.new([op.id]))}
+    end
+  end
+
+  def apply_to(%{kind: :remove_container} = op, graph) do
+    with {:ok, _container} <- fetch(graph.containers, op.id) do
+      inside = for node <- Graph.nodes_of(graph, op.id), do: node.id
+      {:ok, without(graph, MapSet.new([op.id | inside]))}
+    end
+  end
+
+  def apply_to(%{kind: :add_edge, item: item}, graph) do
+    with {:ok, edge} <- built(Edge, minted(item, "e")),
+         :ok <- free(graph, edge.id),
+         :ok <- joins(graph, edge) do
+      {:ok, %{graph | edges: graph.edges ++ [edge]}, edge.id}
+    end
+  end
+
+  def apply_to(%{kind: :set_edge} = op, graph) do
+    with {:ok, edge} <- fetch(graph.edges, op.id),
+         {:ok, next} <- built(Edge, Map.merge(Map.from_struct(edge), edge_changes(op.item))),
+         :ok <- joins(graph, next) do
+      {:ok, %{graph | edges: changed(graph.edges, op.id, fn _edge -> next end)}}
+    end
+  end
+
+  def apply_to(%{kind: :remove_edge} = op, graph) do
+    with {:ok, _edge} <- fetch(graph.edges, op.id) do
+      {:ok, %{graph | edges: Enum.reject(graph.edges, &(&1.id == op.id))}}
+    end
+  end
+
+  def apply_to(%{kind: :replace, graph: whole}, _graph) do
+    case Graph.builder(whole) do
+      {:ok, graph} -> {:ok, graph}
+      {:error, errors} -> {:error, sentence(errors)}
+    end
+  end
+
+  defp built(module, attrs) do
+    case module.builder(attrs) do
+      {:ok, item} -> {:ok, item}
+      {:error, errors} -> {:error, sentence(errors)}
+    end
+  end
+
+  defp sentence([%{message: message} | _rest]) when is_binary(message), do: message
+  defp sentence(_errors), do: gettext("That change does not fit the graph.")
+
+  defp minted(item, prefix) do
+    item = Map.new(item || %{}, fn {key, value} -> {to_string(key), value} end)
+
+    case item["id"] do
+      id when is_binary(id) and id != "" -> item
+      _none -> Map.put(item, "id", prefix <> Phoenix.LiveView.Utils.random_id())
+    end
+  end
+
+  defp free(graph, id) do
+    case Graph.get(graph, id) do
+      nil -> :ok
+      _taken -> {:error, gettext("Something on the canvas already has the id %{id}.", id: id)}
+    end
+  end
+
+  defp fetch(items, id) do
+    case Enum.find(items, &(&1.id == id)) do
+      nil -> {:error, gone()}
+      item -> {:ok, item}
+    end
+  end
+
+  defp boxed(_graph, nil), do: :ok
+
+  defp boxed(graph, id) do
+    with {:ok, _container} <- fetch(graph.containers, id), do: :ok
+  end
+
+  defp gone, do: gettext("That is no longer on the canvas.")
+
+  defp holding(graph, id) do
+    Enum.find_value([:containers, :nodes, :edges], {:error, gone()}, fn collection ->
+      Enum.any?(Map.fetch!(graph, collection), &(&1.id == id)) && {:ok, collection}
+    end)
+  end
+
+  defp changed(items, id, change),
+    do: Enum.map(items, &if(&1.id == id, do: change.(&1), else: &1))
+
+  defp joins(graph, %Edge{from: from, to: to}) do
+    case Enum.reject([from, to], &ending?(graph, &1)) do
+      [] -> :ok
+      [missing | _rest] -> {:error, gettext("%{id} is not on the canvas.", id: missing)}
+    end
+  end
+
+  defp ending?(graph, id),
+    do: Enum.any?(graph.containers, &(&1.id == id)) or Enum.any?(graph.nodes, &(&1.id == id))
+
+  defp edge_changes(item) do
+    for {key, value} <- item, (name = to_string(key)) in @edge_fields, into: %{} do
+      {String.to_existing_atom(name), value}
+    end
+  end
+
+  # `index` counts the container's own nodes; the node goes before the one now at that place, or
+  # after the container's last node when there is none, or at the end of the list.
+  defp placed(nodes, node, index) do
+    siblings = Enum.filter(nodes, &(&1.container == node.container))
+
+    case {is_integer(index) && Enum.at(siblings, index), List.last(siblings)} do
+      {%Node{id: before}, _last} -> insert_at(nodes, node, before, 0)
+      {_none, %Node{id: last}} -> insert_at(nodes, node, last, 1)
+      {_none, nil} -> nodes ++ [node]
+    end
+  end
+
+  defp insert_at(nodes, node, anchor, shift) do
+    at = Enum.find_index(nodes, &(&1.id == anchor)) + shift
+    List.insert_at(nodes, at, node)
+  end
+
+  defp without(graph, ids) do
+    %{
+      graph
+      | containers: Enum.reject(graph.containers, &MapSet.member?(ids, &1.id)),
+        nodes: Enum.reject(graph.nodes, &MapSet.member?(ids, &1.id)),
+        edges:
+          Enum.reject(graph.edges, &(MapSet.member?(ids, &1.from) or MapSet.member?(ids, &1.to)))
+    }
+  end
+
+  defp data_at(data, [key], nil), do: Map.delete(data, key)
+  defp data_at(data, [key], value), do: Map.put(data, key, value)
+
+  defp data_at(data, [key | rest], value) do
+    inner =
+      case Map.get(data, key) do
+        %{} = map -> map
+        _other -> %{}
+      end
+
+    Map.put(data, key, data_at(inner, rest, value))
+  end
+
+  @doc "A short line for the undo history and the plugin payload."
+  @spec label(t()) :: String.t()
+  def label(%{kind: :add_container}), do: gettext("Added a container")
+  def label(%{kind: :add_node}), do: gettext("Added a node")
+  def label(%{kind: :move_node}), do: gettext("Moved a node")
+  def label(%{kind: :place}), do: gettext("Moved a container")
+  def label(%{kind: :rename, label: label}), do: gettext("Renamed to %{label}", label: label)
+
+  def label(%{kind: :set_data, path: path}),
+    do: gettext("Set %{path}", path: Enum.join(path, "."))
+
+  def label(%{kind: :remove_node}), do: gettext("Removed a node")
+  def label(%{kind: :remove_container}), do: gettext("Removed a container")
+  def label(%{kind: :add_edge}), do: gettext("Added a connection")
+  def label(%{kind: :set_edge}), do: gettext("Changed a connection")
+  def label(%{kind: :remove_edge}), do: gettext("Removed a connection")
+  def label(%{kind: :replace}), do: gettext("Replaced the whole graph")
+end
