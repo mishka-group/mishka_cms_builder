@@ -82,6 +82,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             />
             <span
               id="pb-kind-saved"
+              phx-hook="PbLocalTime"
+              data-at={saved_at(@session) && DateTime.to_iso8601(saved_at(@session))}
+              data-utc={saved_at(@session) && Localized.time(saved_at(@session), :Hm)}
               class={[
                 "truncate text-[11.5px] font-semibold",
                 (@save_error && "text-[#c2410c]") || "text-[#7a776f]"
@@ -576,8 +579,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   defp finding_target(_finding), do: nil
 
   # THE SAVED STATE IN WORDS, beside the dot: what the last save said, or that one is running, or
-  # that a change is not saved yet. The time is written as the page editor's draft chip writes it
-  # (`MishkaCmsCore.Localized.time/2`), in the admin's language.
+  # that a change is not saved yet. The server writes the time in UTC
+  # (`MishkaCmsCore.Localized.time/2`, in the admin's language) and names the moment in `data-at`;
+  # the `PbLocalTime` hook puts it in the admin's own time zone, as the page editor's draft chip.
+  defp saved_at(%{saved_at: %DateTime{} = at}), do: at
+  defp saved_at(_session), do: nil
+
   defp saved_line(_session, _keeping?, error) when is_binary(error),
     do: gettext("Not saved: %{reason}", reason: error)
 

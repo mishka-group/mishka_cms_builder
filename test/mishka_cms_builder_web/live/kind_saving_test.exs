@@ -101,6 +101,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
 
     assert_receive {:saved, _document}
     assert view |> has_element?("#pb-kind-saved", "Saved ·")
+
+    # The time is the admin's own: the browser puts it in their zone from the moment in `data-at`.
+    assert view |> has_element?("#pb-kind-saved[phx-hook=PbLocalTime][data-at][data-utc]")
   end
 
   test "problems show on their node and in Checks", %{conn: conn} do

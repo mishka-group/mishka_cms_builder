@@ -1,5 +1,6 @@
 # Changelog for MishkaCmsBuilder 0.0.3
 
+- "Saved · time" on an editor kind's page and the page editor's draft chip are in the admin's own time zone: the server names the moment and the new `PbLocalTime` hook writes it with the browser's clock, in the page's language
 - An editor kind's page is drawn as the kind's `chrome` and `edge_colours` say: the library's width, the window's box (its width and corners, in the middle of the page, never taller than the screen, the whole screen on a phone) and each edge tone's colour; a library tile's name wraps instead of being cut short
 - An editor kind's library entry with `pick: false` is made at once when pressed, never picked or dragged, and its `new_node/3` may answer `{:ops, ops, label}` to change the document as one undo step instead of adding a node
 - A `:single` kind's admin who reloads, or whose page comes back after the server restarted, takes their own hold back without a word: the older page writes its last change, lets go (`MishkaCmsBuilder.Hold.yield/2`) and watches, saying "You are editing it in another tab." with "Edit here"; a watcher follows a new holder when it claims

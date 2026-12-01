@@ -1190,6 +1190,10 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             type="button"
             phx-click={menu_toggle("#pb-stage-ways")}
             title={autosave_title(@draft)}
+            phx-hook="PbLocalTime"
+            data-attr="title"
+            data-at={draft_saved_at(@draft) && DateTime.to_iso8601(draft_saved_at(@draft))}
+            data-utc={draft_saved_at(@draft) && Localized.time(draft_saved_at(@draft), :Hm)}
             class={[
               "grid h-8 w-7 place-items-center rounded-r-[9px]",
               ((@stage == :published or @stage != @applied_stage) &&
@@ -15944,7 +15948,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         "The Code Editor has changes you have not applied, and leaving loses them. Press Cancel to go back and press Apply, or OK to leave without them."
       )
 
-  # The dot is the draft light, so its tooltip is what the last write did.
+  # The dot is the draft light, so its tooltip is what the last write did. The server writes the
+  # time in UTC; `PbLocalTime` puts it in the admin's own time zone (`data-at`, `data-utc`).
+  defp draft_saved_at(%{updated_at: %DateTime{} = at}), do: at
+  defp draft_saved_at(_draft), do: nil
+
   defp autosave_title(%{updated_at: %DateTime{} = at}),
     do:
       gettext("Saving as you work — kept %{time} · click to change status",

@@ -156,6 +156,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
       # The dot is the autosave light; a caret would mean published.
       assert view |> element("#pb-stage-menu") |> render() =~ "animate-pulse"
 
+      # The draft chip's time is the admin's own: the browser rewrites the UTC time in its title.
+      assert view |> has_element?("#pb-stage-menu[phx-hook=PbLocalTime][data-attr=title]")
+
       # Selecting only SELECTS — the page is not live until the button is pressed.
       view |> element("#pb-stage-published") |> render_click()
       assert view |> element("#pb-stage") |> render() =~ "Publish"
