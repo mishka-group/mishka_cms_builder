@@ -13,7 +13,8 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo.Document do
   same id resumes it, a session untouched for 24 hours is swept, and a restart loses it. `check/3`
   holds one rule of the kind's own, so a kind's refusal can be seen: a container that still holds
   nodes is not removed. `entries/1` is its small library, `new_node/3` turns an entry into a node,
-  and `code/2` is the graph as data.
+  and `code/2` is the graph as data. Like every kind's callback, each one is handed the document
+  as plain maps, the shape `load/1` answers with `MishkaCmsBuilder.Graph.dump/1`.
   """
   @behaviour MishkaCmsCore.Builder.Kind.Document
 
@@ -98,7 +99,7 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo.Document do
 
     {:ok,
      %{
-       document: Layout.tidy(graph),
+       document: graph |> Layout.tidy() |> Graph.dump(),
        title: gettext("Graph demo %{id}", id: ctx.id),
        crumbs: [{gettext("Builder"), "/admin/dashboard"}],
        back: "/admin/dashboard"
@@ -109,10 +110,10 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo.Document do
   def save(_document, _ctx), do: {:ok, %{saved_at: DateTime.utc_now(), problems: []}}
 
   @impl true
-  def check(%{kind: :remove_container, id: id}, graph, _ctx) do
-    case Graph.nodes_of(graph, id) do
-      [] -> :ok
-      _held -> {:error, gettext("Move or remove its nodes first.")}
+  def check(%{kind: :remove_container, id: id}, %{nodes: nodes}, _ctx) do
+    case Enum.any?(nodes, &(&1.container == id)) do
+      false -> :ok
+      true -> {:error, gettext("Move or remove its nodes first.")}
     end
   end
 
@@ -123,27 +124,27 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo.Document do
   in it does nothing.
   """
   @impl true
-  def problems(%Graph{} = graph, _ctx) do
+  def problems(%{nodes: nodes, containers: containers}, _ctx) do
     waits =
-      for %{type: "delay", id: id} <- graph.nodes,
+      for %{type: "delay", id: id} <- nodes,
           do: %{message: gettext("Set how long this step waits."), level: :warning, node: id}
 
+    held = MapSet.new(nodes, & &1.container)
+
     empty =
-      for %{id: id, label: label} <- graph.containers,
-          Graph.nodes_of(graph, id) == [],
+      for %{id: id, label: label} <- containers,
+          not MapSet.member?(held, id),
           do: %{message: gettext("%{group} has no step.", group: label || id), level: :error}
 
     waits ++ empty
   end
-
-  def problems(_document, _ctx), do: []
 
   @impl true
   def new_node(entry, _graph, _ctx),
     do: {:ok, %{type: entry.type, label: entry.label, line: entry[:line] || entry.label}}
 
   @impl true
-  def code(graph, _ctx), do: graph |> Graph.dump() |> inspect(pretty: true, limit: :infinity)
+  def code(document, _ctx), do: inspect(document, pretty: true, limit: :infinity)
 
   @doc "The demo's library: a few kinds of step, in two groups."
   @spec entries(map()) :: [map()]

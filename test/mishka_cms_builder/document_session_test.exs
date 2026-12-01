@@ -37,9 +37,7 @@ defmodule MishkaCmsBuilder.DocumentSessionTest do
     {:ok, %{document: graph}} = GraphDemo.Document.load(%{id: "demo"})
 
     {:ok, extra} =
-      Graph.builder(
-        Graph.dump(%{graph | nodes: graph.nodes ++ [%Graph.Node{id: "keep", container: "done"}]})
-      )
+      Graph.builder(%{graph | nodes: graph.nodes ++ [%{id: "keep", container: "done"}]})
 
     {:ok, session} =
       DocumentSession.open(%{

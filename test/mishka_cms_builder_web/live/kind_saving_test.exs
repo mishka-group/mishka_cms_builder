@@ -60,6 +60,20 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
     assert view |> has_element?("#pb-kind-saved", "Saved ·")
   end
 
+  test "every kind callback is handed the document as plain data, as save/2 is", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    assert_receive {:builder_hold, %{reason: :claimed}}
+
+    place(view, "done", 640, 520)
+    render_async(view)
+
+    for callback <- [:check, :problems] do
+      assert_receive {:handed, ^callback, %{nodes: [_ | _] = nodes} = document}
+      assert document |> Map.keys() |> Enum.sort() == [:containers, :edges, :meta, :nodes]
+      refute Enum.any?(nodes, &Map.has_key?(&1, :__struct__))
+    end
+  end
+
   test "a save the kind refuses says why, and the next one that goes through clears it", %{
     conn: conn
   } do

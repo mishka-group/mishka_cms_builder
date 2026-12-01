@@ -245,7 +245,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
   defp checked(session, op, document, opts) do
     case session.kind
          |> Info.editor_document!()
-         |> apply(:check, [op, document, ctx(session, opts)]) do
+         |> apply(:check, [op, session.document_module.dump(document), ctx(session, opts)]) do
       :ok -> {:ok, op}
       {:error, reason} -> {:error, reason}
     end

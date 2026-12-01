@@ -286,19 +286,22 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> assign(:code, code(socket, session))
   end
 
-  defp code(socket, %{view: :code, kind: kind, document: document} = session),
-    do: kind |> Info.editor_document!() |> apply(:code, [document, session_ctx(socket, session)])
+  defp code(socket, %{view: :code, kind: kind} = session),
+    do:
+      kind
+      |> Info.editor_document!()
+      |> apply(:code, [plain(session), session_ctx(socket, session)])
 
   defp code(_socket, _session), do: nil
 
   defp session_ctx(socket, session),
     do: ctx(socket.assigns[:current_user], %{"id" => session.resource_id}, session.token)
 
-  defp findings(socket, %{kind: kind, document: document} = session) do
+  defp findings(socket, %{kind: kind} = session) do
     problems =
       kind
       |> Info.editor_document!()
-      |> apply(:problems, [document, session_ctx(socket, session)])
+      |> apply(:problems, [plain(session), session_ctx(socket, session)])
 
     KindParts.findings(kind, problems)
   end
@@ -486,7 +489,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
          {:ok, node} <-
            kind
            |> Info.editor_document!()
-           |> apply(:new_node, [entry, session.document, session_ctx(socket, session)]) do
+           |> apply(:new_node, [entry, plain(session), session_ctx(socket, session)]) do
       outcome(socket, canvas.run({:add, node, target}, session))
     else
       {:error, reason} -> put_flash(socket, :error, refused(reason))
@@ -742,10 +745,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     ctx = session_ctx(socket, session)
     document = Info.editor_document!(kind)
 
-    fn stored ->
-      document.save(stored.document_module.dump(stored.document), %{ctx | token: stored.token})
-    end
+    fn stored -> document.save(plain(stored), %{ctx | token: stored.token}) end
   end
+
+  # EVERY KIND CALLBACK GETS THE DOCUMENT AS PLAIN DATA, the shape its `load/1` answered, never the
+  # canvas type's own structs (`MishkaCmsCore.Builder.Kind.Document`).
+  defp plain(%{document_module: module, document: document}), do: module.dump(document)
 
   @doc false
   def handle_async(:kind_keep, {:ok, {:ok, _saved, session}}, socket),

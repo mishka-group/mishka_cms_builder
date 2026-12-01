@@ -4,8 +4,9 @@
 
 defmodule MishkaCmsBuilder.Test.HeldKind.Document do
   @moduledoc """
-  Test document: the graph demo's, whose `save/2` tells the waiting test process what it was
-  handed, and refuses a graph with a group placed at `x` 990 or past it.
+  Test document: the graph demo's, whose `save/2`, `check/3` and `problems/2` tell the waiting test
+  process what they were handed, and whose save refuses a graph with a group placed at `x` 990 or
+  past it.
   """
   @behaviour MishkaCmsCore.Builder.Kind.Document
 
@@ -29,10 +30,16 @@ defmodule MishkaCmsBuilder.Test.HeldKind.Document do
   end
 
   @impl true
-  defdelegate check(op, document, ctx), to: GraphDemo.Document
+  def check(op, document, ctx) do
+    if pid = Process.whereis(waiter()), do: send(pid, {:handed, :check, document})
+    GraphDemo.Document.check(op, document, ctx)
+  end
 
   @impl true
-  defdelegate problems(document, ctx), to: GraphDemo.Document
+  def problems(document, ctx) do
+    if pid = Process.whereis(waiter()), do: send(pid, {:handed, :problems, document})
+    GraphDemo.Document.problems(document, ctx)
+  end
 end
 
 defmodule MishkaCmsBuilder.Test.HeldKind do

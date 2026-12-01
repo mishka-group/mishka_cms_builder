@@ -110,8 +110,8 @@ defmodule MishkaCmsBuilder.Graph do
   edges between them.
 
   It is plain data the kind owns the meaning of. A kind's `load/1`
-  (`MishkaCmsCore.Builder.Kind.Document`) builds it from the kind's own record with `builder/1`, and
-  its `save/2` reads it back with `dump/1`. Ids are the kind's and are kept as they are, so a
+  (`MishkaCmsCore.Builder.Kind.Document`) answers it as plain maps, which the builder casts with
+  `builder/1`, and every kind callback is handed it back as `dump/1` writes it. Ids are the kind's and are kept as they are, so a
   workflow's `steps.<id>.output` paths stay true. Every item carries a `data` map the builder never
   reads inside: a step's settings, a group's rules.
 
