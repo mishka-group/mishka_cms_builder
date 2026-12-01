@@ -124,10 +124,10 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo do
   any extension brings a graph of its own. Its document is `MishkaCmsBuilder.Dev.GraphDemo.Document`.
 
   It is never listed by itself. `MishkaCmsBuilder.Dev.GraphDemo.Kinds` adds it on `builder:kinds`,
-  and the builder's application supervises that plugin and `MishkaCmsBuilderWeb.Routes` lists its
-  address, `/admin/dashboard/runtime/graph-demo/:id`, only while `on?/0` is true: the
-  `MISHKA_BUILDER_GRAPH_DEMO` environment variable is `"true"` when the host starts (and, for the
-  route, when it compiles its router). A test registers the plugin itself.
+  and the builder's application supervises that plugin only while `on?/0` is true: the
+  `MISHKA_BUILDER_GRAPH_DEMO` environment variable is `"true"` when the host starts. It opens at
+  the builder's own address, `/admin/dashboard/runtime/builder/builder.graph_demo/<any id>`, for an
+  admin who may edit pages. A test registers the plugin itself.
   """
   use MishkaCmsCore.Builder.Kind
 
@@ -136,6 +136,7 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo do
     label "Graph demo"
     canvas(:graph)
     views([:canvas, :outline])
+    permissions(["admin:dashboard:runtime:page", "admin:dashboard:builder:graph_demo"])
     document(MishkaCmsBuilder.Dev.GraphDemo.Document)
   end
 

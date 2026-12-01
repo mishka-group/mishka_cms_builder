@@ -84,6 +84,10 @@ defmodule MishkaCmsBuilder.TestRouter do
         {MishkaCmsCore.LiveUserAuth, {:require_permission, [{:under, "admin:dashboard"}]}}
       ] do
       extension_routes(:admin_standalone)
+
+      # Another extension's address for an editor kind: the builder's page with the kind's key as
+      # the action, as Automation routes its workflow editor.
+      live "/kind-route/:id/edit", MishkaCmsBuilderWeb.Live.BuilderLive, :"builder.graph_demo"
     end
   end
 end

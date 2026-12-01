@@ -26,6 +26,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   entries. The rails, the inspector's sections, the command palette and the canvas toolbar are all
   collected the same way a plugin's contribution would be, so the seam is exercised on every mount
   rather than being a promise.
+
+  ## Editor kinds
+
+  The same page opens an editor kind (`MishkaCmsCore.Builder.Kind`) when its address names one
+  instead of a page section. `MishkaCmsBuilderWeb.Live.KindHost` does that work in its own module:
+  `mount/3`, `render/1` and `terminate/2` hand a kind's socket to it, and it attaches its own
+  `handle_params`, `handle_event` and `handle_info` hooks, so nothing below sees a kind.
   """
   use MishkaCmsCore.ExtensionLiveView
 
@@ -99,6 +106,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   alias MishkaCmsBuilder.Tree.Shadow
   alias MishkaCmsCore.Runtime.Authoring.Tree.Serializer
   alias MishkaCmsCore.Sidebar
+  alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsBuilderWeb.Live.Shell
 
@@ -135,12 +143,20 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # still applies, which is where the fonts, Tailwind and the theme script come from; the two things
   # the app layout contributed that this page still needs — flashes and the dark-mode filter — are
   # in `render/1` instead.
+  #
+  # AN ADDRESS THAT NAMES NO PAGE SECTION NAMES AN EDITOR KIND, and `KindHost` opens it: either the
+  # `:section` is a kind's key (`/runtime/builder/automation.workflow/<id>`), or another extension
+  # routed here with the kind's key as the action. The page sections go on exactly as before.
   @impl true
+  def mount(params, _session, %{assigns: %{live_action: action}} = socket)
+      when action not in [nil, :edit, :new],
+      do: KindHost.mount(Atom.to_string(action), params, socket)
+
   def mount(params, _session, socket) do
     section = Section.normalize(params["section"])
 
     case Section.known?(section) do
-      false -> {:ok, redirect(socket, to: "/admin/dashboard")}
+      false -> KindHost.mount(params["section"], params, socket)
       true -> mount_allowed(socket, section, params)
     end
   end
@@ -3080,6 +3096,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   end
 
   @impl true
+  def terminate(reason, %{assigns: %{kind_host: %{}}} = socket),
+    do: KindHost.terminate(reason, socket)
+
   def terminate(_reason, socket) do
     case socket.assigns[:editor] do
       nil ->
@@ -8312,6 +8331,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   def frame_widths, do: @frame_widths
 
   @impl true
+  def render(%{kind_host: %{}} = assigns), do: KindHost.render(assigns)
+
   def render(%{recover: %{}} = assigns) do
     ~H"""
     <Layouts.flash_group flash={@flash} />

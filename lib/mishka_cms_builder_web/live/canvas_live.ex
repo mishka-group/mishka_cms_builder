@@ -84,8 +84,16 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
   Tailwind's **browser** build then generates any utility the moment its class appears in the DOM,
   which is what makes an edit visible immediately instead of after a compile. On its own it would not
   know the kit's design tokens, so the site's `@theme` source travels with it.
+
+  It is the builder's `flow` canvas type on `builder:canvases` (`MishkaCmsBuilderWeb.Canvas`),
+  editing `MishkaCmsBuilder.Document.Tree`; it draws the page sections only.
   """
   use MishkaCmsCore.ExtensionLiveView
+
+  @behaviour MishkaCmsBuilderWeb.Canvas
+
+  @impl MishkaCmsBuilderWeb.Canvas
+  def document_module, do: MishkaCmsBuilder.Document.Tree
 
   require Ash.Query
   require Logger
