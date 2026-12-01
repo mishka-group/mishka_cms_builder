@@ -106,7 +106,8 @@ defmodule MishkaCmsBuilder.EditorSession do
   # What a placement did about forms and tables when it did nothing about either.
   @nothing {:none, :none}
   alias MishkaCmsCore.Runtime.Authoring.Tree.Node
-  alias MishkaCmsBuilder.Tree.Patch
+  alias MishkaCmsBuilder.Document
+  alias MishkaCmsBuilder.EditorSession.Journal.Stack
   alias MishkaCmsCore.Runtime.Authoring.Visibility
   alias MishkaCmsCore.Runtime.Authoring.Tree.Serializer
   alias MishkaCmsBuilder.States.EditorHistoryState
@@ -1597,12 +1598,15 @@ defmodule MishkaCmsBuilder.EditorSession do
                 revision: session.revision + 1,
                 past: rest,
                 future: [
-                  %{entry | ref: EditorHistoryState.put(token, kept, session.tree, tree)}
+                  %{
+                    entry
+                    | ref: EditorHistoryState.put(token, kept, session.tree, tree, Document.Tree)
+                  }
                   | session.future
                 ],
                 selection: Journal.valid_selection(tree, session.selection),
                 last_entry: nil,
-                pending: Journal.queue(session.pending, step),
+                pending: Stack.queue(session.pending, step),
                 step_run: step,
                 dirty?: true
             }
@@ -1640,12 +1644,15 @@ defmodule MishkaCmsBuilder.EditorSession do
                 revision: session.revision + 1,
                 future: rest,
                 past: [
-                  %{entry | ref: EditorHistoryState.put(token, kept, session.tree, tree)}
+                  %{
+                    entry
+                    | ref: EditorHistoryState.put(token, kept, session.tree, tree, Document.Tree)
+                  }
                   | session.past
                 ],
                 selection: Journal.valid_selection(tree, session.selection),
                 last_entry: nil,
-                pending: Journal.queue(session.pending, step),
+                pending: Stack.queue(session.pending, step),
                 step_run: step,
                 dirty?: true
             }
@@ -1673,25 +1680,18 @@ defmodule MishkaCmsBuilder.EditorSession do
   @spec entry_tree(t(), map()) :: {:ok, Tree.t()} | :error
   def entry_tree(%{token: token, tree: tree} = session, %{ref: ref}) do
     case EditorHistoryState.fetch(token, ref) do
-      {:ok, {:tree, kept}} -> {:ok, kept}
-      {:ok, {:patch, _p}} -> walk_back(token, tree, Journal.steps_to(session, ref))
-      :error -> :error
+      {:ok, {:document, kept}} ->
+        {:ok, kept}
+
+      {:ok, {:patch, _p}} ->
+        Stack.walk_back(token, tree, Stack.steps_to(session, ref), Document.Tree)
+
+      :error ->
+        :error
     end
   end
 
   def entry_tree(_session, _entry), do: :error
-
-  defp walk_back(_token, _tree, nil), do: :error
-
-  defp walk_back(token, tree, steps) do
-    Enum.reduce_while(steps, {:ok, tree}, fn %{ref: ref}, {:ok, acc} ->
-      case EditorHistoryState.fetch(token, ref) do
-        {:ok, {:patch, patch}} -> {:cont, {:ok, Patch.apply_to(acc, patch)}}
-        {:ok, {:tree, kept}} -> {:halt, {:ok, kept}}
-        :error -> {:halt, :error}
-      end
-    end)
-  end
 
   @doc "How many steps back and forward are available — the `{n}/{m}` counter in the top bar."
   @spec history_counter(t()) :: {non_neg_integer(), non_neg_integer()}
@@ -2685,7 +2685,7 @@ defmodule MishkaCmsBuilder.EditorSession do
       | tree: tree,
         revision: session.revision + 1,
         step_run: nil,
-        past: Journal.trim_history([entry | session.past], session.token),
+        past: Stack.trim([entry | session.past], session.token),
         future: [],
         last_entry: nil,
         selection: carried(session, tree, session.selection),
@@ -2743,7 +2743,7 @@ defmodule MishkaCmsBuilder.EditorSession do
   # document arrives. It is the only caller passing `dirty?: false`, which is precisely the question
   # being asked here.
   defp recorded(pending, _entry, false), do: pending || %{}
-  defp recorded(pending, entry, true), do: Journal.queue(pending, entry)
+  defp recorded(pending, entry, true), do: Stack.queue(pending, entry)
 
   @doc """
   Records which way the author means to save — draft or published.
@@ -2826,7 +2826,7 @@ defmodule MishkaCmsBuilder.EditorSession do
     next = %{
       session
       | tree: tree,
-        past: Journal.trim_history([entry | session.past], session.token),
+        past: Stack.trim([entry | session.past], session.token),
         future: [],
         last_entry: nil,
         step_run: nil,

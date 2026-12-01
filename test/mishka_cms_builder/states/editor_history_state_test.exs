@@ -14,6 +14,7 @@ defmodule MishkaCmsBuilder.States.EditorHistoryStateTest do
 
   alias MishkaCmsCore.Runtime.Authoring.Tree
   alias MishkaCmsBuilder.Tree.Patch
+  alias MishkaCmsBuilder.Document
   alias MishkaCmsBuilder.States.EditorHistoryState
 
   @moduletag :unit
@@ -41,7 +42,7 @@ defmodule MishkaCmsBuilder.States.EditorHistoryStateTest do
       before = doc(5)
       during = edited(before, "1")
 
-      ref = EditorHistoryState.put(token, make_ref(), before, during)
+      ref = EditorHistoryState.put(token, make_ref(), before, during, Document.Tree)
 
       assert {:ok, {:patch, patch}} = EditorHistoryState.fetch(token, ref)
       assert Patch.apply_to(during, patch) == before
@@ -51,11 +52,16 @@ defmodule MishkaCmsBuilder.States.EditorHistoryStateTest do
       small = doc(5)
       large = doc(400)
 
-      small_ref = EditorHistoryState.put(token, make_ref(), small, edited(small, "1"))
+      small_ref =
+        EditorHistoryState.put(token, make_ref(), small, edited(small, "1"), Document.Tree)
+
       small_bytes = EditorHistoryState.bytes(token)
 
       EditorHistoryState.delete(token, small_ref)
-      _large_ref = EditorHistoryState.put(token, make_ref(), large, edited(large, "1"))
+
+      _large_ref =
+        EditorHistoryState.put(token, make_ref(), large, edited(large, "1"), Document.Tree)
+
       large_bytes = EditorHistoryState.bytes(token)
 
       # The documents differ by eighty times; the same edit to each does not.
@@ -71,7 +77,7 @@ defmodule MishkaCmsBuilder.States.EditorHistoryStateTest do
 
       ref = EditorHistoryState.keep(token, make_ref(), tree)
 
-      assert {:ok, {:tree, ^tree}} = EditorHistoryState.fetch(token, ref)
+      assert {:ok, {:document, ^tree}} = EditorHistoryState.fetch(token, ref)
     end
 
     # A CHANGE TO A SESSION CAN BE TRIED TWICE, and writes its step under the reference it reserved
@@ -84,14 +90,13 @@ defmodule MishkaCmsBuilder.States.EditorHistoryStateTest do
       second = edited(first, "1")
       third = edited(second, "2")
       ref = make_ref()
-      before = EditorHistoryState.count()
 
-      ^ref = EditorHistoryState.put(token, ref, first, second)
-      ^ref = EditorHistoryState.put(token, ref, first, third)
+      ^ref = EditorHistoryState.put(token, ref, first, second, Document.Tree)
+      ^ref = EditorHistoryState.put(token, ref, first, third, Document.Tree)
 
       assert {:ok, {:patch, patch}} = EditorHistoryState.fetch(token, ref)
       assert Patch.apply_to(third, patch) == first
-      assert EditorHistoryState.count() == before + 1
+      assert EditorHistoryState.count(token) == 1
       assert EditorHistoryState.bytes(token) == EditorHistoryState.bytes(token, ref)
     end
 
@@ -118,11 +123,11 @@ defmodule MishkaCmsBuilder.States.EditorHistoryStateTest do
       tree = doc(5)
       assert EditorHistoryState.bytes(token) == 0
 
-      one = EditorHistoryState.put(token, make_ref(), tree, edited(tree, "1"))
+      one = EditorHistoryState.put(token, make_ref(), tree, edited(tree, "1"), Document.Tree)
       after_one = EditorHistoryState.bytes(token)
       assert after_one > 0
 
-      _two = EditorHistoryState.put(token, make_ref(), tree, edited(tree, "2"))
+      _two = EditorHistoryState.put(token, make_ref(), tree, edited(tree, "2"), Document.Tree)
       assert EditorHistoryState.bytes(token) > after_one
 
       EditorHistoryState.delete(token, one)
@@ -137,7 +142,7 @@ defmodule MishkaCmsBuilder.States.EditorHistoryStateTest do
       on_exit(fn -> EditorHistoryState.delete_all(other) end)
 
       tree = doc(5)
-      _mine = EditorHistoryState.put(token, make_ref(), tree, edited(tree, "1"))
+      _mine = EditorHistoryState.put(token, make_ref(), tree, edited(tree, "1"), Document.Tree)
 
       assert EditorHistoryState.bytes(other) == 0
       refute EditorHistoryState.bytes(token) == 0
@@ -145,11 +150,11 @@ defmodule MishkaCmsBuilder.States.EditorHistoryStateTest do
 
     test "the running total is not counted as a step", %{token: token} do
       tree = doc(5)
-      before = EditorHistoryState.count()
 
-      EditorHistoryState.put(token, make_ref(), tree, edited(tree, "1"))
+      EditorHistoryState.put(token, make_ref(), tree, edited(tree, "1"), Document.Tree)
 
-      assert EditorHistoryState.count() == before + 1
+      assert EditorHistoryState.bytes(token) > 0
+      assert EditorHistoryState.count(token) == 1
     end
   end
 
@@ -173,7 +178,13 @@ defmodule MishkaCmsBuilder.States.EditorHistoryStateTest do
 
       refs =
         Enum.map(1..40, fn n ->
-          EditorHistoryState.put(token, make_ref(), tree, edited(tree, to_string(n)))
+          EditorHistoryState.put(
+            token,
+            make_ref(),
+            tree,
+            edited(tree, to_string(n)),
+            Document.Tree
+          )
         end)
 
       assert EditorHistoryState.bytes(token) < EditorHistoryState.max_bytes()

@@ -21,9 +21,9 @@
   # has none of these.
   {"lib/mishka_cms_builder/blocks.ex", :invalid_contract, 473},
   {"lib/mishka_cms_builder/blocks.ex", :no_return, 474},
-  {"lib/mishka_cms_builder/editor_session.ex", :no_return, 1589},
-  {"lib/mishka_cms_builder/editor_session.ex", :no_return, 1632},
-  {"lib/mishka_cms_builder/editor_session.ex", :no_return, 1660},
+  {"lib/mishka_cms_builder/editor_session.ex", :no_return, 1590},
+  {"lib/mishka_cms_builder/editor_session.ex", :no_return, 1636},
+  {"lib/mishka_cms_builder/editor_session.ex", :no_return, 1667},
   {"lib/mishka_cms_builder/editor_session.ex", :pattern_match, 1949},
   {"lib/mishka_cms_builder/editor_session.ex", :pattern_match, 1957},
   {"lib/mishka_cms_builder/editor_session.ex", :pattern_match, 2945},
@@ -36,7 +36,7 @@
 
   # A last clause that matches anything, after clauses the current callers already cover. Kept on
   # purpose: it is the answer to a shape a plugin, a stored row or a later caller may send.
-  {"lib/mishka_cms_builder/editor_session/journal.ex", :pattern_match_cov, 415},
+  {"lib/mishka_cms_builder/editor_session/journal.ex", :pattern_match_cov, 276},
   {"lib/mishka_cms_builder_web/live/builder_live.ex", :pattern_match_cov, 6276},
   {"lib/mishka_cms_builder_web/live/builder_live.ex", :pattern_match_cov, 6772},
   {"lib/mishka_cms_builder_web/live/builder_live.ex", :pattern_match_cov, 6875},

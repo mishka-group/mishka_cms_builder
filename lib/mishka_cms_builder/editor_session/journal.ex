@@ -10,8 +10,9 @@ defmodule MishkaCmsBuilder.EditorSession.Journal do
   Three modules share the editing record and each owns one part of it. `EditorHistoryState` keeps the
   DOCUMENTS — the way back — off the session row, because ETS flattens what it stores and entries
   that share nearly every node in memory would become independent copies. `History` writes the
-  durable rows anyone can read later. This one owns the ENTRY: what it says, when two of them are
-  really one gesture, and where it sits on the undo stack.
+  durable rows anyone can read later. This one owns the ENTRY and what it says;
+  `MishkaCmsBuilder.EditorSession.Journal.Stack` decides when two of them are really one gesture and
+  where it sits on the undo stack, for any document.
 
   ## An entry carries a reference, never a document
 
@@ -57,11 +58,9 @@ defmodule MishkaCmsBuilder.EditorSession.Journal do
 
   alias MishkaCmsCore.Runtime.Authoring.Op
   alias MishkaCmsCore.Runtime.Authoring.Tree
-  alias MishkaCmsCore.Runtime.Authoring.Tree.Node
-  alias MishkaCmsBuilder.Tree.Patch
+  alias MishkaCmsBuilder.Document
+  alias MishkaCmsBuilder.EditorSession.Journal.Stack
   alias MishkaCmsBuilder.States.EditorHistoryState
-
-  @coalesce_ms Application.compile_env(:mishka_cms_builder, :coalesce_ms, 600)
 
   @doc """
   Records one op, returning the session with the entry on its stack.
@@ -101,7 +100,7 @@ defmodule MishkaCmsBuilder.EditorSession.Journal do
       monotonic: System.monotonic_time(:millisecond)
     }
 
-    past = push_history(session, entry, tree)
+    past = Stack.push(session, session.tree, entry, tree, Document.Tree)
 
     %{
       session
@@ -111,16 +110,10 @@ defmodule MishkaCmsBuilder.EditorSession.Journal do
         step_run: nil,
         future: [],
         last_entry: entry,
-        pending: queue(session.pending, hd(past)),
+        pending: Stack.queue(session.pending, hd(past)),
         dirty?: true
     }
   end
-
-  # The entry as it stands after coalescing — which is the one worth writing, since it carries the
-  # finished value and the id its earlier self already had.
-  @doc "The entry as it stands after coalescing, waiting to be written."
-  @spec queue(map() | nil, map()) :: map()
-  def queue(pending, entry), do: Map.put(pending || %{}, entry.id, entry)
 
   # UNDO IS NET MOVEMENT, ONE ROW. Stepping back five times is one thing a person did, not five —
   # and undo/redo cancelling out is nothing at all. So consecutive steps REPLACE the pending row
@@ -138,7 +131,7 @@ defmodule MishkaCmsBuilder.EditorSession.Journal do
   """
   @spec step_entry(map(), :undo | :redo, reference()) :: map()
   def step_entry(session, direction, ref) do
-    {steps, base} = step_run(session, direction)
+    {steps, base} = Stack.step_run(session, direction)
 
     %{
       id: base.id,
@@ -162,17 +155,6 @@ defmodule MishkaCmsBuilder.EditorSession.Journal do
       monotonic: System.monotonic_time(:millisecond),
       steps: steps
     }
-  end
-
-  # The run this step belongs to: a pending step row keeps its id and its start time, so five taps
-  # update one row instead of writing five.
-  defp step_run(session, direction) do
-    delta = if direction == :undo, do: -1, else: 1
-
-    case session.step_run do
-      nil -> {delta, %{id: Ecto.UUID.generate(), at: DateTime.utc_now()}}
-      previous -> {(previous[:steps] || 0) + delta, previous}
-    end
   end
 
   defp step_label(0), do: gettext("Stepped back and forward again")
@@ -222,7 +204,7 @@ defmodule MishkaCmsBuilder.EditorSession.Journal do
       author_type: Keyword.get(opts, :author_type, :human),
       prompt: Keyword.get(opts, :prompt),
       backend: Keyword.get(opts, :backend),
-      ref: EditorHistoryState.put(session.token, ref, session.tree, tree),
+      ref: EditorHistoryState.put(session.token, ref, session.tree, tree, Document.Tree),
       at: DateTime.utc_now(),
       monotonic: System.monotonic_time(:millisecond)
     }
@@ -231,116 +213,14 @@ defmodule MishkaCmsBuilder.EditorSession.Journal do
       session
       | tree: tree,
         revision: session.revision + 1,
-        past: trim_history([entry | session.past], session.token),
+        past: Stack.trim([entry | session.past], session.token),
         future: [],
-        pending: queue(session.pending, entry),
+        pending: Stack.queue(session.pending, entry),
         step_run: nil,
         last_entry: nil,
         dirty?: true
     }
   end
-
-  # Consecutive text edits on one node inside the coalesce window replace the top entry instead of
-  # stacking, so a typed sentence is one undo step. The tree kept is the one from BEFORE the first
-  # keystroke — that is what undo restores — while everything the reader sees comes from the latest,
-  # so the rail quotes the finished sentence rather than its first letter.
-  #
-  # Coalescing therefore replaces the older entry's step, and trimming drops the one that falls off
-  # the end; either way the entry that leaves the stack takes its row with it, or the table grows
-  # for the life of the session.
-  defp push_history(session, entry, tree) do
-    case coalesce?(session.last_entry, entry) do
-      true ->
-        top = hd(session.past)
-
-        # KEEPS THE OLDER ENTRY'S ID as well as what it remembers. What it remembers is the state
-        # before the whole gesture — and the id is what the durable row is keyed by, so a row already
-        # written for the first keystroke is UPDATED by the finished sentence rather than joined by a
-        # second row saying almost the same thing.
-        [%{entry | ref: recoalesce(session, top, entry.ref, tree), id: top.id} | tl(session.past)]
-
-      false ->
-        EditorHistoryState.put(session.token, entry.ref, session.tree, tree)
-        trim_history([entry | session.past], session.token)
-    end
-  end
-
-  # AND ITS PATCH IS REBUILT. A patch reverses one step from wherever the document has got to, and
-  # the gesture has moved it since this entry was recorded — so the way back has to be described
-  # from the new state, not from the intermediate one it was written against.
-  #
-  # UNDER THIS CHANGE'S REFERENCE, NOT OVER THE OLD ONE. Until this change is stored, the session
-  # everyone reads still points at the old step and expects it to be the way back from the old
-  # document; rewriting it in place handed a concurrent undo the wrong patch, and a change that lost
-  # its race left the old entry describing a document that was never stored.
-  defp recoalesce(session, top, ref, tree) do
-    case EditorHistoryState.fetch(session.token, top.ref) do
-      {:ok, {:patch, patch}} ->
-        EditorHistoryState.put(session.token, ref, Patch.apply_to(session.tree, patch), tree)
-
-      _standalone ->
-        top.ref
-    end
-  end
-
-  # THE STORED STEPS GO WITH THE ENTRIES. Trimming used to be `Enum.take/2` and nothing else; the
-  # rows that fall off the end have to be dropped too, or a long sitting leaves a stored step behind
-  # for every one it forgets. They are dropped once the trimmed session is stored, so the running
-  # total is counted down here by what each one holds rather than asked again.
-  #
-  # BY MEMORY, NOT BY COUNT. A count is wrong in both directions at once: fifty steps was a few
-  # minutes on a small page and 57 MB of ETS on a large one — and being capped is what made the
-  # editor stop recording anything at all once it filled.
-  #
-  # The far end goes first, one step at a time, until the session is inside its budget again. A
-  # single step that is somehow bigger than the whole budget is kept anyway; dropping it would leave
-  # a history that cannot go back at all, which is worse than being briefly over.
-  @doc """
-  Drops entries from the far end until the session is inside its memory budget.
-
-  What the dropped entries remembered is not deleted here — the session still pointing at them stays
-  the stored one until the trimmed one replaces it.
-  """
-  @spec trim_history([map()], String.t()) :: [map()]
-  def trim_history(entries, token), do: trim(entries, token, EditorHistoryState.bytes(token))
-
-  defp trim(entries, token, bytes) do
-    case bytes > EditorHistoryState.max_bytes() do
-      true -> drop_oldest(entries, token, bytes)
-      false -> entries
-    end
-  end
-
-  defp drop_oldest([_only] = entries, _token, _bytes), do: entries
-
-  defp drop_oldest(entries, token, bytes) do
-    {kept, [oldest]} = Enum.split(entries, length(entries) - 1)
-    trim(kept, token, bytes - EditorHistoryState.bytes(token, oldest.ref))
-  end
-
-  # ONE GESTURE IS ONE CHANGE. Two adjacent entries merge when they are the same kind of edit, to the
-  # same node, to the same FIELD of it, close together in time — so dragging a padding slider from
-  # 20px to 14px is one entry rather than seven, while padding and colour stay two.
-  #
-  # This used to fire for `:set_text` alone, which left every slider drag and every colour scrub
-  # writing an entry per intermediate value: one Ctrl+Z per tick, and a timeline nobody could read.
-  # Fixed HERE and nowhere else, so the undo stack, the rail and the durable rows cannot disagree.
-  #
-  # A `:run` never merges — `record_run/3` clears `last_entry` for exactly that reason — and neither
-  # does anything with no field to compare, which is every structural op: two deletes in a row are
-  # two deletions, not one.
-  defp coalesce?(nil, _entry), do: false
-
-  defp coalesce?(%{kind: kind, node_id: id, field: field, monotonic: was}, %{
-         kind: kind,
-         node_id: id,
-         field: field,
-         monotonic: now
-       })
-       when not is_nil(id) and (not is_nil(field) or kind == :set_text),
-       do: now - was <= @coalesce_ms
-
-  defp coalesce?(_previous, _entry), do: false
 
   # WHICH field of the node an op touches, for the rule above. A style override is identified by its
   # property AND the bucket it sits in, or hovering and resting states of one property would merge.
@@ -355,29 +235,10 @@ defmodule MishkaCmsBuilder.EditorSession.Journal do
   # tag. Looked up in the tree the op produced and then in the one it replaced, because an insert
   # only exists in the first and a delete only in the second.
   defp target_label(after_tree, before_tree, node_id) when is_binary(node_id) do
-    named(Tree.get(after_tree, node_id)) || named(Tree.get(before_tree, node_id))
+    Document.Tree.label(after_tree, node_id) || Document.Tree.label(before_tree, node_id)
   end
 
   defp target_label(_after_tree, _before_tree, _node_id), do: nil
-
-  defp named(nil), do: nil
-
-  # A text node, a comment and an EEx expression have no tag to print — the layers tree names them by
-  # kind, and so does this. Printing `node.tag` for them produced the empty `<>`.
-  defp named(%Node{kind: :tag, tag: tag}) when is_binary(tag) and tag != "", do: "<#{tag}>"
-
-  defp named(%Node{kind: kind} = node) when kind in [:component, :slot] do
-    case Node.component_name(node) || Node.slot_name(node) do
-      nil -> nil
-      name -> "<.#{name}>"
-    end
-  end
-
-  defp named(%Node{kind: :text}), do: gettext("text")
-  defp named(%Node{kind: :eex}), do: gettext("expression")
-  defp named(%Node{kind: :eex_block}), do: gettext("block")
-  defp named(%Node{kind: kind}) when kind in [:eex_comment, :html_comment], do: gettext("comment")
-  defp named(_node), do: nil
 
   # The change itself, in the words of the thing that changed rather than the op that changed it.
   # "class = px-6" is something the person who typed it recognises; "set_attr · nyauaklow" is not.
@@ -440,33 +301,12 @@ defmodule MishkaCmsBuilder.EditorSession.Journal do
 
   defp note(_op, _before_tree), do: nil
 
-  # THE STEPS BETWEEN HERE AND THERE. A patch reverses exactly one step from the version after it, so
-  # a version several steps away is reached by applying each patch in between — which is why this
-  # lives here rather than in the store: the session is the thing that knows the order.
-  @doc """
-  The entries between where the document is now and the version `ref` names, or `nil` when it is on
-  neither stack.
-
-  A patch reverses exactly one step, so a version several steps away is reached by applying each
-  patch in between — which is why this lives here rather than in the store: the session is the thing
-  that knows the order.
-  """
-  @spec steps_to(map(), reference()) :: [map()] | nil
-  def steps_to(session, ref) do
-    Enum.find_value([session.past, session.future], fn entries ->
-      case Enum.find_index(entries, &(&1.ref == ref)) do
-        nil -> nil
-        index -> Enum.take(entries, index + 1)
-      end
-    end)
-  end
-
   @doc "The selection if it still exists in `tree`, otherwise `nil`."
   @spec valid_selection(Tree.t(), String.t() | nil) :: String.t() | nil
   def valid_selection(tree, selection) do
-    case Tree.get(tree, selection) do
-      nil -> nil
-      _node -> selection
+    case Document.Tree.has?(tree, selection) do
+      true -> selection
+      false -> nil
     end
   end
 
@@ -484,7 +324,7 @@ defmodule MishkaCmsBuilder.EditorSession.Journal do
       target: nil,
       detail: detail,
       note: nil,
-      ref: EditorHistoryState.put(session.token, ref, session.tree, tree),
+      ref: EditorHistoryState.put(session.token, ref, session.tree, tree, Document.Tree),
       at: DateTime.utc_now(),
       monotonic: System.monotonic_time(:millisecond)
     }
