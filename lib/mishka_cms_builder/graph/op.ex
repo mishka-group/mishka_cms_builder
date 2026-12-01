@@ -15,7 +15,7 @@ defmodule MishkaCmsBuilder.Graph.Op do
   | `:add_container` | `item` | adds a container; an `item` without an `id` gets one |
   | `:add_node` | `item` | adds a node to `container` (none in a graph without containers), at `index` among its nodes or last |
   | `:move_node` | `id`, `container` | moves a node to `index` among another (or its own) container's nodes |
-  | `:place` | `id`, `x`, `y` | puts a container's top left corner at `x`, `y` |
+  | `:place` | `id`, `x`, `y` | puts a container's top left corner at `x`, `y`, never past the stage's 8 px edge |
   | `:rename` | `id`, `label` | renames a container, a node or an edge |
   | `:set_data` | `id`, `path` | puts `value` at `path` in an item's `data`; `nil` takes the key out |
   | `:remove_node` | `id` | removes a node and the edges that join it |
@@ -35,6 +35,7 @@ defmodule MishkaCmsBuilder.Graph.Op do
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Container
   alias MishkaCmsBuilder.Graph.Edge
+  alias MishkaCmsBuilder.Graph.Layout
   alias MishkaCmsBuilder.Graph.Node
 
   @kinds [
@@ -209,7 +210,8 @@ defmodule MishkaCmsBuilder.Graph.Op do
 
   def apply_to(%{kind: :place} = op, graph) do
     with {:ok, _container} <- fetch(graph.containers, op.id) do
-      {:ok, %{graph | containers: changed(graph.containers, op.id, &%{&1 | x: op.x, y: op.y})}}
+      {x, y} = Layout.clamp(op.x, op.y)
+      {:ok, %{graph | containers: changed(graph.containers, op.id, &%{&1 | x: x, y: y})}}
     end
   end
 

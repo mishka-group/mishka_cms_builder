@@ -1,0 +1,209 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilder.Graph.Layout do
+  @moduledoc """
+  Where things sit on a graph canvas, worked out on the server so the edges can be drawn there too.
+
+  A container's size follows from its node count alone: a header, one fixed row per node and a drop
+  box under them (`size/3`). So the server knows every container's box, and so every port, without
+  measuring the page.
+
+  `tidy/2` lays a graph out in columns: each container goes one column right of the furthest
+  container that leads into it (the longest path), and an edge that closes a loop is left out of
+  that ranking, so a loop back to an earlier container does not push it right. Containers of one
+  column stack downwards in the graph's own order.
+
+  Nothing is ever put left of or above the stage's 8 px edge: `clamp/2` is what a drag and a
+  `place` op go through.
+
+  Sizes come in stage pixels; `opts` may give `:width`, the kind's `container_width`.
+  """
+  alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Container
+  alias MishkaCmsBuilder.Graph.Node
+
+  @edge 8
+  @width 262
+  @header 44
+  @row 52
+  @drop 48
+  @inset 10
+  @row_gap 8
+  @gap_x 96
+  @gap_y 40
+
+  @typedoc "A box on the stage: its top left corner and its size, in stage pixels."
+  @type box :: %{x: integer(), y: integer(), w: pos_integer(), h: pos_integer()}
+
+  @doc "The stage edge nothing is placed beyond, in pixels."
+  @spec edge() :: pos_integer()
+  def edge, do: @edge
+
+  @doc "A container's width and height: its header, one row per node and its drop box."
+  @spec size(Graph.t(), Container.t(), keyword()) :: %{w: pos_integer(), h: pos_integer()}
+  def size(%Graph{} = graph, %Container{id: id}, opts \\ []) do
+    rows = length(Graph.nodes_of(graph, id))
+    %{w: Keyword.get(opts, :width, @width), h: @header + rows * @row + @drop}
+  end
+
+  @doc """
+  The fixed heights a container is drawn with, in stage pixels: its `header`, each node's `row`
+  (the node card and the `gap` under it), the `drop` box under the rows, and the `inset` of a node
+  card from the container's sides. The canvas draws with these, so a box worked out here is the
+  box on the screen.
+  """
+  @spec metrics() :: %{atom() => pos_integer()}
+  def metrics, do: %{header: @header, row: @row, gap: @row_gap, drop: @drop, inset: @inset}
+
+  @doc """
+  The box of a container on the stage, or of a node in its container's rows. A node in no
+  container has no place of its own and answers `nil`.
+  """
+  @spec box(Graph.t(), Container.t() | Node.t(), keyword()) :: box() | nil
+  def box(graph, item, opts \\ [])
+
+  def box(%Graph{} = graph, %Container{} = container, opts),
+    do: Map.merge(%{x: container.x, y: container.y}, size(graph, container, opts))
+
+  def box(%Graph{} = graph, %Node{id: id, container: home}, opts) when is_binary(home) do
+    container = Graph.get(graph, home)
+    index = graph |> Graph.nodes_of(home) |> Enum.find_index(&(&1.id == id))
+
+    %{
+      x: container.x + @inset,
+      y: container.y + @header + index * @row,
+      w: Keyword.get(opts, :width, @width) - 2 * @inset,
+      h: @row - @row_gap
+    }
+  end
+
+  def box(_graph, _node, _opts), do: nil
+
+  @doc """
+  The box every container fits in, from the stage's top left corner: the stage's size. An empty
+  graph is the edge alone.
+  """
+  @spec bounds(Graph.t(), keyword()) :: %{w: non_neg_integer(), h: non_neg_integer()}
+  def bounds(%Graph{} = graph, opts \\ []) do
+    graph.containers
+    |> Enum.map(&box(graph, &1, opts))
+    |> Enum.reduce(%{w: @edge, h: @edge}, fn box, acc ->
+      %{w: max(acc.w, box.x + box.w + @edge), h: max(acc.h, box.y + box.h + @edge)}
+    end)
+  end
+
+  @doc "`x` and `y` moved inside the stage: never left of or above the #{@edge} px edge."
+  @spec clamp(integer(), integer()) :: {integer(), integer()}
+  def clamp(x, y) when is_integer(x) and is_integer(y), do: {max(x, @edge), max(y, @edge)}
+
+  @doc """
+  The graph with every container placed in columns by the longest path that leads into it, a
+  loop left out of the ranking. Nodes and edges are untouched.
+  """
+  @spec tidy(Graph.t(), keyword()) :: Graph.t()
+  def tidy(%Graph{containers: containers} = graph, opts \\ []) do
+    width = Keyword.get(opts, :width, @width)
+    ranks = ranks(graph)
+
+    placed =
+      containers
+      |> Enum.group_by(&Map.fetch!(ranks, &1.id))
+      |> Enum.flat_map(fn {column, members} -> stacked(graph, column, members, width, opts) end)
+      |> Map.new()
+
+    %{graph | containers: Enum.map(containers, &Map.fetch!(placed, &1.id))}
+  end
+
+  defp stacked(graph, column, members, width, opts) do
+    x = @edge + column * (width + @gap_x)
+
+    {placed, _y} =
+      Enum.map_reduce(members, @edge, fn container, y ->
+        %{h: h} = size(graph, container, opts)
+        {{container.id, %{container | x: x, y: y}}, y + h + @gap_y}
+      end)
+
+    placed
+  end
+
+  # Edges between nodes count as edges between their containers. A depth-first walk in the graph's
+  # own order finds the edges that close a loop; the rest is a DAG ranked by its longest path.
+  defp ranks(%Graph{containers: containers} = graph) do
+    ids = Enum.map(containers, & &1.id)
+    links = links(graph)
+    forward = links -- back_links(ids, links)
+
+    Enum.reduce(topological(ids, forward), Map.new(ids, &{&1, 0}), fn id, ranks ->
+      for {^id, to} <- forward, reduce: ranks do
+        acc -> Map.update!(acc, to, &max(&1, Map.fetch!(acc, id) + 1))
+      end
+    end)
+  end
+
+  defp links(graph) do
+    home = Map.new(graph.nodes, &{&1.id, &1.container})
+    boxes = MapSet.new(graph.containers, & &1.id)
+
+    graph.edges
+    |> Enum.map(fn edge ->
+      {Map.get(home, edge.from, edge.from), Map.get(home, edge.to, edge.to)}
+    end)
+    |> Enum.filter(fn {from, to} ->
+      from != to and MapSet.member?(boxes, from) and MapSet.member?(boxes, to)
+    end)
+    |> Enum.uniq()
+  end
+
+  defp back_links(ids, links) do
+    {back, _seen} =
+      Enum.reduce(ids, {[], MapSet.new()}, fn id, {back, seen} ->
+        visit(id, links, MapSet.new(), back, seen)
+      end)
+
+    back
+  end
+
+  defp visit(id, links, path, back, seen) do
+    case MapSet.member?(seen, id) do
+      true -> {back, seen}
+      false -> follow(id, links, MapSet.put(path, id), back, MapSet.put(seen, id))
+    end
+  end
+
+  defp follow(id, links, path, back, seen) do
+    for {^id, to} <- links, reduce: {back, seen} do
+      {back, seen} -> onward(id, to, links, path, back, seen)
+    end
+  end
+
+  defp onward(id, to, links, path, back, seen) do
+    case MapSet.member?(path, to) do
+      true -> {[{id, to} | back], seen}
+      false -> visit(to, links, path, back, seen)
+    end
+  end
+
+  defp topological(ids, links) do
+    indegree =
+      Enum.reduce(links, Map.new(ids, &{&1, 0}), fn {_from, to}, acc ->
+        Map.update!(acc, to, &(&1 + 1))
+      end)
+
+    sorted(Enum.filter(ids, &(indegree[&1] == 0)), links, indegree, [])
+  end
+
+  defp sorted([], _links, _indegree, done), do: Enum.reverse(done)
+
+  defp sorted([id | rest], links, indegree, done) do
+    {ready, indegree} =
+      for {^id, to} <- links, reduce: {[], indegree} do
+        {ready, acc} ->
+          acc = Map.update!(acc, to, &(&1 - 1))
+          {if(acc[to] == 0, do: ready ++ [to], else: ready), acc}
+      end
+
+    sorted(rest ++ ready, links, indegree, [id | done])
+  end
+end
