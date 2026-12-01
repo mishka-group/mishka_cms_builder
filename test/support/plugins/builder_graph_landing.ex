@@ -6,7 +6,7 @@ defmodule MishkaCmsBuilder.Test.Plugins.BuilderGraphLanding do
   @moduledoc """
   A plugin that lands a write inside the graph change that asks it, as
   `MishkaCmsBuilder.Test.Plugins.BuilderNodeLanding` does for a page: `builder:node:before_rename`
-  is asked between a `MishkaCmsBuilder.GraphSession` change's read and its write, so a write queued
+  is asked between a `MishkaCmsBuilder.DocumentSession` change's read and its write, so a write queued
   with `land/1` is exactly another writer storing the session at that moment. Every time it is
   asked it says so, which is how a test knows the change was tried again.
 

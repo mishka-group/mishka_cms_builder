@@ -2,46 +2,50 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaCmsBuilder.GraphSession do
+defmodule MishkaCmsBuilder.DocumentSession do
   @moduledoc """
-  One open editing session of a `:graph` editor kind (`MishkaCmsCore.Builder.Kind`): the working
-  `MishkaCmsBuilder.Graph`, what is selected, the view and zoom, and the undo history.
+  One open editing session of an editor kind (`MishkaCmsCore.Builder.Kind`): the working document,
+  what is selected, the view and zoom, and the undo history.
 
-  It is `MishkaCmsBuilder.EditorSession`'s twin for a graph and lives on the same machinery: the
-  row is in `MishkaCmsBuilder.States.EditorSessionState`, every change is one compare-and-swap
+  It knows nothing of the document's shape. Its `document_module` (a `MishkaCmsBuilder.Document`,
+  the one the kind's canvas type edits, such as `MishkaCmsBuilder.Document.Graph`) casts the
+  document, builds and makes each change, names it for the history and says what an id selects.
+
+  It is `MishkaCmsBuilder.EditorSession`'s twin for every kind and lives on the same machinery:
+  the row is in `MishkaCmsBuilder.States.EditorSessionState`, every change is one compare-and-swap
   there, it is announced on the same `builder:session:<token>` topic
   (`MishkaCmsBuilder.EditorSession.topic/1`) that `MishkaCmsBuilder.Presence` rides on, and undo
   walks `MishkaCmsBuilder.States.EditorHistoryState` through
-  `MishkaCmsBuilder.EditorSession.Journal.Stack` with `MishkaCmsBuilder.Document.Graph`. The page
-  editor's session is untouched; the two meet on the store and nowhere else.
+  `MishkaCmsBuilder.EditorSession.Journal.Stack` with the document module. The page editor's
+  session is untouched; the two meet on the store and nowhere else.
 
   `section` is the kind's key, so a session is found again (`resume/3`) and announced to plugins
   under it.
 
   ## One funnel
 
-  `apply_op/3` is the only way a graph changes:
+  `apply_op/3` is the only way a document changes:
 
-    1. `MishkaCmsBuilder.Graph.Op.build/1` refuses a malformed op;
+    1. the document module's `op/1` refuses a malformed op;
     2. `builder:node:before_<kind>` (`MishkaCmsCore.Builder.Events.before_node/3`) lets a plugin
        rewrite or refuse it, with `meta.section` the kind's key;
     3. the kind's own `check/3` refuses what the kind does not allow, so a rewritten op is checked
        as it will be applied;
-    4. `MishkaCmsBuilder.Graph.Op.apply_to/2` changes the graph or refuses with a sentence;
+    4. its `apply_op/2` changes the document or refuses with a sentence;
     5. the change is put on the undo stack, stored, announced as `{:op_applied, kind}`, and
        `builder:node:after_<kind>` is announced once it is stored.
 
   A refused op stores nothing and announces nothing. `apply_ops/4` folds a run of ops over one
-  graph and keeps one undo step for all of them, refusing the whole run at its first refusal.
+  document and keeps one undo step for all of them, refusing the whole run at its first refusal.
 
-  A graph kind keeps no durable editor history: undo and redo are the journal alone.
+  A kind keeps no durable editor history: undo and redo are the journal alone.
 
   ## Telemetry
 
-    * `[:mishka_cms, :graph_session, :apply, :start | :stop | :exception]` — a span around
+    * `[:mishka_cms, :document_session, :apply, :start | :stop | :exception]` — a span around
       `apply_op/3` and `apply_ops/4`. Metadata `%{section, op}` (`op` the op's kind, `:run` for a
       run); `:stop` adds `outcome: :applied | :refused` and `reason` when refused.
-    * `[:mishka_cms, :graph_session, :stepped]` — an undo or redo that moved the graph. Measurement
+    * `[:mishka_cms, :document_session, :stepped]` — an undo or redo that moved the document. Measurement
       `%{count: 1}`, metadata `%{section, direction}`.
   """
   use GuardedStruct
@@ -49,26 +53,22 @@ defmodule MishkaCmsBuilder.GraphSession do
 
   alias MishkaCmsCore.Builder.Events
   alias MishkaCmsCore.Builder.Kind.Info
-  alias MishkaCmsBuilder.Document
   alias MishkaCmsBuilder.EditorSession
   alias MishkaCmsBuilder.EditorSession.Journal.Stack
-  alias MishkaCmsBuilder.Graph
-  alias MishkaCmsBuilder.Graph.Op
   alias MishkaCmsBuilder.States.EditorHistoryState
   alias MishkaCmsBuilder.States.EditorSessionState
-
-  @selectable [:node, :container, :edge]
 
   guardedstruct do
     field(:token, String.t(), enforce: true, derives: "validate(string, regex=^[a-z0-9]{32}$)")
     field(:section, String.t(), enforce: true, derives: "validate(string, not_empty)")
     field(:kind, atom(), enforce: true, derives: "validate(atom)")
+    field(:document_module, atom(), enforce: true, derives: "validate(atom)")
     field(:resource_id, String.t())
     field(:status, any())
     field(:site_id, String.t())
     field(:site_name, String.t())
     field(:actor_id, String.t())
-    field(:document, struct(), struct: Graph)
+    field(:document, any())
     field(:selection, any())
     field(:view, atom(), default: :canvas)
     field(:zoom, integer(), default: 100)
@@ -88,34 +88,35 @@ defmodule MishkaCmsBuilder.GraphSession do
     field(:meta, map(), default: %{})
   end
 
-  @typedoc "What is selected on the canvas: `{:node | :container | :edge, id}`, or `nil`."
-  @type selection :: {:node | :container | :edge, String.t()} | nil
+  @typedoc "What is selected: `{type, id}` as the document module's `selection/2` names it, or `nil`."
+  @type selection :: {atom(), String.t()} | nil
 
   @doc "Subscribes the calling process to a session's updates, on the page editor's topic."
   @spec subscribe(String.t()) :: :ok | {:error, term()}
   def subscribe(token), do: EditorSession.subscribe(token)
 
   @doc """
-  A session over `attrs.document`, a `MishkaCmsBuilder.Graph` or the plain map of one, WITHOUT
-  storing it: the static render of the editor uses this, and only the connected mount calls
-  `open/1`, for the reason `MishkaCmsBuilder.EditorSession.build/1` gives.
+  A session over `attrs.document`, cast by `attrs.document_module`, WITHOUT storing it: the static
+  render of the editor uses this, and only the connected mount calls `open/1`, for the reason
+  `MishkaCmsBuilder.EditorSession.build/1` gives.
 
-  `attrs` carries `:kind` (the kind module), `:resource_id`, `:site_id`, `:site_name`,
-  `:actor_id`, and optionally `:token`, `:view` and `:meta`. The view is the kind's first one
-  unless `:view` names another of its views.
+  `attrs` carries `:kind` (the kind module), `:document_module` (a `MishkaCmsBuilder.Document`),
+  `:resource_id`, `:site_id`, `:site_name`, `:actor_id`, and optionally `:token`, `:view` and
+  `:meta`. The view is the kind's first one unless `:view` names another of its views.
   """
   @spec build(map()) :: {:ok, t()} | {:error, term()}
-  def build(%{kind: kind} = attrs) when is_atom(kind) do
-    with {:ok, graph} <- graph(attrs[:document]) do
+  def build(%{kind: kind, document_module: module} = attrs) when is_atom(kind) do
+    with {:ok, document} <- module.cast(attrs[:document]) do
       builder(%{
         token: attrs[:token] || EditorSession.generate_token(),
         section: Info.editor_key!(kind),
         kind: kind,
+        document_module: module,
         resource_id: attrs[:resource_id],
         site_id: attrs[:site_id],
         site_name: attrs[:site_name],
         actor_id: attrs[:actor_id],
-        document: graph,
+        document: document,
         view: view(kind, attrs[:view]),
         zoom: 100,
         meta: attrs[:meta] || %{},
@@ -123,10 +124,6 @@ defmodule MishkaCmsBuilder.GraphSession do
       })
     end
   end
-
-  defp graph(%Graph{} = graph), do: {:ok, graph}
-  defp graph(nil), do: Graph.builder(%{})
-  defp graph(%{} = plain), do: Graph.builder(plain)
 
   @doc "The views `kind` offers; `view` when it is one of them, the first one otherwise."
   @spec view(module(), atom() | String.t() | nil) :: atom()
@@ -172,12 +169,12 @@ defmodule MishkaCmsBuilder.GraphSession do
   end
 
   @doc """
-  The one way the graph changes; see "One funnel" above. `params` is raw event input.
+  The one way the document changes; see "One funnel" above. `params` is raw event input.
 
   `opts` may give `:actor` and `:params` for the kind's `check/3` context.
 
   Returns `{:ok, session}` with the change stored, or `{:error, reason}` with nothing stored:
-  a validation list from `Graph.Op.build/1`, or a sentence from a plugin, the kind or the graph.
+  what the document module's `op/1` refused, or a sentence from a plugin, the kind or the document.
   """
   @spec apply_op(String.t(), map(), keyword()) :: {:ok, t()} | {:error, term()}
   def apply_op(token, params, opts \\ []) do
@@ -190,10 +187,10 @@ defmodule MishkaCmsBuilder.GraphSession do
 
   defp one_op(session, params, opts, step) do
     with {:ok, op} <- funnel(session, params, session.document, opts),
-         {:ok, graph, focus} <- run(op, session.document) do
+         {:ok, document, focus} <- run(session, op, session.document) do
       next =
         session
-        |> record(graph, entry(op, graph, session, step))
+        |> record(document, entry(op, document, session, step))
         |> focus_on(focus)
 
       {:store, next, {:op_applied, op.kind}, &announce_node(&1, op)}
@@ -203,7 +200,7 @@ defmodule MishkaCmsBuilder.GraphSession do
   @doc """
   Applies a run of ops as one change: one write, one broadcast, one undo step named `label`.
 
-  Each op sees the graph the ops before it left. The first one refused refuses the whole run,
+  Each op sees the document the ops before it left. The first one refused refuses the whole run,
   and nothing is stored.
   """
   @spec apply_ops(String.t(), [map()], String.t(), keyword()) :: {:ok, t()} | {:error, term()}
@@ -216,10 +213,10 @@ defmodule MishkaCmsBuilder.GraphSession do
   end
 
   defp run_ops(session, params_list, label, opts, step) do
-    with {:ok, graph, focus} <- fold(session, params_list, opts) do
+    with {:ok, document, focus} <- fold(session, params_list, opts) do
       next =
         session
-        |> record(graph, run_entry(label, step))
+        |> record(document, run_entry(label, step))
         |> focus_on(focus)
 
       {:store, next, {:op_applied, :run}}
@@ -227,9 +224,10 @@ defmodule MishkaCmsBuilder.GraphSession do
   end
 
   defp fold(session, params_list, opts) do
-    Enum.reduce_while(params_list, {:ok, session.document, nil}, fn params, {:ok, graph, focus} ->
-      with {:ok, op} <- funnel(session, params, graph, opts),
-           {:ok, next, landed} <- run(op, graph) do
+    Enum.reduce_while(params_list, {:ok, session.document, nil}, fn params,
+                                                                    {:ok, document, focus} ->
+      with {:ok, op} <- funnel(session, params, document, opts),
+           {:ok, next, landed} <- run(session, op, document) do
         {:cont, {:ok, next, landed || focus}}
       else
         refused -> {:halt, refused}
@@ -237,17 +235,17 @@ defmodule MishkaCmsBuilder.GraphSession do
     end)
   end
 
-  defp funnel(session, params, graph, opts) do
-    with {:ok, built} <- Op.build(params),
+  defp funnel(session, params, document, opts) do
+    with {:ok, built} <- session.document_module.op(params),
          {:ok, op} <- Events.before_node(built.kind, built, node_meta(session)) do
-      checked(session, op, graph, opts)
+      checked(session, op, document, opts)
     end
   end
 
-  defp checked(session, op, graph, opts) do
+  defp checked(session, op, document, opts) do
     case session.kind
          |> Info.editor_document!()
-         |> apply(:check, [op, graph, ctx(session, opts)]) do
+         |> apply(:check, [op, document, ctx(session, opts)]) do
       :ok -> {:ok, op}
       {:error, reason} -> {:error, reason}
     end
@@ -263,8 +261,8 @@ defmodule MishkaCmsBuilder.GraphSession do
     }
   end
 
-  defp run(op, graph) do
-    case Op.apply_to(op, graph) do
+  defp run(session, op, document) do
+    case session.document_module.apply_op(op, document) do
       {:ok, next} -> {:ok, next, nil}
       {:ok, next, focus} -> {:ok, next, focus}
       {:error, reason} -> {:error, reason}
@@ -295,23 +293,21 @@ defmodule MishkaCmsBuilder.GraphSession do
     {:ok, session}
   end
 
-  defp entry(op, graph, session, ref) do
+  defp entry(op, document, %{document_module: module} = session, ref) do
+    %{label: label, field: field} = module.entry(op)
+
     %{
       id: Ecto.UUID.generate(),
-      label: Op.label(op),
+      label: label,
       kind: op.kind,
       node_id: op.id,
-      field: field(op),
-      target: Document.Graph.label(graph, op.id) || Document.Graph.label(session.document, op.id),
+      field: field,
+      target: module.label(document, op.id) || module.label(session.document, op.id),
       ref: ref,
       at: DateTime.utc_now(),
       monotonic: System.monotonic_time(:millisecond)
     }
   end
-
-  defp field(%{kind: :set_data, path: path}), do: Enum.join(path, ".")
-  defp field(%{kind: :rename}), do: "label"
-  defp field(_op), do: nil
 
   defp run_entry(label, ref) do
     %{
@@ -327,16 +323,16 @@ defmodule MishkaCmsBuilder.GraphSession do
     }
   end
 
-  # A change that leaves the graph as it was is not an edit, for the reason
+  # A change that leaves the document as it was is not an edit, for the reason
   # `MishkaCmsBuilder.EditorSession.Journal.record/4` gives.
-  defp record(%{document: graph} = session, graph, _entry), do: session
+  defp record(%{document: document} = session, document, _entry), do: session
 
-  defp record(session, graph, entry) do
+  defp record(session, document, entry) do
     %{
       session
-      | document: graph,
+      | document: document,
         revision: session.revision + 1,
-        past: Stack.push(session, session.document, entry, graph, Document.Graph),
+        past: Stack.push(session, session.document, entry, document, session.document_module),
         future: [],
         last_entry: entry,
         dirty?: true
@@ -344,23 +340,19 @@ defmodule MishkaCmsBuilder.GraphSession do
   end
 
   defp focus_on(session, nil),
-    do: %{session | selection: valid(session.document, session.selection)}
+    do: %{session | selection: valid(session, session.document, session.selection)}
 
-  defp focus_on(session, id), do: %{session | selection: selected(session.document, id)}
+  defp focus_on(session, id),
+    do: %{session | selection: session.document_module.selection(session.document, id)}
 
-  defp selected(graph, id) do
-    case Graph.get(graph, id) do
-      %Graph.Container{} -> {:container, id}
-      %Graph.Node{} -> {:node, id}
-      %Graph.Edge{} -> {:edge, id}
-      nil -> nil
+  defp valid(session, document, {_type, id} = selection) when is_binary(id) do
+    case session.document_module.selection(document, id) do
+      ^selection -> selection
+      _other -> nil
     end
   end
 
-  defp valid(graph, {_type, id} = selection),
-    do: if(selected(graph, id) == selection, do: selection, else: nil)
-
-  defp valid(_graph, _selection), do: nil
+  defp valid(_session, _document, _selection), do: nil
 
   @doc "Steps one change back. Nothing to undo leaves the session as it is."
   @spec undo(String.t()) :: {:ok, t()} | {:error, term()}
@@ -385,10 +377,17 @@ defmodule MishkaCmsBuilder.GraphSession do
           {[_entry | rest], :error} ->
             {:store, Map.put(session, stack(direction, :from), rest), {:history, direction}}
 
-          {[entry | rest], {:ok, graph}} ->
+          {[entry | rest], {:ok, document}} ->
             moved = %{
               entry
-              | ref: EditorHistoryState.put(token, kept, session.document, graph, Document.Graph)
+              | ref:
+                  EditorHistoryState.put(
+                    token,
+                    kept,
+                    session.document,
+                    document,
+                    session.document_module
+                  )
             }
 
             next =
@@ -398,9 +397,9 @@ defmodule MishkaCmsBuilder.GraphSession do
                 stack(direction, :to) => [moved | to]
               })
               |> Map.merge(%{
-                document: graph,
+                document: document,
                 revision: session.revision + 1,
-                selection: valid(graph, session.selection),
+                selection: valid(session, document, session.selection),
                 last_entry: nil,
                 dirty?: true
               })
@@ -421,7 +420,7 @@ defmodule MishkaCmsBuilder.GraphSession do
   defp stack(:redo, :to), do: :past
 
   defp stepped(session, direction) do
-    :telemetry.execute([:mishka_cms, :graph_session, :stepped], %{count: 1}, %{
+    :telemetry.execute([:mishka_cms, :document_session, :stepped], %{count: 1}, %{
       section: session.section,
       direction: direction
     })
@@ -430,16 +429,16 @@ defmodule MishkaCmsBuilder.GraphSession do
   end
 
   @doc """
-  The graph a history entry would restore, or `:error` when that step is gone.
+  The document a history entry would restore, or `:error` when that step is gone.
   """
-  @spec entry_document(t(), map()) :: {:ok, Graph.t()} | :error
-  def entry_document(%__MODULE__{token: token, document: graph} = session, %{ref: ref}) do
+  @spec entry_document(t(), map()) :: {:ok, term()} | :error
+  def entry_document(%__MODULE__{token: token, document: document} = session, %{ref: ref}) do
     case EditorHistoryState.fetch(token, ref) do
       {:ok, {:document, kept}} ->
         {:ok, kept}
 
       {:ok, {:patch, _patch}} ->
-        Stack.walk_back(token, graph, Stack.steps_to(session, ref), Document.Graph)
+        Stack.walk_back(token, document, Stack.steps_to(session, ref), session.document_module)
 
       :error ->
         :error
@@ -448,7 +447,7 @@ defmodule MishkaCmsBuilder.GraphSession do
 
   @doc """
   Selects a node, a container or an edge (`{:node, id}`…), or nothing with `nil`. A selection
-  naming something that is not on the canvas selects nothing. `origin` says where it came from
+  naming something that is not in the document selects nothing. `origin` says where it came from
   (`:canvas`, `:outline`, `:address`) and is announced with it.
   """
   @spec select(String.t(), selection(), atom()) :: {:ok, t()} | {:error, term()}
@@ -457,9 +456,9 @@ defmodule MishkaCmsBuilder.GraphSession do
   def select(token, nil, origin),
     do: commit(token, &{:store, %{&1 | selection: nil}, {:selection, nil, origin}})
 
-  def select(token, {type, id}, origin) when type in @selectable and is_binary(id) do
+  def select(token, {type, id}, origin) when is_atom(type) and is_binary(id) do
     commit(token, fn session ->
-      selection = valid(session.document, {type, id})
+      selection = valid(session, session.document, {type, id})
       {:store, %{session | selection: selection}, {:selection, selection, origin}}
     end)
   end
@@ -484,31 +483,36 @@ defmodule MishkaCmsBuilder.GraphSession do
   end
 
   defp measured(token, op, params, change) do
-    section =
+    meta =
       case EditorSessionState.get(token) do
-        {:ok, %{section: section}} -> section
-        :error -> nil
+        {:ok, %__MODULE__{} = session} ->
+          %{section: session.section, op: op_kind(session, op, params)}
+
+        _none ->
+          %{section: nil, op: op_kind(nil, op, params)}
       end
 
-    meta = %{section: section, op: op_kind(op, params)}
-
-    :telemetry.span([:mishka_cms, :graph_session, :apply], meta, fn ->
+    :telemetry.span([:mishka_cms, :document_session, :apply], meta, fn ->
       outcome = change.()
       {outcome, Map.merge(meta, outcome(outcome))}
     end)
   end
 
-  defp op_kind(:run, _params), do: :run
+  defp op_kind(_session, :run, _params), do: :run
 
-  defp op_kind(:op, params) do
-    kind = params |> Map.new(fn {key, value} -> {to_string(key), value} end) |> Map.get("kind")
-    Enum.find(Op.kinds(), :unknown, &(Atom.to_string(&1) == to_string(kind)))
+  defp op_kind(%{document_module: module}, :op, params) do
+    case module.op(params) do
+      {:ok, %{kind: kind}} -> kind
+      _refused -> :unknown
+    end
   end
+
+  defp op_kind(nil, :op, _params), do: :unknown
 
   defp outcome({:ok, _session}), do: %{outcome: :applied}
   defp outcome({:error, reason}), do: %{outcome: :refused, reason: reason}
 
-  # THE PAGE EDITOR'S COMMIT, for a graph: the change is worked out on the session as stored and
+  # THE PAGE EDITOR'S COMMIT, for any document: the change is worked out on the session as stored and
   # landed with a compare-and-swap, announced only once it is stored, and a history row is dropped
   # only once no stored session points at it. See `MishkaCmsBuilder.EditorSession`.
   defp commit(token, change, opts \\ []) do

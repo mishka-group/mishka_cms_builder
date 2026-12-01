@@ -10,6 +10,16 @@ defmodule MishkaCmsBuilder.Document do
   store, trim and walk patches without knowing what they patch. A document module tells them how to
   make a patch, apply one, weigh one, and name or find a node. `MishkaCmsBuilder.Document.Tree` is
   the page editor's.
+
+  ## Edited through a document session
+
+  A document an editor kind edits (`MishkaCmsCore.Builder.Kind`) goes through
+  `MishkaCmsBuilder.DocumentSession`, which knows nothing of its shape either. The document module
+  answers the optional callbacks below for it: `cast/1` turns what a kind's `load/1` gives into
+  the document, `op/1` builds one change from raw event params, `apply_op/2` makes it, `entry/1`
+  names it for the undo history and `selection/2` says what kind of item an id names. An op is a
+  map or struct with a `:kind` (an atom, the `builder:node:before_<kind>` it passes) and an `:id`
+  (the item it changes, or `nil`). `MishkaCmsBuilder.Document.Graph` is the graph canvas's.
   """
 
   @doc "The patch that turns `now` back into `before`."
@@ -26,4 +36,32 @@ defmodule MishkaCmsBuilder.Document do
 
   @doc "Whether node `id` exists in `doc`."
   @callback has?(doc :: term(), id :: String.t() | nil) :: boolean()
+
+  @doc "The document `plain` describes: what a kind's `load/1` gave, or the document itself."
+  @callback cast(plain :: term()) :: {:ok, term()} | {:error, term()}
+
+  @doc "One change built from raw event params, or why the params are not one."
+  @callback op(params :: map()) :: {:ok, op()} | {:error, term()}
+
+  @doc """
+  Makes the change. The third element, when there is one, is the id of the item the change put
+  in front of the admin, which the session selects.
+  """
+  @callback apply_op(op(), doc :: term()) ::
+              {:ok, term()} | {:ok, term(), String.t() | nil} | {:error, term()}
+
+  @doc "How the undo history names the change: its label and the field it wrote, if one."
+  @callback entry(op()) :: %{label: String.t(), field: String.t() | nil}
+
+  @doc "What kind of item `id` names in `doc` (`{:node, id}`…), or `nil` when it names nothing."
+  @callback selection(doc :: term(), id :: String.t()) :: {atom(), String.t()} | nil
+
+  @typedoc "One change to a document: a `:kind` and the `:id` of the item it changes."
+  @type op :: %{
+          required(:kind) => atom(),
+          required(:id) => String.t() | nil,
+          optional(atom()) => term()
+        }
+
+  @optional_callbacks cast: 1, op: 1, apply_op: 2, entry: 1, selection: 2
 end
