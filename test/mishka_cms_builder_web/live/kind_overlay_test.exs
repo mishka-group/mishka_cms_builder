@@ -84,6 +84,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
     assert_received {:kind_flash, :error, "It stays."}
   end
 
+  test "the address names what is chosen in the kind's own words", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    view |> element("#pb-graph-node-fetch") |> render_click()
+    assert_patch(view, @path <> "?step=fetch&view=canvas")
+
+    view |> element("#pb-graph-container-head-check") |> render_click()
+    assert_patch(view, @path <> "?group=check&view=canvas")
+
+    {:ok, again, _html} = live(conn, @path <> "?step=save")
+    assert again |> has_element?("#pb-graph-node-save.ring-2")
+  end
+
   test "a rail tab is handed the acting user", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
     view |> element("#pb-rail-who") |> render_click()

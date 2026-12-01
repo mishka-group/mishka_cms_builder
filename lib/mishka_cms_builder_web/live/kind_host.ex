@@ -20,8 +20,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   extension routes to `BuilderLive` with the kind's key as the action
   (`{:live, "/my_extension/workflows/:id/edit", BuilderLive, :"my_extension.workflow"}`). Both
   are the same page. The address also carries the view (`?view=outline`) and what is selected
-  (`?node=<id>`, `?container=<id>` or `?edge=<id>`): both are read in `handle_params` and patched
-  when they change, so a reload or a shared link opens where it was.
+  (`?node=<id>`, `?container=<id>` or `?edge=<id>`, or the names the kind's `selection_params`
+  gives them, such as `?step=<id>` and `?group=<id>`): both are read in `handle_params` and
+  patched when they change, so a reload or a shared link opens where it was.
 
   ## Opening
 
@@ -387,7 +388,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   end
 
   defp selected(%{assigns: %{session: session}} = socket, params) do
-    selection = from_address(params)
+    selection = from_address(session.kind, params)
 
     case {connected?(socket), selection == session.selection} do
       {true, false} ->
@@ -410,10 +411,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     end
   end
 
-  defp from_address(params) do
-    Enum.find_value(@selectable, fn type ->
-      case params[type] do
-        id when is_binary(id) and id != "" -> {String.to_existing_atom(type), id}
+  # What is chosen, read from the address under the kind's own names for it.
+  defp from_address(kind, params) do
+    names = Info.editor_selection_params!(kind)
+
+    Enum.find_value([:node, :container, :edge], fn type ->
+      case params[names[type]] do
+        id when is_binary(id) and id != "" -> {type, id}
         _none -> nil
       end
     end)
@@ -691,13 +695,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp patched(%{assigns: %{session: session, kind_host: %{path: path}}} = socket) do
     query =
       %{"view" => Atom.to_string(session.view)}
-      |> Map.merge(selection_query(session.selection))
+      |> Map.merge(selection_query(session.kind, session.selection))
 
     push_patch(socket, to: path <> "?" <> URI.encode_query(query), replace: true)
   end
 
-  defp selection_query({type, id}), do: %{Atom.to_string(type) => id}
-  defp selection_query(nil), do: %{}
+  defp selection_query(kind, {type, id}),
+    do: %{Info.editor_selection_params!(kind)[type] => id}
+
+  defp selection_query(_kind, nil), do: %{}
 
   @doc false
   def handle_info(

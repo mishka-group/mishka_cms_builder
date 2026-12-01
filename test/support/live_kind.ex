@@ -92,7 +92,8 @@ end
 defmodule MishkaCmsBuilder.Test.LiveKind do
   @moduledoc """
   Test editor kind: the graph demo with an overlay, a node component that draws it, a button that
-  hides it, a rail tab and a library whose entries come in sections, as tiles with their own icon.
+  hides it, a rail tab, a library whose entries come in sections, as tiles with their own icon, and
+  an address that names what is chosen in its own words (`?step=`, `?group=`).
   """
   use MishkaCmsCore.Builder.Kind
 
@@ -101,6 +102,7 @@ defmodule MishkaCmsBuilder.Test.LiveKind do
     label "Live graph"
     canvas(:graph)
     document(MishkaCmsBuilder.Test.LiveKind.Document)
+    selection_params(node: "step", container: "group")
   end
 
   graph do
