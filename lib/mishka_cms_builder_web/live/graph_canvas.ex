@@ -19,6 +19,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   through the `graph` section's `node_component`, `container_component` and
   `edge_label_component`; each is called with the item and `selected?`, and a node with the
   kind's `overlay` too (`MishkaCmsBuilderWeb.Live.KindHost`), so it can draw a live state on it.
+  An edge's line, arrow and label take its tone's colour from the kind's `edge_colours`.
   Without them the builder
   draws its plain ones.
 
@@ -34,13 +35,6 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   alias MishkaCmsBuilder.Graph.Layout
   alias MishkaCmsBuilder.Graph.Route
   alias MishkaCmsCore.Builder.Kind.Info
-
-  @tones %{
-    plain: "#8a877f",
-    ok: "#1f9d6b",
-    no: "#c2410c",
-    loop: "#6d5bd0"
-  }
 
   @impl MishkaCmsBuilderWeb.Canvas
   def document_module, do: Document.Graph
@@ -156,7 +150,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         edge_label_component: assigns.kind |> Info.graph_edge_label_component() |> set(),
         range: Info.graph_zoom!(assigns.kind),
         flagged: flagged(assigns.problems),
-        minimap?: Info.graph_minimap!(assigns.kind)
+        minimap?: Info.graph_minimap!(assigns.kind),
+        tones: Map.new(Info.graph_edge_colours!(assigns.kind))
       )
 
     ~H"""
@@ -195,7 +190,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
           >
             <defs>
               <marker
-                :for={{tone, colour} <- tones()}
+                :for={{tone, colour} <- @tones}
                 id={"pb-graph-arrow-#{tone}"}
                 viewBox="0 0 8 8"
                 refX="7"
@@ -215,7 +210,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               data-shape={route.shape}
               d={route.d}
               fill="none"
-              stroke={tone(edge.tone)}
+              stroke={tone(@tones, edge.tone)}
               stroke-width={if selected?(@selection, :edge, edge.id), do: 3, else: 1.75}
               stroke-dasharray={if edge.tone == :loop, do: "5 4"}
               marker-end={"url(#pb-graph-arrow-#{edge.tone})"}
@@ -238,7 +233,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               "absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border bg-white px-2 py-0.5 text-[10.5px] font-semibold transition-opacity data-[dimmed]:opacity-20",
               selected?(@selection, :edge, edge.id) && "ring-2 ring-[#4f4bcc]"
             ]}
-            style={"left:#{elem(route.label, 0)}px; top:#{elem(route.label, 1)}px; color:#{tone(edge.tone)}; border-color:#{tone(edge.tone)}"}
+            style={"left:#{elem(route.label, 0)}px; top:#{elem(route.label, 1)}px; color:#{tone(@tones, edge.tone)}; border-color:#{tone(@tones, edge.tone)}"}
           >
             <.part
               component={@edge_label_component}
@@ -511,8 +506,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     |> Map.new(&{&1.node, &1})
   end
 
-  defp tones, do: @tones
-  defp tone(tone), do: Map.get(@tones, tone, @tones.plain)
+  # The colour of an edge's tone, from the kind's `edge_colours`.
+  defp tone(tones, tone), do: Map.get(tones, tone, tones.plain)
 
   defp selected?({type, id}, type, id), do: true
   defp selected?(_selection, _type, _id), do: false

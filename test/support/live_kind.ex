@@ -111,6 +111,12 @@ defmodule MishkaCmsBuilder.Test.LiveKind do
 
   graph do
     node_component({MishkaCmsBuilder.Test.LiveKind.Document, :node})
+    edge_colours(loop: "#e0a23a")
+  end
+
+  chrome do
+    library_width(292)
+    window(width: 620, radius: 20)
   end
 
   palette do

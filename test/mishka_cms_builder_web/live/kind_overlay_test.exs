@@ -113,6 +113,25 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
     refute view |> has_element?("#pb-graph-node-fetch", "Named")
   end
 
+  test "the frame is drawn as the kind says: library width, window box, edge colours", %{
+    conn: conn
+  } do
+    {:ok, view, _html} = live(conn, @path)
+
+    assert view |> has_element?("#pb-kind-library[style*='width:292px']")
+    assert view |> has_element?("#pb-graph-arrow-loop path[fill='#e0a23a']")
+    assert view |> has_element?("#pb-graph-arrow-ok path[fill='#1f9d6b']")
+
+    view |> element("#pb-kind-top-open") |> render_click()
+    assert view |> has_element?("#pb-kind-window-box[style*='max-width:620px']")
+    assert view |> has_element?("#pb-kind-window-box[style*='border-radius:20px']")
+  end
+
+  test "a tile's name is never cut short", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    refute view |> has_element?("#pb-kind-entry-steps-http span.truncate")
+  end
+
   test "a rail tab is handed the acting user", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
     view |> element("#pb-rail-who") |> render_click()

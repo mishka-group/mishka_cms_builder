@@ -130,6 +130,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         />
         <.library
           :if={@kind_host.palette != []}
+          width={Info.chrome_library_width!(@kind_host.kind)}
           palette={@kind_host.palette}
           tab={@palette_tab || elem(hd(@kind_host.palette), 0)}
           query={@palette_query}
@@ -253,6 +254,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   end
 
   attr(:palette, :list, required: true)
+  attr(:width, :integer, default: 248, doc: "the kind's `chrome` `library_width`, in pixels")
   attr(:tab, :string, required: true)
   attr(:query, :string, default: "")
   attr(:picked, :string, default: nil)
@@ -275,7 +277,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     <aside
       id="pb-kind-library"
       aria-label={gettext("Library")}
-      class={["flex w-[248px] flex-none flex-col border-r border-[#e6e4de] bg-white", @class]}
+      style={"width:#{@width}px"}
+      class={["flex flex-none flex-col border-r border-[#e6e4de] bg-white", @class]}
     >
       <div :if={length(@palette) > 1} class="flex flex-none gap-0.5 px-3.5 pt-3">
         <div class="flex min-w-0 flex-1 gap-0.5 rounded-[10px] bg-[#f2f1ec] p-[3px]">
@@ -334,7 +337,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           >
             {translate(section)}
           </h3>
-          <div class={(tiles?(entries) && "grid grid-cols-2 gap-1.5") || "space-y-1"}>
+          <div class={(tiles?(entries) && "grid grid-cols-2 gap-[7px]") || "space-y-1"}>
             <button
               :for={entry <- entries}
               type="button"
@@ -350,14 +353,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               aria-pressed={to_string(entry.key == @picked)}
               title={entry.config[:line]}
               class={[
-                "flex w-full min-w-0 items-center gap-2 rounded-[10px] border px-2.5 py-2 text-left text-[12px] font-semibold",
+                "flex w-full min-w-0 items-center gap-2 border text-left font-semibold",
+                (entry.config[:tile] &&
+                   "min-h-[44px] rounded-[11px] px-2 py-1.5 text-[11.5px] leading-[1.25]") ||
+                  "rounded-[10px] px-2.5 py-2 text-[12px]",
                 (entry.key == @picked && "border-[#8b87ea] bg-[#f2f1fc] text-[#4f4bcc]") ||
                   "border-[#ecebe6] bg-white text-[#23221e] hover:border-[#c9c6bd]"
               ]}
             >
               <span
                 :if={entry.config[:svg]}
-                class="grid size-6 flex-none place-items-center rounded-[7px]"
+                class="grid size-[26px] flex-none place-items-center rounded-[8px]"
                 style={"background:#{entry.config[:tile] || "#f2f1ec"};color:#{entry.config[:ink] || "#5c5a54"}"}
               >
                 <svg
@@ -380,7 +386,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
                 size={13}
                 class="flex-none text-[#6d6a63]"
               />
-              <span class="min-w-0 truncate">{translate(entry.label)}</span>
+              <span class={[
+                "min-w-0",
+                (entry.config[:tile] && "break-words [hyphens:auto]") || "truncate"
+              ]}>
+                {translate(entry.label)}
+              </span>
             </button>
           </div>
         </section>
@@ -515,22 +526,32 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   attr(:current_user, :map, default: nil)
   attr(:overlay, :map, default: %{})
 
-  # A kind's `{:window, module}` or `{:drawer, module}` button: its LiveComponent, over the page.
+  # A kind's `{:window, module}` or `{:drawer, module}` button: its LiveComponent, over the page. A
+  # window is the kind's `chrome` `window` box (its width and corners), in the middle of the page
+  # and never taller than the screen; on a phone it takes the whole screen.
   defp window(assigns) do
+    assigns = assign(assigns, :box, Info.chrome_window!(assigns.kind))
+
     ~H"""
     <div
       id="pb-kind-window"
       class={[
-        "fixed inset-0 z-[90] flex bg-[#17161a]/[.44]",
-        (@window.as == :drawer && "justify-end") || "items-start justify-center px-5 pt-[9vh]"
+        "fixed inset-0 z-[90] flex bg-[#17161a]/[.42]",
+        (@window.as == :drawer && "justify-end") ||
+          "items-center justify-center px-6 py-8 max-[560px]:p-0"
       ]}
     >
       <div
+        id="pb-kind-window-box"
         phx-click-away="close_window"
+        style={
+          @window.as != :drawer && "max-width:#{@box[:width]}px; border-radius:#{@box[:radius]}px"
+        }
         class={[
-          "overflow-y-auto bg-white shadow-[0_30px_80px_rgba(20,18,26,.42)]",
-          (@window.as == :drawer && "h-full w-full max-w-[480px]") ||
-            "max-h-[80vh] w-full max-w-[640px] rounded-[16px]"
+          "overflow-y-auto bg-white",
+          (@window.as == :drawer &&
+             "h-full w-full max-w-[480px] shadow-[0_30px_80px_rgba(20,18,26,.42)]") ||
+            "max-h-[calc(100vh-64px)] w-full shadow-[0_30px_80px_rgba(23,22,26,.32)] max-[560px]:h-full max-[560px]:max-h-none max-[560px]:!rounded-none"
         ]}
       >
         <.live_component
