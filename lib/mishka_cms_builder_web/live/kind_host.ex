@@ -549,7 +549,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     end
   end
 
-  # A library entry, made into a node by the kind's `new_node/3`, put where the canvas says.
+  # A library entry, made into a node by the kind's `new_node/3`, put where the canvas says; or
+  # the ops it answers instead, for an entry that sets something the document holds.
   defp add(socket, key, target) do
     %{kind_host: %{kind: kind, canvas: canvas, palette: palette}, session: session} =
       socket.assigns
@@ -561,6 +562,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
            |> apply(:new_node, [entry, plain(session), session_ctx(socket, session)]) do
       outcome(socket, canvas.run({:add, node, target}, session))
     else
+      {:ops, ops, label} -> outcome(socket, {:apply_all, ops, label})
       {:error, reason} -> put_flash(socket, :error, refused(reason))
       _none -> socket
     end

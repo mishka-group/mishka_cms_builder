@@ -1,5 +1,6 @@
 # Changelog for MishkaCmsBuilder 0.0.3
 
+- An editor kind's library entry with `pick: false` is made at once when pressed, never picked or dragged, and its `new_node/3` may answer `{:ops, ops, label}` to change the document as one undo step instead of adding a node
 - A `:single` kind's admin who reloads, or whose page comes back after the server restarted, takes their own hold back without a word: the older page writes its last change, lets go (`MishkaCmsBuilder.Hold.yield/2`) and watches, saying "You are editing it in another tab." with "Edit here"; a watcher follows a new holder when it claims
 - An editor kind's address names what is chosen with the kind's `selection_params` (`?step=fetch`, `?group=collect`), read on open and written as the choice changes
 - An editor kind's rail tab, window or form shows a toast on the builder page with `MishkaCmsBuilderWeb.Live.KindHost.flash/2` (a component's own `put_flash/3` reaches the page only from its `handle_event/3`), and closes its window with `close_window/0`

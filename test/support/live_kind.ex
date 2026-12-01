@@ -30,7 +30,10 @@ defmodule MishkaCmsBuilder.Test.LiveKind.Document do
   defdelegate problems(document, ctx), to: GraphDemo.Document
 
   @impl true
-  defdelegate new_node(entry, document, ctx), to: GraphDemo.Document
+  def new_node(%{key: "name_fetch"}, _document, _ctx),
+    do: {:ops, [%{"kind" => "rename", "id" => "fetch", "label" => "Named"}], "Named it"}
+
+  def new_node(entry, document, ctx), do: GraphDemo.Document.new_node(entry, document, ctx)
 
   @doc "The library: two sections, the first drawn as tiles with their own icon."
   def entries(_ctx) do
@@ -53,7 +56,8 @@ defmodule MishkaCmsBuilder.Test.LiveKind.Document do
         ink: "#333",
         svg: "M4 4h16"
       },
-      %{type: "log", label: "Log", section: "b", section_label: "Logic", icon: "list"}
+      %{type: "log", label: "Log", section: "b", section_label: "Logic", icon: "list"},
+      %{key: "name_fetch", label: "Name it", section: "b", section_label: "Logic", pick: false}
     ]
   end
 

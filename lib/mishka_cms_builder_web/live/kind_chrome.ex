@@ -341,9 +341,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               id={"pb-kind-entry-#{String.replace(entry.key, ":", "-")}"}
               data-testid="kind-entry"
               data-graph-entry={entry.key}
-              draggable="true"
+              draggable={to_string(entry.config[:pick] != false)}
               phx-click={
-                JS.push("pick_entry") |> JS.remove_attribute("data-open-library", to: "#pb-kind-body")
+                JS.push((entry.config[:pick] == false && "add_entry") || "pick_entry")
+                |> JS.remove_attribute("data-open-library", to: "#pb-kind-body")
               }
               phx-value-key={entry.key}
               aria-pressed={to_string(entry.key == @picked)}

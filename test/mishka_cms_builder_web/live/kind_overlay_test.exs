@@ -97,6 +97,22 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
     assert again |> has_element?("#pb-graph-node-save.ring-2")
   end
 
+  test "an entry that sets something is made at once when pressed, as one undo step", %{
+    conn: conn
+  } do
+    {:ok, view, _html} = live(conn, @path)
+    entry = "#pb-kind-entry-steps-name_fetch"
+    assert view |> has_element?(entry <> "[draggable=false]")
+
+    view |> element(entry) |> render_click()
+
+    assert view |> has_element?("#pb-graph-node-fetch", "Named")
+    refute view |> has_element?("#pb-kind-library-picked")
+
+    view |> element("#pb-root") |> render_hook("shortcut", %{"key" => "undo"})
+    refute view |> has_element?("#pb-graph-node-fetch", "Named")
+  end
+
   test "a rail tab is handed the acting user", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
     view |> element("#pb-rail-who") |> render_click()
