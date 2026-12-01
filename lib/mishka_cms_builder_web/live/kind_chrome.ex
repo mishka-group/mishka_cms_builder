@@ -19,13 +19,35 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaCmsBuilderWeb.Live.Panels
+  alias Phoenix.LiveView.JS
   alias MishkaCmsBuilderWeb.Live.Shell
   alias MishkaCmsCore.Builder.Descriptor
   alias MishkaCmsCore.Builder.Kind.Info
   alias MishkaCmsCore.Layouts
 
-  @doc "The whole page."
+  @narrow_only "hidden max-[900px]:flex"
+
+  @library_drawer "max-[900px]:absolute max-[900px]:inset-y-0 max-[900px]:left-[34px] max-[900px]:z-30 max-[900px]:hidden max-[900px]:shadow-[0_16px_44px_rgba(20,18,26,.2)] max-[900px]:[[data-open-library]_&]:flex"
+
+  @rail_drawer "max-[900px]:absolute max-[900px]:inset-y-0 max-[900px]:right-[34px] max-[900px]:z-30 max-[900px]:hidden max-[900px]:shadow-[0_16px_44px_rgba(20,18,26,.2)] max-[900px]:[[data-open-rail]_&]:flex"
+
+  @doc """
+  The whole page.
+
+  Below 900px, a tablet's width, the canvas keeps the screen: the library and the right rail
+  leave the row and become drawers over it, each opened and closed by pressing its 34px strip on
+  the screen's edge (`Phoenix.LiveView.JS` sets `data-open-library` or `data-open-rail` on the
+  body), and the toolbar stays one row that scrolls sideways. Picking a library entry closes the
+  library, so the group it goes into can be pressed.
+  """
   def page(assigns) do
+    assigns =
+      assign(assigns,
+        narrow_only: @narrow_only,
+        library_drawer: @library_drawer,
+        rail_drawer: @rail_drawer
+      )
+
     ~H"""
     <Layouts.flash_group flash={@flash} />
     <div
@@ -92,19 +114,29 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         <Shell.avatars current_user={@current_user} editors={@editors} />
       </Shell.top_bar>
 
-      <div data-role="pb-body" class="flex min-h-0 flex-1">
+      <div id="pb-kind-body" data-role="pb-body" class="relative flex min-h-0 flex-1">
+        <Shell.collapsed_rail
+          :if={@kind_host.palette != []}
+          id="pb-kind-library-strip"
+          side={:left}
+          click={JS.toggle_attribute({"data-open-library", "true"}, to: "#pb-kind-body")}
+          label={gettext("Library")}
+          title={gettext("Show the library")}
+          class={@narrow_only}
+        />
         <.library
           :if={@kind_host.palette != []}
           palette={@kind_host.palette}
           tab={@palette_tab || elem(hd(@kind_host.palette), 0)}
           query={@palette_query}
           picked={@picked}
+          class={@library_drawer}
         />
         <main id="pb-kind-center" class="flex min-w-0 flex-1 flex-col">
           <div
             :if={@kind_host.toolbar != [] and @session.view == :canvas}
             id="pb-kind-toolbar"
-            class="flex flex-none flex-wrap items-center gap-2 border-b border-[#e6e4de] bg-white px-3.5 py-[9px]"
+            class="flex flex-none items-center gap-2 overflow-x-auto border-b border-[#e6e4de] bg-white px-3.5 py-[9px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             <.action
               :for={action <- @kind_host.toolbar}
@@ -162,9 +194,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           }
           tab={@rail.tab || ""}
           tab_event="set_rail_tab"
-          toggle_event="toggle_rail"
+          toggle_event={
+            JS.push("toggle_rail") |> JS.remove_attribute("data-open-rail", to: "#pb-kind-body")
+          }
           rail_label={gettext("Panel")}
           rail_title={gettext("Show the panel")}
+          class={@rail_drawer}
         >
           <div class="min-h-0 flex-1 overflow-y-auto">
             <.rail_body
@@ -177,6 +212,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             />
           </div>
         </Shell.rail>
+        <Shell.collapsed_rail
+          :if={@kind_host.rails != []}
+          id="pb-kind-rail-strip"
+          side={:right}
+          click={
+            JS.push("set_rail_tab", value: %{tab: @rail.tab || ""})
+            |> JS.toggle_attribute({"data-open-rail", "true"}, to: "#pb-kind-body")
+          }
+          label={gettext("Panel")}
+          title={gettext("Show the panel")}
+          class={@narrow_only}
+        />
       </div>
 
       <Shell.command_palette
@@ -194,6 +241,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   attr(:tab, :string, required: true)
   attr(:query, :string, default: "")
   attr(:picked, :string, default: nil)
+  attr(:class, :string, default: nil)
 
   # THE LIBRARY: the kind's palette tabs, a search, and the entries in their groups. Pressing an
   # entry picks it (a press on a container then puts it there); dragging it onto a container puts
@@ -212,7 +260,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     <aside
       id="pb-kind-library"
       aria-label={gettext("Library")}
-      class="flex w-[248px] flex-none flex-col border-r border-[#e6e4de] bg-white"
+      class={["flex w-[248px] flex-none flex-col border-r border-[#e6e4de] bg-white", @class]}
     >
       <div :if={length(@palette) > 1} class="flex flex-none gap-0.5 px-3.5 pt-3">
         <div class="flex min-w-0 flex-1 gap-0.5 rounded-[10px] bg-[#f2f1ec] p-[3px]">
@@ -267,7 +315,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           data-testid="kind-entry"
           data-graph-entry={entry.key}
           draggable="true"
-          phx-click="pick_entry"
+          phx-click={
+            JS.push("pick_entry") |> JS.remove_attribute("data-open-library", to: "#pb-kind-body")
+          }
           phx-value-key={entry.key}
           aria-pressed={to_string(entry.key == @picked)}
           class={[

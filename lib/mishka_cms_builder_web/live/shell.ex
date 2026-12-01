@@ -245,19 +245,14 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   def side_panel(assigns) do
     ~H"""
     <div class="contents">
-      <button
+      <.collapsed_rail
         :if={@hidden}
-        type="button"
-        phx-click={@toggle_event}
         id={"#{@id}-rail"}
+        side={:left}
+        click={@toggle_event}
+        label={@rail_label}
         title={@rail_title}
-        class="flex w-[34px] flex-none flex-col items-center gap-3 border-r border-[#e6e4de] bg-white py-3 hover:bg-[#faf9f6] max-[900px]:hidden"
-      >
-        <Panels.icon name={:chevron} size={15} class="text-[#4f4bcc]" />
-        <span class="text-[10px] font-bold uppercase tracking-[0.13em] text-[#6d6a63] [writing-mode:vertical-rl]">
-          {@rail_label}
-        </span>
-      </button>
+      />
 
       <aside
         :if={!@hidden}
@@ -332,7 +327,12 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   attr(:tabs, :list, required: true, doc: "`%{key, label, icon}` for each tab, `key` a string")
   attr(:tab, :string, required: true, doc: "the key of the open tab")
   attr(:tab_event, :string, required: true, doc: "pushed with `tab` when a tab is pressed")
-  attr(:toggle_event, :string, required: true, doc: "collapses and opens the rail")
+
+  attr(:toggle_event, :any,
+    required: true,
+    doc: "collapses and opens the rail: an event name or a `Phoenix.LiveView.JS`"
+  )
+
   attr(:rail_label, :string, required: true, doc: "the word on the collapsed strip")
   attr(:rail_title, :string, required: true)
   attr(:class, :any, default: nil, doc: "extra classes on the rail, such as its phone visibility")
@@ -395,17 +395,58 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       {render_slot(@inner_block)}
     </aside>
 
-    <button
+    <.collapsed_rail
       :if={@hidden}
-      type="button"
-      phx-click={@toggle_event}
       id={"#{@id}-rail"}
+      side={:right}
+      click={@toggle_event}
+      label={@rail_label}
       title={@rail_title}
-      class="flex w-[34px] flex-none flex-col items-center gap-3 border-l border-[#e6e4de] bg-white py-3 hover:bg-[#faf9f6] max-[900px]:hidden"
+    />
+    """
+  end
+
+  attr(:id, :string, required: true)
+
+  attr(:side, :atom,
+    values: [:left, :right],
+    required: true,
+    doc: "the edge of the screen it is on"
+  )
+
+  attr(:click, :any, required: true, doc: "the event or `Phoenix.LiveView.JS` a press runs")
+  attr(:label, :string, required: true, doc: "the word set down the strip")
+  attr(:title, :string, required: true)
+
+  attr(:class, :string,
+    default: "flex max-[900px]:hidden",
+    doc: "its display at each width: by default only above 900px"
+  )
+
+  @doc """
+  The 34px strip a collapsed panel or rail leaves on its edge: a chevron pointing toward the
+  canvas and the panel's name set vertically, one press from opening it again.
+  """
+  def collapsed_rail(assigns) do
+    ~H"""
+    <button
+      type="button"
+      phx-click={@click}
+      id={@id}
+      title={@title}
+      class={[
+        "w-[34px] flex-none flex-col items-center gap-3 bg-white py-3 hover:bg-[#faf9f6]",
+        (@side == :left && "border-r border-[#e6e4de]") || "border-l border-[#e6e4de]",
+        @class
+      ]}
     >
-      <Panels.icon name={:chevron} size={15} class="rotate-180 text-[#4f4bcc]" />
+      <Panels.icon
+        name={:chevron}
+        size={15}
+        class={(@side == :right && "rotate-180 text-[#4f4bcc]") || "text-[#4f4bcc]"}
+      />
       <span class="text-[10px] font-bold uppercase tracking-[0.13em] text-[#6d6a63] [writing-mode:vertical-rl]">
-        {@rail_label}
+        {@label}
       </span>
     </button>
     """

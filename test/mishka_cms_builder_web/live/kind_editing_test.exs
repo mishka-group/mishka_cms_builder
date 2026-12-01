@@ -172,4 +172,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
     assert view |> has_element?("#pb-kind-code-text", "Fetch the order")
     refute view |> has_element?("#pb-graph-stage")
   end
+
+  test "the edge strips a tablet presses open the library and the rail, even a rail collapsed before",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    assert view |> has_element?("#pb-kind-library-strip")
+    render_click(view, "toggle_rail", %{})
+    refute view |> has_element?("#pb-kind-rail")
+
+    view |> element("#pb-kind-rail-strip") |> render_click()
+
+    assert view |> has_element?("#pb-kind-rail")
+  end
 end
