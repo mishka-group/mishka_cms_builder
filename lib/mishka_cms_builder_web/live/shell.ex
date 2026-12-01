@@ -19,6 +19,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   alias MishkaCmsBuilder.Presence
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsCore.Builder.Descriptor
+  alias MishkaCmsCore.Sidebar
 
   slot(:inner_block, required: true)
 
@@ -533,6 +534,22 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       </div>
     </div>
     """
+  end
+
+  @doc """
+  The admin pages ⌘K offers to jump to: the viewer's own sidebar menu (`MishkaCmsCore.Sidebar.menu/1`),
+  so it never offers a page they would be refused.
+  """
+  @spec goto_targets(map() | nil) :: [map()]
+  def goto_targets(actor) do
+    %{main: main, footer: footer} = Sidebar.menu(actor)
+
+    (main ++ footer)
+    |> Enum.flat_map(fn
+      %{items: items} -> items
+      item -> [item]
+    end)
+    |> Enum.map(&%{key: &1.key, label: &1.label, path: &1.path, icon: &1.icon})
   end
 
   # The sidebar names its icons as heroicons; this panel draws its own inline set. Only the menu's

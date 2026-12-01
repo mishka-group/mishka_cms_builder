@@ -600,7 +600,9 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
     |> assign(:page_title, gettext("Canvas"))
     |> assign(:preview?, session.preview?)
     |> assign(:placing, session.picked)
-    |> assign_new(:toolbar, fn assigns -> toolbar_actions(assigns[:current_user]) end)
+    |> assign_new(:toolbar, fn assigns ->
+      toolbar_actions(assigns[:current_user], session.section)
+    end)
     |> assign_new(:bucket, fn -> "base" end)
     |> assign_new(:example?, fn -> false end)
     |> assign_new(:layout_shell, fn -> {"", ""} end)
@@ -789,7 +791,7 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
 
   # The per-element actions the demo floats over a selection. Collected through
   # `builder:canvas:toolbar` so an extension can add its own, exactly like every other region.
-  defp toolbar_actions(user) do
+  defp toolbar_actions(user, section) do
     Events.collect(:canvas_toolbar, [
       %{key: "form", label: gettext("Form"), glyph: "▦", priority: 2},
       %{key: "layout", label: gettext("Layout"), glyph: "✥", priority: 3},
@@ -798,6 +800,7 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
       %{key: "duplicate", label: gettext("Duplicate"), glyph: "⧉", priority: 10},
       %{key: "delete", label: gettext("Delete"), glyph: "🗑", priority: 20}
     ])
+    |> Descriptor.for_editor(MishkaCmsCore.Runtime.Authoring.Section.normalize(section))
     |> Descriptor.permitted(user)
   end
 

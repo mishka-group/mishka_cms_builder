@@ -17246,6 +17246,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           seo_findings(record) ++
           component_findings(nodes, editor) ++ Demo.audit_findings()
       )
+      |> Descriptor.for_editor(MishkaCmsCore.Runtime.Authoring.Section.normalize(editor.section))
 
     issues ++
       passing_checks(

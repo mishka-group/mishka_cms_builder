@@ -43,11 +43,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   alias MishkaCmsBuilder.EditorSession
   alias MishkaCmsBuilder.Presence
   alias MishkaCmsBuilderWeb.Canvas
+  alias MishkaCmsBuilderWeb.Live.KindChrome
+  alias MishkaCmsBuilderWeb.Live.KindParts
   alias MishkaCmsBuilderWeb.Live.Shell
   alias MishkaCmsCore.Builder.Events
   alias MishkaCmsCore.Builder.Kind
   alias MishkaCmsCore.Builder.Kind.Info
-  alias MishkaCmsCore.Layouts
 
   @selectable ~w(node container edge)
 
@@ -137,10 +138,27 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       Events.session_opened(session)
     end
 
+    rails = KindParts.rails(kind, actor)
+
     socket
-    |> assign(:kind_host, %{kind: kind, canvas: canvas, loaded: loaded, path: nil})
+    |> assign(:kind_host, %{
+      kind: kind,
+      canvas: canvas,
+      loaded: loaded,
+      path: nil,
+      rails: rails,
+      commands: KindParts.commands(kind, actor),
+      toolbar: KindParts.toolbar(kind, actor),
+      topbar: KindParts.topbar(kind),
+      goto: Shell.goto_targets(actor)
+    })
     |> assign(:page_title, loaded.title)
     |> assign(:editors, [])
+    |> assign(:findings, [])
+    |> assign(:rail, %{tab: first_tab(rails), hidden?: rails == [], width: 320})
+    |> assign(:command_open, false)
+    |> assign(:command_query, "")
+    |> assign(:window, nil)
     |> put_session(session)
     |> attach_hook(:kind_host, :handle_params, &handle_params/3)
     |> attach_hook(:kind_host, :handle_event, &handle_event/3)
@@ -168,10 +186,26 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp refusal(reason) when is_binary(reason), do: reason
   defp refusal(_reason), do: gettext("That could not be opened.")
 
+  defp first_tab([%{key: key} | _rest]), do: key
+  defp first_tab([]), do: nil
+
   defp put_session(socket, session) do
     socket
     |> assign(:session, session)
     |> assign(:editors, editors(socket, session))
+    |> assign(:findings, findings(socket, session))
+  end
+
+  defp session_ctx(socket, session),
+    do: ctx(socket.assigns[:current_user], %{"id" => session.resource_id}, session.token)
+
+  defp findings(socket, %{kind: kind, document: document} = session) do
+    problems =
+      kind
+      |> Info.editor_document!()
+      |> apply(:problems, [document, session_ctx(socket, session)])
+
+    KindParts.findings(kind, problems)
   end
 
   defp editors(socket, session) do
@@ -206,8 +240,23 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     selection = from_address(params)
 
     case {connected?(socket), selection == session.selection} do
-      {true, false} -> stored(socket, DocumentSession.select(session.token, selection, :address))
-      _same -> socket
+      {true, false} ->
+        stored(socket, DocumentSession.select(session.token, selection, :address))
+
+      {false, false} ->
+        assign(socket, :session, %{session | selection: valid(session, selection)})
+
+      _same ->
+        socket
+    end
+  end
+
+  defp valid(_session, nil), do: nil
+
+  defp valid(%{document_module: module, document: document}, {_type, id} = selection) do
+    case module.selection(document, id) do
+      ^selection -> selection
+      _other -> nil
     end
   end
 
@@ -235,16 +284,172 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     {:halt, next}
   end
 
-  def handle_event(_event, _params, socket), do: {:halt, socket}
+  def handle_event("set_rail_tab", %{"tab" => tab}, socket),
+    do: {:halt, update(socket, :rail, &%{&1 | tab: tab, hidden?: false})}
+
+  def handle_event("toggle_rail", _params, socket),
+    do: {:halt, update(socket, :rail, &%{&1 | hidden?: not &1.hidden?})}
+
+  def handle_event("resize", %{"value" => value}, socket) when is_integer(value),
+    do: {:halt, update(socket, :rail, &%{&1 | width: value |> max(260) |> min(560)})}
+
+  def handle_event("toggle_command", _params, socket),
+    do: {:halt, update(socket, :command_open, &(not &1))}
+
+  def handle_event("command_query", %{"value" => value}, socket),
+    do: {:halt, assign(socket, :command_query, value)}
+
+  def handle_event("shortcut", %{"key" => "command"}, socket),
+    do: {:halt, assign(socket, :command_open, true)}
+
+  def handle_event("shortcut", %{"key" => "escape"}, socket),
+    do: {:halt, assign(socket, command_open: false, window: nil)}
+
+  def handle_event("shortcut", %{"key" => key}, socket) when key in ~w(undo redo),
+    do: step(socket, key)
+
+  def handle_event("shortcut", _params, socket), do: {:halt, socket}
+
+  def handle_event(direction, _params, socket) when direction in ~w(undo redo),
+    do: step(assign(socket, :command_open, false), direction)
+
+  def handle_event("view_" <> view, _params, socket),
+    do: handle_event("set_view", %{"view" => view}, assign(socket, :command_open, false))
+
+  def handle_event("kind_action", %{"key" => key}, socket) do
+    %{toolbar: toolbar, topbar: topbar} = socket.assigns.kind_host
+
+    case Enum.find(toolbar ++ topbar, &(&1.key == key)) do
+      nil -> {:halt, socket}
+      action -> {:halt, press(socket, action)}
+    end
+  end
+
+  def handle_event("close_window", _params, socket), do: {:halt, assign(socket, :window, nil)}
+
+  def handle_event(event, params, socket) do
+    case Enum.find(socket.assigns.kind_host.commands, &(&1.key == event)) do
+      %{run: {module, function}} ->
+        apply(module, function, [host_ctx(socket)])
+        {:halt, assign(socket, :command_open, false)}
+
+      _none ->
+        {:halt, canvas_event(socket, event, params)}
+    end
+  end
+
+  # An event the canvas type's own markup or hook pushed (`MishkaCmsBuilderWeb.Canvas.event/3`).
+  defp canvas_event(%{assigns: %{kind_host: %{canvas: canvas}}} = socket, event, params) do
+    case function_exported?(canvas, :event, 3) &&
+           canvas.event(event, params, socket.assigns.session) do
+      outcome when outcome in [false, :unhandled] -> socket
+      outcome -> outcome(socket, outcome)
+    end
+  end
+
+  defp step(socket, "undo"),
+    do: {:halt, stored(socket, DocumentSession.undo(socket.assigns.session.token))}
+
+  defp step(socket, "redo"),
+    do: {:halt, stored(socket, DocumentSession.redo(socket.assigns.session.token))}
+
+  # WHAT A BUTTON DOES. The zoom and the windows are the host's; what touches the document is the
+  # canvas type's (`MishkaCmsBuilderWeb.Canvas.run/2`); a button a plugin added to the toolbar
+  # announces `builder:canvas:toolbar:invoked`, and the plugin does its work through the token.
+  defp press(socket, %{run: :zoom_in}), do: zoomed(socket, 1)
+  defp press(socket, %{run: :zoom_out}), do: zoomed(socket, -1)
+
+  defp press(socket, %{run: {kind, module}}) when kind in [:window, :drawer],
+    do: assign(socket, :window, %{module: module, as: kind})
+
+  defp press(socket, %{run: nil} = action) do
+    Events.toolbar_invoked(%{
+      action: action.key,
+      node_id: selected_id(socket.assigns.session.selection),
+      token: socket.assigns.session.token
+    })
+
+    socket
+  end
+
+  defp press(socket, %{run: run}) do
+    %{kind_host: %{canvas: canvas}, session: session} = socket.assigns
+
+    case function_exported?(canvas, :run, 2) && canvas.run(run, session) do
+      false -> socket
+      outcome -> outcome(socket, outcome)
+    end
+  end
+
+  # WHAT A CANVAS TYPE ANSWERS, made: one op or a run of them through the session's funnel, an
+  # event for its hook, a refusal said in a flash, or nothing.
+  defp outcome(socket, {:apply, params}),
+    do:
+      applied(
+        socket,
+        DocumentSession.apply_op(socket.assigns.session.token, params, op_opts(socket))
+      )
+
+  defp outcome(socket, {:apply_all, list, label}),
+    do:
+      applied(
+        socket,
+        DocumentSession.apply_ops(socket.assigns.session.token, list, label, op_opts(socket))
+      )
+
+  defp outcome(socket, {:push, event, payload}), do: push_event(socket, event, payload)
+  defp outcome(socket, {:error, reason}), do: put_flash(socket, :error, refused(reason))
+  defp outcome(socket, :none), do: socket
+
+  @doc false
+  def applied(socket, {:ok, session}), do: put_session(socket, session)
+  def applied(socket, {:error, reason}), do: put_flash(socket, :error, refused(reason))
+
+  defp refused(reason) when is_binary(reason), do: reason
+  defp refused(_reason), do: gettext("That change could not be made.")
+
+  defp op_opts(socket),
+    do: [
+      actor: socket.assigns[:current_user],
+      params: %{"id" => socket.assigns.session.resource_id}
+    ]
+
+  defp selected_id({_type, id}), do: id
+  defp selected_id(nil), do: nil
+
+  # What a plugin's command is called with: who pressed it, and the session it acts through.
+  defp host_ctx(socket) do
+    session = socket.assigns.session
+
+    %{
+      actor: socket.assigns[:current_user],
+      site_id: session.site_id,
+      id: session.resource_id,
+      section: session.section,
+      token: session.token,
+      selection: session.selection
+    }
+  end
 
   defp select(socket, selection) do
     next =
       socket
       |> stored(DocumentSession.select(socket.assigns.session.token, selection, :canvas))
+      |> rail_for(selection)
       |> patched()
 
     {:halt, next}
   end
+
+  # Choosing a node, a container or an edge opens the rail tab that names that selection.
+  defp rail_for(socket, {type, _id}) do
+    case Enum.find(socket.assigns.kind_host.rails, &(&1.config[:selection] == type)) do
+      nil -> socket
+      tab -> update(socket, :rail, &%{&1 | tab: tab.key, hidden?: false})
+    end
+  end
+
+  defp rail_for(socket, nil), do: socket
 
   defp stored(socket, {:ok, session}), do: put_session(socket, session)
   defp stored(socket, _gone), do: socket
@@ -284,88 +489,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     :ok
   end
 
-  @doc "The page: the builder's top bar, the kind's document drawn by its canvas type, the views."
-  def render(assigns) do
-    ~H"""
-    <Layouts.flash_group flash={@flash} />
-    <div
-      id="pb-root"
-      data-kind={@session.section}
-      class="flex h-screen flex-col overflow-hidden bg-[#f6f5f2] font-[Manrope,ui-sans-serif,system-ui,sans-serif] text-[#1b1a18] antialiased [&_button]:cursor-pointer [&_button:disabled]:cursor-not-allowed [[data-theme=dark]_&]:[filter:invert(0.92)_hue-rotate(180deg)]"
-    >
-      <Shell.top_bar>
-        <Shell.back_link link={%{href: Map.get(@kind_host.loaded, :back, "/admin/dashboard")}} />
-        <div class="min-w-0 flex-1">
-          <nav
-            :if={Map.get(@kind_host.loaded, :crumbs, []) != []}
-            id="pb-kind-crumbs"
-            class="flex items-center gap-1 truncate text-[11px] font-semibold text-[#7a776f]"
-          >
-            <span :for={{label, path} <- Map.get(@kind_host.loaded, :crumbs, [])} class="contents">
-              <a href={path} class="hover:text-[#4f4bcc]">{label}</a><span>/</span>
-            </span>
-          </nav>
-          <div class="flex items-center gap-2">
-            <h1 id="pb-kind-title" class="truncate text-[14px] font-bold">
-              {@kind_host.loaded.title}
-            </h1>
-            <Shell.saved_state
-              dirty?={@session.dirty?}
-              title={(@session.dirty? && gettext("Unsaved changes")) || gettext("Saved")}
-            />
-          </div>
-        </div>
-        <div
-          :if={length(Info.editor_views!(@kind_host.kind)) > 1}
-          id="pb-kind-views"
-          role="tablist"
-          class="flex flex-none rounded-[10px] bg-[#f2f1ec] p-0.5"
-        >
-          <button
-            :for={view <- Info.editor_views!(@kind_host.kind)}
-            type="button"
-            role="tab"
-            id={"pb-kind-view-#{view}"}
-            data-testid={"kind-view-#{view}"}
-            aria-selected={to_string(view == @session.view)}
-            phx-click="set_view"
-            phx-value-view={view}
-            class={[
-              "rounded-[8px] px-3 py-1 text-[12px] font-semibold",
-              (view == @session.view && "bg-white text-[#23221e] shadow-sm") || "text-[#6d6a63]"
-            ]}
-          >
-            {view_label(view)}
-          </button>
-        </div>
-        <Shell.avatars current_user={@current_user} editors={@editors} />
-      </Shell.top_bar>
+  @doc "The page: see `MishkaCmsBuilderWeb.Live.KindChrome`."
+  def render(assigns), do: KindChrome.page(assigns)
 
-      <div data-role="pb-body" class="flex min-h-0 flex-1">
-        <main id="pb-kind-center" class="flex min-w-0 flex-1 flex-col">
-          <.drawn
-            :if={@session.view == :canvas}
-            part={{@kind_host.canvas, :canvas}}
-            session={@session}
-            kind={@kind_host.kind}
-          />
-          <.drawn
-            :if={@session.view == :outline}
-            part={{@kind_host.canvas, :outline}}
-            session={@session}
-            kind={@kind_host.kind}
-          />
-        </main>
-      </div>
-    </div>
-    """
+  defp zoomed(%{assigns: %{session: session}} = socket, direction) do
+    step = Info.graph_zoom!(session.kind)[:step]
+    stored(socket, DocumentSession.set_zoom(session.token, session.zoom + direction * step))
   end
-
-  # The canvas type's component for the view, handed the session and the kind.
-  defp drawn(%{part: {module, function}} = assigns),
-    do: apply(module, function, [Map.delete(assigns, :part)])
-
-  defp view_label(:canvas), do: gettext("Canvas")
-  defp view_label(:outline), do: gettext("Outline")
-  defp view_label(:code), do: gettext("Code")
 end

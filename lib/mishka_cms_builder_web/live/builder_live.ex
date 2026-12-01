@@ -184,6 +184,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   defp permitted(entries, socket),
     do: Descriptor.permitted(entries, socket.assigns[:current_user])
 
+  # A REGISTRY ENTRY NAMES THE EDITORS IT SHOWS IN (`Descriptor.for_editor/2`): one written for an
+  # editor kind stays out of the page editor, and every page entry, which names none, stays in.
+  defp permitted(entries, socket, section),
+    do: entries |> Descriptor.for_editor(Section.normalize(section)) |> permitted(socket)
+
   # A DEAD LINK IS NOT AN EMPTY EDITOR. `load_record/3` answers nil for "no id was asked for", which
   # is the create flow, and for "the id in the URL could not be read" — a deleted row, a malformed
   # id, another site's row — which is nothing at all. The second used to open a whole editor over
@@ -1223,18 +1228,24 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     |> assign_new(:mob_panel, fn -> :canvas end)
     # A PLUGIN'S ENTRY NAMES WHO MAY SEE IT (`MishkaCmsCore.Builder.Descriptor.permitted/2`), and an
     # entry the reader may not see is not drawn, so its events never fire either.
-    |> assign_new(:rails, fn -> permitted(Events.collect(:rails, Panels.core_rails()), socket) end)
+    |> assign_new(:rails, fn ->
+      permitted(Events.collect(:rails, Panels.core_rails()), socket, section(socket))
+    end)
     |> assign_new(:inspector_sections, fn ->
-      permitted(Events.collect(:inspector_sections, Panels.core_inspector_sections()), socket)
+      permitted(
+        Events.collect(:inspector_sections, Panels.core_inspector_sections()),
+        socket,
+        section(socket)
+      )
     end)
     |> assign_new(:commands, fn ->
-      permitted(Events.collect(:commands, Panels.core_commands()), socket)
+      permitted(Events.collect(:commands, Panels.core_commands()), socket, section(socket))
     end)
     # NO `:toolbar` HERE. The element toolbar is drawn inside the frame, by `CanvasLive`, which
     # collects `builder:canvas:toolbar` with the seed it renders. Collecting it again out here draws
     # nothing and fires every plugin a second time, with a seed that disagrees with the one on
     # screen — which is what it used to do.
-    |> assign_new(:goto, fn -> goto_targets(socket.assigns[:current_user]) end)
+    |> assign_new(:goto, fn -> Shell.goto_targets(socket.assigns[:current_user]) end)
     # A MASTER has no `site_id` of their own, which is exactly what lets them install for every
     # site. A tenant is scoped by the same field, so the two questions share one answer.
     |> assign_new(:registry_master?, fn -> master?(socket.assigns[:current_user]) end)
@@ -1287,17 +1298,6 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # The palette's "Go to" group is the admin's real menu, already permission-filtered by
   # `MishkaCmsCore.Sidebar.menu/1` — so it can never offer a page this user would be refused, and it
   # picks up whatever an extension registered on `sidebar:menus` without knowing those routes here.
-  defp goto_targets(actor) do
-    %{main: main, footer: footer} = Sidebar.menu(actor)
-
-    (main ++ footer)
-    |> Enum.flat_map(fn
-      %{items: items} -> items
-      item -> [item]
-    end)
-    |> Enum.map(&%{key: &1.key, label: &1.label, path: &1.path, icon: &1.icon})
-  end
-
   # The mobile bar names a panel, not a tab, so the panel it opens has to be showing the right one.
   defp assign_panel_tab(socket, panel) when panel in [:components, :inspector],
     do: assign(socket, :left_tab, panel)

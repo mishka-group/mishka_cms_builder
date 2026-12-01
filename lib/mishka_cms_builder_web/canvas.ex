@@ -35,7 +35,26 @@ defmodule MishkaCmsBuilderWeb.Canvas do
   the builder's host draws for the `:canvas` and `:outline` views, with `session` (the
   `MishkaCmsBuilder.DocumentSession`), `kind` and `editable?`. A canvas that answers `canvas/1` is
   one a kind can open on.
+
+  `run/2` says what a toolbar or top bar button does to the document when its `run` is not the
+  host's own (the zoom and a kind's windows are): `:tidy`, `:fit`, `{:op, kind}`, and
+  `{:add, node, target}` for a node a library entry made. `event/3` answers the events the
+  canvas's own markup and hook push, and `"remove"` for Delete on what is selected, `:unhandled`
+  for the rest. Both answer with an outcome the host makes:
+
+    * `{:apply, op_params}` or `{:apply_all, [op_params], label}`, through the session's funnel
+      (`MishkaCmsBuilder.DocumentSession.apply_op/3`, `apply_ops/4`);
+    * `{:push, event, payload}` for the canvas's hook;
+    * `{:error, sentence}`, said in a flash, or `:none`.
   """
+
+  @typedoc "What `run/2` and `event/3` answer, for the host to make."
+  @type outcome ::
+          {:apply, map()}
+          | {:apply_all, [map()], String.t()}
+          | {:push, String.t(), map()}
+          | {:error, String.t()}
+          | :none
 
   alias MishkaCmsCore.Builder.Descriptor
   alias MishkaCmsCore.Builder.Events
@@ -49,7 +68,14 @@ defmodule MishkaCmsBuilderWeb.Canvas do
   @doc "Draws the document as a list, for the `:outline` view."
   @callback outline(assigns :: map()) :: Phoenix.LiveView.Rendered.t()
 
-  @optional_callbacks canvas: 1, outline: 1
+  @doc "What a button's `run` does to the document."
+  @callback run(run :: term(), session :: struct()) :: outcome()
+
+  @doc "An event the canvas's markup or hook pushed."
+  @callback event(event :: String.t(), params :: map(), session :: struct()) ::
+              outcome() | :unhandled
+
+  @optional_callbacks canvas: 1, outline: 1, run: 2, event: 3
 
   @doc "The builder's own canvas types, what `builder:canvases` starts from."
   @spec seed() :: [Descriptor.t()]
