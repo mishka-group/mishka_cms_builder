@@ -100,6 +100,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   alias MishkaCmsCore.Runtime.Authoring.Tree.Serializer
   alias MishkaCmsCore.Sidebar
   alias MishkaCmsBuilderWeb.Live.Panels
+  alias MishkaCmsBuilderWeb.Live.Shell
 
   @devices [
     {:frames, gettext_noop("All breakpoints"), gettext_noop("side by side")},
@@ -8474,7 +8475,12 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
         />
       </div>
 
-      <Panels.command_palette :if={@command_open} {assigns} />
+      <Shell.command_palette
+        :if={@command_open}
+        commands={@commands}
+        goto={@goto}
+        command_query={@command_query}
+      />
       <Panels.reload_modal :if={@reload_confirm} />
       <Panels.problems_modal
         :if={@problems != []}
