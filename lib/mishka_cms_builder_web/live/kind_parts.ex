@@ -97,6 +97,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   answers (`key` or `type`, `label`, and `icon`, `group` and anything its `new_node/3` reads); it
   becomes a `:palette_entry` descriptor whose `group` is the tab and whose `config` is the entry.
   A plugin's entry names its tab in `group`. A tab whose `shown` answers `false` is left out.
+
+  How the library draws an entry comes from its map too: entries that name a `section` are drawn
+  under its `section_label`, in the order they come; an entry with a `tile` colour (and its `ink`)
+  is a tile, two in a row; an `svg` is the `d` of its icon's path, drawn in place of a builder
+  icon; and `line` is the hint shown over it.
   """
   @spec palette(module(), map()) :: [{String.t(), String.t(), [Descriptor.t()]}]
   def palette(kind, ctx) do

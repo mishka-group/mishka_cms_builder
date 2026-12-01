@@ -33,6 +33,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   `MishkaCmsBuilder.DocumentSession` over it, or resumes the one this admin already has open on
   the record, joins `MishkaCmsBuilder.Presence` on the record, so everyone who has it open sees
   each other, and announces `builder:session:after_open`.
+
+  ## The overlay
+
+  A kind may draw a live state over its document, such as the dots of a running run: its document
+  module answers `topics/1` (`MishkaCmsCore.Builder.Kind.Document`), and the connected page follows
+  those PubSub topics. Every message heard there goes to the kind's `overlay/3` with the overlay as
+  it stands, and the one it answers is drawn; the first message is `:opened`, once the page is
+  connected, so the kind can draw what was already going. The overlay is a map the kind owns, with
+  one key of the host's, `shown?`, which a `:toggle_overlay` button flips; it is handed to the
+  canvas, to the node component, to every rail tab and window and to a `{module, function}` button
+  label.
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -141,6 +152,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       EditorSession.subscribe(record(session))
       Presence.join(record(session), actor)
       Events.session_opened(session)
+      follow(kind, ctx(actor, %{"id" => session.resource_id}, session.token))
     end
 
     single? = Info.editor_editing!(kind) == :single
@@ -176,6 +188,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       idle: nil
     })
     |> assign(:picked, nil)
+    |> assign(:overlay, %{shown?: true})
     |> assign(:palette_tab, nil)
     |> assign(:palette_query, "")
     |> put_session(session)
@@ -184,6 +197,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> attach_hook(:kind_host, :handle_info, &handle_info/2)
     |> attach_hook(:kind_host, :handle_async, &handle_async/3)
     |> held()
+  end
+
+  # The kind's own topics, and the first overlay message once the page is connected.
+  defp follow(kind, ctx) do
+    document = Info.editor_document!(kind)
+
+    if function_exported?(document, :topics, 1),
+      do: Enum.each(document.topics(ctx), &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
+
+    if function_exported?(document, :overlay, 3), do: send(self(), {:kind_overlay, :opened})
   end
 
   # A `:single` kind: the first editor to arrive holds the record, the rest watch the holder's
@@ -515,6 +538,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   # WHAT A BUTTON DOES. The zoom and the windows are the host's; what touches the document is the
   # canvas type's (`MishkaCmsBuilderWeb.Canvas.run/2`); a button a plugin added to the toolbar
   # announces `builder:canvas:toolbar:invoked`, and the plugin does its work through the token.
+  defp press(socket, %{run: :toggle_overlay}),
+    do: update(socket, :overlay, &Map.put(&1, :shown?, not Map.get(&1, :shown?, true)))
+
   defp press(socket, %{run: :zoom_in}), do: zoomed(socket, 1)
   defp press(socket, %{run: :zoom_out}), do: zoomed(socket, -1)
 
@@ -694,7 +720,24 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_info(%Phoenix.Socket.Broadcast{event: "presence_diff"}, socket),
     do: {:halt, assign(socket, :editors, editors(socket, socket.assigns.session))}
 
-  def handle_info(_message, socket), do: {:halt, socket}
+  def handle_info({:kind_overlay, :opened}, socket), do: {:halt, overlaid(socket, :opened)}
+
+  def handle_info(message, socket), do: {:halt, overlaid(socket, message)}
+
+  # A message the host does not know, handed to the kind's `overlay/3`.
+  defp overlaid(
+         %{assigns: %{session: %{kind: kind} = session, overlay: overlay}} = socket,
+         message
+       ) do
+    document = Info.editor_document!(kind)
+
+    with true <- function_exported?(document, :overlay, 3),
+         {:ok, next} <- document.overlay(message, overlay, session_ctx(socket, session)) do
+      assign(socket, :overlay, Map.put(next, :shown?, Map.get(overlay, :shown?, true)))
+    else
+      _ignored -> socket
+    end
+  end
 
   @doc "Announces `builder:session:after_close` when the page goes."
   @spec terminate(term(), Phoenix.LiveView.Socket.t()) :: :ok

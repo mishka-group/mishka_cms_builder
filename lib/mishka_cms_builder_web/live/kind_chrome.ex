@@ -11,8 +11,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   the ⌘K palette; and a kind's window or drawer.
 
   The rail draws a tab by its descriptor's `render`: a LiveComponent module, handed `session`,
-  `kind` and `id`, or a `{module, function}` component handed the same assigns
-  (`MishkaCmsCore.Builder.Descriptor.render/2`). `checks` is the builder's own: the document's
+  `kind`, `id`, `current_user` (who acts, for the tab's own reads and writes) and `overlay` (the
+  live state the kind draws over its document, `MishkaCmsBuilderWeb.Live.KindHost`), or a
+  `{module, function}` component handed the same assigns
+  (`MishkaCmsCore.Builder.Descriptor.render/2`). A kind's window or drawer is handed the same. `checks` is the builder's own: the document's
   problems and what `builder:audit:checks` adds for the kind.
   """
   use Phoenix.Component
@@ -110,6 +112,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           :for={action <- @kind_host.topbar}
           action={action}
           session={@session}
+          overlay={@overlay}
           id={"pb-kind-top-#{action.key}"}
         />
         <Shell.avatars current_user={@current_user} editors={@editors} />
@@ -143,6 +146,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               :for={action <- @kind_host.toolbar}
               action={action}
               session={@session}
+              overlay={@overlay}
               id={"pb-kind-tool-#{action.key}"}
             />
           </div>
@@ -154,6 +158,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             picked={@picked}
             editable?={@hold.mine?}
             problems={@findings}
+            overlay={@overlay}
           />
           <div
             :if={@session.view == :code}
@@ -210,6 +215,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               session={@session}
               kind={@kind_host.kind}
               findings={@findings}
+              current_user={@current_user}
+              overlay={@overlay}
             />
           </div>
         </Shell.rail>
@@ -233,7 +240,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         goto={@kind_host.goto}
         command_query={@command_query}
       />
-      <.window :if={@window} window={@window} session={@session} kind={@kind_host.kind} />
+      <.window
+        :if={@window}
+        window={@window}
+        session={@session}
+        kind={@kind_host.kind}
+        current_user={@current_user}
+        overlay={@overlay}
+      />
     </div>
     """
   end
@@ -309,36 +323,79 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         <p :if={@entries == []} class="py-6 text-center text-[12px] font-medium text-[#6d6a63]">
           {gettext("Nothing in the library matches.")}
         </p>
-        <button
-          :for={entry <- @entries}
-          type="button"
-          id={"pb-kind-entry-#{String.replace(entry.key, ":", "-")}"}
-          data-testid="kind-entry"
-          data-graph-entry={entry.key}
-          draggable="true"
-          phx-click={
-            JS.push("pick_entry") |> JS.remove_attribute("data-open-library", to: "#pb-kind-body")
-          }
-          phx-value-key={entry.key}
-          aria-pressed={to_string(entry.key == @picked)}
-          class={[
-            "flex w-full items-center gap-2 rounded-[10px] border px-2.5 py-2 text-left text-[12px] font-semibold",
-            (entry.key == @picked && "border-[#8b87ea] bg-[#f2f1fc] text-[#4f4bcc]") ||
-              "border-[#ecebe6] bg-white text-[#23221e] hover:border-[#c9c6bd]"
-          ]}
+        <section
+          :for={{section, entries} <- sections(@entries)}
+          data-testid="kind-library-section"
+          class="pb-2"
         >
-          <Panels.icon
-            :if={entry.icon}
-            name={Panels.icon_name(entry.icon)}
-            size={13}
-            class="flex-none text-[#6d6a63]"
-          />
-          <span class="min-w-0 truncate">{translate(entry.label)}</span>
-        </button>
+          <h3
+            :if={section}
+            class="mb-1.5 mt-1 text-[10.5px] font-bold uppercase tracking-[0.06em] text-[#7a776f]"
+          >
+            {translate(section)}
+          </h3>
+          <div class={(tiles?(entries) && "grid grid-cols-2 gap-1.5") || "space-y-1"}>
+            <button
+              :for={entry <- entries}
+              type="button"
+              id={"pb-kind-entry-#{String.replace(entry.key, ":", "-")}"}
+              data-testid="kind-entry"
+              data-graph-entry={entry.key}
+              draggable="true"
+              phx-click={
+                JS.push("pick_entry") |> JS.remove_attribute("data-open-library", to: "#pb-kind-body")
+              }
+              phx-value-key={entry.key}
+              aria-pressed={to_string(entry.key == @picked)}
+              title={entry.config[:line]}
+              class={[
+                "flex w-full min-w-0 items-center gap-2 rounded-[10px] border px-2.5 py-2 text-left text-[12px] font-semibold",
+                (entry.key == @picked && "border-[#8b87ea] bg-[#f2f1fc] text-[#4f4bcc]") ||
+                  "border-[#ecebe6] bg-white text-[#23221e] hover:border-[#c9c6bd]"
+              ]}
+            >
+              <span
+                :if={entry.config[:svg]}
+                class="grid size-6 flex-none place-items-center rounded-[7px]"
+                style={"background:#{entry.config[:tile] || "#f2f1ec"};color:#{entry.config[:ink] || "#5c5a54"}"}
+              >
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d={entry.config[:svg]} />
+                </svg>
+              </span>
+              <Panels.icon
+                :if={entry.icon && !entry.config[:svg]}
+                name={Panels.icon_name(entry.icon)}
+                size={13}
+                class="flex-none text-[#6d6a63]"
+              />
+              <span class="min-w-0 truncate">{translate(entry.label)}</span>
+            </button>
+          </div>
+        </section>
       </div>
     </aside>
     """
   end
+
+  # A kind's entries that name a `section` in their config are drawn under its heading, in the
+  # order the entries come; an entry with a `tile` colour is drawn as a tile, two in a row.
+  defp sections(entries),
+    do: entries |> Enum.chunk_by(& &1.config[:section]) |> Enum.map(&{section_label(&1), &1})
+
+  defp section_label([entry | _rest]), do: entry.config[:section_label]
+
+  defp tiles?(entries), do: Enum.all?(entries, & &1.config[:tile])
 
   defp matching(entries, ""), do: entries
 
@@ -380,6 +437,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
   attr(:action, :map, required: true)
   attr(:session, :map, required: true)
+  attr(:overlay, :map, default: %{})
   attr(:id, :string, required: true)
 
   # One button of the toolbar or the top bar, pressed as `kind_action` with its key.
@@ -397,7 +455,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       ]}
     >
       <Panels.icon :if={@action.icon} name={Panels.icon_name(@action.icon)} size={13} />
-      {action_label(@action, @session)}
+      {action_label(@action, @session, @overlay)}
     </button>
     """
   end
@@ -406,6 +464,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   attr(:session, :map, required: true)
   attr(:kind, :atom, required: true)
   attr(:findings, :list, default: [])
+  attr(:current_user, :map, default: nil)
+  attr(:overlay, :map, default: %{})
 
   defp rail_body(%{tab: %{key: "checks", editors: [_ | _]}} = assigns) do
     ~H"""
@@ -440,6 +500,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       id={"pb-kind-rail-#{@tab.key}"}
       session={@session}
       kind={@kind}
+      current_user={@current_user}
+      overlay={@overlay}
     />
     """
   end
@@ -449,6 +511,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   attr(:window, :map, required: true)
   attr(:session, :map, required: true)
   attr(:kind, :atom, required: true)
+  attr(:current_user, :map, default: nil)
+  attr(:overlay, :map, default: %{})
 
   # A kind's `{:window, module}` or `{:drawer, module}` button: its LiveComponent, over the page.
   defp window(assigns) do
@@ -473,6 +537,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           id="pb-kind-window-body"
           session={@session}
           kind={@kind}
+          current_user={@current_user}
+          overlay={@overlay}
         />
       </div>
     </div>
@@ -520,12 +586,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   defp selection_key({type, id}), do: "#{type}:#{id}"
   defp selection_key(nil), do: nil
 
-  defp action_label(%{config: %{label: {module, function}}}, session),
-    do: apply(module, function, [session])
+  # A `{module, function}` label is called with the editor's state: the session and the overlay.
+  defp action_label(%{config: %{label: {module, function}}}, session, overlay),
+    do: apply(module, function, [%{session: session, overlay: overlay}])
 
-  defp action_label(%{label: label}, _session) when is_binary(label), do: translate(label)
+  defp action_label(%{label: label}, _session, _overlay) when is_binary(label),
+    do: translate(label)
 
-  defp action_label(%{key: key}, _session),
+  defp action_label(%{key: key}, _session, _overlay),
     do: key |> String.replace("_", " ") |> String.capitalize()
 
   defp icon(%{icon: icon}) when is_binary(icon), do: Panels.icon_name(icon)

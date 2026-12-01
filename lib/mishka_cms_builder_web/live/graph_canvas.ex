@@ -17,7 +17,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   Pressing a container's header or a node pushes `select` with its `type` and `id`; pressing the
   bare stage pushes `select` with nothing. A kind draws its own node, container body and edge label
   through the `graph` section's `node_component`, `container_component` and
-  `edge_label_component`; each is called with the item and `selected?`. Without them the builder
+  `edge_label_component`; each is called with the item and `selected?`, and a node with the
+  kind's `overlay` too (`MishkaCmsBuilderWeb.Live.KindHost`), so it can draw a live state on it.
+  Without them the builder
   draws its plain ones.
 
   `outline/1` is the same graph as a nested list: each container and its nodes, in order.
@@ -129,6 +131,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   attr(:editable?, :boolean, default: true, doc: "whether this viewer may change the graph")
   attr(:picked, :any, default: nil, doc: "the library entry picked to be placed with a press")
   attr(:problems, :list, default: [], doc: "what is wrong, each pinned to its `node` or `edge`")
+  attr(:overlay, :map, default: %{}, doc: "the live state the kind draws over its nodes")
 
   @doc "The stage: containers, their nodes and the edges between them."
   @impl MishkaCmsBuilderWeb.Canvas
@@ -148,9 +151,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         boxes:
           Map.new(session.document.containers, &{&1.id, Layout.box(session.document, &1, opts)}),
         routes: routes(session.document, opts),
-        node_component: Info.graph_node_component(assigns.kind),
-        container_component: Info.graph_container_component(assigns.kind),
-        edge_label_component: Info.graph_edge_label_component(assigns.kind),
+        node_component: assigns.kind |> Info.graph_node_component() |> set(),
+        container_component: assigns.kind |> Info.graph_container_component() |> set(),
+        edge_label_component: assigns.kind |> Info.graph_edge_label_component() |> set(),
         range: Info.graph_zoom!(assigns.kind),
         flagged: flagged(assigns.problems),
         minimap?: Info.graph_minimap!(assigns.kind)
@@ -323,6 +326,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 component={@node_component}
                 node={node}
                 selected?={selected?(@selection, :node, node.id)}
+                overlay={@overlay}
               >
                 <span class="truncate text-[12.5px] font-semibold text-[#23221e]">{node.label}</span>
                 <span :if={node.line} class="truncate text-[11px] text-[#7a776f]">{node.line}</span>
@@ -427,6 +431,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     do: apply(module, function, [Map.delete(assigns, :component)])
 
   defp part(assigns), do: ~H"{render_slot(@inner_block)}"
+
+  # A `graph` option the kind may leave out, read as its value or `nil`.
+  defp set({:ok, value}), do: value
+  defp set(_unset), do: nil
 
   attr(:session, :map, required: true, doc: "the `MishkaCmsBuilder.DocumentSession`")
   attr(:kind, :atom, default: nil)
