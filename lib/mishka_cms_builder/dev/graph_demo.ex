@@ -4,10 +4,13 @@
 
 defmodule MishkaCmsBuilder.Dev.GraphDemo.Document do
   @moduledoc """
-  The document of `MishkaCmsBuilder.Dev.GraphDemo`: a small graph kept in nothing, so the graph
-  editor can be opened and tried with no extension that has a graph of its own.
+  The document of `MishkaCmsBuilder.Dev.GraphDemo`: a small graph with no record behind it, so
+  the graph editor can be opened and tried with no extension that has a graph of its own.
 
-  `load/1` answers the same four-container graph for any id; `save/2` writes nowhere. `check/3`
+  `load/1` answers the same four-container graph for any id, and `save/2` writes nowhere, so the
+  kind says `persists false`. An edit lives only in the editing session store
+  (`MishkaCmsBuilder.States.EditorSessionState`, an ETS table): the same admin reopening the
+  same id resumes it, a session untouched for 24 hours is swept, and a restart loses it. `check/3`
   holds one rule of the kind's own, so a kind's refusal can be seen: a container that still holds
   nodes is not removed. `entries/1` is its small library, `new_node/3` turns an entry into a node,
   and `code/2` is the graph as data.
@@ -177,6 +180,7 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo do
     key "builder.graph_demo"
     label "Graph demo"
     canvas(:graph)
+    persists(false)
     views([:canvas, :outline, :code])
     permissions(["admin:dashboard:runtime:page", "admin:dashboard:builder:graph_demo"])
     document(MishkaCmsBuilder.Dev.GraphDemo.Document)

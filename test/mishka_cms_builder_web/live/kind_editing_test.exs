@@ -185,4 +185,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
 
     assert view |> has_element?("#pb-kind-rail")
   end
+
+  test "a kind whose save writes nowhere says its change is kept in the session, never saved",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    view |> element("#pb-kind-tool-add_group") |> render_click()
+    render_async(view)
+
+    assert view |> has_element?("#pb-kind-saved", "Kept in this session")
+    refute view |> has_element?("#pb-kind-saved", "Saved")
+  end
 end

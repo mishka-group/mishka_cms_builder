@@ -494,10 +494,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   defp saved_line(_session, true, _error), do: gettext("Saving…")
   defp saved_line(%{dirty?: true}, _keeping?, _error), do: gettext("Unsaved changes")
 
-  defp saved_line(%{saved_at: %DateTime{} = at}, _keeping?, _error),
-    do: gettext("Saved · %{time}", time: Calendar.strftime(at, "%H:%M"))
+  defp saved_line(%{saved_at: %DateTime{} = at, kind: kind}, _keeping?, _error),
+    do: kept(Info.editor_persists!(kind), Calendar.strftime(at, "%H:%M"))
 
-  defp saved_line(_session, _keeping?, _error), do: gettext("Saved")
+  defp saved_line(%{kind: kind}, _keeping?, _error), do: kept(Info.editor_persists!(kind), nil)
+
+  # A kind whose `save/2` writes nowhere (`persists false`) keeps its changes only in the editing
+  # session, so it never says they are saved.
+  defp kept(true, nil), do: gettext("Saved")
+  defp kept(true, time), do: gettext("Saved · %{time}", time: time)
+  defp kept(false, nil), do: gettext("Kept in this session")
+  defp kept(false, time), do: gettext("Kept in this session · %{time}", time: time)
 
   defp watching_line(%{holder: nil}, _editors), do: gettext("Nobody is editing it now.")
 

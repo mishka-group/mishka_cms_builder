@@ -25,8 +25,12 @@ defmodule MishkaCmsBuilder.States.EditorSessionState do
   version and writes only over the version it read, so a change that lost the race is worked out
   again on the session as the winner left it.
 
-  Sessions are swept hourly: anything untouched for 24 hours is dropped. Nothing is lost by that,
-  because a live session autosaves to a draft, and a draft is a real row.
+  Sessions are swept hourly: anything untouched for 24 hours is dropped, and a restart drops them
+  all. A page's session loses nothing by that, because it autosaves to a draft, and a draft is a
+  real row. An editor kind's session (`MishkaCmsBuilder.DocumentSession`) is saved by the kind's
+  own `save/2`; a kind whose save writes nowhere (`persists false`, such as
+  `MishkaCmsBuilder.Dev.GraphDemo`) has nothing but this table, so a swept or restarted session
+  is gone.
   """
   use GenServer
 
