@@ -7,9 +7,10 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo.Document do
   The document of `MishkaCmsBuilder.Dev.GraphDemo`: a small graph kept in nothing, so the graph
   editor can be opened and tried with no extension that has a graph of its own.
 
-  `load/1` answers the same three-container graph for any id; `save/2` writes nowhere. `check/3`
+  `load/1` answers the same four-container graph for any id; `save/2` writes nowhere. `check/3`
   holds one rule of the kind's own, so a kind's refusal can be seen: a container that still holds
-  nodes is not removed.
+  nodes is not removed. `entries/1` is its small library, `new_node/3` turns an entry into a node,
+  and `code/2` is the graph as data.
   """
   @behaviour MishkaCmsCore.Builder.Kind.Document
 
@@ -116,6 +117,30 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo.Document do
 
   @impl true
   def problems(_document, _ctx), do: []
+
+  @impl true
+  def new_node(entry, _graph, _ctx),
+    do: {:ok, %{type: entry.type, label: entry.label, line: entry[:line] || entry.label}}
+
+  @impl true
+  def code(graph, _ctx), do: graph |> Graph.dump() |> inspect(pretty: true, limit: :infinity)
+
+  @doc "The demo's library: a few kinds of step, in two groups."
+  @spec entries(map()) :: [map()]
+  def entries(_ctx) do
+    [
+      %{
+        type: "http",
+        label: gettext("HTTP request"),
+        icon: "bolt",
+        line: gettext("HTTP request")
+      },
+      %{type: "record", label: gettext("Save a record"), icon: "draft", line: gettext("Record")},
+      %{type: "email", label: gettext("Send an email"), icon: "comment", line: gettext("Email")},
+      %{type: "log", label: gettext("Write a log line"), icon: "list", line: gettext("Log")},
+      %{type: "delay", label: gettext("Wait"), icon: "history", line: gettext("Delay")}
+    ]
+  end
 end
 
 defmodule MishkaCmsBuilder.Dev.GraphDemo do
@@ -135,13 +160,23 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo do
     key "builder.graph_demo"
     label "Graph demo"
     canvas(:graph)
-    views([:canvas, :outline])
+    views([:canvas, :outline, :code])
     permissions(["admin:dashboard:runtime:page", "admin:dashboard:builder:graph_demo"])
     document(MishkaCmsBuilder.Dev.GraphDemo.Document)
   end
 
   graph do
     zoom(min: 60, max: 130, step: 10)
+  end
+
+  palette do
+    tab(:steps, label: "Steps", entries: {MishkaCmsBuilder.Dev.GraphDemo.Document, :entries})
+  end
+
+  toolbar do
+    action :add_group, label: "+ Group", run: {:op, :add_container}
+    action :tidy, label: "Tidy up", run: :tidy
+    action :fit, label: "Fit", run: :fit
   end
 
   @doc "Whether the demo is switched on for this run."

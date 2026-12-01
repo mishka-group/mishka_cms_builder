@@ -68,6 +68,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       </Shell.top_bar>
 
       <div data-role="pb-body" class="flex min-h-0 flex-1">
+        <.library
+          :if={@kind_host.palette != []}
+          palette={@kind_host.palette}
+          tab={@palette_tab || elem(hd(@kind_host.palette), 0)}
+          query={@palette_query}
+          picked={@picked}
+        />
         <main id="pb-kind-center" class="flex min-w-0 flex-1 flex-col">
           <div
             :if={@kind_host.toolbar != [] and @session.view == :canvas}
@@ -86,7 +93,32 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             part={{@kind_host.canvas, @session.view}}
             session={@session}
             kind={@kind_host.kind}
+            picked={@picked}
           />
+          <div
+            :if={@session.view == :code}
+            id="pb-kind-code"
+            class="min-h-0 flex-1 overflow-auto bg-[#f7f6f2] p-6"
+          >
+            <div class="mx-auto max-w-3xl rounded-[12px] border border-[#e6e4de] bg-white">
+              <div class="flex items-center gap-2 border-b border-[#f0efea] px-4 py-2.5 text-[12px] font-semibold text-[#6d6a63]">
+                <span class="flex-1">{gettext("The document as data, as a save writes it.")}</span>
+                <button
+                  type="button"
+                  id="pb-kind-code-copy"
+                  phx-hook="PbCopy"
+                  data-copy={@code}
+                  class="rounded-[8px] border border-[#ecebe6] px-2.5 py-1 text-[11.5px] font-bold text-[#3a382f]"
+                >
+                  {gettext("Copy")}
+                </button>
+              </div>
+              <pre
+                id="pb-kind-code-text"
+                class="overflow-auto p-4 font-['JetBrains_Mono',monospace] text-[12px] leading-[1.55] text-[#23221e]"
+              >{@code}</pre>
+            </div>
+          </div>
         </main>
 
         <Shell.rail
@@ -129,6 +161,112 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       <.window :if={@window} window={@window} session={@session} kind={@kind_host.kind} />
     </div>
     """
+  end
+
+  attr(:palette, :list, required: true)
+  attr(:tab, :string, required: true)
+  attr(:query, :string, default: "")
+  attr(:picked, :string, default: nil)
+
+  # THE LIBRARY: the kind's palette tabs, a search, and the entries in their groups. Pressing an
+  # entry picks it (a press on a container then puts it there); dragging it onto a container puts
+  # it there at once, through `PbGraph`'s drop.
+  defp library(assigns) do
+    assigns =
+      assign(assigns,
+        entries:
+          assigns.palette
+          |> List.keyfind(assigns.tab, 0, hd(assigns.palette))
+          |> elem(2)
+          |> matching(assigns.query)
+      )
+
+    ~H"""
+    <aside
+      id="pb-kind-library"
+      aria-label={gettext("Library")}
+      class="flex w-[248px] flex-none flex-col border-r border-[#e6e4de] bg-white"
+    >
+      <div :if={length(@palette) > 1} class="flex flex-none gap-0.5 px-3.5 pt-3">
+        <div class="flex min-w-0 flex-1 gap-0.5 rounded-[10px] bg-[#f2f1ec] p-[3px]">
+          <button
+            :for={{name, label, _entries} <- @palette}
+            type="button"
+            id={"pb-kind-library-tab-#{name}"}
+            phx-click="palette_tab"
+            phx-value-tab={name}
+            class={[
+              "h-[30px] min-w-0 flex-1 truncate rounded-[8px] px-1 text-[10.5px] font-bold",
+              (name == @tab && "bg-white text-[#4f4bcc] shadow-[0_1px_3px_rgba(30,28,24,.12)]") ||
+                "text-[#6d6a63]"
+            ]}
+          >
+            {label}
+          </button>
+        </div>
+      </div>
+      <form
+        id="pb-kind-library-search"
+        phx-change="palette_query"
+        phx-submit="palette_query"
+        class="flex-none px-3.5 pt-3"
+      >
+        <input
+          type="text"
+          name="value"
+          value={@query}
+          phx-debounce="80"
+          aria-label={gettext("Search the library")}
+          placeholder={gettext("Search…")}
+          autocomplete="off"
+          class="h-8 w-full rounded-[9px] border border-[#ecebe6] bg-[#faf9f6] px-2.5 text-[12px] outline-none focus:border-[#8b87ea]"
+        />
+      </form>
+      <p
+        :if={@picked}
+        id="pb-kind-library-picked"
+        class="mx-3.5 mt-2 rounded-[9px] bg-[#f2f1fc] px-2.5 py-1.5 text-[11px] font-semibold text-[#4f4bcc]"
+      >
+        {gettext("Press a group to put it there.")}
+      </p>
+      <div class="min-h-0 flex-1 space-y-1 overflow-y-auto px-3.5 py-3">
+        <p :if={@entries == []} class="py-6 text-center text-[12px] font-medium text-[#6d6a63]">
+          {gettext("Nothing in the library matches.")}
+        </p>
+        <button
+          :for={entry <- @entries}
+          type="button"
+          id={"pb-kind-entry-#{String.replace(entry.key, ":", "-")}"}
+          data-testid="kind-entry"
+          data-graph-entry={entry.key}
+          draggable="true"
+          phx-click="pick_entry"
+          phx-value-key={entry.key}
+          aria-pressed={to_string(entry.key == @picked)}
+          class={[
+            "flex w-full items-center gap-2 rounded-[10px] border px-2.5 py-2 text-left text-[12px] font-semibold",
+            (entry.key == @picked && "border-[#8b87ea] bg-[#f2f1fc] text-[#4f4bcc]") ||
+              "border-[#ecebe6] bg-white text-[#23221e] hover:border-[#c9c6bd]"
+          ]}
+        >
+          <Panels.icon
+            :if={entry.icon}
+            name={Panels.icon_name(entry.icon)}
+            size={13}
+            class="flex-none text-[#6d6a63]"
+          />
+          <span class="min-w-0 truncate">{translate(entry.label)}</span>
+        </button>
+      </div>
+    </aside>
+    """
+  end
+
+  defp matching(entries, ""), do: entries
+
+  defp matching(entries, query) do
+    needle = String.downcase(query)
+    Enum.filter(entries, &String.contains?(String.downcase(translate(&1.label) || ""), needle))
   end
 
   attr(:kind, :atom, required: true)

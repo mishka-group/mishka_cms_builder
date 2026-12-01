@@ -22,6 +22,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   | ⌘K | `builder:commands` | Undo, Redo, one per view |
   | canvas toolbar | `builder:canvas:toolbar` | the kind's `toolbar` actions |
   | checks | `builder:audit:checks` | the document's `problems/2` |
+  | library | `builder:components` | the entries of the kind's `palette` tabs |
 
   The top bar's buttons are the kind's `topbar` section alone: no registry collects them.
   """
@@ -90,6 +91,44 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
     |> kept(key, actor)
   end
 
+  @doc """
+  The library of `kind`: its `palette` tabs, each `{name, label, entries}`, with the entries a
+  `builder:components` plugin added for the kind. A kind's entry is a map its `entries` function
+  answers (`key` or `type`, `label`, and `icon`, `group` and anything its `new_node/3` reads); it
+  becomes a `:palette_entry` descriptor whose `group` is the tab and whose `config` is the entry.
+  A plugin's entry names its tab in `group`. A tab whose `shown` answers `false` is left out.
+  """
+  @spec palette(module(), map()) :: [{String.t(), String.t(), [Descriptor.t()]}]
+  def palette(kind, ctx) do
+    key = Info.editor_key!(kind)
+    tabs = Enum.filter(Info.palette(kind), &shown?(&1, ctx))
+
+    own =
+      for %{entries: {module, function}} = tab <- tabs,
+          {entry, index} <- Enum.with_index(apply(module, function, [ctx]), 1) do
+        name = to_string(entry[:key] || entry[:type])
+
+        descriptor(key, :palette_entry, "#{tab.name}:#{name}", entry[:label] || name, index,
+          icon: entry[:icon],
+          group: to_string(tab.name),
+          config: entry
+        )
+      end
+
+    entries =
+      :components
+      |> Events.collect(own)
+      |> kept(key, ctx.actor)
+
+    for tab <- tabs do
+      name = to_string(tab.name)
+      {name, tab.label, Enum.filter(entries, &(&1.group == name))}
+    end
+  end
+
+  defp shown?(%{shown: {module, function}}, ctx), do: apply(module, function, [ctx]) == true
+  defp shown?(_tab, _ctx), do: true
+
   @doc "The buttons over the canvas of `kind` that `actor` may see, the kind's own first."
   @spec toolbar(module(), map() | nil) :: [Descriptor.t()]
   def toolbar(kind, actor) do
@@ -156,6 +195,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
         icon: opts[:icon],
         shortcut: opts[:shortcut],
         description: opts[:description],
+        group: opts[:group],
         render: opts[:render],
         run: opts[:run],
         config: opts[:config] || %{},

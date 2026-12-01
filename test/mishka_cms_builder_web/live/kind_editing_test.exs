@@ -1,0 +1,175 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
+  @moduledoc """
+  Editing an editor kind's graph in the builder page, on `MishkaCmsBuilder.Dev.GraphDemo`: the
+  library (pick and drop, and a drop from `PbGraph`), a container moved and a node moved by the
+  hook's one push, the toolbar's group, tidy and fit, the zoom row and minimap, Delete with the
+  kind's own refusal, undo and redo, and the outline and code views.
+  """
+  use MishkaCmsBuilder.LiveCase
+
+  alias MishkaCmsBuilder.Dev.GraphDemo
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.Graph
+
+  @path "/admin/dashboard/runtime/builder/builder.graph_demo/demo"
+
+  setup do
+    plugin = GraphDemo.Kinds
+
+    {:ok, _} =
+      Event.write(%{
+        name: plugin,
+        event: "builder:kinds",
+        extension: :mishka_installer,
+        status: :started
+      })
+
+    :ok = EventHandler.do_compile("builder:kinds", :start, false)
+    on_exit(fn -> Event.unregister(:name, plugin, false) end)
+
+    on_exit(fn ->
+      for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
+          match?({:ok, _session}, DocumentSession.fetch(token)),
+          do: DocumentSession.close(token)
+    end)
+
+    :ok
+  end
+
+  defp count(view, selector),
+    do: view |> render() |> LazyHTML.from_fragment() |> LazyHTML.query(selector) |> Enum.count()
+
+  defp graph do
+    [token] =
+      for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
+          match?({:ok, %DocumentSession{}}, DocumentSession.fetch(token)),
+          do: token
+
+    {:ok, session} = DocumentSession.fetch(token)
+    session.document
+  end
+
+  test "the library lists the kind's entries, and pick then press puts one in a group",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    assert count(view, "[data-testid=kind-entry]") == 5
+
+    view |> element("#pb-kind-entry-steps-email") |> render_click()
+    assert view |> has_element?("#pb-kind-library-picked")
+
+    view |> element("#pb-graph-container-done") |> render_click()
+
+    assert count(view, "[data-testid=graph-node]") == 7
+    refute view |> has_element?("#pb-kind-library-picked")
+
+    assert [%{type: "email"}] =
+             graph() |> Graph.nodes_of("done") |> Enum.filter(&(&1.type == "email"))
+  end
+
+  test "an entry dropped on a group lands there, and the search narrows the library",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:log", "container" => "start"})
+
+    assert Enum.map(Graph.nodes_of(graph(), "start"), & &1.type) == ["trigger", "log"]
+
+    view |> element("#pb-kind-library-search") |> render_change(%{"value" => "mail"})
+    assert count(view, "[data-testid=kind-entry]") == 1
+  end
+
+  test "a container let go by PbGraph is placed there, and Tidy up puts it back in its column",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    before = Graph.get(graph(), "done")
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_place", %{"id" => "done", "x" => 700, "y" => 600})
+
+    assert view |> has_element?("#pb-graph-container-done[data-x='700'][data-y='600']")
+
+    view |> element("#pb-kind-tool-tidy") |> render_click()
+    assert %{x: x, y: y} = Graph.get(graph(), "done")
+    assert {x, y} == {before.x, before.y}
+  end
+
+  test "a node dropped on another group moves there", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_move", %{"id" => "log", "container" => "done"})
+
+    assert Enum.map(Graph.nodes_of(graph(), "done"), & &1.id) == ["end", "log"]
+  end
+
+  test "+ Group adds an empty group, selected, and the minimap draws one box more",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    assert count(view, "[data-testid=graph-minimap-box]") == 4
+
+    view |> element("#pb-kind-tool-add_group") |> render_click()
+
+    assert count(view, "[data-testid=graph-container]") == 5
+    assert count(view, "[data-testid=graph-minimap-box]") == 5
+
+    [{_id, added}] =
+      Enum.filter(Enum.map(graph().containers, &{&1.id, &1}), fn {id, _c} ->
+        id not in ~w(start work check done)
+      end)
+
+    assert_patch(view, @path <> "?container=#{added.id}&view=canvas")
+  end
+
+  test "the zoom row steps inside the kind's range, and fit asks the browser", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    view |> element("#pb-graph-zoom-in") |> render_click()
+    assert view |> has_element?("#pb-graph-zoom-label", "110%")
+
+    for _press <- 1..2, do: view |> element("#pb-graph-zoom-in") |> render_click()
+    assert view |> has_element?("#pb-graph-zoom-label", "130%")
+    assert view |> has_element?("#pb-graph-zoom-in[disabled]")
+
+    view |> element("#pb-graph-fit") |> render_click()
+    assert_push_event(view, "pb:graph-fit", %{})
+
+    view |> element("#pb-graph") |> render_hook("graph_zoom", %{"zoom" => 70})
+    assert view |> has_element?("#pb-graph-stage[data-zoom='70']")
+  end
+
+  test "Delete removes what is selected, the kind refuses a full group, and undo and redo walk it",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    view |> element("#pb-graph-node-log") |> render_click()
+    render_hook(view, "shortcut", %{"key" => "delete"})
+    refute view |> has_element?("#pb-graph-node-log")
+
+    render_hook(view, "shortcut", %{"key" => "undo"})
+    assert view |> has_element?("#pb-graph-node-log")
+
+    render_hook(view, "shortcut", %{"key" => "redo"})
+    refute view |> has_element?("#pb-graph-node-log")
+
+    view |> element("#pb-graph-container-head-work") |> render_click()
+    render_hook(view, "shortcut", %{"key" => "delete"})
+    assert flashes(view) =~ "Move or remove its nodes first."
+    assert view |> has_element?("#pb-graph-container-work")
+  end
+
+  test "the code view shows the graph as data", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path <> "?view=code")
+
+    assert view |> has_element?("#pb-kind-code-text", "Fetch the order")
+    refute view |> has_element?("#pb-graph-stage")
+  end
+end

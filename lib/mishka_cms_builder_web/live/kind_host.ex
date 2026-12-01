@@ -150,6 +150,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       commands: KindParts.commands(kind, actor),
       toolbar: KindParts.toolbar(kind, actor),
       topbar: KindParts.topbar(kind),
+      palette: KindParts.palette(kind, ctx(actor, %{"id" => session.resource_id}, nil)),
       goto: Shell.goto_targets(actor)
     })
     |> assign(:page_title, loaded.title)
@@ -159,6 +160,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> assign(:command_open, false)
     |> assign(:command_query, "")
     |> assign(:window, nil)
+    |> assign(:picked, nil)
+    |> assign(:palette_tab, nil)
+    |> assign(:palette_query, "")
     |> put_session(session)
     |> attach_hook(:kind_host, :handle_params, &handle_params/3)
     |> attach_hook(:kind_host, :handle_event, &handle_event/3)
@@ -194,7 +198,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> assign(:session, session)
     |> assign(:editors, editors(socket, session))
     |> assign(:findings, findings(socket, session))
+    |> assign(:code, code(socket, session))
   end
+
+  defp code(socket, %{view: :code, kind: kind, document: document} = session),
+    do: kind |> Info.editor_document!() |> apply(:code, [document, session_ctx(socket, session)])
+
+  defp code(_socket, _session), do: nil
 
   defp session_ctx(socket, session),
     do: ctx(socket.assigns[:current_user], %{"id" => session.resource_id}, session.token)
@@ -308,6 +318,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_event("shortcut", %{"key" => key}, socket) when key in ~w(undo redo),
     do: step(socket, key)
 
+  def handle_event("shortcut", %{"key" => "delete"}, socket),
+    do: {:halt, canvas_event(socket, "remove", %{})}
+
+  def handle_event("shortcut", %{"key" => "fit"}, socket),
+    do: {:halt, press(socket, %{run: :fit})}
+
   def handle_event("shortcut", _params, socket), do: {:halt, socket}
 
   def handle_event(direction, _params, socket) when direction in ~w(undo redo),
@@ -327,6 +343,33 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_event("close_window", _params, socket), do: {:halt, assign(socket, :window, nil)}
 
+  def handle_event("palette_tab", %{"tab" => tab}, socket),
+    do: {:halt, assign(socket, :palette_tab, tab)}
+
+  def handle_event("palette_query", %{"value" => value}, socket),
+    do: {:halt, assign(socket, :palette_query, value)}
+
+  # PICK AND DROP: a press on a library entry picks it, a press on a container puts it there, and
+  # a second press on the entry puts it down again. Dragging it onto a container does both at once.
+  def handle_event("pick_entry", %{"key" => key}, socket),
+    do: {:halt, update(socket, :picked, &if(&1 == key, do: nil, else: key))}
+
+  def handle_event("graph_place_picked", %{"container" => container}, socket),
+    do: {:halt, socket |> add(socket.assigns.picked, container) |> assign(:picked, nil)}
+
+  def handle_event("graph_drop", %{"entry" => key, "container" => container}, socket),
+    do: {:halt, add(socket, key, container)}
+
+  def handle_event("add_entry", %{"key" => key}, socket), do: {:halt, add(socket, key, nil)}
+
+  def handle_event("graph_zoom", %{"step" => step}, socket),
+    do: {:halt, zoomed(socket, String.to_integer(step))}
+
+  def handle_event("graph_zoom", %{"zoom" => zoom}, socket) when is_integer(zoom),
+    do: {:halt, stored(socket, DocumentSession.set_zoom(socket.assigns.session.token, zoom))}
+
+  def handle_event("graph_fit", _params, socket), do: {:halt, press(socket, %{run: :fit})}
+
   def handle_event(event, params, socket) do
     case Enum.find(socket.assigns.kind_host.commands, &(&1.key == event)) do
       %{run: {module, function}} ->
@@ -338,7 +381,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     end
   end
 
-  # An event the canvas type's own markup or hook pushed (`MishkaCmsBuilderWeb.Canvas.event/3`).
+  # An event the canvas type's own markup or hook pushed (`MishkaCmsBuilderWeb.Canvas.handle_event/3`).
   defp canvas_event(%{assigns: %{kind_host: %{canvas: canvas}}} = socket, event, params) do
     case function_exported?(canvas, :event, 3) &&
            canvas.event(event, params, socket.assigns.session) do
@@ -346,6 +389,29 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       outcome -> outcome(socket, outcome)
     end
   end
+
+  # A library entry, made into a node by the kind's `new_node/3`, put where the canvas says.
+  defp add(socket, key, target) do
+    %{kind_host: %{kind: kind, canvas: canvas, palette: palette}, session: session} =
+      socket.assigns
+
+    with %{config: entry} <- find_entry(palette, key),
+         {:ok, node} <-
+           kind
+           |> Info.editor_document!()
+           |> apply(:new_node, [entry, session.document, session_ctx(socket, session)]) do
+      outcome(socket, canvas.run({:add, node, target}, session))
+    else
+      {:error, reason} -> put_flash(socket, :error, refused(reason))
+      _none -> socket
+    end
+  end
+
+  defp find_entry(palette, key),
+    do:
+      Enum.find_value(palette, fn {_tab, _label, entries} ->
+        Enum.find(entries, &(&1.key == key))
+      end)
 
   defp step(socket, "undo"),
     do: {:halt, stored(socket, DocumentSession.undo(socket.assigns.session.token))}
@@ -402,7 +468,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp outcome(socket, :none), do: socket
 
   @doc false
-  def applied(socket, {:ok, session}), do: put_session(socket, session)
+  def applied(socket, {:ok, session}) do
+    before = socket.assigns.session.selection
+    next = put_session(socket, session)
+
+    case session.selection == before do
+      true -> next
+      false -> patched(next)
+    end
+  end
+
   def applied(socket, {:error, reason}), do: put_flash(socket, :error, refused(reason))
 
   defp refused(reason) when is_binary(reason), do: reason

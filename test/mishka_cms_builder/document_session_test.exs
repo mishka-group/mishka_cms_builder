@@ -240,7 +240,7 @@ defmodule MishkaCmsBuilder.DocumentSessionTest do
 
     test "a view the kind lacks and a zoom past its range are kept inside", %{token: token} do
       assert {:ok, %{view: :outline}} = DocumentSession.set_view(token, "outline")
-      assert {:ok, %{view: :canvas}} = DocumentSession.set_view(token, "code")
+      assert {:ok, %{view: :canvas}} = DocumentSession.set_view(token, "timeline")
       assert {:ok, %{zoom: 130}} = DocumentSession.set_zoom(token, 400)
       assert {:ok, %{zoom: 60}} = DocumentSession.set_zoom(token, 10)
     end

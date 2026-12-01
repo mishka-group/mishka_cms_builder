@@ -2125,8 +2125,16 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
     components
     |> Enum.map(&palette_entry(&1, extensions))
-    |> then(&PaletteEntry.file_by_category(Events.collect(:components, &1)))
+    |> then(&PaletteEntry.file_by_category(page_entries(Events.collect(:components, &1))))
   end
+
+  # AN ENTRY AN EXTENSION WROTE FOR AN EDITOR KIND'S LIBRARY names that kind in `editors`, and stays
+  # out of the page palette; every page entry, which names none, stays in.
+  defp page_entries(entries),
+    do:
+      Enum.filter(entries, fn entry ->
+        Enum.any?(Section.names(), &Descriptor.for_editor?(entry, &1))
+      end)
 
   # EACH INSTALLED EXTENSION'S OWN KIT, by the name its components carry — `mishka_blog` — to the
   # label the extension registers under, `Blog`. An extension's kit is named after its OTP app, the

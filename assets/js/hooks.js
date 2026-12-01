@@ -20,6 +20,7 @@ import {
   indicatorBox,
 } from "./pb_drop.js";
 import { mentionAt, withMention } from "./pb_mention.js";
+import PbGraph from "./pb_graph.js";
 import {
   byRecency,
   favourites,
@@ -3955,4 +3956,5 @@ export default {
   PbPaletteItem,
   PbPaletteHover,
   PbLayers,
+  PbGraph,
 };

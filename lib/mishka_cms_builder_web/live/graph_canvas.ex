@@ -43,8 +43,91 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   @impl MishkaCmsBuilderWeb.Canvas
   def document_module, do: Document.Graph
 
+  @doc """
+  What the graph canvas's own buttons do: `:tidy` puts every container in its column as one undo
+  step, `:fit` asks the browser for the zoom that shows the whole stage, `{:op, :add_container}`
+  adds an empty container below the rest, and `{:op, kind}` of a remove makes it on what is
+  selected. `{:add, node, target}` puts a node a library entry made into the container `target`
+  names, or the selected one, or the first.
+  """
+  @impl MishkaCmsBuilderWeb.Canvas
+  def run(:tidy, %{document: graph, kind: kind}) do
+    tidied = Layout.tidy(graph, width: Info.graph_container_width!(kind))
+
+    places =
+      for %{id: id, x: x, y: y} <- tidied.containers,
+          Map.take(Graph.get(graph, id), [:x, :y]) != %{x: x, y: y},
+          do: %{kind: :place, id: id, x: x, y: y}
+
+    case places do
+      [] -> :none
+      places -> {:apply_all, places, gettext("Tidied up")}
+    end
+  end
+
+  def run(:fit, _session), do: {:push, "pb:graph-fit", %{}}
+
+  def run({:op, :add_container}, %{document: graph, kind: kind}) do
+    %{h: bottom} = Layout.bounds(graph, width: Info.graph_container_width!(kind))
+
+    {:apply,
+     %{
+       kind: :add_container,
+       item: %{label: gettext("New group"), x: Layout.edge(), y: bottom + 32}
+     }}
+  end
+
+  def run({:op, kind}, %{selection: {_type, id}})
+      when kind in [:remove_node, :remove_container, :remove_edge],
+      do: {:apply, %{kind: kind, id: id}}
+
+  def run({:add, node, target}, %{document: graph, selection: selection}) do
+    case target || selected_container(graph, selection) || first_container(graph) do
+      nil -> {:error, gettext("Add a group first, then a step into it.")}
+      container -> {:apply, %{kind: :add_node, container: container, item: node}}
+    end
+  end
+
+  def run(_run, _session), do: :none
+
+  defp selected_container(_graph, {:container, id}), do: id
+
+  defp selected_container(graph, {:node, id}) do
+    case Graph.get(graph, id) do
+      %Graph.Node{container: container} -> container
+      _none -> nil
+    end
+  end
+
+  defp selected_container(_graph, _selection), do: nil
+
+  defp first_container(%{containers: [%{id: id} | _rest]}), do: id
+  defp first_container(_graph), do: nil
+
+  @doc """
+  The events `PbGraph` pushes: `graph_place` (a container let go at `x`, `y`), `graph_move` (a node
+  dropped on a container) and `remove` (Delete on what is selected).
+  """
+  @impl MishkaCmsBuilderWeb.Canvas
+  def event("graph_place", %{"id" => id, "x" => x, "y" => y}, _session),
+    do: {:apply, %{kind: :place, id: id, x: x, y: y}}
+
+  def event("graph_move", %{"id" => id, "container" => container}, _session),
+    do: {:apply, %{kind: :move_node, id: id, container: container}}
+
+  def event("remove", _params, %{selection: {type, id}}),
+    do: {:apply, %{kind: remove(type), id: id}}
+
+  def event(_event, _params, _session), do: :unhandled
+
+  defp remove(:node), do: :remove_node
+  defp remove(:container), do: :remove_container
+  defp remove(:edge), do: :remove_edge
+
   attr(:session, :map, required: true, doc: "the `MishkaCmsBuilder.DocumentSession`")
   attr(:kind, :atom, required: true, doc: "the `MishkaCmsCore.Builder.Kind` module")
+  attr(:editable?, :boolean, default: true, doc: "whether this viewer may change the graph")
+  attr(:picked, :any, default: nil, doc: "the library entry picked to be placed with a press")
 
   @doc "The stage: containers, their nodes and the edges between them."
   @impl MishkaCmsBuilderWeb.Canvas
@@ -66,155 +149,262 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         routes: routes(session.document, opts),
         node_component: Info.graph_node_component(assigns.kind),
         container_component: Info.graph_container_component(assigns.kind),
-        edge_label_component: Info.graph_edge_label_component(assigns.kind)
+        edge_label_component: Info.graph_edge_label_component(assigns.kind),
+        range: Info.graph_zoom!(assigns.kind),
+        minimap?: Info.graph_minimap!(assigns.kind)
       )
 
     ~H"""
     <div
-      id="pb-graph-viewport"
-      class="relative min-h-0 flex-1 overflow-auto bg-[#f7f6f2] [background-image:radial-gradient(#d9d6ce_1px,transparent_1px)] [background-size:18px_18px]"
+      id="pb-graph"
+      phx-hook="PbGraph"
+      data-editable={to_string(@editable?)}
+      class="relative flex min-h-0 flex-1 flex-col"
     >
       <div
-        id="pb-graph-stage"
-        data-testid="graph-stage"
-        data-zoom-root
-        phx-click="select"
-        class="relative"
-        style={"--pb-graph-zoom:#{@zoom / 100}; zoom:var(--pb-graph-zoom); width:#{@bounds.w + 160}px; height:#{@bounds.h + 160}px"}
+        id="pb-graph-viewport"
+        data-graph-viewport
+        class="relative min-h-0 flex-1 overflow-auto bg-[#f7f6f2] [background-image:radial-gradient(#d9d6ce_1px,transparent_1px)] [background-size:18px_18px]"
       >
-        <svg
-          id="pb-graph-edges"
-          class="pointer-events-none absolute left-0 top-0"
-          width={@bounds.w + 160}
-          height={@bounds.h + 160}
-          aria-hidden="true"
+        <div
+          id="pb-graph-stage"
+          data-testid="graph-stage"
+          data-graph-stage
+          data-zoom-root
+          data-zoom={@zoom}
+          data-w={@bounds.w + 160}
+          data-h={@bounds.h + 160}
+          data-min={@range[:min]}
+          data-max={@range[:max]}
+          data-step={@range[:step]}
+          phx-click="select"
+          class={["relative", @picked && "[&_[data-card]]:cursor-copy"]}
+          style={"--pb-graph-zoom:#{@zoom / 100}; zoom:var(--pb-graph-zoom); width:#{@bounds.w + 160}px; height:#{@bounds.h + 160}px"}
         >
-          <defs>
-            <marker
-              :for={{tone, colour} <- tones()}
-              id={"pb-graph-arrow-#{tone}"}
-              viewBox="0 0 8 8"
-              refX="7"
-              refY="4"
-              markerWidth="7"
-              markerHeight="7"
-              orient="auto"
-            >
-              <path d="M0 0 L8 4 L0 8 z" fill={colour} />
-            </marker>
-          </defs>
-          <path
+          <svg
+            id="pb-graph-edges"
+            class="pointer-events-none absolute left-0 top-0"
+            width={@bounds.w + 160}
+            height={@bounds.h + 160}
+            aria-hidden="true"
+          >
+            <defs>
+              <marker
+                :for={{tone, colour} <- tones()}
+                id={"pb-graph-arrow-#{tone}"}
+                viewBox="0 0 8 8"
+                refX="7"
+                refY="4"
+                markerWidth="7"
+                markerHeight="7"
+                orient="auto"
+              >
+                <path d="M0 0 L8 4 L0 8 z" fill={colour} />
+              </marker>
+            </defs>
+            <path
+              :for={{edge, route} <- @routes}
+              id={"pb-graph-edge-#{edge.id}"}
+              data-from={edge.from}
+              data-to={edge.to}
+              data-shape={route.shape}
+              d={route.d}
+              fill="none"
+              stroke={tone(edge.tone)}
+              stroke-width={if selected?(@selection, :edge, edge.id), do: 3, else: 1.75}
+              stroke-dasharray={if edge.tone == :loop, do: "5 4"}
+              marker-end={"url(#pb-graph-arrow-#{edge.tone})"}
+              class="transition-opacity data-[dimmed]:opacity-20"
+            />
+          </svg>
+
+          <button
             :for={{edge, route} <- @routes}
-            id={"pb-graph-edge-#{edge.id}"}
+            :if={edge.label}
+            type="button"
+            id={"pb-graph-edge-label-#{edge.id}"}
+            data-testid="graph-edge-label"
             data-from={edge.from}
             data-to={edge.to}
-            data-shape={route.shape}
-            d={route.d}
-            fill="none"
-            stroke={tone(edge.tone)}
-            stroke-width={if selected?(@selection, :edge, edge.id), do: 3, else: 1.75}
-            stroke-dasharray={if edge.tone == :loop, do: "5 4"}
-            marker-end={"url(#pb-graph-arrow-#{edge.tone})"}
-          />
-        </svg>
-
-        <button
-          :for={{edge, route} <- @routes}
-          :if={edge.label}
-          type="button"
-          id={"pb-graph-edge-label-#{edge.id}"}
-          data-testid="graph-edge-label"
-          phx-click="select"
-          phx-value-type="edge"
-          phx-value-id={edge.id}
-          class={[
-            "absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border bg-white px-2 py-0.5 text-[10.5px] font-semibold",
-            selected?(@selection, :edge, edge.id) && "ring-2 ring-[#4f4bcc]"
-          ]}
-          style={"left:#{elem(route.label, 0)}px; top:#{elem(route.label, 1)}px; color:#{tone(edge.tone)}; border-color:#{tone(edge.tone)}"}
-        >
-          <.part
-            component={@edge_label_component}
-            edge={edge}
-            selected?={selected?(@selection, :edge, edge.id)}
-          >
-            {edge.label}
-          </.part>
-        </button>
-
-        <section
-          :for={container <- @graph.containers}
-          id={"pb-graph-container-#{container.id}"}
-          data-testid="graph-container"
-          data-card
-          data-x={container.x}
-          data-y={container.y}
-          class={[
-            "absolute flex flex-col rounded-[14px] border bg-white shadow-[0_1px_2px_rgba(0,0,0,.05)]",
-            (selected?(@selection, :container, container.id) &&
-               "border-[#4f4bcc] ring-2 ring-[#4f4bcc]/30") || "border-[#e6e4de]"
-          ]}
-          style={"left:#{container.x}px; top:#{container.y}px; width:#{@width}px; height:#{@boxes[container.id].h}px"}
-        >
-          <button
-            type="button"
-            id={"pb-graph-container-head-#{container.id}"}
-            data-grip
             phx-click="select"
-            phx-value-type="container"
-            phx-value-id={container.id}
-            class="flex flex-none items-center gap-2 px-3 text-left"
-            style={"height:#{@metrics.header}px"}
-          >
-            <.part
-              component={@container_component}
-              container={container}
-              selected?={selected?(@selection, :container, container.id)}
-            >
-              <span class="min-w-0 flex-1 truncate text-[13px] font-bold text-[#23221e]">
-                {container.label}
-              </span>
-              <span
-                :if={container.badge}
-                class="flex-none rounded-full bg-[#f2f1ec] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[#6d6a63]"
-              >
-                {container.badge}
-              </span>
-            </.part>
-          </button>
-
-          <button
-            :for={node <- Graph.nodes_of(@graph, container.id)}
-            type="button"
-            id={"pb-graph-node-#{node.id}"}
-            data-testid="graph-node"
-            phx-click="select"
-            phx-value-type="node"
-            phx-value-id={node.id}
+            phx-value-type="edge"
+            phx-value-id={edge.id}
             class={[
-              "mx-[10px] mb-[8px] flex flex-none flex-col justify-center rounded-[10px] border px-3 text-left",
-              (selected?(@selection, :node, node.id) && "border-[#4f4bcc] ring-2 ring-[#4f4bcc]/30") ||
-                "border-[#ecebe6] bg-[#faf9f6] hover:border-[#c9c6bd]"
+              "absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border bg-white px-2 py-0.5 text-[10.5px] font-semibold transition-opacity data-[dimmed]:opacity-20",
+              selected?(@selection, :edge, edge.id) && "ring-2 ring-[#4f4bcc]"
             ]}
-            style={"height:#{@metrics.row - @metrics.gap}px"}
+            style={"left:#{elem(route.label, 0)}px; top:#{elem(route.label, 1)}px; color:#{tone(edge.tone)}; border-color:#{tone(edge.tone)}"}
           >
             <.part
-              component={@node_component}
-              node={node}
-              selected?={selected?(@selection, :node, node.id)}
+              component={@edge_label_component}
+              edge={edge}
+              selected?={selected?(@selection, :edge, edge.id)}
             >
-              <span class="truncate text-[12.5px] font-semibold text-[#23221e]">{node.label}</span>
-              <span :if={node.line} class="truncate text-[11px] text-[#7a776f]">{node.line}</span>
+              {edge.label}
             </.part>
           </button>
 
-          <div
-            class="mx-[10px] mb-[10px] grid flex-1 place-items-center rounded-[10px] border border-dashed border-[#dedbd3] text-[11px] text-[#9a978f]"
-            title={container.note}
+          <section
+            :for={container <- @graph.containers}
+            id={"pb-graph-container-#{container.id}"}
+            data-testid="graph-container"
+            data-card
+            data-id={container.id}
+            data-x={container.x}
+            data-y={container.y}
+            phx-click={@picked && "graph_place_picked"}
+            phx-value-container={container.id}
+            class={[
+              "absolute flex flex-col rounded-[14px] border bg-white shadow-[0_1px_2px_rgba(0,0,0,.05)] data-[dragging]:z-10 data-[dragging]:shadow-[0_14px_34px_rgba(30,28,24,.18)] data-[drop-target]:ring-2 data-[drop-target]:ring-[#8b87ea]",
+              (selected?(@selection, :container, container.id) &&
+                 "border-[#4f4bcc] ring-2 ring-[#4f4bcc]/30") || "border-[#e6e4de]"
+            ]}
+            style={"left:#{container.x}px; top:#{container.y}px; width:#{@width}px; height:#{@boxes[container.id].h}px"}
           >
-            {container.note || gettext("Drop a node here")}
-          </div>
-        </section>
+            <button
+              type="button"
+              id={"pb-graph-container-head-#{container.id}"}
+              data-grip
+              phx-click={!@picked && "select"}
+              phx-value-type="container"
+              phx-value-id={container.id}
+              class={[
+                "flex flex-none items-center gap-2 px-3 text-left",
+                @editable? && "cursor-grab active:cursor-grabbing"
+              ]}
+              style={"height:#{@metrics.header}px"}
+            >
+              <.part
+                component={@container_component}
+                container={container}
+                selected?={selected?(@selection, :container, container.id)}
+              >
+                <span class="min-w-0 flex-1 truncate text-[13px] font-bold text-[#23221e]">
+                  {container.label}
+                </span>
+                <span
+                  :if={container.badge}
+                  class="flex-none rounded-full bg-[#f2f1ec] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[#6d6a63]"
+                >
+                  {container.badge}
+                </span>
+              </.part>
+            </button>
+
+            <button
+              :for={node <- Graph.nodes_of(@graph, container.id)}
+              type="button"
+              id={"pb-graph-node-#{node.id}"}
+              data-testid="graph-node"
+              data-graph-node={node.id}
+              draggable={to_string(@editable?)}
+              phx-click={!@picked && "select"}
+              phx-value-type="node"
+              phx-value-id={node.id}
+              class={[
+                "mx-[10px] mb-[8px] flex flex-none flex-col justify-center rounded-[10px] border px-3 text-left",
+                (selected?(@selection, :node, node.id) && "border-[#4f4bcc] ring-2 ring-[#4f4bcc]/30") ||
+                  "border-[#ecebe6] bg-[#faf9f6] hover:border-[#c9c6bd]"
+              ]}
+              style={"height:#{@metrics.row - @metrics.gap}px"}
+            >
+              <.part
+                component={@node_component}
+                node={node}
+                selected?={selected?(@selection, :node, node.id)}
+              >
+                <span class="truncate text-[12.5px] font-semibold text-[#23221e]">{node.label}</span>
+                <span :if={node.line} class="truncate text-[11px] text-[#7a776f]">{node.line}</span>
+              </.part>
+            </button>
+
+            <div
+              class="mx-[10px] mb-[10px] grid flex-1 place-items-center rounded-[10px] border border-dashed border-[#dedbd3] text-[11px] text-[#9a978f]"
+              title={container.note}
+            >
+              {container.note || gettext("Drop a node here")}
+            </div>
+          </section>
+        </div>
+      </div>
+      <.minimap
+        :if={@minimap?}
+        graph={@graph}
+        bounds={@bounds}
+        boxes={@boxes}
+        selection={@selection}
+        zoom={@zoom}
+        range={@range}
+      />
+    </div>
+    """
+  end
+
+  attr(:graph, Graph, required: true)
+  attr(:bounds, :map, required: true)
+  attr(:boxes, :map, required: true)
+  attr(:selection, :any, default: nil)
+  attr(:zoom, :integer, required: true)
+  attr(:range, :list, required: true)
+
+  # THE MINIMAP AND THE ZOOM ROW, over the canvas's bottom right corner. Every container is a block
+  # at its place, scaled into the map; `PbGraph` draws the frame of what is in view and scrolls the
+  # canvas where the map is pressed. `zoom: <1/zoom>` keeps it one size whatever the stage's zoom.
+  defp minimap(assigns) do
+    scale = 134 / max(assigns.bounds.w + 160, 1)
+    assigns = assign(assigns, :scale, scale)
+
+    ~H"""
+    <div
+      id="pb-graph-minimap"
+      class="absolute bottom-3.5 right-3.5 z-20 w-[150px] rounded-[12px] border border-[#e6e4de] bg-white p-2 shadow-[0_6px_18px_rgba(30,28,24,0.08)]"
+    >
+      <div
+        data-minimap
+        class="relative cursor-pointer overflow-hidden rounded-[8px] bg-[#f6f5f2]"
+        style={"height:#{max(round((@bounds.h + 160) * @scale), 40)}px"}
+      >
+        <span
+          :for={container <- @graph.containers}
+          data-testid="graph-minimap-box"
+          class={[
+            "absolute rounded-[3px]",
+            (selected?(@selection, :container, container.id) && "bg-[#8b87ea]") || "bg-[#cfcdc6]"
+          ]}
+          style={"left:#{round(container.x * @scale)}px; top:#{round(container.y * @scale)}px; width:#{max(round(@boxes[container.id].w * @scale), 4)}px; height:#{max(round(@boxes[container.id].h * @scale), 4)}px"}
+        />
+        <span
+          data-minimap-frame
+          class="pointer-events-none absolute rounded-[3px] border border-[#4f4bcc]/60 bg-[#4f4bcc]/5"
+        />
+      </div>
+      <div class="mt-1.5 flex items-center justify-between font-['JetBrains_Mono',monospace] text-[10px] text-[#5c5a54]">
+        <button
+          type="button"
+          id="pb-graph-zoom-out"
+          phx-click="graph_zoom"
+          phx-value-step="-1"
+          disabled={@zoom <= @range[:min]}
+          aria-label={gettext("Smaller")}
+          class="px-1 disabled:text-[#c3c0b8]"
+        >
+          −
+        </button>
+        <span id="pb-graph-zoom-label">{@zoom}%</span>
+        <button
+          type="button"
+          id="pb-graph-zoom-in"
+          phx-click="graph_zoom"
+          phx-value-step="1"
+          disabled={@zoom >= @range[:max]}
+          aria-label={gettext("Larger")}
+          class="px-1 disabled:text-[#c3c0b8]"
+        >
+          +
+        </button>
+        <button type="button" id="pb-graph-fit" phx-click="graph_fit" class="px-1">
+          {gettext("fit")}
+        </button>
       </div>
     </div>
     """
