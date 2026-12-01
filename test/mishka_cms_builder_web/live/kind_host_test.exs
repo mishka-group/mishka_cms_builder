@@ -49,6 +49,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostTest do
 
       assert view |> has_element?("#pb-root[data-kind='builder.graph_demo']")
       assert view |> has_element?("#pb-kind-title", "Graph demo demo")
+      assert view |> has_element?("#pb-kind-narrow", "needs a larger screen")
       assert view |> has_element?("#pb-back")
       assert count(view, "[data-testid=graph-container]") == 4
       assert count(view, "[data-testid=graph-node]") == 6

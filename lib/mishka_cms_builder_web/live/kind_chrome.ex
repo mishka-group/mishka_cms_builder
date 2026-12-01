@@ -37,7 +37,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   @doc """
   The whole page.
 
-  Below 900px, a tablet's width, the canvas keeps the screen: the library and the right rail
+  Below 560px, a phone's width, the editor is not offered: a notice in the kind's words
+  (`chrome` `narrow_notice`) covers it, with the way back. Below 900px, a tablet's width, the
+  canvas keeps the screen: the library and the right rail
   leave the row and become drawers over it, each opened and closed by pressing its 34px strip on
   the screen's edge (`Phoenix.LiveView.JS` sets `data-open-library` or `data-open-rail` on the
   body), and the toolbar stays one row that scrolls sideways. Picking a library entry closes the
@@ -243,6 +245,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         commands={@kind_host.commands}
         goto={@kind_host.goto}
         command_query={@command_query}
+      />
+      <.narrow_notice
+        kind={@kind_host.kind}
+        title={@kind_host.loaded.title}
+        back={Map.get(@kind_host.loaded, :back, "/admin/dashboard")}
       />
       <.window
         :if={@window}
@@ -522,6 +529,40 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   end
 
   defp rail_body(%{tab: tab} = assigns), do: Descriptor.render(tab, assigns)
+
+  attr(:kind, :atom, required: true)
+  attr(:title, :string, required: true)
+  attr(:back, :string, required: true)
+
+  # ON A PHONE THE EDITOR IS NOT OFFERED: below 560px a notice covers the page, in the kind's own
+  # words (`chrome` `narrow_notice`) or the builder's, with the way back.
+  defp narrow_notice(assigns) do
+    assigns = assign(assigns, :notice, narrow_text(Info.chrome_narrow_notice(assigns.kind)))
+
+    ~H"""
+    <div
+      id="pb-kind-narrow"
+      role="alert"
+      class="fixed inset-0 z-[95] hidden flex-col items-stretch justify-center gap-3 bg-[#f6f5f2] p-6 max-[560px]:flex"
+    >
+      <h2 class="m-0 text-[17px] font-bold text-[#17161a]">{@title}</h2>
+      <p class="m-0 rounded-[12px] bg-[#f2f1ec] px-3 py-2.5 text-[13px] font-semibold leading-[1.5] text-[#5c5a54]">
+        {@notice}
+      </p>
+      <a
+        href={@back}
+        class="inline-flex h-11 items-center justify-center rounded-[12px] border border-[#ecebe6] bg-white text-[13.5px] font-bold text-[#3a382f]"
+      >
+        {gettext("Back")}
+      </a>
+    </div>
+    """
+  end
+
+  defp narrow_text({:ok, text}), do: translate(text)
+
+  defp narrow_text(:error),
+    do: gettext("This editor needs a larger screen. Open it on a tablet or a computer.")
 
   attr(:window, :map, required: true)
   attr(:session, :map, required: true)

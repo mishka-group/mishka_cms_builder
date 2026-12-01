@@ -127,6 +127,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
     assert view |> has_element?("#pb-kind-window-box[style*='border-radius:20px']")
   end
 
+  test "on a phone the editor says it needs a larger screen, in the kind's words",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    assert view
+           |> has_element?("#pb-kind-narrow.max-\\[560px\\]\\:flex", "Open it on a wide screen.")
+  end
+
   test "a tile's name is never cut short", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
     refute view |> has_element?("#pb-kind-entry-steps-http span.truncate")
