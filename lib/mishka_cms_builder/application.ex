@@ -24,7 +24,9 @@ defmodule MishkaCmsBuilder.Application do
     # After the session table: its sweep reads it.
     MishkaCmsBuilder.States.EditorHistoryState,
     MishkaCmsBuilder.States.CardPreviewState,
-    MishkaCmsBuilder.Presence
+    MishkaCmsBuilder.Presence,
+    # Who holds a `:single` editor kind's record.
+    MishkaCmsBuilder.Hold
   ]
 
   # `CardPreviewInvalidator` redraws the palette's card previews when a site's components recompile

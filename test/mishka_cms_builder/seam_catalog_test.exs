@@ -29,7 +29,7 @@ defmodule MishkaCmsBuilder.SeamCatalogTest do
                    before_code_apply before_token_set before_class_save before_element_css
                    after_element_css before_ask containment examples preset_choices
                    toolbar_invoked form_customized form_created component_notes
-                   attr_choices)a
+                   attr_choices hold_changed)a
 
   defp source, do: "lib/**/*.ex" |> Path.wildcard() |> Enum.map_join("\n", &File.read!/1)
 

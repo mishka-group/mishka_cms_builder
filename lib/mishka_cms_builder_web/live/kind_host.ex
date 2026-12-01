@@ -40,6 +40,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   import Phoenix.LiveView
 
   alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.EditorSession.Keeper
+  alias MishkaCmsBuilder.Hold
   alias MishkaCmsBuilder.EditorSession
   alias MishkaCmsBuilder.Presence
   alias MishkaCmsBuilderWeb.Canvas
@@ -51,6 +53,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   alias MishkaCmsCore.Builder.Kind.Info
 
   @selectable ~w(node container edge)
+
+  # How long the page waits, on its way out, for the last change to be written.
+  @keep_patience 2_000
 
   @doc """
   Opens the kind whose key is `key` on the record `params["id"]` names, or sends the viewer back
@@ -138,6 +143,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       Events.session_opened(session)
     end
 
+    single? = Info.editor_editing!(kind) == :single
+
     rails = KindParts.rails(kind, actor)
 
     socket
@@ -160,6 +167,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> assign(:command_open, false)
     |> assign(:command_query, "")
     |> assign(:window, nil)
+    |> assign(:keeping?, false)
+    |> assign(:save_error, nil)
+    |> assign(:hold, %{
+      single?: single?,
+      holder: nil,
+      mine?: not single? or not connected?(socket),
+      idle: nil
+    })
     |> assign(:picked, nil)
     |> assign(:palette_tab, nil)
     |> assign(:palette_query, "")
@@ -167,7 +182,76 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> attach_hook(:kind_host, :handle_params, &handle_params/3)
     |> attach_hook(:kind_host, :handle_event, &handle_event/3)
     |> attach_hook(:kind_host, :handle_info, &handle_info/2)
+    |> attach_hook(:kind_host, :handle_async, &handle_async/3)
+    |> held()
   end
+
+  # A `:single` kind: the first editor to arrive holds the record, the rest watch the holder's
+  # session and take it over when the holder leaves or goes idle.
+  defp held(%{assigns: %{hold: %{single?: false}}} = socket), do: socket
+
+  defp held(socket) do
+    case connected?(socket) do
+      true ->
+        session = socket.assigns.session
+
+        Phoenix.PubSub.subscribe(
+          MishkaCmsCore.PubSub,
+          Hold.topic(session.section, session.resource_id)
+        )
+
+        claim(socket)
+
+      false ->
+        socket
+    end
+  end
+
+  defp claim(%{assigns: %{session: session}} = socket) do
+    actor = socket.assigns[:current_user]
+
+    case Hold.claim(
+           session.section,
+           session.resource_id,
+           %{actor_id: actor.id, token: session.token},
+           session.site_id
+         ) do
+      :ok ->
+        socket
+        |> adopt_from(socket.assigns.hold.holder)
+        |> update(:hold, &%{&1 | holder: nil, mine?: true})
+        |> idle_soon()
+
+      {:held, pid, holder} ->
+        Process.monitor(pid)
+        DocumentSession.subscribe(holder.token)
+
+        socket
+        |> update(:hold, &%{&1 | holder: holder, mine?: false})
+        |> adopt_from(holder)
+    end
+  end
+
+  # TAKING OVER STARTS FROM WHAT THE HOLDER LEFT: its session's document becomes this one's.
+  defp adopt_from(socket, %{token: token}) do
+    with {:ok, %{document: document}} <- DocumentSession.fetch(token),
+         {:ok, session} <- DocumentSession.adopt(socket.assigns.session.token, document) do
+      put_session(socket, session)
+    else
+      _gone -> socket
+    end
+  end
+
+  defp adopt_from(socket, nil), do: socket
+
+  # THE HOLDER GOES IDLE AFTER THE KIND'S `hold_idle`: each change starts the clock again.
+  defp idle_soon(%{assigns: %{hold: %{single?: true, mine?: true}, session: session}} = socket) do
+    ref = make_ref()
+    Process.send_after(self(), {:kind_hold_idle, ref}, Info.editor_hold_idle!(session.kind))
+    update(socket, :hold, &%{&1 | idle: ref})
+  end
+
+  defp idle_soon(socket), do: socket
 
   # Everyone with the record open meets on one presence topic, whichever session each one has.
   defp record(session), do: "#{session.section}:#{session.resource_id}"
@@ -198,6 +282,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> assign(:session, session)
     |> assign(:editors, editors(socket, session))
     |> assign(:findings, findings(socket, session))
+    |> keep()
     |> assign(:code, code(socket, session))
   end
 
@@ -343,6 +428,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_event("close_window", _params, socket), do: {:halt, assign(socket, :window, nil)}
 
+  def handle_event("claim_hold", _params, socket), do: {:halt, claim(socket)}
+
   def handle_event("palette_tab", %{"tab" => tab}, socket),
     do: {:halt, assign(socket, :palette_tab, tab)}
 
@@ -413,6 +500,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         Enum.find(entries, &(&1.key == key))
       end)
 
+  defp step(%{assigns: %{hold: %{mine?: false}}} = socket, _direction),
+    do: {:halt, watching(socket)}
+
   defp step(socket, "undo"),
     do: {:halt, stored(socket, DocumentSession.undo(socket.assigns.session.token))}
 
@@ -449,6 +539,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   # WHAT A CANVAS TYPE ANSWERS, made: one op or a run of them through the session's funnel, an
   # event for its hook, a refusal said in a flash, or nothing.
+  defp outcome(%{assigns: %{hold: %{mine?: false}}} = socket, {kind, _params} = _outcome)
+       when kind in [:apply],
+       do: watching(socket)
+
+  defp outcome(%{assigns: %{hold: %{mine?: false}}} = socket, {:apply_all, _list, _label}),
+    do: watching(socket)
+
   defp outcome(socket, {:apply, params}),
     do:
       applied(
@@ -467,10 +564,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp outcome(socket, {:error, reason}), do: put_flash(socket, :error, refused(reason))
   defp outcome(socket, :none), do: socket
 
+  defp watching(socket),
+    do: put_flash(socket, :error, gettext("Someone else is editing this. You are watching."))
+
   @doc false
   def applied(socket, {:ok, session}) do
     before = socket.assigns.session.selection
-    next = put_session(socket, session)
+    next = socket |> put_session(session) |> idle_soon()
 
     case session.selection == before do
       true -> next
@@ -552,6 +652,42 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     end
   end
 
+  # A WATCHER SEES THE HOLDER'S CHANGES AS THEY ARE MADE: its own session takes the holder's
+  # document, so taking over later starts from it.
+  def handle_info(
+        {:builder_session, token, _message},
+        %{assigns: %{hold: %{holder: %{token: token}}}} = socket
+      ),
+      do: {:halt, adopt_from(socket, socket.assigns.hold.holder)}
+
+  def handle_info(
+        {:builder_hold, %{holder_id: nil}},
+        %{assigns: %{hold: %{mine?: false}}} = socket
+      ),
+      do: {:halt, claim(socket)}
+
+  def handle_info({:builder_hold, _summary}, socket), do: {:halt, socket}
+
+  def handle_info(
+        {:DOWN, _ref, :process, _pid, _reason},
+        %{assigns: %{hold: %{mine?: false}}} = socket
+      ),
+      do: {:halt, claim(socket)}
+
+  def handle_info({:kind_hold_idle, ref}, %{assigns: %{hold: %{idle: ref, mine?: true}}} = socket) do
+    %{session: session} = socket.assigns
+
+    Hold.release(
+      session.section,
+      session.resource_id,
+      session.actor_id,
+      :expired,
+      session.site_id
+    )
+
+    {:halt, update(socket, :hold, &%{&1 | mine?: false, idle: nil})}
+  end
+
   def handle_info(%Phoenix.Socket.Broadcast{event: "presence_diff"}, socket),
     do: {:halt, assign(socket, :editors, editors(socket, socket.assigns.session))}
 
@@ -559,10 +695,74 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   @doc "Announces `builder:session:after_close` when the page goes."
   @spec terminate(term(), Phoenix.LiveView.Socket.t()) :: :ok
-  def terminate(_reason, %{assigns: %{session: session}}) do
+  def terminate(_reason, %{assigns: %{session: session}} = socket) do
+    if session.dirty? and mine?(socket),
+      do: Keeper.keep(session.token, writer(socket), @keep_patience, DocumentSession)
+
+    Hold.release(
+      session.section,
+      session.resource_id,
+      session.actor_id,
+      :released,
+      session.site_id
+    )
+
     Events.session_closed(session)
     :ok
   end
+
+  defp mine?(%{assigns: %{hold: %{mine?: mine?}}}), do: mine?
+
+  # AUTOSAVE, ONE WRITE AT A TIME. Each change the session stores starts a save through
+  # `MishkaCmsBuilder.EditorSession.Keeper` when none is running; Keeper writes only what the last
+  # write did not carry, and `handle_async` starts the next one when changes came in meanwhile.
+  # A watcher never writes, and a `:staged` kind saves when its own button says so.
+  defp keep(%{assigns: %{keeping?: true}} = socket), do: socket
+  defp keep(%{assigns: %{session: %{dirty?: false}}} = socket), do: socket
+  defp keep(%{assigns: %{hold: %{mine?: false}}} = socket), do: socket
+
+  defp keep(%{assigns: %{session: session}} = socket) do
+    case connected?(socket) and Info.editor_autosave!(session.kind) == :each_change do
+      true ->
+        write = writer(socket)
+        token = session.token
+
+        socket
+        |> assign(:keeping?, true)
+        |> start_async(:kind_keep, fn -> Keeper.keep(token, write, :infinity, DocumentSession) end)
+
+      false ->
+        socket
+    end
+  end
+
+  # What a save writes: the kind's `save/2` with the document as plain data.
+  defp writer(socket) do
+    %{session: %{kind: kind} = session} = socket.assigns
+    ctx = session_ctx(socket, session)
+    document = Info.editor_document!(kind)
+
+    fn stored ->
+      document.save(stored.document_module.dump(stored.document), %{ctx | token: stored.token})
+    end
+  end
+
+  @doc false
+  def handle_async(:kind_keep, {:ok, {:ok, _saved, session}}, socket),
+    do: {:halt, socket |> assign(keeping?: false, save_error: nil) |> put_session(session)}
+
+  def handle_async(:kind_keep, {:ok, {:clean, _session}}, socket),
+    do: {:halt, assign(socket, :keeping?, false)}
+
+  def handle_async(:kind_keep, {:ok, {:error, reason}}, socket) when is_binary(reason),
+    do: {:halt, assign(socket, keeping?: false, save_error: reason)}
+
+  def handle_async(:kind_keep, _failed, socket),
+    do:
+      {:halt,
+       assign(socket, keeping?: false, save_error: gettext("The last change could not be saved."))}
+
+  def handle_async(_name, _result, socket), do: {:cont, socket}
 
   @doc "The page: see `MishkaCmsBuilderWeb.Live.KindChrome`."
   def render(assigns), do: KindChrome.page(assigns)

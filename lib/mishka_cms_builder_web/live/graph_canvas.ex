@@ -128,6 +128,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   attr(:kind, :atom, required: true, doc: "the `MishkaCmsCore.Builder.Kind` module")
   attr(:editable?, :boolean, default: true, doc: "whether this viewer may change the graph")
   attr(:picked, :any, default: nil, doc: "the library entry picked to be placed with a press")
+  attr(:problems, :list, default: [], doc: "what is wrong, each pinned to its `node` or `edge`")
 
   @doc "The stage: containers, their nodes and the edges between them."
   @impl MishkaCmsBuilderWeb.Canvas
@@ -151,6 +152,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         container_component: Info.graph_container_component(assigns.kind),
         edge_label_component: Info.graph_edge_label_component(assigns.kind),
         range: Info.graph_zoom!(assigns.kind),
+        flagged: flagged(assigns.problems),
         minimap?: Info.graph_minimap!(assigns.kind)
       )
 
@@ -308,6 +310,15 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               ]}
               style={"height:#{@metrics.row - @metrics.gap}px"}
             >
+              <span
+                :if={@flagged[node.id]}
+                data-testid="graph-problem"
+                title={@flagged[node.id].message}
+                class={[
+                  "absolute right-[18px] mt-[-14px] size-2 rounded-full",
+                  (@flagged[node.id].level == :error && "bg-[#c2410c]") || "bg-[#cf8a24]"
+                ]}
+              />
               <.part
                 component={@node_component}
                 node={node}
@@ -481,6 +492,15 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       nil -> nil
       item -> Layout.box(graph, item, opts)
     end
+  end
+
+  # The worst problem pinned to each node, by its id.
+  defp flagged(problems) do
+    problems
+    |> Enum.filter(&is_binary(&1[:node]))
+    |> Enum.sort_by(&(&1[:level] != :error))
+    |> Enum.reverse()
+    |> Map.new(&{&1.node, &1})
   end
 
   defp tones, do: @tones

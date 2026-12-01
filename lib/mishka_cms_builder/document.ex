@@ -16,7 +16,8 @@ defmodule MishkaCmsBuilder.Document do
   A document an editor kind edits (`MishkaCmsCore.Builder.Kind`) goes through
   `MishkaCmsBuilder.DocumentSession`, which knows nothing of its shape either. The document module
   answers the optional callbacks below for it: `cast/1` turns what a kind's `load/1` gives into
-  the document, `op/1` builds one change from raw event params, `apply_op/2` makes it, `entry/1`
+  the document, `dump/1` turns it back into the plain data the kind saves, `op/1` builds one
+  change from raw event params, `apply_op/2` makes it, `entry/1`
   names it for the undo history and `selection/2` says what kind of item an id names. An op is a
   map or struct with a `:kind` (an atom, the `builder:node:before_<kind>` it passes) and an `:id`
   (the item it changes, or `nil`). `MishkaCmsBuilder.Document.Graph` is the graph canvas's.
@@ -39,6 +40,9 @@ defmodule MishkaCmsBuilder.Document do
 
   @doc "The document `plain` describes: what a kind's `load/1` gave, or the document itself."
   @callback cast(plain :: term()) :: {:ok, term()} | {:error, term()}
+
+  @doc "The plain data a kind's `save/2` is handed: the document as `cast/1` would take it back."
+  @callback dump(doc :: term()) :: term()
 
   @doc "One change built from raw event params, or why the params are not one."
   @callback op(params :: map()) :: {:ok, op()} | {:error, term()}
@@ -63,5 +67,5 @@ defmodule MishkaCmsBuilder.Document do
           optional(atom()) => term()
         }
 
-  @optional_callbacks cast: 1, op: 1, apply_op: 2, entry: 1, selection: 2
+  @optional_callbacks cast: 1, dump: 1, op: 1, apply_op: 2, entry: 1, selection: 2
 end

@@ -30,6 +30,13 @@ defmodule MishkaCmsBuilder.EditorSession.Keeper do
       writes only what that one did not carry, and an older document never lands over a newer one.
 
   A session with nothing unwritten is left alone, so asking costs one ETS read.
+
+  ## Any session
+
+  The page editor's session is the default. An editor kind's `MishkaCmsBuilder.DocumentSession`
+  is kept the same way, passed as `session`: its `write` answers what the kind's `save/2` answered
+  (`{:ok, %{saved_at:, problems:}}`), and `DocumentSession.mark_saved/2` records it with the
+  revision it carried.
   """
 
   alias MishkaCmsBuilder.EditorSession
@@ -56,10 +63,10 @@ defmodule MishkaCmsBuilder.EditorSession.Keeper do
   crashed, and `:running` when `timeout` passed first — the write then goes on without the caller,
   and still records what it wrote.
   """
-  @spec keep(String.t(), (EditorSession.t() -> {:ok, struct()} | term()), timeout()) :: outcome()
-  def keep(token, write, timeout \\ :infinity)
+  @spec keep(String.t(), (struct() -> {:ok, term()} | term()), timeout(), module()) :: outcome()
+  def keep(token, write, timeout \\ :infinity, session \\ EditorSession)
       when is_binary(token) and is_function(write, 1) do
-    work = MishkaGervaz.Messages.in_caller_locale(fn -> in_turn(token, write) end)
+    work = MishkaGervaz.Messages.in_caller_locale(fn -> in_turn(token, write, session) end)
     task = Task.Supervisor.async_nolink(@supervisor, work)
 
     case Task.yield(task, timeout) do
@@ -78,20 +85,21 @@ defmodule MishkaCmsBuilder.EditorSession.Keeper do
 
   # ONE WRITER PER SESSION. The lock is the session's, so the chrome's write, the one asked for on
   # the way out and the one a reopen asks for queue behind each other instead of racing to the row.
-  defp in_turn(token, write),
-    do: :global.trans({{__MODULE__, token}, self()}, fn -> now(token, write) end, [node()])
+  defp in_turn(token, write, module),
+    do:
+      :global.trans({{__MODULE__, token}, self()}, fn -> now(token, write, module) end, [node()])
 
   # READ AFTER THE TURN COMES, so whatever the previous writer carried is already marked and only
   # the rest is written.
-  defp now(token, write) do
-    case EditorSession.fetch(token) do
+  defp now(token, write, module) do
+    case module.fetch(token) do
       {:ok, %{dirty?: false} = session} -> {:clean, session}
-      {:ok, session} -> session |> write.() |> settled(token, session.revision)
+      {:ok, session} -> session |> write.() |> settled(token, session.revision, module)
       :error -> :error
     end
   end
 
-  defp settled({:ok, %{id: id} = draft}, token, revision) do
+  defp settled({:ok, %{id: id} = draft}, token, revision, EditorSession) do
     case EditorSession.mark_saved(token,
            stage: :draft,
            draft_id: id,
@@ -103,5 +111,12 @@ defmodule MishkaCmsBuilder.EditorSession.Keeper do
     end
   end
 
-  defp settled(unwritten, _token, _revision), do: unwritten
+  defp settled({:ok, saved}, token, revision, module) when module != EditorSession do
+    case module.mark_saved(token, as_of: revision, saved: saved) do
+      {:ok, session} -> {:ok, saved, session}
+      _gone -> :error
+    end
+  end
+
+  defp settled(unwritten, _token, _revision, _module), do: unwritten
 end

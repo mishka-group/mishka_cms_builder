@@ -463,6 +463,55 @@ defmodule MishkaCmsBuilder.DocumentSession do
     end)
   end
 
+  @doc """
+  Records a save: when it was saved and the problems the saved document has, as the kind's
+  `save/2` answered them (`opts[:saved]`). The session stays dirty when it changed after the
+  revision the save carried (`opts[:as_of]`), so a change made while the save ran is saved next.
+  Announced as `{:saved, :each_change}`. `MishkaCmsBuilder.EditorSession.Keeper` calls it.
+  """
+  @spec mark_saved(String.t(), keyword()) :: {:ok, t()} | {:error, term()}
+  def mark_saved(token, opts) do
+    saved = Keyword.get(opts, :saved, %{})
+
+    commit(token, fn session ->
+      next = %{
+        session
+        | dirty?: session.revision != Keyword.get(opts, :as_of, session.revision),
+          saved_at: Map.get(saved, :saved_at, DateTime.utc_now()),
+          problems: Map.get(saved, :problems, [])
+      }
+
+      {:store, next, {:saved, :each_change}}
+    end)
+  end
+
+  @doc """
+  Puts `document` in place as it is, with no step to undo: a watcher of a `:single` kind follows
+  the holder's document this way, and takes over from it. The history starts again from here, and
+  the selection is kept when it still names something. Announced as `{:adopted, :document}`.
+  """
+  @spec adopt(String.t(), term()) :: {:ok, t()} | {:error, term()}
+  def adopt(token, document) do
+    commit(token, fn
+      %{document: ^document} = session ->
+        {:ok, session}
+
+      session ->
+        next = %{
+          session
+          | document: document,
+            revision: session.revision + 1,
+            past: [],
+            future: [],
+            last_entry: nil,
+            dirty?: false,
+            selection: valid(session, document, session.selection)
+        }
+
+        {:store, next, {:adopted, :document}}
+    end)
+  end
+
   @doc "Switches the view (`:canvas`, `:outline`, `:code`) to one the kind offers."
   @spec set_view(String.t(), atom() | String.t()) :: {:ok, t()} | {:error, term()}
   def set_view(token, view) do

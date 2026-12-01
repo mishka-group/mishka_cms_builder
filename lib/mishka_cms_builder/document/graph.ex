@@ -40,6 +40,9 @@ defmodule MishkaCmsBuilder.Document.Graph do
   def cast(%{} = plain), do: Graph.builder(plain)
 
   @impl true
+  def dump(%Graph{} = graph), do: Graph.dump(graph)
+
+  @impl true
   def op(params), do: Op.build(params)
 
   @impl true

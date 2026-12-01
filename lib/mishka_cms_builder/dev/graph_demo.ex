@@ -115,7 +115,24 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo.Document do
 
   def check(_op, _graph, _ctx), do: :ok
 
+  @doc """
+  What the demo finds wrong: a Wait step has no time set (pinned to it), and a group with no step
+  in it does nothing.
+  """
   @impl true
+  def problems(%Graph{} = graph, _ctx) do
+    waits =
+      for %{type: "delay", id: id} <- graph.nodes,
+          do: %{message: gettext("Set how long this step waits."), level: :warning, node: id}
+
+    empty =
+      for %{id: id, label: label} <- graph.containers,
+          Graph.nodes_of(graph, id) == [],
+          do: %{message: gettext("%{group} has no step.", group: label || id), level: :error}
+
+    waits ++ empty
+  end
+
   def problems(_document, _ctx), do: []
 
   @impl true

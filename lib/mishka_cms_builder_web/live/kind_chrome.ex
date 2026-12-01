@@ -52,9 +52,34 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               {@kind_host.loaded.title}
             </h1>
             <Shell.saved_state
-              dirty?={@session.dirty?}
-              title={(@session.dirty? && gettext("Unsaved changes")) || gettext("Saved")}
+              dirty?={@session.dirty? or @save_error != nil}
+              title={saved_line(@session, @keeping?, @save_error)}
             />
+            <span
+              id="pb-kind-saved"
+              class={[
+                "truncate text-[11.5px] font-semibold",
+                (@save_error && "text-[#c2410c]") || "text-[#7a776f]"
+              ]}
+            >
+              {saved_line(@session, @keeping?, @save_error)}
+            </span>
+            <span
+              :if={@hold.single? and not @hold.mine?}
+              id="pb-kind-watching"
+              class="flex flex-none items-center gap-1.5 rounded-full bg-[#fdf8ea] px-2.5 py-0.5 text-[11px] font-bold text-[#7a5200]"
+            >
+              {watching_line(@hold, @editors)}
+              <button
+                :if={@hold.holder == nil}
+                type="button"
+                id="pb-kind-take-over"
+                phx-click="claim_hold"
+                class="underline"
+              >
+                {gettext("Edit it")}
+              </button>
+            </span>
           </div>
         </div>
         <.views kind={@kind_host.kind} view={@session.view} />
@@ -94,6 +119,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             session={@session}
             kind={@kind_host.kind}
             picked={@picked}
+            editable?={@hold.mine?}
+            problems={@findings}
           />
           <div
             :if={@session.view == :code}
@@ -408,6 +435,28 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   defp finding_target(%{node: id}) when is_binary(id), do: {"node", id}
   defp finding_target(%{edge: id}) when is_binary(id), do: {"edge", id}
   defp finding_target(_finding), do: nil
+
+  # THE SAVED STATE IN WORDS, beside the dot: what the last save said, or that one is running, or
+  # that a change is not saved yet.
+  defp saved_line(_session, _keeping?, error) when is_binary(error),
+    do: gettext("Not saved: %{reason}", reason: error)
+
+  defp saved_line(_session, true, _error), do: gettext("Saving…")
+  defp saved_line(%{dirty?: true}, _keeping?, _error), do: gettext("Unsaved changes")
+
+  defp saved_line(%{saved_at: %DateTime{} = at}, _keeping?, _error),
+    do: gettext("Saved · %{time}", time: Calendar.strftime(at, "%H:%M"))
+
+  defp saved_line(_session, _keeping?, _error), do: gettext("Saved")
+
+  defp watching_line(%{holder: nil}, _editors), do: gettext("Nobody is editing it now.")
+
+  defp watching_line(%{holder: %{actor_id: id}}, editors) do
+    case Enum.find(editors, &(&1.id == id)) do
+      %{name: name} -> gettext("%{name} is editing. You are watching.", name: name)
+      nil -> gettext("Someone else is editing. You are watching.")
+    end
+  end
 
   defp selection_key({type, id}), do: "#{type}:#{id}"
   defp selection_key(nil), do: nil

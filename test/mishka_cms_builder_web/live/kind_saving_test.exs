@@ -1,0 +1,121 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
+  @moduledoc """
+  Saving an editor kind's document from the builder page: every change is written through
+  `MishkaCmsBuilder.EditorSession.Keeper` with the kind's `save/2`, the top bar says what the last
+  save did, a refused save says why, problems show on their nodes and in Checks, and a `:single`
+  kind is held by one admin while the others watch and take over when the holder goes.
+  """
+  use MishkaCmsBuilder.LiveCase
+
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.Hold
+  alias MishkaCmsBuilder.Test.HeldKind
+
+  @path "/admin/dashboard/runtime/builder/test.held/demo"
+
+  setup do
+    plugin = HeldKind.Plugin
+
+    {:ok, _} =
+      Event.write(%{
+        name: plugin,
+        event: "builder:kinds",
+        extension: :mishka_installer,
+        status: :started
+      })
+
+    :ok = EventHandler.do_compile("builder:kinds", :start, false)
+    on_exit(fn -> Event.unregister(:name, plugin, false) end)
+
+    on_exit(fn ->
+      for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
+          match?({:ok, _session}, DocumentSession.fetch(token)),
+          do: DocumentSession.close(token)
+    end)
+
+    Process.register(self(), HeldKind.Document.waiter())
+    Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, Hold.topic("test.held", "demo"))
+    :ok
+  end
+
+  defp place(view, id, x, y),
+    do:
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_place", %{"id" => id, "x" => x, "y" => y})
+
+  test "a change is saved with the kind's save/2 and the top bar says so", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    assert_receive {:builder_hold, %{reason: :claimed, holder_id: holder}} when is_binary(holder)
+
+    place(view, "done", 640, 520)
+    render_async(view)
+
+    assert_receive {:saved, %{containers: containers}}
+    assert Enum.any?(containers, &(&1.id == "done" and &1.x == 640))
+    assert view |> has_element?("#pb-kind-saved", "Saved ·")
+  end
+
+  test "a save the kind refuses says why, and the next one that goes through clears it", %{
+    conn: conn
+  } do
+    {:ok, view, _html} = live(conn, @path)
+
+    place(view, "done", 995, 520)
+    render_async(view)
+
+    assert_receive {:saved, _document}
+    assert view |> has_element?("#pb-kind-saved", "Not saved: The disk is full.")
+
+    place(view, "done", 640, 520)
+    render_async(view)
+
+    assert_receive {:saved, _document}
+    assert view |> has_element?("#pb-kind-saved", "Saved ·")
+  end
+
+  test "problems show on their node and in Checks", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_move", %{"id" => "end", "container" => "work"})
+
+    view |> element("#pb-rail-checks") |> render_click()
+    assert view |> has_element?("#pb-kind-checks", "Done has no step.")
+  end
+
+  test "a second admin watches while the first holds, and takes over when the first leaves",
+       %{conn: conn, site: site} do
+    {:ok, first, _html} = live(conn, @path)
+    assert_receive {:builder_hold, %{reason: :claimed}}
+
+    other = narrow_conn(site, ["admin:dashboard:runtime:page"])
+    {:ok, second, _html} = live(other, @path)
+
+    assert second |> has_element?("#pb-kind-watching", "You are watching.")
+    assert second |> has_element?("#pb-graph[data-editable=false]")
+
+    place(second, "done", 900, 900)
+    assert flashes(second) =~ "You are watching."
+    refute_receive {:saved, _document}
+
+    place(first, "done", 700, 640)
+    render_async(first)
+    assert_receive {:saved, _document}
+    assert second |> has_element?("#pb-graph-container-done[data-x='700']")
+
+    ref = Process.monitor(first.pid)
+    GenServer.stop(first.pid)
+    assert_receive {:DOWN, ^ref, :process, _pid, _reason}
+
+    assert_receive {:builder_hold, %{reason: :claimed}}
+    refute second |> has_element?("#pb-kind-watching")
+    assert second |> has_element?("#pb-graph[data-editable=true]")
+    assert second |> has_element?("#pb-graph-container-done[data-x='700']")
+  end
+end
