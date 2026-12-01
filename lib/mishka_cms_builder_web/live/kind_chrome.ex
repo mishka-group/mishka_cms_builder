@@ -24,6 +24,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   alias MishkaCmsCore.Builder.Descriptor
   alias MishkaCmsCore.Builder.Kind.Info
   alias MishkaCmsCore.Layouts
+  alias MishkaCmsCore.Localized
 
   @narrow_only "hidden max-[900px]:flex"
 
@@ -487,7 +488,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   defp finding_target(_finding), do: nil
 
   # THE SAVED STATE IN WORDS, beside the dot: what the last save said, or that one is running, or
-  # that a change is not saved yet.
+  # that a change is not saved yet. The time is written as the page editor's draft chip writes it
+  # (`MishkaCmsCore.Localized.time/2`), in the admin's language.
   defp saved_line(_session, _keeping?, error) when is_binary(error),
     do: gettext("Not saved: %{reason}", reason: error)
 
@@ -495,7 +497,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   defp saved_line(%{dirty?: true}, _keeping?, _error), do: gettext("Unsaved changes")
 
   defp saved_line(%{saved_at: %DateTime{} = at, kind: kind}, _keeping?, _error),
-    do: kept(Info.editor_persists!(kind), Calendar.strftime(at, "%H:%M"))
+    do: kept(Info.editor_persists!(kind), Localized.time(at, :Hm))
 
   defp saved_line(%{kind: kind}, _keeping?, _error), do: kept(Info.editor_persists!(kind), nil)
 

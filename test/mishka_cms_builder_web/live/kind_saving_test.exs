@@ -13,7 +13,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
 
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.Hold
+  alias MishkaCmsBuilder.States.EditorSessionState
   alias MishkaCmsBuilder.Test.HeldKind
+  alias MishkaCmsCore.Localized
 
   @path "/admin/dashboard/runtime/builder/test.held/demo"
 
@@ -57,7 +59,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
 
     assert_receive {:saved, %{containers: containers}}
     assert Enum.any?(containers, &(&1.id == "done" and &1.x == 640))
-    assert view |> has_element?("#pb-kind-saved", "Saved ·")
+
+    [saved_at] =
+      for token <- EditorSessionState.tokens(),
+          {:ok, %{section: "test.held", saved_at: %DateTime{} = at}} <- [
+            DocumentSession.fetch(token)
+          ],
+          do: at
+
+    assert view
+           |> has_element?("#pb-kind-saved", "Saved · " <> Localized.time(saved_at, :Hm))
   end
 
   test "every kind callback is handed the document as plain data, as save/2 is", %{conn: conn} do
