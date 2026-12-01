@@ -1,0 +1,158 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilder.Dev.GraphDemo.Document do
+  @moduledoc """
+  The document of `MishkaCmsBuilder.Dev.GraphDemo`: a small graph kept in nothing, so the graph
+  editor can be opened and tried with no extension that has a graph of its own.
+
+  `load/1` answers the same three-container graph for any id; `save/2` writes nowhere. `check/3`
+  holds one rule of the kind's own, so a kind's refusal can be seen: a container that still holds
+  nodes is not removed.
+  """
+  @behaviour MishkaCmsCore.Builder.Kind.Document
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Layout
+
+  @impl true
+  def load(ctx) do
+    {:ok, graph} =
+      Graph.builder(%{
+        containers: [
+          %{id: "start", label: gettext("Start"), badge: gettext("in order")},
+          %{id: "work", label: gettext("Do the work"), badge: gettext("in order")},
+          %{
+            id: "check",
+            label: gettext("Check"),
+            badge: gettext("together"),
+            note: gettext("Runs both at once.")
+          },
+          %{id: "done", label: gettext("Done"), badge: gettext("in order")}
+        ],
+        nodes: [
+          %{
+            id: "trigger",
+            container: "start",
+            type: "trigger",
+            label: gettext("A form is sent"),
+            line: gettext("Trigger")
+          },
+          %{
+            id: "fetch",
+            container: "work",
+            type: "http",
+            label: gettext("Fetch the order"),
+            line: gettext("HTTP request")
+          },
+          %{
+            id: "save",
+            container: "work",
+            type: "record",
+            label: gettext("Save the order"),
+            line: gettext("Record")
+          },
+          %{
+            id: "mail",
+            container: "check",
+            type: "email",
+            label: gettext("Email the buyer"),
+            line: gettext("Email")
+          },
+          %{
+            id: "log",
+            container: "check",
+            type: "log",
+            label: gettext("Write a log line"),
+            line: gettext("Log")
+          },
+          %{
+            id: "end",
+            container: "done",
+            type: "end",
+            label: gettext("Finish"),
+            line: gettext("End")
+          }
+        ],
+        edges: [
+          %{id: "p1", from: "start", to: "work"},
+          %{id: "p2", from: "work", to: "check", tone: :ok, label: gettext("saved")},
+          %{id: "p3", from: "work", to: "done", tone: :no, label: gettext("failed")},
+          %{
+            id: "p4",
+            from: "check",
+            to: "work",
+            tone: :loop,
+            label: gettext("retry · 3×"),
+            max_visits: 3
+          }
+        ]
+      })
+
+    {:ok,
+     %{
+       document: Layout.tidy(graph),
+       title: gettext("Graph demo %{id}", id: ctx.id),
+       crumbs: [{gettext("Builder"), "/admin/dashboard"}],
+       back: "/admin/dashboard"
+     }}
+  end
+
+  @impl true
+  def save(_document, _ctx), do: {:ok, %{saved_at: DateTime.utc_now(), problems: []}}
+
+  @impl true
+  def check(%{kind: :remove_container, id: id}, graph, _ctx) do
+    case Graph.nodes_of(graph, id) do
+      [] -> :ok
+      _held -> {:error, gettext("Move or remove its nodes first.")}
+    end
+  end
+
+  def check(_op, _graph, _ctx), do: :ok
+
+  @impl true
+  def problems(_document, _ctx), do: []
+end
+
+defmodule MishkaCmsBuilder.Dev.GraphDemo do
+  @moduledoc """
+  A `:graph` editor kind for development and tests: what the builder's graph editor draws before
+  any extension brings a graph of its own. Its document is `MishkaCmsBuilder.Dev.GraphDemo.Document`.
+
+  It is never listed by itself. `MishkaCmsBuilder.Dev.GraphDemo.Kinds` adds it on `builder:kinds`,
+  and the builder's application supervises that plugin and `MishkaCmsBuilderWeb.Routes` lists its
+  address, `/admin/dashboard/runtime/graph-demo/:id`, only while `on?/0` is true: the
+  `MISHKA_BUILDER_GRAPH_DEMO` environment variable is `"true"` when the host starts (and, for the
+  route, when it compiles its router). A test registers the plugin itself.
+  """
+  use MishkaCmsCore.Builder.Kind
+
+  editor do
+    key "builder.graph_demo"
+    label "Graph demo"
+    canvas(:graph)
+    views([:canvas, :outline])
+    document(MishkaCmsBuilder.Dev.GraphDemo.Document)
+  end
+
+  graph do
+    zoom(min: 60, max: 130, step: 10)
+  end
+
+  @doc "Whether the demo is switched on for this run."
+  @spec on?() :: boolean()
+  def on?, do: System.get_env("MISHKA_BUILDER_GRAPH_DEMO") == "true"
+end
+
+defmodule MishkaCmsBuilder.Dev.GraphDemo.Kinds do
+  @moduledoc "Adds `MishkaCmsBuilder.Dev.GraphDemo` on `builder:kinds`."
+  use MishkaInstaller.Event.Hook, event: "builder:kinds"
+
+  @impl true
+  def call(%{kinds: kinds} = payload),
+    do: {:reply, %{payload | kinds: kinds ++ [MishkaCmsBuilder.Dev.GraphDemo]}}
+end

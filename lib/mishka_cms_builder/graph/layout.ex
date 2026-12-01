@@ -158,19 +158,15 @@ defmodule MishkaCmsBuilder.Graph.Layout do
 
   defp back_links(ids, links) do
     {back, _seen} =
-      Enum.reduce(ids, {[], MapSet.new()}, fn id, {back, seen} ->
-        visit(id, links, MapSet.new(), back, seen)
-      end)
+      Enum.reduce(ids, {[], %{}}, fn id, {back, seen} -> visit(id, links, %{}, back, seen) end)
 
     back
   end
 
-  defp visit(id, links, path, back, seen) do
-    case MapSet.member?(seen, id) do
-      true -> {back, seen}
-      false -> follow(id, links, MapSet.put(path, id), back, MapSet.put(seen, id))
-    end
-  end
+  defp visit(id, _links, _path, back, seen) when is_map_key(seen, id), do: {back, seen}
+
+  defp visit(id, links, path, back, seen),
+    do: follow(id, links, Map.put(path, id, true), back, Map.put(seen, id, true))
 
   defp follow(id, links, path, back, seen) do
     for {^id, to} <- links, reduce: {back, seen} do
@@ -178,12 +174,10 @@ defmodule MishkaCmsBuilder.Graph.Layout do
     end
   end
 
-  defp onward(id, to, links, path, back, seen) do
-    case MapSet.member?(path, to) do
-      true -> {[{id, to} | back], seen}
-      false -> visit(to, links, path, back, seen)
-    end
-  end
+  defp onward(id, to, _links, path, back, seen) when is_map_key(path, to),
+    do: {[{id, to} | back], seen}
+
+  defp onward(_id, to, links, path, back, seen), do: visit(to, links, path, back, seen)
 
   defp topological(ids, links) do
     indegree =
