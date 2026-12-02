@@ -13,7 +13,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   `scene/2` when the document changes. Containers sit at inline `left`/`top`, sized by the
   kind's layout (`MishkaCmsBuilder.Graph.Layout` unless the kind names its own); a container
   inside another is drawn in the room its parent keeps for it under its nodes, and is moved with
-  its parent, not on its own; every edge is one path of a single `<svg>`, routed on the server by
+  its parent; dragged out of its parent it comes out onto the stage, and a container held over
+  another for 400 ms goes inside it (`graph_nest`, the kind's `check/3` deciding); every edge is one path of a single `<svg>`, routed on the server by
   the kind's router (`MishkaCmsBuilder.Graph.Route` unless it names its own). Each path carries
   its `data-points` and the sides it leaves and enters by, so `PbGraph` can stretch it while a
   card is dragged. The stage is scaled with CSS `zoom` through `--pb-graph-zoom`, so the scroll
@@ -43,6 +44,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Container
   alias MishkaCmsBuilder.Graph.Layout
+  alias MishkaCmsBuilder.Graph.Op
   alias MishkaCmsBuilder.Graph.Scene
   alias MishkaCmsCore.Builder.Kind.Info
 
@@ -142,6 +144,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     * `graph_connect` — the line let go on the card `to`: the edge the kind's `new_edge/4` makes
       (a plain `%{from, to}` when it has none, never one from a card to itself), its ops, the
       window it opens with `%{from, to}`, or its refusal;
+    * `graph_nest` — the container `id` held over the container `container` and let go there:
+      it goes inside it; with `container` empty and an `x`, `y`, it comes out onto the stage at
+      that place, as one undo step;
     * `graph_reconnect` — the `end` (`"from"` or `"to"`) of the edge `id` carried to the card
       `to`: one `:set_edge`, through the kind's `check/3` like any change;
     * `remove` — Delete on what is selected.
@@ -199,6 +204,18 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       {:ops, ops, label} -> {:apply_all, ops, label}
       {:window, module} -> {:window, module, %{from: from, to: to}}
       {:error, sentence} -> {:error, sentence}
+    end
+  end
+
+  def event("graph_nest", %{"id" => id} = params, _session, _scene, _ctx) do
+    nest = %{kind: :nest, id: id, container: params["container"] || ""}
+
+    case params do
+      %{"x" => x, "y" => y} when is_integer(x) and is_integer(y) ->
+        {:apply_all, [nest, %{kind: :place, id: id, x: x, y: y}], Op.label(nest)}
+
+      _inside ->
+        {:apply, nest}
     end
   end
 
@@ -458,7 +475,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             phx-click={@picked && "graph_place_picked"}
             phx-value-container={container.id}
             class={[
-              "group/card absolute flex flex-col rounded-[14px] border bg-white shadow-[0_1px_2px_rgba(0,0,0,.05)] transition-opacity data-[dragging]:z-10 data-[dragging]:shadow-[0_14px_34px_rgba(30,28,24,.18)] data-[drop-target]:ring-2 data-[drop-target]:ring-[#8b87ea] data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-[#8b87ea] data-[connect-over]:ring-4 data-[connect-over]:ring-[#4f4bcc]",
+              "group/card absolute flex flex-col rounded-[14px] border bg-white shadow-[0_1px_2px_rgba(0,0,0,.05)] transition-opacity data-[dragging]:z-10 data-[dragging]:shadow-[0_14px_34px_rgba(30,28,24,.18)] data-[drop-target]:ring-2 data-[drop-target]:ring-[#8b87ea] data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-[#8b87ea] data-[connect-over]:ring-4 data-[connect-over]:ring-[#4f4bcc] data-[nest-target]:bg-[#f2f1fc] data-[nest-target]:ring-4 data-[nest-target]:ring-[#4f4bcc]",
               (selected?(@selection, :container, container.id) &&
                  "border-[#4f4bcc] ring-2 ring-[#4f4bcc]/30") || "border-[#e6e4de]"
             ]}
@@ -467,15 +484,15 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             <button
               type="button"
               id={"pb-graph-container-head-#{container.id}"}
-              data-grip={is_nil(container.parent)}
+              data-grip
               phx-click={!@picked && "select"}
               phx-value-type="container"
               phx-value-id={container.id}
               class={[
                 "flex flex-none items-center gap-2 px-3 text-left",
-                @editable? && is_nil(container.parent) && "cursor-grab active:cursor-grabbing"
+                @editable? && "cursor-grab active:cursor-grabbing"
               ]}
-              style={"height:#{@metrics.header}px#{if @editable? and is_nil(container.parent), do: "; touch-action:none"}"}
+              style={"height:#{@metrics.header}px#{if @editable?, do: "; touch-action:none"}"}
             >
               <.part
                 component={@container_component}

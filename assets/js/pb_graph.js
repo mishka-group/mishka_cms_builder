@@ -33,6 +33,10 @@
 //     and dulls the rest, draws the line to the pointer, snaps it to a lit card within 24 px, and on
 //     release over a card pushes `graph_connect` once; the server makes the edge, or says why not.
 //     Let go on the bare stage, or Escape, and the line goes away with nothing made.
+//   * A container held for 400 ms over another container's body lights it; let go there and the
+//     hook pushes `graph_nest` instead of `graph_place`. A container inside another, dragged off
+//     its parent, comes out onto the stage where it was let go (`graph_nest` with no container and
+//     the place); let go over its own parent, it goes back.
 //   * A chosen arrow shows a handle on each end. Pressing one carries that end: the arrow is drawn
 //     from its other end to the pointer, snaps to a card within 24 px, and on release over another
 //     card the hook pushes `graph_reconnect` once (`id`, `end`, `to`); let go anywhere else, or
@@ -100,6 +104,7 @@ const EDGE_ZONE = 40;
 const EDGE_SPEED = 18;
 const ROOM = 160;
 const CONNECT_SNAP = 24;
+const NEST_HOLD = 400;
 // What a press on the stage lands on that is not the bare stage, so it does not pan.
 const FOREGROUND =
   "[data-card], [data-port], [data-edge-end], [data-label-for], [data-edge-hit], button, a, input, textarea, select";
@@ -221,6 +226,10 @@ const PbGraph = {
 
     this.drag = {
       id: card.dataset.id,
+      parent: card.dataset.parent || null,
+      hover: null,
+      nest: null,
+      nestTimer: null,
       cards,
       x: Number(card.dataset.x),
       y: Number(card.dataset.y),
@@ -330,9 +339,32 @@ const PbGraph = {
     drag.dx = Math.round(dx + snap.dx);
     drag.dy = Math.round(dy + snap.dy);
     this.drawGuides(snap.guides);
+    this.hold(drag, point);
 
     this.paint();
     this.ask();
+  },
+
+  // The container under the pointer, not one the drag carries: held there for NEST_HOLD ms, it is
+  // lit as the one the dragged container would go into.
+  hold(drag, point) {
+    const boxes = this.cardBoxes();
+    for (const id of drag.cards) delete boxes[id];
+    const over = cardAt({ at: point, boxes });
+    if (over === drag.hover) return;
+
+    clearTimeout(drag.nestTimer);
+    if (drag.nest) delete this.card(drag.nest)?.dataset.nestTarget;
+    drag.hover = over;
+    drag.nest = null;
+    if (!over || over === drag.parent) return;
+
+    drag.nestTimer = setTimeout(() => {
+      if (this.drag !== drag || drag.pending || drag.hover !== over) return;
+      drag.nest = over;
+      const card = this.card(over);
+      if (card) card.dataset.nestTarget = "true";
+    }, NEST_HOLD);
   },
 
   // Where the guides and the grid the kind names put the dragged card moved by `dx`, `dy`.
@@ -545,14 +577,25 @@ const PbGraph = {
 
     const at = landed({ x: drag.x, y: drag.y, dx: drag.dx, dy: drag.dy, zoom: 1 });
 
+    if (drag.parent && !drag.nest && drag.hover === drag.parent) return this.cancel(drag);
+
     drag.pending = true;
     drag.at = at;
     if (drag.timer) clearTimeout(drag.timer);
+    clearTimeout(drag.nestTimer);
     this.swallow();
 
-    Promise.resolve(this.pushEvent("graph_place", { id: drag.id, x: at.x, y: at.y }))
+    Promise.resolve(this.pushEvent(...this.landing(drag, at)))
       .then((reply) => (reply?.ok === false ? this.putBack(drag) : this.finish(drag)))
       .catch(() => this.putBack(drag));
+  },
+
+  // What the release asks the server: into the container held over, out of its parent onto the
+  // stage, or to the place it was let go.
+  landing(drag, at) {
+    if (drag.nest) return ["graph_nest", { id: drag.id, container: drag.nest }];
+    if (drag.parent) return ["graph_nest", { id: drag.id, container: "", x: at.x, y: at.y }];
+    return ["graph_place", { id: drag.id, x: at.x, y: at.y }];
   },
 
   // The click a release makes is not a press on the card; one that never comes is not waited for.
@@ -590,8 +633,7 @@ const PbGraph = {
     }
   },
 
-  cancel() {
-    const drag = this.drag;
+  cancel(drag = this.drag) {
     if (!drag || drag.pending) return;
     this.unlisten();
     if (drag.timer) clearTimeout(drag.timer);
@@ -600,6 +642,8 @@ const PbGraph = {
 
   clearCards(drag) {
     this.drawGuides([]);
+    clearTimeout(drag.nestTimer);
+    if (drag.nest) delete this.card(drag.nest)?.dataset.nestTarget;
     for (const id of drag.cards) {
       const card = this.card(id);
       if (!card) continue;

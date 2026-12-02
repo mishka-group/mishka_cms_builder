@@ -721,3 +721,72 @@ describe("PbGraph puts an entry down on the bare stage", () => {
     expect(moves(pushed)).toEqual([]);
   });
 });
+
+// The markup with the container "inner" inside "work".
+function withInner() {
+  const el = markup();
+  const inner = document.createElement("section");
+  inner.id = "inner";
+  inner.dataset.card = "";
+  inner.dataset.id = "inner";
+  inner.dataset.parent = "work";
+  inner.dataset.x = "110";
+  inner.dataset.y = "100";
+  inner.setAttribute("style", "left:110px; top:100px; width:240px; height:50px");
+  inner.innerHTML = `<button id="inner-grip" data-grip>Inner</button>`;
+  $("stage").appendChild(inner);
+  return el;
+}
+
+const sent = (pushed, name) => pushed.filter(([event]) => event === name);
+
+describe("PbGraph puts a container inside another, and takes it out", () => {
+  it("lights a container held over for 400 ms, and nests on release", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { pushed } = mount(markup());
+
+    $("grip").dispatchEvent(pointer("pointerdown", 110, 50));
+    window.dispatchEvent(pointer("pointermove", 500, 300));
+    vi.advanceTimersByTime(300);
+    expect($("done").dataset.nestTarget).toBe(undefined);
+    vi.advanceTimersByTime(150);
+    expect($("done").dataset.nestTarget).toBe("true");
+
+    window.dispatchEvent(pointer("pointerup", 500, 300));
+    expect(sent(pushed, "graph_nest")).toEqual([["graph_nest", { id: "work", container: "done" }]]);
+    expect(sent(pushed, "graph_place")).toEqual([]);
+  });
+
+  it("places as usual when it only passes over another container", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { pushed } = mount(markup());
+
+    $("grip").dispatchEvent(pointer("pointerdown", 110, 50));
+    window.dispatchEvent(pointer("pointermove", 500, 300));
+    vi.advanceTimersByTime(200);
+    window.dispatchEvent(pointer("pointermove", 900, 700));
+    vi.advanceTimersByTime(500);
+    window.dispatchEvent(pointer("pointerup", 900, 700));
+
+    expect(sent(pushed, "graph_nest")).toEqual([]);
+    expect(sent(pushed, "graph_place").length).toBe(1);
+    expect($("done").dataset.nestTarget).toBe(undefined);
+  });
+
+  it("takes an inner container out onto the stage where it is let go, and back over its parent", () => {
+    const { pushed } = mount(withInner());
+
+    $("inner-grip").dispatchEvent(pointer("pointerdown", 120, 110));
+    window.dispatchEvent(pointer("pointermove", 150, 130));
+    window.dispatchEvent(pointer("pointerup", 150, 130));
+    expect(pushed.filter(([event]) => event !== "graph_drag")).toEqual([]);
+    expect($("inner").style.transform).toBe("");
+
+    $("inner-grip").dispatchEvent(pointer("pointerdown", 120, 110));
+    window.dispatchEvent(pointer("pointermove", 820, 610));
+    window.dispatchEvent(pointer("pointerup", 820, 610));
+    expect(sent(pushed, "graph_nest")).toEqual([
+      ["graph_nest", { id: "inner", container: "", x: 810, y: 600 }],
+    ]);
+  });
+});

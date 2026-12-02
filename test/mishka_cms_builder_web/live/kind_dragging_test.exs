@@ -262,4 +262,43 @@ defmodule MishkaCmsBuilderWeb.Live.KindDraggingTest do
       assert view |> has_element?("#pb-graph-node-fetch[draggable=false]")
     end
   end
+
+  describe "a container put inside another by a drag" do
+    test "held over another and let go, it goes inside; dragged out, it comes out where it lands",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      before = length(session().past)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_nest", %{"id" => "done", "container" => "check"})
+
+      assert_reply(view, %{ok: true})
+      assert %{parent: "check"} = Graph.get(session().document, "done")
+      assert view |> has_element?("#pb-graph-container-done[data-parent=check]")
+      assert view |> has_element?("#pb-graph-container-head-done[data-grip]")
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_nest", %{"id" => "done", "container" => "", "x" => 700, "y" => 600})
+
+      assert_reply(view, %{ok: true})
+      assert %{parent: nil, x: 700, y: 600} = Graph.get(session().document, "done")
+      assert length(session().past) == before + 2
+
+      render_hook(view, "shortcut", %{"key" => "undo"})
+      assert %{parent: "check"} = Graph.get(session().document, "done")
+    end
+
+    test "a container the graph refuses to nest is answered not ok, and stays", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_nest", %{"id" => "done", "container" => "done"})
+
+      assert_reply(view, %{ok: false})
+      assert %{parent: nil} = Graph.get(session().document, "done")
+    end
+  end
 end
