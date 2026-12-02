@@ -20,7 +20,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
   alias MishkaCmsBuilderWeb.Live.Shell
 
   @path "/admin/dashboard/runtime/builder/test.chrome/demo"
-  @demo "/admin/dashboard/runtime/builder/builder.graph_demo/demo"
+  @plain "/admin/dashboard/runtime/builder/test.lines/demo"
 
   defp register!(plugin, event) do
     {:ok, _} =
@@ -33,6 +33,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
   setup do
     register!(ChromeKind.Plugin, "builder:kinds")
     register!(GraphDemo.Kinds, "builder:kinds")
+    register!(MishkaCmsBuilder.Test.LineKind.Plugin, "builder:kinds")
 
     on_exit(fn ->
       for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
@@ -207,7 +208,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
     end
 
     test "a kind that does not draws neither", %{conn: conn} do
-      {:ok, view, _html} = live(conn, @demo)
+      {:ok, view, _html} = live(conn, @plain)
 
       refute has_element?(view, "#pb-kind-stage")
       refute has_element?(view, "#pb-kind-preview")
