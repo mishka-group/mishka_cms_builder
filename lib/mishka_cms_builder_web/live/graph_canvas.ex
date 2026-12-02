@@ -9,11 +9,15 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   and edits it as `MishkaCmsBuilder.Document.Graph`.
 
   `canvas/1` is a dotted stage in the admin document (no iframe: a graph needs neither the site's
-  CSS nor a viewport). Containers sit at inline `left`/`top`, sized by
-  `MishkaCmsBuilder.Graph.Layout`; a container inside another is drawn in the room its parent keeps
-  for it under its nodes, and is moved with its parent, not on its own; every edge is one path of a single `<svg>`, routed on the server
-  by `MishkaCmsBuilder.Graph.Route`. The stage is scaled with CSS `zoom` through
-  `--pb-graph-zoom`, so the scroll area shrinks and grows with it.
+  CSS nor a viewport). It draws from the `MishkaCmsBuilder.Graph.Scene` the host builds with
+  `scene/2` when the document changes. Containers sit at inline `left`/`top`, sized by the
+  kind's layout (`MishkaCmsBuilder.Graph.Layout` unless the kind names its own); a container
+  inside another is drawn in the room its parent keeps for it under its nodes, and is moved with
+  its parent, not on its own; every edge is one path of a single `<svg>`, routed on the server by
+  the kind's router (`MishkaCmsBuilder.Graph.Route` unless it names its own). Each path carries
+  its `data-points` and the sides it leaves and enters by, so `PbGraph` can stretch it while a
+  card is dragged. The stage is scaled with CSS `zoom` through `--pb-graph-zoom`, so the scroll
+  area shrinks and grows with it.
 
   Pressing a container's header or a node pushes `select` with its `type` and `id`; pressing the
   bare stage pushes `select` with nothing. A kind draws its own node, container body and edge label
@@ -33,12 +37,17 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   alias MishkaCmsBuilder.Document
   alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Container
   alias MishkaCmsBuilder.Graph.Layout
-  alias MishkaCmsBuilder.Graph.Route
+  alias MishkaCmsBuilder.Graph.Scene
   alias MishkaCmsCore.Builder.Kind.Info
 
   @impl MishkaCmsBuilderWeb.Canvas
   def document_module, do: Document.Graph
+
+  @doc "The `MishkaCmsBuilder.Graph.Scene` of `graph`, built with what `kind` says."
+  @impl MishkaCmsBuilderWeb.Canvas
+  def scene(%Graph{} = graph, kind), do: Scene.build(graph, Scene.options(kind))
 
   @doc """
   What the graph canvas's own buttons do: `:tidy` puts every container in its column as one undo
@@ -49,7 +58,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   """
   @impl MishkaCmsBuilderWeb.Canvas
   def run(:tidy, %{document: graph, kind: kind}) do
-    tidied = Layout.tidy(graph, width: Info.graph_container_width!(kind))
+    opts = Scene.options(kind)
+    tidied = opts[:layout].tidy(graph, opts)
 
     places =
       for %{id: id, x: x, y: y} <- tidied.containers,
@@ -65,13 +75,11 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   def run(:fit, _session), do: {:push, "pb:graph-fit", %{}}
 
   def run({:op, :add_container}, %{document: graph, kind: kind}) do
-    %{h: bottom} = Layout.bounds(graph, width: Info.graph_container_width!(kind))
+    opts = Scene.options(kind)
+    item = %{label: gettext("New group")}
+    {x, y} = opts[:layout].land(graph, item, opts)
 
-    {:apply,
-     %{
-       kind: :add_container,
-       item: %{label: gettext("New group"), x: Layout.edge(), y: bottom + 32}
-     }}
+    {:apply, %{kind: :add_container, item: Map.merge(item, %{x: x, y: y})}}
   end
 
   def run({:op, kind}, %{selection: {_type, id}})
@@ -102,20 +110,51 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   defp first_container(_graph), do: nil
 
   @doc """
-  The events `PbGraph` pushes: `graph_place` (a container let go at `x`, `y`), `graph_move` (a node
-  dropped on a container) and `remove` (Delete on what is selected).
+  The events `PbGraph` pushes:
+
+    * `graph_drag` — containers `ids` being dragged by `dx`, `dy` stage pixels: answers the hook
+      with the lines of their edges there (`MishkaCmsBuilder.Graph.Scene.around/4`), as
+      `%{routes: %{edge_id => %{d, points, label}}, seq}`, and changes nothing;
+    * `graph_place` — a container let go at `x`, `y`;
+    * `graph_move` — a node dropped on a container;
+    * `remove` — Delete on what is selected.
   """
   @impl MishkaCmsBuilderWeb.Canvas
-  def event("graph_place", %{"id" => id, "x" => x, "y" => y}, _session),
-    do: {:apply, %{kind: :place, id: id, x: x, y: y}}
+  def event("graph_drag", %{"ids" => ids, "dx" => dx, "dy" => dy} = params, session, scene)
+      when is_list(ids) and is_number(dx) and is_number(dy) do
+    graph = session.document
 
-  def event("graph_move", %{"id" => id, "container" => container}, _session),
+    moved =
+      for id <- ids,
+          %Container{parent: nil, x: x, y: y} <- [Graph.get(graph, id)],
+          into: %{},
+          do: {id, {x + dx, y + dy}}
+
+    routes = Scene.around(scene, graph, moved, Scene.options(session.kind))
+
+    {:reply,
+     %{routes: Map.new(routes, fn {id, route} -> {id, drawn(route)} end), seq: params["seq"]}}
+  end
+
+  def event("graph_place", %{"id" => id, "x" => x, "y" => y}, _session, _scene)
+      when is_integer(x) and is_integer(y),
+      do: {:apply, %{kind: :place, id: id, x: x, y: y}}
+
+  def event("graph_move", %{"id" => id, "container" => container}, _session, _scene),
     do: {:apply, %{kind: :move_node, id: id, container: container}}
 
-  def event("remove", _params, %{selection: {type, id}}),
+  def event("remove", _params, %{selection: {type, id}}, _scene),
     do: {:apply, %{kind: remove(type), id: id}}
 
-  def event(_event, _params, _session), do: :unhandled
+  def event(_event, _params, _session, _scene), do: :unhandled
+
+  # A line as the hook reads it: points and the label as `[x, y]` pairs.
+  defp drawn(route),
+    do: %{
+      d: route.d,
+      points: Enum.map(route.points, &Tuple.to_list/1),
+      label: Tuple.to_list(route.label)
+    }
 
   defp remove(:node), do: :remove_node
   defp remove(:container), do: :remove_container
@@ -127,31 +166,25 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   attr(:picked, :any, default: nil, doc: "the library entry picked to be placed with a press")
   attr(:problems, :list, default: [], doc: "what is wrong, each pinned to its `node` or `edge`")
   attr(:overlay, :map, default: %{}, doc: "the live state the kind draws over its nodes")
+  attr(:scene, Scene, default: nil, doc: "the `MishkaCmsBuilder.Graph.Scene` the host built")
 
   @doc "The stage: containers, their nodes and the edges between them."
   @impl MishkaCmsBuilderWeb.Canvas
   def canvas(%{session: session} = assigns) do
-    width = Info.graph_container_width!(assigns.kind)
-    opts = [width: width]
-    bounds = Layout.bounds(session.document, opts)
+    scene = assigns.scene || scene(session.document, assigns.kind)
 
     assigns =
       assign(assigns,
         graph: session.document,
         selection: session.selection,
         zoom: session.zoom,
-        width: width,
-        bounds: bounds,
+        bounds: scene.bounds,
         metrics: Layout.metrics(),
-        boxes:
-          Map.new(session.document.containers, &{&1.id, Layout.box(session.document, &1, opts)}),
-        inner:
-          Map.new(
-            session.document.containers,
-            &{&1.id, Layout.inner_height(session.document, &1.id, opts)}
-          ),
-        drawn: outer_first(session.document),
-        routes: routes(session.document, opts),
+        boxes: scene.boxes,
+        inner: scene.inner,
+        drawn: scene.drawn,
+        routes:
+          for(edge <- session.document.edges, route = scene.routes[edge.id], do: {edge, route}),
         node_component: assigns.kind |> Info.graph_node_component() |> set(),
         container_component: assigns.kind |> Info.graph_container_component() |> set(),
         edge_label_component: assigns.kind |> Info.graph_edge_label_component() |> set(),
@@ -212,16 +245,19 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             <path
               :for={{edge, route} <- @routes}
               id={"pb-graph-edge-#{edge.id}"}
+              data-edge={edge.id}
               data-from={edge.from}
               data-to={edge.to}
               data-shape={route.shape}
+              data-points={points(route.points)}
+              data-from-side={route.from_side}
+              data-to-side={route.to_side}
               d={route.d}
               fill="none"
               stroke={tone(@tones, edge.tone)}
               stroke-width={if selected?(@selection, :edge, edge.id), do: 3, else: 1.75}
               stroke-dasharray={if edge.tone == :loop, do: "5 4"}
               marker-end={"url(#pb-graph-arrow-#{edge.tone})"}
-              class="transition-opacity data-[dimmed]:opacity-20"
             />
           </svg>
 
@@ -231,13 +267,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             type="button"
             id={"pb-graph-edge-label-#{edge.id}"}
             data-testid="graph-edge-label"
-            data-from={edge.from}
-            data-to={edge.to}
+            data-label-for={edge.id}
             phx-click="select"
             phx-value-type="edge"
             phx-value-id={edge.id}
             class={[
-              "absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border bg-white px-2 py-0.5 text-[10.5px] font-semibold transition-opacity data-[dimmed]:opacity-20",
+              "absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border bg-white px-2 py-0.5 text-[10.5px] font-semibold",
               selected?(@selection, :edge, edge.id) && "ring-2 ring-[#4f4bcc]"
             ]}
             style={"left:#{elem(route.label, 0)}px; top:#{elem(route.label, 1)}px; color:#{tone(@tones, edge.tone)}; border-color:#{tone(@tones, edge.tone)}"}
@@ -280,7 +315,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 "flex flex-none items-center gap-2 px-3 text-left",
                 @editable? && is_nil(container.parent) && "cursor-grab active:cursor-grabbing"
               ]}
-              style={"height:#{@metrics.header}px"}
+              style={"height:#{@metrics.header}px#{if @editable? and is_nil(container.parent), do: "; touch-action:none"}"}
             >
               <.part
                 component={@container_component}
@@ -497,19 +532,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     """
   end
 
-  defp routes(graph, opts) do
-    for edge <- graph.edges,
-        from = end_box(graph, edge.from, opts),
-        to = end_box(graph, edge.to, opts),
-        do: {edge, Route.path(from, to)}
-  end
-
-  defp end_box(graph, id, opts) do
-    case Graph.get(graph, id) do
-      nil -> nil
-      item -> Layout.box(graph, item, opts)
-    end
-  end
+  defp points(points), do: Enum.map_join(points, " ", fn {x, y} -> "#{x},#{y}" end)
 
   # The worst problem pinned to each node, by its id.
   defp flagged(problems) do
@@ -522,31 +545,6 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   # The colour of an edge's tone, from the kind's `edge_colours`.
   defp tone(tones, tone), do: Map.get(tones, tone, tones.plain)
-
-  # A container inside another is drawn after it, so it sits over the space its parent keeps for it.
-  defp outer_first(graph) do
-    {drawn, _seen} =
-      Enum.flat_map_reduce(Graph.top(graph), MapSet.new(), &with_inner(graph, &1, &2))
-
-    drawn
-  end
-
-  defp with_inner(graph, container, seen) do
-    case MapSet.member?(seen, container.id) do
-      true ->
-        {[], seen}
-
-      false ->
-        {inner, seen} =
-          Enum.flat_map_reduce(
-            Graph.children(graph, container.id),
-            MapSet.put(seen, container.id),
-            &with_inner(graph, &1, &2)
-          )
-
-        {[container | inner], seen}
-    end
-  end
 
   defp selected?({type, id}, type, id), do: true
   defp selected?(_selection, _type, _id), do: false

@@ -1,0 +1,195 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilder.Graph.Scene do
+  @moduledoc """
+  Everything the graph canvas draws a `MishkaCmsBuilder.Graph` from, worked out once: the box of
+  every container and node, the line of every edge, the stage's size, the order the containers
+  are drawn in, and the edges that could not be drawn.
+
+  `MishkaCmsBuilderWeb.Live.KindHost` builds it with `build/2` when the document changes, not on
+  every render, and hands it to the canvas and to the canvas's events. `around/4` answers a drag:
+  the lines of the edges joined to the dragged containers, with those containers at a trial place,
+  routed by the same router, without touching the document.
+
+  `options/1` reads what a kind says about its canvas (the `graph` section of
+  `MishkaCmsCore.Builder.Kind`): its container width, its `router` (`MishkaCmsBuilder.Graph.Route`
+  when it names none), its `layout` (`MishkaCmsBuilder.Graph.Layout` when it names none), its
+  `ports`, `edge` numbers and `direction`. Both `build/2` and `around/4` take those options.
+
+  ## Telemetry
+
+    * `[:mishka_cms, :builder, :graph, :scene, :start | :stop]` — a span around `build/2`. `:stop`
+      measures `duration`, `edges` (how many edges the graph has) and `unplaced`.
+    * `[:mishka_cms, :builder, :graph, :drag]` — one `around/4`. Measurement `%{edges: n}`, the
+      edges routed again; metadata `%{ids: moved_ids}`.
+  """
+  alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Container
+  alias MishkaCmsBuilder.Graph.Layout
+  alias MishkaCmsBuilder.Graph.Route
+  alias MishkaCmsCore.Builder.Kind.Info
+
+  defstruct boxes: %{}, inner: %{}, routes: %{}, bounds: %{w: 8, h: 8}, drawn: [], unplaced: []
+
+  @typedoc """
+  A graph as the canvas draws it:
+
+    * `boxes` — the box of every container and every node in a container, by id;
+    * `inner` — the height each container keeps for the containers inside it, by id;
+    * `routes` — the line of every edge whose two ends have a box, by the edge's id;
+    * `bounds` — the box every container on the stage fits in, from the stage's top left corner;
+    * `drawn` — the containers in the order they are drawn, each inner one after its parent;
+    * `unplaced` — the ids of the edges that have no line, because an end has no box.
+  """
+  @type t :: %__MODULE__{
+          boxes: %{String.t() => Layout.box()},
+          inner: %{String.t() => non_neg_integer()},
+          routes: %{String.t() => Route.t()},
+          bounds: %{w: non_neg_integer(), h: non_neg_integer()},
+          drawn: [Container.t()],
+          unplaced: [String.t()]
+        }
+
+  @doc "What `kind`'s `graph` section says the scene is built with."
+  @spec options(module()) :: keyword()
+  def options(kind) do
+    [
+      width: Info.graph_container_width!(kind),
+      router: given(Info.graph_router(kind), Route),
+      layout: given(Info.graph_layout(kind), Layout),
+      ports: Info.graph_ports!(kind),
+      edge: Info.graph_edge!(kind),
+      direction: Info.graph_direction!(kind)
+    ]
+  end
+
+  defp given({:ok, module}, _builder), do: module
+  defp given(_unset, builder), do: builder
+
+  @doc "The scene of `graph`: every box, every line, the stage's size and what could not be drawn."
+  @spec build(Graph.t(), keyword()) :: t()
+  def build(%Graph{} = graph, opts \\ []) do
+    :telemetry.span([:mishka_cms, :builder, :graph, :scene], %{}, fn ->
+      boxes = boxes(graph, opts)
+      routes = router(opts).routes(%{boxes: boxes, edges: graph.edges}, opts)
+      unplaced = for edge <- graph.edges, not is_map_key(routes, edge.id), do: edge.id
+
+      scene = %__MODULE__{
+        boxes: boxes,
+        inner: Map.new(graph.containers, &{&1.id, Layout.inner_height(graph, &1.id, opts)}),
+        routes: routes,
+        bounds: Layout.bounds(graph, opts),
+        drawn: outer_first(graph),
+        unplaced: unplaced
+      }
+
+      {scene, %{edges: length(graph.edges), unplaced: length(unplaced)}, %{}}
+    end)
+  end
+
+  @doc """
+  The lines of the edges joined to the containers in `moved` (`%{id => {x, y}}`, each a container
+  on the stage at the place it is being dragged to), to their nodes and to the containers inside
+  them, by edge id. The document and `scene` are left as they are.
+  """
+  @spec around(t(), Graph.t(), %{String.t() => {integer(), integer()}}, keyword()) ::
+          %{String.t() => Route.t()}
+  def around(%__MODULE__{} = scene, %Graph{} = graph, moved, opts \\ []) when is_map(moved) do
+    trial = %{graph | containers: Enum.map(graph.containers, &at(&1, moved))}
+    carried = carried(trial, Map.keys(moved))
+
+    boxes =
+      Enum.reduce(Map.keys(carried), scene.boxes, fn id, boxes ->
+        Map.put(boxes, id, Layout.box(trial, Graph.get(trial, id), opts))
+      end)
+
+    edges =
+      Enum.filter(
+        graph.edges,
+        &(is_map_key(carried, &1.from) or is_map_key(carried, &1.to))
+      )
+
+    routes = router(opts).routes(%{boxes: boxes, edges: edges}, opts)
+
+    :telemetry.execute([:mishka_cms, :builder, :graph, :drag], %{edges: map_size(routes)}, %{
+      ids: Map.keys(moved)
+    })
+
+    routes
+  end
+
+  defp at(%Container{id: id, parent: nil} = container, moved) when is_map_key(moved, id) do
+    {x, y} = Map.fetch!(moved, id)
+    {x, y} = Layout.clamp(round(x), round(y))
+    %{container | x: x, y: y}
+  end
+
+  defp at(container, _moved), do: container
+
+  # The ids a drag of `ids` carries, as `%{id => true}`: those containers, every container inside
+  # them, and the nodes of all of them.
+  defp carried(graph, ids) do
+    containers = inside(graph, ids, %{})
+
+    for node <- graph.nodes,
+        is_map_key(containers, node.container),
+        into: containers,
+        do: {node.id, true}
+  end
+
+  defp inside(_graph, [], seen), do: seen
+
+  defp inside(graph, [id | rest], seen) when is_map_key(seen, id), do: inside(graph, rest, seen)
+
+  defp inside(graph, [id | rest], seen) do
+    case Graph.get(graph, id) do
+      nil ->
+        inside(graph, rest, seen)
+
+      _item ->
+        inside(
+          graph,
+          Enum.map(Graph.children(graph, id), & &1.id) ++ rest,
+          Map.put(seen, id, true)
+        )
+    end
+  end
+
+  defp router(opts), do: Keyword.get(opts, :router, Route)
+
+  defp boxes(graph, opts) do
+    containers = Map.new(graph.containers, &{&1.id, Layout.box(graph, &1, opts)})
+
+    for node <- graph.nodes,
+        box = Layout.box(graph, node, opts),
+        into: containers,
+        do: {node.id, box}
+  end
+
+  # A container inside another is drawn after it, so it sits over the space its parent keeps for it.
+  defp outer_first(graph) do
+    {drawn, _seen} =
+      Enum.flat_map_reduce(Graph.top(graph), MapSet.new(), &with_inner(graph, &1, &2))
+
+    drawn
+  end
+
+  defp with_inner(graph, container, seen) do
+    case MapSet.member?(seen, container.id) do
+      true ->
+        {[], seen}
+
+      false ->
+        {inner, seen} =
+          Enum.flat_map_reduce(
+            Graph.children(graph, container.id),
+            MapSet.put(seen, container.id),
+            &with_inner(graph, &1, &2)
+          )
+
+        {[container | inner], seen}
+    end
+  end
+end

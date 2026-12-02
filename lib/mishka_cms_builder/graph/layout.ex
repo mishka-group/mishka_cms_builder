@@ -21,6 +21,21 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   `place` op go through.
 
   Sizes come in stage pixels; `opts` may give `:width`, the kind's `container_width`.
+
+  ## The layout contract
+
+  A kind names its own layout with the `graph` option `layout`; this module is the builder's, used
+  when it names none. A layout answers three functions, the callbacks below:
+
+    * `tidy(graph, opts)`: the graph with every container on the stage put in its place, for
+      Tidy up;
+    * `land(graph, container, opts)`: `{x, y}` where a new container lands;
+    * `settle(graph, moved, opts)`: the `place` ops (`%{kind: :place, id:, x:, y:}`) that make room
+      after the containers whose ids are in `moved` were placed or grew, made in the same undo
+      step; `[]` when nothing has to move.
+
+  The builder's `land/3` puts a new container under everything at the stage's left edge, and its
+  `settle/3` moves nothing.
   """
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Container
@@ -38,6 +53,15 @@ defmodule MishkaCmsBuilder.Graph.Layout do
 
   @typedoc "A box on the stage: its top left corner and its size, in stage pixels."
   @type box :: %{x: integer(), y: integer(), w: pos_integer(), h: pos_integer()}
+
+  @doc "The graph with every container on the stage put in its place."
+  @callback tidy(Graph.t(), keyword()) :: Graph.t()
+
+  @doc "Where a new container lands, `{x, y}`."
+  @callback land(Graph.t(), map(), keyword()) :: {integer(), integer()}
+
+  @doc "The `place` ops that make room after the containers in `moved` were placed or grew."
+  @callback settle(Graph.t(), [String.t()], keyword()) :: [map()]
 
   @doc "The stage edge nothing is placed beyond, in pixels."
   @spec edge() :: pos_integer()
@@ -139,6 +163,17 @@ defmodule MishkaCmsBuilder.Graph.Layout do
       %{w: max(acc.w, box.x + box.w + @edge), h: max(acc.h, box.y + box.h + @edge)}
     end)
   end
+
+  @doc "Where a new container lands: at the stage's left edge, 32 px under everything."
+  @spec land(Graph.t(), map(), keyword()) :: {integer(), integer()}
+  def land(%Graph{} = graph, _container, opts \\ []) do
+    %{h: bottom} = bounds(graph, opts)
+    {@edge, bottom + 32}
+  end
+
+  @doc "The builder's layout makes no room after a move: it answers no `place` op."
+  @spec settle(Graph.t(), [String.t()], keyword()) :: [map()]
+  def settle(%Graph{} = _graph, _moved, _opts \\ []), do: []
 
   @doc "`x` and `y` moved inside the stage: never left of or above the #{@edge} px edge."
   @spec clamp(integer(), integer()) :: {integer(), integer()}
