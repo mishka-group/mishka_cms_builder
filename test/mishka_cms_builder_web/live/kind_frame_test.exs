@@ -154,15 +154,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
   end
 
   describe "the events the second pass builds" do
-    defp document do
-      [token] = MishkaCmsBuilder.States.EditorSessionState.tokens()
-      {:ok, session} = DocumentSession.fetch(token)
+    defp document(view) do
+      {:ok, session} = DocumentSession.resume("builder.graph_demo", "demo", actor(view).id)
       session.document
     end
 
     test "are answered, and change nothing until they are built", %{conn: conn} do
       {:ok, view, _html} = live(conn, @builder)
-      before = document()
+      before = document(view)
 
       for {event, params} <-
             [
@@ -185,7 +184,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
       end
 
       assert render(view) =~ "pb-root"
-      assert document() == before
+      assert document(view) == before
     end
   end
 
