@@ -184,7 +184,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
             {sentence(entry)}
           </span>
           <span class="mt-0.5 block truncate text-[10.5px] font-medium text-[#7a776f]">
-            {who(entry, @ctx)} · {Localized.time(entry.at, :Hms)}
+            {who(entry, @ctx)} ·
+            <time
+              id={"#{@id}-history-#{entry.index}-at"}
+              phx-hook="PbLocalTime"
+              datetime={DateTime.to_iso8601(entry.at)}
+              data-utc={Localized.time(entry.at, :Hms)}
+            >{Localized.time(entry.at, :Hms)}</time>
             <span :if={entry.undone?}>· {gettext("undone")}</span>
           </span>
         </span>
