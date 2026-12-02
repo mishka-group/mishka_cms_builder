@@ -217,6 +217,74 @@ defmodule MishkaCmsBuilder.DocumentSessionTest do
     end
   end
 
+  describe "entries/1 and go_to/2" do
+    defp three_edits(token) do
+      for {id, label} <- [{"fetch", "One"}, {"save", "Two"}, {"mail", "Three"}] do
+        {:ok, _session} =
+          DocumentSession.apply_op(token, %{"kind" => "rename", "id" => id, "label" => label})
+      end
+
+      {:ok, session} = DocumentSession.fetch(token)
+      session
+    end
+
+    defp label(token, id), do: Graph.get(document(token), id).label
+
+    test "three changes are three rows, newest first, the newest the current one", %{
+      token: token
+    } do
+      rows = token |> three_edits() |> DocumentSession.entries()
+
+      assert Enum.map(rows, & &1.index) == [3, 2, 1]
+      assert Enum.map(rows, & &1.current?) == [true, false, false]
+      assert Enum.all?(rows, &(&1.actor_id == "actor-1" and match?(%DateTime{}, &1.at)))
+      refute Enum.any?(rows, & &1.undone?)
+    end
+
+    test "going back to a row gives the document after it, and redo still works", %{
+      token: token
+    } do
+      three_edits(token)
+
+      ref =
+        :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :builder, :history, :go]])
+
+      assert {:ok, session} = DocumentSession.go_to(token, 1)
+      assert label(token, "fetch") == "One"
+      refute label(token, "save") == "Two"
+
+      assert_received {[:mishka_cms, :builder, :history, :go], ^ref, %{steps: 2},
+                       %{from: 3, to: 1, section: "builder.graph_demo"}}
+
+      assert [%{index: 3, undone?: true}, %{index: 2, undone?: true}, %{index: 1, current?: true}] =
+               DocumentSession.entries(session)
+
+      assert {:ok, _session} = DocumentSession.redo(token)
+      assert label(token, "save") == "Two"
+
+      assert {:ok, _session} = DocumentSession.go_to(token, 3)
+      assert label(token, "mail") == "Three"
+    end
+
+    test "a new change after going back drops the undone rows", %{token: token} do
+      three_edits(token)
+      {:ok, _session} = DocumentSession.go_to(token, 1)
+
+      {:ok, session} =
+        DocumentSession.apply_op(token, %{"kind" => "rename", "id" => "log", "label" => "New"})
+
+      assert Enum.map(DocumentSession.entries(session), & &1.index) == [2, 1]
+    end
+
+    test "0 undoes every step; an index past the end stops there", %{token: token} do
+      three_edits(token)
+
+      assert {:ok, %{past: []}} = DocumentSession.go_to(token, 0)
+      assert {:ok, %{future: []} = session} = DocumentSession.go_to(token, 99)
+      assert length(session.past) == 3
+    end
+  end
+
   describe "select/3, set_view/2 and set_zoom/2" do
     test "select only what is there, as what it is", %{token: token} do
       assert {:ok, %{selection: {:container, "work"}}} =
