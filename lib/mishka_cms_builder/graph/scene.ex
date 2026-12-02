@@ -20,7 +20,10 @@ defmodule MishkaCmsBuilder.Graph.Scene do
   `options/1` reads what a kind says about its canvas (the `graph` section of
   `MishkaCmsCore.Builder.Kind`): its container width, its `router` (`MishkaCmsBuilder.Graph.Route`
   when it names none), its `layout` (`MishkaCmsBuilder.Graph.Layout` when it names none), its
-  `ports`, `edge` numbers and `direction`. Both `build/2` and `around/4` take those options.
+  `ports`, `edge` numbers and `direction`, and the text its edge labels show (`label_text`: the
+  module of its `edge_label_component` may answer `label_text/1` for an edge, when it draws more
+  than the edge's `label`; the edge's `label` otherwise). Both `build/2` and `around/4` take those
+  options.
 
   ## Telemetry
 
@@ -68,9 +71,22 @@ defmodule MishkaCmsBuilder.Graph.Scene do
       layout: given(Info.graph_layout(kind), Layout),
       ports: Info.graph_ports!(kind),
       edge: Info.graph_edge!(kind),
-      direction: Info.graph_direction!(kind)
+      direction: Info.graph_direction!(kind),
+      label_text: label_text(Info.graph_edge_label_component(kind))
     ]
   end
+
+  # The text a kind's own edge label draws, when its component's module says it with
+  # `label_text/1` (an edge, its text): the router and the layout make room for that text rather
+  # than the edge's bare `label`.
+  defp label_text({:ok, {module, _function}}) do
+    case Code.ensure_loaded?(module) and function_exported?(module, :label_text, 1) do
+      true -> &module.label_text/1
+      false -> nil
+    end
+  end
+
+  defp label_text(_unset), do: nil
 
   defp given({:ok, module}, _builder), do: module
   defp given(_unset, builder), do: builder

@@ -313,7 +313,7 @@ defmodule MishkaCmsBuilder.Graph.Layout do
     boxes = graph |> boxes(opts) |> Map.take(Enum.map(Graph.top(graph), & &1.id))
 
     case Keyword.get(opts, :why, :placed) do
-      :joined -> widened(graph, boxes, moved)
+      :joined -> widened(graph, boxes, moved, opts)
       :grew -> grown(boxes, Enum.filter(moved, &is_map_key(boxes, &1)))
       _placed -> dropped(boxes, Enum.filter(moved, &is_map_key(boxes, &1)))
     end
@@ -333,17 +333,18 @@ defmodule MishkaCmsBuilder.Graph.Layout do
 
   # Every container from the right one of two side-by-side containers a new labelled edge joins
   # on, moved right until the gap between them holds the label.
-  defp widened(graph, boxes, edge_ids) do
+  defp widened(graph, boxes, edge_ids, opts) do
     parents = Map.new(graph.containers, &{&1.id, &1.parent})
     home = Map.new(graph.nodes, &{&1.id, &1.container})
 
     tops = fn id -> boxes[outermost(parents, Map.get(home, id, id))] end
 
     shifts =
-      for %{id: id, label: label} = edge <- graph.edges,
+      for %{id: id} = edge <- graph.edges,
           id in edge_ids,
+          label = label_text(edge, opts),
           is_binary(label) and label != "",
-          shift = short(tops.(edge.from), tops.(edge.to), String.length(label) * 7 + 22 + 64),
+          shift = short(tops.(edge.from), tops.(edge.to), label_width(label) + 64),
           do: shift
 
     case shifts do
@@ -447,6 +448,23 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   defp applied({:ok, graph, _id}), do: {:ok, graph}
   defp applied(refused), do: refused
 
+  @doc """
+  The text an edge's label shows, which the router and the layout make room for: what
+  `opts[:label_text]` (a function of the edge, `MishkaCmsBuilder.Graph.Scene.options/1` sets it
+  from the kind) answers, else the edge's own `label`.
+  """
+  @spec label_text(map(), keyword()) :: String.t() | nil
+  def label_text(edge, opts) do
+    case Keyword.get(opts, :label_text) do
+      text when is_function(text, 1) -> text.(edge)
+      _none -> Map.get(edge, :label)
+    end
+  end
+
+  @doc "The width of a label's pill for `text`, in stage pixels: an estimate from its length."
+  @spec label_width(String.t()) :: pos_integer()
+  def label_width(text), do: String.length(text) * 7 + 22
+
   @doc "`x` and `y` moved inside the stage: never left of or above the #{@edge} px edge."
   @spec clamp(integer(), integer()) :: {integer(), integer()}
   def clamp(x, y) when is_integer(x) and is_integer(y), do: {max(x, @edge), max(y, @edge)}
@@ -474,7 +492,7 @@ defmodule MishkaCmsBuilder.Graph.Layout do
     ranks = Order.ranks(joined, links)
     columns = Order.columns(joined, ranks, links)
     axis = axis(Keyword.get(opts, :direction, :right))
-    gaps = gaps(graph, columns, ranks, links, axis)
+    gaps = gaps(graph, columns, ranks, links, axis, opts)
 
     places = level(columns, boxes, Order.forward(joined, links), gaps, axis)
     places = Map.merge(places, row(alone, boxes, places))
@@ -499,8 +517,8 @@ defmodule MishkaCmsBuilder.Graph.Layout do
 
   # The gap after each rank: the base, a lane per link that leaves the rank into the channel
   # (where its line turns), room for its labels.
-  defp gaps(graph, columns, ranks, links, axis) do
-    labels = labels(graph, ranks)
+  defp gaps(graph, columns, ranks, links, axis, opts) do
+    labels = labels(graph, ranks, opts)
     leaving = Enum.frequencies_by(links, fn {from, to} -> min(ranks[from], ranks[to]) end)
 
     for rank <- 0..(length(columns) - 1)//1 do
@@ -520,16 +538,17 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   end
 
   # `{rank the label's channel starts at, width}` of every labelled edge between neighbouring ranks.
-  defp labels(graph, ranks) do
+  defp labels(graph, ranks, opts) do
     parents = Map.new(graph.containers, &{&1.id, &1.parent})
     home = Map.new(graph.nodes, &{&1.id, &1.container})
 
-    for %{label: label, from: from, to: to} <- graph.edges,
+    for %{from: from, to: to} = edge <- graph.edges,
+        label = label_text(edge, opts),
         is_binary(label) and label != "",
         a = ranks[outermost(parents, Map.get(home, from, from))],
         b = ranks[outermost(parents, Map.get(home, to, to))],
         a != nil and b != nil and abs(a - b) == 1,
-        do: {min(a, b), String.length(label) * 7 + 22}
+        do: {min(a, b), label_width(label)}
   end
 
   defp outermost(parents, id) do
