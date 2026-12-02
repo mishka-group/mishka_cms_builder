@@ -202,7 +202,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
 
       assert view |> element("#pb-kind-stage-main") |> render() =~ "Publish v3"
       assert view |> element("#pb-kind-stage-pill") |> render() =~ "v3 draft · v2 live"
-      assert has_element?(view, "#pb-kind-stage-live-again")
+      assert has_element?(view, "#pb-kind-stage-publish")
       assert has_element?(view, "#pb-kind-preview", "Try it")
     end
 
@@ -219,17 +219,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
 
       assert html =~ ~s(title="Only the editor publishes")
       assert html =~ "disabled"
-    end
-
-    test "the preview bar says what runs and offers the ways out" do
-      html =
-        render_component(&KindChrome.preview_bar/1,
-          preview: %{line: "Sandbox run #12 · running Fetch", href: "/runs/12"}
-        )
-
-      assert html =~ "Sandbox run #12"
-      assert html =~ ~s(href="/runs/12")
-      assert html =~ "Back to editing"
     end
   end
 
@@ -289,7 +278,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
        %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
 
-    for id <- ~w(undo redo history save-draft command fit shortcuts download),
+    for id <- ~w(undo redo history command fit shortcuts download),
         do: assert(has_element?(view, "#pb-kind-more-#{id}"))
   end
 end

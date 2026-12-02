@@ -25,7 +25,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
   alias MishkaCmsBuilderWeb.Live.KindCode
   alias MishkaCmsBuilderWeb.Live.KindHost
-  alias MishkaCmsBuilderWeb.Live.KindSheet
   alias MishkaCmsBuilderWeb.Live.KindTree
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsBuilderWeb.Live.Shell
@@ -58,11 +57,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   button (`Info.preview?/1`), the kind's own buttons, and the publish button with its menu and the
   version pill (`Info.stage?/1`, `Shell.stage/1`). The toolbar starts with Undo and Redo.
 
-  What the host keeps and this page only draws: `@sheet` (the open History sheet tab), `@looking`
-  (a draft or a version drawn read-only, `%{ref, label}`), `@preview` (a preview under way,
-  `%{line, href}`), `@code_drawer?`, `@tree`, and, when the host assigns them, `@left_tab`
-  (`"library"` or `"layers"`), `@history_entries`, `@part_code`, `@code_findings`, `@code_said`
-  and `@code_dirty?`.
+  What the host keeps and this page only draws: `@preview` and `@looking` (while either is set the
+  library and the toolbar are dulled and the canvas is read-only), `@code_drawer?` and `@tree`, and,
+  when the host assigns them, `@left_tab` (`"library"` or `"layers"`), `@stage` (`%{label, pill}`,
+  else read here from the kind's `stage` section), `@code_view` (the Code view's
+  `MishkaCmsBuilderWeb.Live.KindCode.editor/1`; without it the text is shown as it is) and
+  `@part_code` (the drawer under the canvas). The host draws the History sheet, the shortcut sheet
+  and the preview and snapshot bars over this page.
   """
   def page(assigns) do
     assigns =
@@ -72,12 +73,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         rail_drawer: @rail_drawer,
         errors: Enum.count(assigns.findings, &(&1[:level] == :error)),
         read_only?: read_only?(assigns),
-        ctx:
-          KindHost.ctx(
-            assigns[:current_user],
-            %{"id" => assigns.session.resource_id},
-            assigns.session.token
-          )
+        stage_words: stage_words(assigns)
       )
 
     ~H"""
@@ -180,20 +176,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           id={"pb-kind-top-#{action.key}"}
         />
         <Shell.stage
-          :if={Info.stage?(@kind_host.kind)}
+          :if={@stage_words}
           id="pb-kind-stage"
-          label={stage_words(@kind_host.kind, :label, @ctx) || gettext("Publish")}
-          pill={stage_words(@kind_host.kind, :pill, @ctx)}
-          pill_value={%{tab: drafts_tab(@kind_host.sheet_tabs)}}
-          items={stage_items(@kind_host.sheet_tabs)}
+          label={@stage_words.label}
+          pill={@stage_words.pill}
+          pill_value={%{tab: drafts_tab(@kind_host.sheet_tabs) || "history"}}
+          items={stage_items(@kind_host.kind, @kind_host.sheet_tabs)}
           problems={@errors}
           refusal={(not @hold.mine? && gettext("Only the editor publishes")) || nil}
         />
         <Shell.avatars current_user={@current_user} editors={@editors} />
       </Shell.top_bar>
-
-      <.preview_bar :if={@preview} preview={@preview} />
-      <.looking_bar :if={@looking} looking={@looking} />
 
       <div
         id="pb-kind-body"
@@ -274,17 +267,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             problems={@findings}
             overlay={@overlay}
           />
-          <KindCode.drawer
-            :if={@session.view == :canvas}
-            open?={@code_drawer?}
-            target={@session.selection}
-            text={assigns[:part_code]}
-            language={code_language(@kind_host.kind)}
-            writable?={code_writable?(@kind_host.kind, @hold) and not @read_only?}
-            findings={assigns[:code_findings] || []}
-          />
+          <KindCode.drawer :if={@session.view == :canvas and assigns[:part_code]} {@part_code} />
           <div
-            :if={@session.view == :code and not code_written?(@kind_host.kind)}
+            :if={@session.view == :code and is_nil(assigns[:code_view])}
             id="pb-kind-code"
             class="min-h-0 flex-1 overflow-auto bg-[#f7f6f2] p-6"
           >
@@ -307,14 +292,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               >{@code}</pre>
             </div>
           </div>
-          <KindCode.editor
-            :if={@session.view == :code and code_written?(@kind_host.kind)}
-            text={@code || ""}
-            language={code_language(@kind_host.kind)}
-            writable?={code_writable?(@kind_host.kind, @hold) and not @read_only?}
-            findings={assigns[:code_findings] || []}
-            said={assigns[:code_said]}
-          />
+          <KindCode.editor :if={@session.view == :code and assigns[:code_view]} {@code_view} />
           <.plugin_view
             :for={view <- @kind_host.views}
             :if={view.render != nil and view.key == to_string(@session.view)}
@@ -374,16 +352,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         />
       </div>
 
-      <KindSheet.sheet
-        :if={@sheet}
-        tab={@sheet}
-        tabs={@kind_host.sheet_tabs}
-        entries={assigns[:history_entries] || []}
-        ctx={@ctx}
-        document={@session.document_module.dump(@session.document)}
-        kind={@kind_host.kind}
-        editable?={@hold.mine?}
-      />
       <Shell.command_palette
         :if={@command_open}
         commands={@kind_host.commands}
@@ -410,87 +378,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   # The canvas, the library and the toolbar are read-only while a preview runs or an older draft
   # or version is looked at.
   defp read_only?(assigns), do: assigns[:preview] != nil or assigns[:looking] != nil
-
-  attr(:preview, :map, required: true, doc: "the preview under way: `%{line, href}`")
-
-  @doc """
-  The bar under the top bar while a preview runs (`@preview`): what the run is doing in one line,
-  and Stop (`preview_toggle` `%{do: "stop"}`), Open the run (`href`) and Back to editing
-  (`preview_toggle` `%{do: "leave"}`).
-  """
-  def preview_bar(assigns) do
-    ~H"""
-    <div
-      id="pb-kind-preview-bar"
-      role="status"
-      class="flex flex-none items-center gap-2 border-b border-[#cfe6d8] bg-[#eef8f2] px-4 py-2 text-[12px] font-semibold text-[#177a53]"
-    >
-      <Panels.icon name={:eye} size={13} class="flex-none" />
-      <span id="pb-kind-preview-line" class="min-w-0 flex-1 truncate">
-        {@preview[:line] || gettext("Preview: the draft runs in the sandbox.")}
-      </span>
-      <button
-        :if={@preview[:running?] != false}
-        type="button"
-        id="pb-kind-preview-stop"
-        phx-click={JS.push("preview_toggle", value: %{do: "stop"})}
-        class="h-[26px] flex-none rounded-[8px] border border-[#cfe6d8] bg-white px-2.5 text-[11.5px] font-bold text-[#177a53] hover:bg-[#f6fbf8]"
-      >
-        {gettext("Stop")}
-      </button>
-      <a
-        :if={@preview[:href]}
-        id="pb-kind-preview-open"
-        href={@preview.href}
-        target="_blank"
-        rel="noopener"
-        class="inline-flex h-[26px] flex-none items-center rounded-[8px] border border-[#cfe6d8] bg-white px-2.5 text-[11.5px] font-bold text-[#177a53] hover:bg-[#f6fbf8]"
-      >
-        {gettext("Open the run")}
-      </a>
-      <button
-        type="button"
-        id="pb-kind-preview-leave"
-        phx-click={JS.push("preview_toggle", value: %{do: "leave"})}
-        class="h-[26px] flex-none rounded-[8px] bg-[#177a53] px-2.5 text-[11.5px] font-bold text-white hover:bg-[#146b49]"
-      >
-        {gettext("Back to editing")}
-      </button>
-    </div>
-    """
-  end
-
-  attr(:looking, :map, required: true, doc: "the draft or version looked at: `%{ref, label}`")
-
-  # THE BAR WHILE AN OLDER DRAFT OR VERSION IS DRAWN: what it is, and the two ways out.
-  defp looking_bar(assigns) do
-    ~H"""
-    <div
-      id="pb-kind-looking-bar"
-      role="status"
-      class="flex flex-none items-center gap-2 border-b border-[#dcdbf5] bg-[#f6f5fe] px-4 py-2 text-[12px] font-semibold text-[#4f4bcc]"
-    >
-      <Panels.icon name={:history} size={13} class="flex-none" />
-      <span class="min-w-0 flex-1 truncate">{@looking[:label]}</span>
-      <button
-        type="button"
-        id="pb-kind-looking-use"
-        phx-click={JS.push("snapshot_use", value: %{ref: @looking[:ref]})}
-        class="h-[26px] flex-none rounded-[8px] border border-[#dcdbf5] bg-white px-2.5 text-[11.5px] font-bold hover:bg-[#faf9ff]"
-      >
-        {gettext("Use it as the draft")}
-      </button>
-      <button
-        type="button"
-        id="pb-kind-looking-leave"
-        phx-click="snapshot_leave"
-        class="h-[26px] flex-none rounded-[8px] bg-[#4f4bcc] px-2.5 text-[11.5px] font-bold text-white hover:bg-[#3f3bb8]"
-      >
-        {gettext("Back to the draft")}
-      </button>
-    </div>
-    """
-  end
 
   attr(:view, :map, required: true)
   attr(:session, :map, required: true)
@@ -1077,7 +964,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     %{session: session, kind_host: %{kind: kind, sheet_tabs: tabs}} = assigns
     past = length(session.past)
     total = past + length(session.future)
-    stage? = Info.stage?(kind)
     drafts = drafts_tab(tabs)
 
     [
@@ -1108,7 +994,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         description: gettext("Every change of this session; go back to any of them")
       }
     ] ++
-      ((drafts != "history" &&
+      ((drafts &&
           [
             %{
               id: "pb-kind-more-drafts",
@@ -1116,10 +1002,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               value: %{tab: drafts},
               icon: :layers,
               label: gettext("Drafts and versions")
-            }
-          ]) || []) ++
-      ((stage? &&
-          [
+            },
             %{
               id: "pb-kind-more-save-draft",
               event: "draft_save_as",
@@ -1166,15 +1049,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           ]) || [])
   end
 
-  # The sheet's tab for named drafts and versions: the first a plugin adds after History.
+  # The sheet's tab for named drafts and versions: the one whose descriptor says `drafts: true`,
+  # else the first a plugin adds after History; `nil` when there is none.
   defp drafts_tab(tabs) do
-    case Enum.find(tabs, &(&1.key != "history")) do
+    case Enum.find(tabs, &(&1.config[:drafts] == true)) ||
+           Enum.find(tabs, &(&1.key != "history")) do
       %{key: key} -> key
-      nil -> "history"
+      nil -> nil
     end
   end
 
-  defp stage_items(tabs) do
+  defp stage_items(kind, tabs) do
+    drafts = drafts_tab(tabs)
+
     [
       %{
         key: "publish",
@@ -1182,36 +1069,62 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         event: "stage_publish",
         icon: :rocket,
         description: gettext("Make the draft live, with a note on what changed.")
-      },
-      %{
-        key: "save-draft",
-        label: gettext("Save a named draft"),
-        event: "draft_save_as",
-        icon: :draft,
-        description: gettext("Keep this draft under a name to come back to.")
-      },
-      %{
-        key: "drafts",
-        label: gettext("Drafts and versions"),
-        event: "open_sheet",
-        value: %{tab: drafts_tab(tabs)},
-        icon: :layers,
-        description: gettext("Open a named draft, or look at an older version.")
-      },
-      %{
-        key: "live-again",
-        label: gettext("Start again from the live version"),
-        event: "snapshot_use",
-        value: %{ref: "live"},
-        icon: :refresh,
-        description: gettext("The draft becomes what is live now. Undo brings yours back.")
       }
-    ]
+    ] ++
+      ((drafts &&
+          [
+            %{
+              key: "save-draft",
+              label: gettext("Save a named draft"),
+              event: "draft_save_as",
+              icon: :draft,
+              description: gettext("Keep this draft under a name to come back to.")
+            },
+            %{
+              key: "drafts",
+              label: gettext("Drafts and versions"),
+              event: "open_sheet",
+              value: %{tab: drafts},
+              icon: :layers,
+              description: gettext("Open a named draft, or look at an older version.")
+            }
+          ]) || []) ++
+      ((snapshots?(kind) &&
+          [
+            %{
+              key: "live-again",
+              label: gettext("Start again from the live version"),
+              event: "snapshot_use",
+              value: %{ref: "live"},
+              icon: :refresh,
+              description: gettext("The draft becomes what is live now. Undo brings yours back.")
+            }
+          ]) || [])
   end
 
-  # The publish button's words and the version pill's, from the kind's `stage` section.
-  defp stage_words(kind, :label, ctx), do: worded(Info.stage_label(kind), ctx)
-  defp stage_words(kind, :pill, ctx), do: worded(Info.stage_pill(kind), ctx)
+  defp snapshots?(kind) do
+    document = Info.editor_document!(kind)
+    Code.ensure_loaded?(document) and function_exported?(document, :snapshot, 2)
+  end
+
+  # THE PUBLISH BUTTON'S WORDS: what the host keeps in `@stage` (`%{label, pill}`, `nil` for a kind
+  # that does not publish) when it keeps them, else read here from the kind's `stage` section.
+  defp stage_words(%{stage: stage}), do: stage
+
+  defp stage_words(%{kind_host: %{kind: kind}, session: session} = assigns) do
+    case Info.stage?(kind) do
+      true ->
+        ctx = KindHost.ctx(assigns[:current_user], %{"id" => session.resource_id}, session.token)
+
+        %{
+          label: worded(Info.stage_label(kind), ctx) || gettext("Publish"),
+          pill: worded(Info.stage_pill(kind), ctx)
+        }
+
+      false ->
+        nil
+    end
+  end
 
   defp worded({:ok, text}, _ctx) when is_binary(text), do: translate(text)
   defp worded({:ok, {module, function}}, ctx), do: apply(module, function, [ctx])
@@ -1223,14 +1136,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
   defp redo_line(%{future: [%{label: label} | _rest]}), do: label
   defp redo_line(_session), do: nil
-
-  defp code_language(kind), do: Info.editor_code!(kind)[:language] || "text"
-
-  # A kind whose code is written (`editor code write: true`) gets the code editor
-  # (`MishkaCmsBuilderWeb.Live.KindCode`); any other reads its text as it is.
-  defp code_written?(kind), do: Info.editor_code!(kind)[:write] == true
-
-  defp code_writable?(kind, hold), do: code_written?(kind) and hold.mine?
 
   defp translate(text) when is_binary(text), do: Gettext.gettext(MishkaCmsCore.Gettext, text)
   defp translate(other), do: other
