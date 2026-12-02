@@ -265,22 +265,25 @@ defmodule MishkaCmsBuilder.Graph.Route.Search do
         reduce: acc do
       {queue, best} ->
         cost = cost + distance(at, next) + if(dir == heading, do: 0, else: @bend)
-
-        case best do
-          %{{^next, ^dir} => known} when known <= cost ->
-            {queue, best}
-
-          _better ->
-            trail =
-              if dir == heading and length(trail) > 1,
-                do: [next | tl(trail)],
-                else: [next | trail]
-
-            entry = {cost + distance(next, stop), cost, next, dir, trail}
-            {:gb_sets.add(entry, queue), Map.put(best, {next, dir}, cost)}
-        end
+        offer({next, dir, cost}, extended(trail, next, dir, heading), stop, {queue, best})
     end
   end
+
+  # A step to `next` heading `dir` at `cost`, queued unless a cheaper way there is known.
+  defp offer({next, dir, cost}, _trail, _stop, {queue, best})
+       when is_map_key(best, {next, dir}) and :erlang.map_get({next, dir}, best) <= cost,
+       do: {queue, best}
+
+  defp offer({next, dir, cost}, trail, stop, {queue, best}) do
+    entry = {cost + distance(next, stop), cost, next, dir, trail}
+    {:gb_sets.add(entry, queue), Map.put(best, {next, dir}, cost)}
+  end
+
+  # The corners so far, newest first: a step on in the same heading moves the newest corner.
+  defp extended([_newest, _before | _rest] = [_ | older], next, heading, heading),
+    do: [next | older]
+
+  defp extended(trail, next, _dir, _heading), do: [next | trail]
 
   defp back({x, y}), do: {-x, -y}
 

@@ -319,25 +319,32 @@ defmodule MishkaCmsBuilder.Graph.Layout do
     end
   end
 
+  # `{x, by}` when boxes `a` and `b` sit side by side with a gap under `need`: the right one's
+  # place and how far it must move; else `nil`.
+  defp short(%{} = a, %{} = b, need) when a != b do
+    {left, right} = if a.x <= b.x, do: {a, b}, else: {b, a}
+    gap = right.x - left.x - left.w
+    level? = left.y < right.y + right.h and right.y < left.y + left.h
+
+    if gap >= 0 and level? and gap < need, do: {right.x, need - gap}
+  end
+
+  defp short(_a, _b, _need), do: nil
+
   # Every container from the right one of two side-by-side containers a new labelled edge joins
   # on, moved right until the gap between them holds the label.
   defp widened(graph, boxes, edge_ids) do
     parents = Map.new(graph.containers, &{&1.id, &1.parent})
     home = Map.new(graph.nodes, &{&1.id, &1.container})
 
+    tops = fn id -> boxes[outermost(parents, Map.get(home, id, id))] end
+
     shifts =
-      for %{id: id, from: from, to: to, label: label} <- graph.edges,
+      for %{id: id, label: label} = edge <- graph.edges,
           id in edge_ids,
           is_binary(label) and label != "",
-          a = boxes[outermost(parents, Map.get(home, from, from))],
-          b = boxes[outermost(parents, Map.get(home, to, to))],
-          a != nil and b != nil and a != b,
-          {left, right} = if(a.x <= b.x, do: {a, b}, else: {b, a}),
-          right.x >= left.x + left.w and left.y < right.y + right.h and right.y < left.y + left.h,
-          need = String.length(label) * 7 + 22 + 64,
-          gap = right.x - left.x - left.w,
-          gap < need,
-          do: {right.x, need - gap}
+          shift = short(tops.(edge.from), tops.(edge.to), String.length(label) * 7 + 22 + 64),
+          do: shift
 
     case shifts do
       [] ->
@@ -543,25 +550,26 @@ defmodule MishkaCmsBuilder.Graph.Layout do
       |> Enum.zip(gaps ++ [0])
       |> Enum.reduce({%{}, @edge}, fn {column, gap}, {places, main} ->
         {placed, _cursor} =
-          Enum.map_reduce(column, @edge, fn id, cursor ->
-            box = Map.fetch!(boxes, id)
-            fed = sources |> Map.get(id, []) |> Enum.flat_map(&List.wrap(places[&1]))
-
-            wanted =
-              case fed do
-                [] -> cursor
-                fed -> round(Enum.sum(Enum.map(fed, &cross(&1, axis))) / length(fed))
-              end
-
-            at = max(wanted, cursor)
-            {{id, point(main, at, axis)}, at + Map.fetch!(box, axis.cross_size) + axis.apart}
-          end)
+          Enum.map_reduce(column, @edge, &level_one(&1, &2, {main, boxes, sources, places}, axis))
 
         size = column |> Enum.map(&Map.fetch!(boxes[&1], axis.main_size)) |> Enum.max(fn -> 0 end)
         {Map.merge(places, Map.new(placed)), main + size + gap}
       end)
 
     places
+  end
+
+  defp level_one(id, cursor, {main, boxes, sources, places}, axis) do
+    box = Map.fetch!(boxes, id)
+
+    wanted =
+      case sources |> Map.get(id, []) |> Enum.flat_map(&List.wrap(places[&1])) do
+        [] -> cursor
+        fed -> round(Enum.sum(Enum.map(fed, &cross(&1, axis))) / length(fed))
+      end
+
+    at = max(wanted, cursor)
+    {{id, point(main, at, axis)}, at + Map.fetch!(box, axis.cross_size) + axis.apart}
   end
 
   defp cross({x, _y}, %{cross: :x}), do: x

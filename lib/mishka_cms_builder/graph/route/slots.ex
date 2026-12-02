@@ -74,23 +74,14 @@ defmodule MishkaCmsBuilder.Graph.Route.Slots do
   # two boxes whose sides hold different counts runs straight instead of stepping.
   defp aligned({side, ends}, slots, facing, opts) do
     axis = if side in [:left, :right], do: 1, else: 0
-    spread = max(Sides.number(opts, :lane), 10)
-
-    wanted =
-      for {_box_id, _box, _side, _key, {id, which} = end_} <- ends do
-        other = if which == :from, do: :to, else: :from
-        {end_, MapSet.member?(facing, id) && elem(Map.fetch!(slots, {id, other}), axis)}
-      end
-
+    wanted = Enum.map(ends, &wanted(&1, slots, facing, axis))
     {_box_id, box, _side, _key, _end} = hd(ends)
 
-    {low, high} =
-      if axis == 1, do: {box.y + 6, box.y + box.h - 6}, else: {box.x + 6, box.x + box.w - 6}
-
-    places = Enum.map(wanted, &elem(&1, 1))
-
-    case Enum.all?(places, &(is_integer(&1) and &1 >= low and &1 <= high)) and
-           spaced?(places, spread) do
+    case fits?(
+           Enum.map(wanted, &elem(&1, 1)),
+           span(box, axis),
+           max(Sides.number(opts, :lane), 10)
+         ) do
       true ->
         Enum.reduce(wanted, slots, fn {end_, at}, acc ->
           Map.update!(acc, end_, &put_elem(&1, axis, at))
@@ -100,6 +91,20 @@ defmodule MishkaCmsBuilder.Graph.Route.Slots do
         slots
     end
   end
+
+  # Where an end would sit level with its other end, or `false` when it does not face it.
+  defp wanted({_box_id, _box, _side, _key, {id, which} = end_}, slots, facing, axis) do
+    other = if which == :from, do: :to, else: :from
+    {end_, MapSet.member?(facing, id) && elem(Map.fetch!(slots, {id, other}), axis)}
+  end
+
+  defp span(box, 1), do: {box.y + 6, box.y + box.h - 6}
+  defp span(box, 0), do: {box.x + 6, box.x + box.w - 6}
+
+  defp fits?(places, {low, high}, spread),
+    do:
+      Enum.all?(places, &(is_integer(&1) and &1 >= low and &1 <= high)) and
+        spaced?(places, spread)
 
   defp spaced?([a, b | rest], spread), do: b - a >= spread and spaced?([b | rest], spread)
   defp spaced?(_places, _spread), do: true
