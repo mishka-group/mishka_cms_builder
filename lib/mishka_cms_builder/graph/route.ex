@@ -24,20 +24,18 @@ defmodule MishkaCmsBuilder.Graph.Route do
 
   ## The builder's router
 
-  Three shapes, picked by where the target sits:
-
-    * `:side` — the target is to the right: out of the source's right port, across, into the
-      target's left port, turning once halfway.
-    * `:down` — the target is below and not to the right: out of the source's bottom port, down,
-      into the target's top port.
-    * `:loop` — anything else, a loop back included: out of the source's right side, along the
-      right of both boxes, and back into the target's right side. An edge from a box to itself
-      leaves at a third of its height and comes back at two thirds.
+  An edge leaves and enters by the sides of its two boxes that face each other
+  (`MishkaCmsBuilder.Graph.Route.Sides`): right to left, left to right, bottom to top or top to
+  bottom. A port on a left or right side sits on the box's header line, so a card that grows
+  moves none of its side ports. Its line turns halfway between the two ports. Two boxes too close
+  to turn between, and an edge from a box to itself, take the outer lane: out of one side, along
+  the outside of both boxes, and back into the same side (`shape: :loop`).
 
   The label sits at the middle of the line's middle stretch.
   """
   alias MishkaCmsBuilder.Graph.Edge
   alias MishkaCmsBuilder.Graph.Layout
+  alias MishkaCmsBuilder.Graph.Route.Sides
 
   @reach 32
 
@@ -78,16 +76,74 @@ defmodule MishkaCmsBuilder.Graph.Route do
     end
   end
 
-  @doc "The line from box `from` to box `to`."
+  @doc "The line from box `from` to box `to`, by the sides that face each other."
   @spec path(Layout.box(), Layout.box(), keyword()) :: t()
   def path(from, to, opts \\ []) do
-    reach = Keyword.get(opts, :reach, @reach)
+    {out, into} = sides = Sides.pick(from, to, opts)
+    {from_slot, to_slot} = if from == to, do: {{0, 2}, {1, 2}}, else: {{0, 1}, {0, 1}}
 
-    cond do
-      from != to and to.x >= from.x + from.w -> side(from, to)
-      from != to and to.y >= from.y + from.h and to.x + to.w > from.x -> down(from, to)
-      true -> loop(from, to, reach)
+    between(
+      Sides.port(from, out, opts, from_slot),
+      Sides.port(to, into, opts, to_slot),
+      sides,
+      {from, to},
+      opts
+    )
+  end
+
+  defp between(start, stop, {out, into} = sides, boxes, opts) do
+    points =
+      case Sides.outer?(sides) do
+        true -> outer(start, stop, out, boxes, Keyword.get(opts, :reach, @reach))
+        false -> turned(start, stop, out)
+      end
+
+    shape =
+      cond do
+        Sides.outer?(sides) -> :loop
+        out in [:left, :right] -> :side
+        true -> :down
+      end
+
+    line(points, out, into, shape, middle(points))
+  end
+
+  defp turned({sx, sy}, {tx, ty}, side) when side in [:left, :right] do
+    mx = div(sx + tx, 2)
+    [{sx, sy}, {mx, sy}, {mx, ty}, {tx, ty}]
+  end
+
+  defp turned({sx, sy}, {tx, ty}, _side) do
+    my = div(sy + ty, 2)
+    [{sx, sy}, {sx, my}, {tx, my}, {tx, ty}]
+  end
+
+  defp outer({sx, sy}, {tx, ty}, side, {a, b}, reach) do
+    case side do
+      :right ->
+        rx = max(a.x + a.w, b.x + b.w) + reach
+        [{sx, sy}, {rx, sy}, {rx, ty}, {tx, ty}]
+
+      :left ->
+        lx = max(min(a.x, b.x) - reach, 0)
+        [{sx, sy}, {lx, sy}, {lx, ty}, {tx, ty}]
+
+      :bottom ->
+        by = max(a.y + a.h, b.y + b.h) + reach
+        [{sx, sy}, {sx, by}, {tx, by}, {tx, ty}]
+
+      :top ->
+        ty_lane = max(min(a.y, b.y) - reach, 0)
+        [{sx, sy}, {sx, ty_lane}, {tx, ty_lane}, {tx, ty}]
     end
+  end
+
+  # The middle of the line's middle stretch.
+  defp middle(points) do
+    leg = div(length(points) - 1, 2)
+    {x1, y1} = Enum.at(points, leg)
+    {x2, y2} = Enum.at(points, leg + 1)
+    {div(x1 + x2, 2), div(y1 + y2, 2)}
   end
 
   @doc """
@@ -104,35 +160,6 @@ defmodule MishkaCmsBuilder.Graph.Route do
   defp leg({x, _y}, {x, to_y}), do: "V#{to_y}"
   defp leg(_from, {to_x, to_y}), do: "L#{to_x} #{to_y}"
 
-  defp side(from, to) do
-    {sx, sy} = {from.x + from.w, mid_y(from)}
-    {tx, ty} = {to.x, mid_y(to)}
-    mx = div(sx + tx, 2)
-
-    line([{sx, sy}, {mx, sy}, {mx, ty}, {tx, ty}], :right, :left, :side, {mx, div(sy + ty, 2)})
-  end
-
-  defp down(from, to) do
-    {sx, sy} = {mid_x(from), from.y + from.h}
-    {tx, ty} = {mid_x(to), to.y}
-    my = div(sy + ty, 2)
-
-    line([{sx, sy}, {sx, my}, {tx, my}, {tx, ty}], :bottom, :top, :down, {div(sx + tx, 2), my})
-  end
-
-  defp loop(from, to, reach) do
-    {sy, ty} = loop_ends(from, to)
-    rx = max(from.x + from.w, to.x + to.w) + reach
-
-    line(
-      [{from.x + from.w, sy}, {rx, sy}, {rx, ty}, {to.x + to.w, ty}],
-      :right,
-      :right,
-      :loop,
-      {rx, div(sy + ty, 2)}
-    )
-  end
-
   defp line(points, from_side, to_side, shape, label),
     do: %{
       points: points,
@@ -142,10 +169,4 @@ defmodule MishkaCmsBuilder.Graph.Route do
       shape: shape,
       label: label
     }
-
-  defp loop_ends(box, box), do: {box.y + div(box.h, 3), box.y + div(box.h * 2, 3)}
-  defp loop_ends(from, to), do: {mid_y(from), mid_y(to)}
-
-  defp mid_x(box), do: box.x + div(box.w, 2)
-  defp mid_y(box), do: box.y + div(box.h, 2)
 end

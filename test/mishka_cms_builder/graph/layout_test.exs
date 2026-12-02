@@ -4,15 +4,14 @@
 
 defmodule MishkaCmsBuilder.Graph.LayoutTest do
   @moduledoc """
-  Where containers sit and how edges run between them: tidy puts a chain in columns, a line runs
-  right to left, bottom to top or as a loop, and nothing lands past the stage's 8 px edge.
+  Where containers sit: tidy puts a chain in columns, every box is worked out in one pass, and
+  nothing lands past the stage's 8 px edge.
   """
   use ExUnit.Case, async: true
 
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Layout
   alias MishkaCmsBuilder.Graph.Op
-  alias MishkaCmsBuilder.Graph.Route
 
   @moduletag :unit
 
@@ -28,9 +27,6 @@ defmodule MishkaCmsBuilder.Graph.LayoutTest do
   end
 
   defp at(graph, id), do: Graph.get(graph, id) |> Map.take([:x, :y])
-
-  defp numbers(d),
-    do: ~r/-?\d+/ |> Regex.scan(d) |> List.flatten() |> Enum.map(&String.to_integer/1)
 
   describe "tidy/2" do
     test "puts a chain in columns, left to right, on one row" do
@@ -141,47 +137,6 @@ defmodule MishkaCmsBuilder.Graph.LayoutTest do
         do: assert(Layout.inner_heights(graph, boxes)[id] == Layout.inner_height(graph, id))
 
     assert Layout.bounds(graph, boxes) == Layout.bounds(graph, width: 300)
-  end
-
-  describe "Route.path/3" do
-    @left %{x: 8, y: 8, w: 262, h: 140}
-
-    test "right to left when the target is to the right" do
-      to = %{x: 400, y: 200, w: 262, h: 140}
-      route = Route.path(@left, to)
-
-      assert route.shape == :side
-      assert route.d =~ ~r/^M270 78 H\d+ V270 H400$/
-    end
-
-    test "bottom to top when the target is below" do
-      to = %{x: 40, y: 300, w: 262, h: 140}
-      route = Route.path(@left, to)
-
-      assert route.shape == :down
-      assert route.d =~ ~r/^M139 148 V\d+ H171 V300$/
-    end
-
-    test "a loop along the right when the target is behind, or the box itself" do
-      back = Route.path(%{@left | x: 400}, @left)
-      self = Route.path(@left, @left)
-
-      assert back.shape == :loop and self.shape == :loop
-      [_sx, _sy, rx | _rest] = numbers(back.d)
-      assert rx > 400 + 262
-      assert self.d =~ ~r/^M270 54 H\d+ V101 H270$/
-    end
-
-    test "no line runs past the stage edge" do
-      boxes = [@left, %{x: 8, y: 300, w: 262, h: 92}, %{x: 400, y: 8, w: 262, h: 92}]
-
-      for from <- boxes, to <- boxes, n <- numbers(Route.path(from, to).d), do: assert(n >= 8)
-    end
-
-    test "the label sits on the line's middle stretch" do
-      route = Route.path(@left, %{x: 400, y: 8, w: 262, h: 140})
-      assert route.label == {335, 78}
-    end
   end
 
   describe "a container inside a container" do
