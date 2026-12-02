@@ -257,6 +257,52 @@ defmodule MishkaCmsBuilder.Graph.RouteTest do
     end
   end
 
+  describe "lanes" do
+    defp middle_legs(route) do
+      legs = Enum.chunk_every(route.points, 2, 1, :discard)
+      legs |> Enum.drop(1) |> Enum.drop(-1)
+    end
+
+    defp shared?([{ax1, ay1}, {ax2, ay2}], [{bx1, by1}, {bx2, by2}]) do
+      cond do
+        ax1 == ax2 and bx1 == bx2 and ax1 == bx1 ->
+          min(max(ay1, ay2), max(by1, by2)) > max(min(ay1, ay2), min(by1, by2))
+
+        ay1 == ay2 and by1 == by2 and ay1 == by1 ->
+          min(max(ax1, ax2), max(bx1, bx2)) > max(min(ax1, ax2), min(bx1, bx2))
+
+        true ->
+          false
+      end
+    end
+
+    test "arrows that turn in one channel run in lanes, not on top of each other" do
+      boxes = %{
+        "a" => %{x: 8, y: 8, w: 262, h: 140},
+        "b" => %{x: 8, y: 300, w: 262, h: 140},
+        "c" => %{x: 600, y: 150, w: 262, h: 140},
+        "d" => %{x: 600, y: 500, w: 262, h: 140}
+      }
+
+      edges = [
+        %{id: "ac", from: "a", to: "c"},
+        %{id: "ad", from: "a", to: "d"},
+        %{id: "bc", from: "b", to: "c"},
+        %{id: "bd", from: "b", to: "d"}
+      ]
+
+      routes = Route.routes(%{boxes: boxes, edges: edges})
+
+      for {id, one} <- routes, {other, two} <- routes, id < other do
+        for leg <- middle_legs(one),
+            leg2 <- middle_legs(two),
+            do: refute(shared?(leg, leg2), "#{id} and #{other} share a leg")
+      end
+
+      for {_id, route} <- routes, do: assert(straight?(route.points))
+    end
+  end
+
   test "the SVG d draws the points, one H or V per leg" do
     assert Route.d([{8, 8}, {40, 8}, {40, 90}]) == "M8 8 H40 V90"
   end

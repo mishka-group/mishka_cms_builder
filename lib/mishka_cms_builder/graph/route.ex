@@ -43,10 +43,14 @@ defmodule MishkaCmsBuilder.Graph.Route do
   none is found the elbow is drawn: an edge always has a line. `input` may name the boxes to keep
   clear of as `obstacles` (ids); without it, every box no other box holds.
 
+  Lines whose middle legs lie in one channel are spread into lanes `edge lane` (8 px) apart
+  (`MishkaCmsBuilder.Graph.Route.Lanes`).
+
   The label sits at the middle of the line's middle stretch.
   """
   alias MishkaCmsBuilder.Graph.Edge
   alias MishkaCmsBuilder.Graph.Layout
+  alias MishkaCmsBuilder.Graph.Route.Lanes
   alias MishkaCmsBuilder.Graph.Route.Search
   alias MishkaCmsBuilder.Graph.Route.Sides
   alias MishkaCmsBuilder.Graph.Route.Slots
@@ -90,7 +94,12 @@ defmodule MishkaCmsBuilder.Graph.Route do
     ports = Slots.assign(plans, opts)
     outer = outermost(input)
 
-    Map.new(plans, fn plan -> {plan.id, draw(plan, Map.fetch!(ports, plan.id), outer, opts)} end)
+    drawn = Map.new(plans, &{&1.id, draw(&1, Map.fetch!(ports, &1.id), outer, opts)})
+    spread = drawn |> Map.new(fn {id, line} -> {id, line.points} end) |> Lanes.spread(opts)
+
+    Map.new(drawn, fn {id, line} ->
+      {id, finish(%{line | points: Map.fetch!(spread, id)}, opts)}
+    end)
   end
 
   # The boxes a line keeps clear of: the ones `input` names as `obstacles`, else every box no
@@ -130,7 +139,7 @@ defmodule MishkaCmsBuilder.Graph.Route do
 
     plan = if from == to, do: %{plan | to_id: "from"}, else: plan
 
-    draw(plan, Map.fetch!(Slots.assign([plan], opts), ""), [], opts)
+    plan |> draw(Map.fetch!(Slots.assign([plan], opts), ""), [], opts) |> finish(opts)
   end
 
   defp plan(%{id: id, from: from, to: to}, boxes, opts) do
@@ -180,8 +189,11 @@ defmodule MishkaCmsBuilder.Graph.Route do
         true -> :down
       end
 
-    line(points, out, into, shape, middle(points), opts)
+    %{points: points, from_side: out, to_side: into, shape: shape}
   end
+
+  defp finish(%{points: points} = line, opts),
+    do: line(points, line.from_side, line.to_side, line.shape, middle(points), opts)
 
   defp ahead({x, y}, side, by) do
     {nx, ny} = Sides.normal(side)
