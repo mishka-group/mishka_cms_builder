@@ -315,7 +315,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 "flex flex-none items-center gap-2 px-3 text-left",
                 @editable? && is_nil(container.parent) && "cursor-grab active:cursor-grabbing"
               ]}
-              style={"height:#{@metrics.header}px"}
+              style={"height:#{@metrics.header}px#{if @editable? and is_nil(container.parent), do: "; touch-action:none"}"}
             >
               <.part
                 component={@container_component}

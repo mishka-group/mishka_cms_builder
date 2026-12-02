@@ -14,8 +14,12 @@
 //     (`graph_drag`, which changes nothing); an answer older than the last one drawn is dropped,
 //     and the stretch goes on from the newest answer. On release the hook pushes `graph_place`
 //     ONCE with where the card landed, in stage pixels (the pointer's travel divided by the CSS
-//     zoom), and the server draws it there and routes its lines again. A press that did not
-//     travel is a click, and is left to `phx-click`.
+//     zoom), and keeps the card there until the answer: `ok` and the server's patch has drawn it
+//     there; `ok: false` (refused, or another tab holds the editor), no answer, or a lost socket,
+//     and the card and its lines go back to where they were. Escape or a cancelled pointer puts
+//     them back too. A patch that arrives during a drag (a save, a run's dots) does not break it:
+//     `updated()` draws the drag again over it. A press that did not travel is a click, and is
+//     left to `phx-click`.
 //   * A library entry or a node is dragged with the browser's own drag and drop, and dropped on a
 //     container: `graph_drop` with the entry, or `graph_move` with the node.
 //   * "Fit" asks for the zoom at which the whole stage fits the viewport: only the browser knows the
@@ -121,6 +125,10 @@ const PbGraph = {
     this.onDown = (event) => this.down(event);
     this.onMove = (event) => this.move(event);
     this.onUp = (event) => this.up(event);
+    this.onCancel = () => this.cancel();
+    this.onKey = (event) => {
+      if (event.key === "Escape" && this.drag && !this.drag.pending) this.cancel();
+    };
     this.onClickCapture = (event) => {
       if (this.swallowClick) {
         event.stopPropagation();
@@ -148,10 +156,16 @@ const PbGraph = {
     this.paintFrame();
   },
 
+  // A patch redraws the cards and lines as the server holds them; a drag going on, or one waiting
+  // for its answer, is drawn again over it.
   updated() {
     this.viewport()?.removeEventListener("scroll", this.onScroll);
     this.viewport()?.addEventListener("scroll", this.onScroll);
     this.paintFrame();
+
+    const drag = this.drag;
+    if (drag?.pending && this.placedThere(drag)) this.finish();
+    else if (drag?.moved) this.paint();
   },
 
   destroyed() {
@@ -169,10 +183,13 @@ const PbGraph = {
 
   // THE CARD FOLLOWS, ITS LINES STRETCH, THE SERVER ROUTES THEM AS IT GOES AND PLACES IT ONCE.
   down(event) {
-    if (event.button !== 0 || this.el.dataset.editable !== "true" || this.drag) return;
+    if (event.button !== 0 || this.el.dataset.editable !== "true" || this.drag?.pending) return;
     const grip = event.target.closest && event.target.closest("[data-grip]");
     const card = grip && grip.closest("[data-card]");
     if (!card || !this.el.contains(card)) return;
+
+    // A drag whose release never came (let go outside the window) is put back first.
+    this.cancel();
 
     const cards = this.carried(card.dataset.id);
     const ends = new Set(cards);
@@ -191,6 +208,7 @@ const PbGraph = {
       startY: event.clientY,
       zoom: this.zoom(),
       moved: false,
+      pending: false,
       dx: 0,
       dy: 0,
       lines: this.lines(ends),
@@ -204,6 +222,8 @@ const PbGraph = {
 
     window.addEventListener("pointermove", this.onMove);
     window.addEventListener("pointerup", this.onUp);
+    window.addEventListener("pointercancel", this.onCancel);
+    window.addEventListener("keydown", this.onKey);
   },
 
   // The container `id` and every container inside it, at any depth.
@@ -250,7 +270,7 @@ const PbGraph = {
 
   move(event) {
     const drag = this.drag;
-    if (!drag) return;
+    if (!drag || drag.pending) return;
     const dx = event.clientX - drag.startX;
     const dy = event.clientY - drag.startY;
 
@@ -295,7 +315,7 @@ const PbGraph = {
   // ASK_EVERY ms, and only when the card moved since the last one.
   ask() {
     const drag = this.drag;
-    if (!drag || drag.asking || drag.lines.length === 0) return;
+    if (!drag || drag.pending || drag.asking || drag.lines.length === 0) return;
     if (drag.asked[0] === drag.dx && drag.asked[1] === drag.dy) return;
 
     const wait = drag.askedAt + ASK_EVERY - Date.now();
@@ -325,7 +345,7 @@ const PbGraph = {
   // The server's lines for the card at `at`: the base the stretch goes on from. An answer older
   // than one already drawn, or for a drag that ended, is dropped.
   routed(drag, reply, at) {
-    if (this.drag !== drag || !reply?.routes || !(reply.seq > drag.applied)) return;
+    if (this.drag !== drag || drag.pending || !reply?.routes || !(reply.seq > drag.applied)) return;
     drag.applied = reply.seq;
 
     for (const line of drag.lines) {
@@ -337,11 +357,13 @@ const PbGraph = {
 
   up(event) {
     const drag = this.drag;
-    this.drag = null;
+    if (!drag || drag.pending) return;
     this.unlisten();
-    if (!drag) return;
-    if (drag.timer) clearTimeout(drag.timer);
-    if (!drag.moved) return;
+
+    if (!drag.moved) {
+      this.drag = null;
+      return;
+    }
 
     const at = landed({
       x: drag.x,
@@ -351,27 +373,81 @@ const PbGraph = {
       zoom: drag.zoom,
     });
 
-    // Drawn where it landed until the server's answer redraws it there, so it does not jump back.
+    drag.pending = true;
+    drag.at = at;
+    if (drag.timer) clearTimeout(drag.timer);
+    this.swallow();
+
+    Promise.resolve(this.pushEvent("graph_place", { id: drag.id, x: at.x, y: at.y }))
+      .then((reply) => (reply?.ok === false ? this.putBack(drag) : this.finish(drag)))
+      .catch(() => this.putBack(drag));
+  },
+
+  // The click a release makes is not a press on the card; one that never comes is not waited for.
+  swallow() {
+    this.swallowClick = true;
+    setTimeout(() => {
+      this.swallowClick = false;
+    }, 0);
+  },
+
+  placedThere(drag) {
+    const card = this.card(drag.id);
+    return card && Number(card.dataset.x) === drag.at.x && Number(card.dataset.y) === drag.at.y;
+  },
+
+  // The server took the move, and its patch has drawn the card and its lines there.
+  finish(drag = this.drag) {
+    if (!drag || this.drag !== drag) return;
+    this.drag = null;
+    this.clearCards(drag);
+  },
+
+  // The server did not take the move, or never answered: the card and its lines go back.
+  putBack(drag = this.drag) {
+    if (!drag || this.drag !== drag) return;
+    this.drag = null;
+    this.clearCards(drag);
+
+    for (const line of drag.lines) {
+      this.el.querySelector(`path[data-edge="${CSS.escape(line.id)}"]`)?.setAttribute("d", line.d);
+      const label = this.label(line.id);
+      if (label && line.label) [label.style.left, label.style.top] = line.label;
+    }
+  },
+
+  cancel() {
+    const drag = this.drag;
+    if (!drag || drag.pending) return;
+    this.unlisten();
+    if (drag.timer) clearTimeout(drag.timer);
+    this.putBack(drag);
+  },
+
+  clearCards(drag) {
     for (const id of drag.cards) {
       const card = this.card(id);
       if (!card) continue;
       card.style.transform = "";
-      card.style.left = `${Number(card.dataset.x) + at.x - drag.x}px`;
-      card.style.top = `${Number(card.dataset.y) + at.y - drag.y}px`;
       delete card.dataset.dragging;
     }
-    this.swallowClick = true;
-
-    this.pushEvent("graph_place", { id: drag.id, x: at.x, y: at.y });
   },
 
   unlisten() {
     window.removeEventListener("pointermove", this.onMove);
     window.removeEventListener("pointerup", this.onUp);
+    window.removeEventListener("pointercancel", this.onCancel);
+    window.removeEventListener("keydown", this.onKey);
   },
 
   // A LIBRARY ENTRY OR A NODE, DROPPED ON A CONTAINER.
   dragStart(event) {
+    // A card being moved by its title is not also a node dragged by the browser: Chrome can start
+    // one from the press, and would cancel the pointer the card follows.
+    if (this.drag && !this.drag.pending) {
+      event.preventDefault();
+      return;
+    }
     if (this.el.dataset.editable !== "true") return;
     const entry = event.target.closest && event.target.closest("[data-graph-entry]");
     const node = event.target.closest && event.target.closest("[data-graph-node]");

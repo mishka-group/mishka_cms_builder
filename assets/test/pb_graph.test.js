@@ -252,7 +252,7 @@ describe("PbGraph's container drag", () => {
     expect(d("pipe")).toBe("M470 100 H600 V300 H430");
   });
 
-  it("pushes once on release and draws the card where it landed", () => {
+  it("pushes once on release and leaves the card where the server's patch draws it", async () => {
     const { pushed } = mount(markup(50));
     const card = document.getElementById("card");
 
@@ -261,10 +261,106 @@ describe("PbGraph's container drag", () => {
     window.dispatchEvent(pointer("pointerup", 70, 40));
 
     expect(places(pushed)).toEqual([["graph_place", { id: "work", x: 220, y: 100 }]]);
+    expect(card.style.transform).toBe("translate(120px, 60px)");
+
+    await settled();
     expect(card.style.transform).toBe("");
-    expect(card.style.left).toBe("220px");
-    expect(document.getElementById("inner").style.left).toBe("230px");
     expect(card.hasAttribute("data-dragging")).toBe(false);
+  });
+
+  it("puts the card and its lines back when the server does not take the move", async () => {
+    mount(markup(), (event) => (event === "graph_place" ? { ok: false } : { routes: {}, seq: 0 }));
+    const card = document.getElementById("card");
+
+    document.getElementById("grip").dispatchEvent(pointer("pointerdown", 0, 0));
+    window.dispatchEvent(pointer("pointermove", 200, 100));
+    window.dispatchEvent(pointer("pointerup", 200, 100));
+    await settled();
+
+    expect(card.style.transform).toBe("");
+    expect(d("pipe")).toBe("M370 100 H400 V300 H430");
+    expect(document.getElementById("label").style.left).toBe("400px");
+  });
+
+  it("puts them back when no answer comes, the socket being down", async () => {
+    const { hook } = mount(markup());
+    hook.pushEvent = () => Promise.reject(new Error("unable to push hook event"));
+
+    document.getElementById("grip").dispatchEvent(pointer("pointerdown", 0, 0));
+    window.dispatchEvent(pointer("pointermove", 200, 100));
+    window.dispatchEvent(pointer("pointerup", 200, 100));
+    await settled();
+
+    expect(document.getElementById("card").style.transform).toBe("");
+    expect(d("node-pipe")).toBe("M350 80 H400 V300 H430");
+  });
+
+  it("puts them back on Escape, and places nothing", () => {
+    const { pushed } = mount(markup());
+
+    document.getElementById("grip").dispatchEvent(pointer("pointerdown", 0, 0));
+    window.dispatchEvent(pointer("pointermove", 200, 100));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    window.dispatchEvent(pointer("pointerup", 200, 100));
+
+    expect(document.getElementById("card").style.transform).toBe("");
+    expect(d("pipe")).toBe("M370 100 H400 V300 H430");
+    expect(places(pushed)).toEqual([]);
+  });
+
+  it("keeps a drag drawn over a patch that arrives in the middle of it", () => {
+    const { hook } = mount(markup());
+    const card = document.getElementById("card");
+
+    document.getElementById("grip").dispatchEvent(pointer("pointerdown", 0, 0));
+    window.dispatchEvent(pointer("pointermove", 50, 20));
+
+    card.setAttribute("style", "left:100px; top:40px");
+    document.getElementById("pipe").setAttribute("d", "M370 100 H400 V300 H430");
+    hook.updated();
+
+    expect(card.style.transform).toBe("translate(50px, 20px)");
+    expect(d("pipe")).toBe("M420 120 H400 V300 H430");
+  });
+
+  it("puts back a drag whose release never came when the next press starts", () => {
+    const { pushed } = mount(markup());
+    const grip = document.getElementById("grip");
+
+    grip.dispatchEvent(pointer("pointerdown", 0, 0));
+    window.dispatchEvent(pointer("pointermove", 200, 100));
+    grip.dispatchEvent(pointer("pointerdown", 0, 0));
+
+    expect(document.getElementById("card").style.transform).toBe("");
+    expect(d("pipe")).toBe("M370 100 H400 V300 H430");
+
+    window.dispatchEvent(pointer("pointermove", 10, 0));
+    window.dispatchEvent(pointer("pointerup", 10, 0));
+    expect(places(pushed)).toEqual([["graph_place", { id: "work", x: 110, y: 40 }]]);
+  });
+
+  it("keeps the browser from starting a drag and drop of a node while a card moves", () => {
+    mount(markup());
+
+    document.getElementById("grip").dispatchEvent(pointer("pointerdown", 0, 0));
+    window.dispatchEvent(pointer("pointermove", 200, 100));
+
+    const dragstart = new Event("dragstart", { bubbles: true, cancelable: true });
+    document.querySelector("[data-graph-node]").dispatchEvent(dragstart);
+
+    expect(dragstart.defaultPrevented).toBe(true);
+    expect(document.getElementById("card").style.transform).toBe("translate(200px, 100px)");
+  });
+
+  it("does not eat the next click when the release made none", async () => {
+    const { hook } = mount(markup());
+
+    document.getElementById("grip").dispatchEvent(pointer("pointerdown", 0, 0));
+    window.dispatchEvent(pointer("pointermove", 200, 100));
+    window.dispatchEvent(pointer("pointerup", 200, 100));
+    await settled();
+
+    expect(hook.swallowClick).toBe(false);
   });
 
   it("leaves a press that did not travel to the click", () => {
