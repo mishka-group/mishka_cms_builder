@@ -298,6 +298,37 @@ defmodule MishkaCmsBuilder.Graph.LayoutTest do
     end
   end
 
+  describe "settle/3 after an edge was added" do
+    test "a labelled edge between two close groups side by side moves the right one and those after it" do
+      {:ok, graph} =
+        Graph.builder(%{
+          containers: [%{id: "a", x: 8, y: 8}, %{id: "b", x: 374, y: 8}, %{id: "c", x: 740, y: 8}]
+        })
+
+      add = %{
+        kind: :add_edge,
+        item: %{id: "loop", from: "b", to: "a", label: "retry the call, max 3"}
+      }
+
+      ops = Layout.settled(graph, [add])
+      widened = applied(graph, ops)
+      gap = Graph.get(widened, "b").x - 8 - 262
+
+      assert gap >= 21 * 7 + 22
+      assert Graph.get(widened, "c").x - Graph.get(widened, "b").x == 740 - 374
+      assert Graph.get(widened, "a").x == 8
+    end
+
+    test "an edge with room for its label moves nothing" do
+      {:ok, graph} =
+        Graph.builder(%{containers: [%{id: "a", x: 8, y: 8}, %{id: "b", x: 600, y: 8}]})
+
+      add = %{kind: :add_edge, item: %{id: "go", from: "a", to: "b", label: "ok"}}
+
+      assert Layout.settled(graph, [add]) == [add]
+    end
+  end
+
   describe "the 8 px edge" do
     test "nothing tidied lands left of or above it, from anywhere" do
       tidy = Layout.tidy(graph(~w(a b c d e), [{"a", "b"}, {"c", "a"}, {"d", "e"}]))

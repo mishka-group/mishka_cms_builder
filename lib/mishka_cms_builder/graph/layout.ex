@@ -303,16 +303,52 @@ defmodule MishkaCmsBuilder.Graph.Layout do
     * `:placed` (the default) — each was let go where it is: one that comes within #{@settle} px
       of another container moves to the nearest free place, #{@gap_y} px clear;
     * `:grew` — each got taller: every container under it whose span meets it is pushed down to
-      #{@gap_y} px under it, and the ones under those in turn.
+      #{@gap_y} px under it, and the ones under those in turn;
+    * `:joined` — `moved` are the ids of new edges: when a labelled one joins two containers side
+      by side whose gap cannot hold its label, the right one and every container from it on to
+      the right move right until it can.
   """
   @spec settle(Graph.t(), [String.t()], keyword()) :: [map()]
   def settle(%Graph{} = graph, moved, opts \\ []) do
     boxes = graph |> boxes(opts) |> Map.take(Enum.map(Graph.top(graph), & &1.id))
-    moved = Enum.filter(moved, &is_map_key(boxes, &1))
 
     case Keyword.get(opts, :why, :placed) do
-      :grew -> grown(boxes, moved)
-      _placed -> dropped(boxes, moved)
+      :joined -> widened(graph, boxes, moved)
+      :grew -> grown(boxes, Enum.filter(moved, &is_map_key(boxes, &1)))
+      _placed -> dropped(boxes, Enum.filter(moved, &is_map_key(boxes, &1)))
+    end
+  end
+
+  # Every container from the right one of two side-by-side containers a new labelled edge joins
+  # on, moved right until the gap between them holds the label.
+  defp widened(graph, boxes, edge_ids) do
+    parents = Map.new(graph.containers, &{&1.id, &1.parent})
+    home = Map.new(graph.nodes, &{&1.id, &1.container})
+
+    shifts =
+      for %{id: id, from: from, to: to, label: label} <- graph.edges,
+          id in edge_ids,
+          is_binary(label) and label != "",
+          a = boxes[outermost(parents, Map.get(home, from, from))],
+          b = boxes[outermost(parents, Map.get(home, to, to))],
+          a != nil and b != nil and a != b,
+          {left, right} = if(a.x <= b.x, do: {a, b}, else: {b, a}),
+          right.x >= left.x + left.w and left.y < right.y + right.h and right.y < left.y + left.h,
+          need = String.length(label) * 7 + 22 + 64,
+          gap = right.x - left.x - left.w,
+          gap < need,
+          do: {right.x, need - gap}
+
+    case shifts do
+      [] ->
+        []
+
+      shifts ->
+        {from_x, by} = Enum.max_by(shifts, &elem(&1, 1))
+
+        for {id, box} <- Enum.sort(boxes),
+            box.x >= from_x,
+            do: %{kind: :place, id: id, x: box.x + by, y: box.y}
     end
   end
 
@@ -351,8 +387,8 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   @doc """
   `ops` (op params, the way `MishkaCmsBuilder.DocumentSession.apply_ops/4` takes them) with the
   `place` ops the kind's layout (`opts[:layout]`, this module when unset) answers to make room
-  after them: a container on the stage the ops placed is `settle/3`d as `:placed`, and one they
-  made taller as `:grew`. When an op cannot be tried on `graph`, `ops` come back as they are, for
+  after them: a container on the stage the ops placed is `settle/3`d as `:placed`, one they
+  made taller as `:grew`, and the edges they added as `:joined`. When an op cannot be tried on `graph`, `ops` come back as they are, for
   the session to refuse.
   """
   @spec settled(Graph.t(), [map()], keyword()) :: [map()]
@@ -373,12 +409,16 @@ defmodule MishkaCmsBuilder.Graph.Layout do
               do: id
 
         grew = for id <- tops, was = before[id], now = later[id], now.h > was.h, do: id
+        old = MapSet.new(graph.edges, & &1.id)
+        joined = for %{id: id} <- after_ops.edges, not MapSet.member?(old, id), do: id
 
         made =
           layout.settle(after_ops, placed, Keyword.put(opts, :why, :placed)) ++
             layout.settle(after_ops, grew, Keyword.put(opts, :why, :grew))
 
-        ops ++ Enum.uniq_by(made, & &1.id)
+        widened = layout.settle(after_ops, joined, Keyword.put(opts, :why, :joined))
+
+        ops ++ Enum.uniq_by(made, & &1.id) ++ widened
 
       :error ->
         ops
