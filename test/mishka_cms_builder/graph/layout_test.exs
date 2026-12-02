@@ -11,6 +11,7 @@ defmodule MishkaCmsBuilder.Graph.LayoutTest do
 
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Layout
+  alias MishkaCmsBuilder.Graph.Layout.Place
   alias MishkaCmsBuilder.Graph.Op
 
   @moduletag :unit
@@ -66,6 +67,50 @@ defmodule MishkaCmsBuilder.Graph.LayoutTest do
       %{h: h} = Layout.size(tidy, Graph.get(tidy, "a"))
 
       assert at(tidy, "b").y >= at(tidy, "a").y + h
+    end
+  end
+
+  describe "land/3" do
+    defp placed(graph, ids) do
+      boxes = Layout.boxes(graph)
+      Enum.map(ids, &boxes[&1])
+    end
+
+    defp touches?(%{x: x, y: y}, size, boxes),
+      do: Place.hits({x, y}, size, boxes, 0) != []
+
+    test "a new group lands right of the chosen one, on no card" do
+      graph = Layout.tidy(graph(~w(a b c), [{"a", "b"}, {"a", "c"}]))
+      {x, y} = Layout.land(graph, %{}, near: "a")
+      a = Layout.box(graph, Graph.get(graph, "a"))
+
+      assert x > a.x + a.w
+      refute touches?(%{x: x, y: y}, {262, 92}, placed(graph, ~w(a b c)))
+    end
+
+    test "without a chosen group it lands under the last one, and on an empty stage at the corner" do
+      graph = Layout.tidy(graph(~w(a b), [{"a", "b"}]))
+      b = Layout.box(graph, Graph.get(graph, "b"))
+      {x, y} = Layout.land(graph, %{})
+
+      assert x == b.x and y >= b.y + b.h
+      refute touches?(%{x: x, y: y}, {262, 92}, placed(graph, ~w(a b)))
+      assert Layout.land(graph(~w(), []), %{}) == {8, 8}
+    end
+
+    test "a crowded place gives the nearest free one" do
+      {:ok, graph} =
+        Graph.builder(%{
+          containers: [
+            %{id: "a", x: 8, y: 8},
+            %{id: "b", x: 366, y: 8},
+            %{id: "c", x: 366, y: 140},
+            %{id: "d", x: 366, y: 272}
+          ]
+        })
+
+      at = Layout.land(graph, %{}, near: "a")
+      refute touches?(%{x: elem(at, 0), y: elem(at, 1)}, {262, 92}, placed(graph, ~w(a b c d)))
     end
   end
 

@@ -34,11 +34,13 @@ defmodule MishkaCmsBuilder.Graph.Layout do
       after the containers whose ids are in `moved` were placed or grew, made in the same undo
       step; `[]` when nothing has to move.
 
-  The builder's `land/3` puts a new container under everything at the stage's left edge, and its
-  `settle/3` moves nothing.
+  The builder's `land/3` puts a new container right of the chosen one (`opts[:near]`), else under
+  the last one, at the nearest place free of every other (`MishkaCmsBuilder.Graph.Layout.Place`).
+  Its `settle/3` moves nothing.
   """
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Container
+  alias MishkaCmsBuilder.Graph.Layout.Place
   alias MishkaCmsBuilder.Graph.Node
 
   @edge 8
@@ -257,11 +259,33 @@ defmodule MishkaCmsBuilder.Graph.Layout do
 
   def bounds(%Graph{} = graph, opts), do: bounds(graph, boxes(graph, opts))
 
-  @doc "Where a new container lands: at the stage's left edge, 32 px under everything."
+  @doc """
+  Where a new container lands, `{x, y}`: right of the container `opts[:near]` names when it is
+  on the stage, else under the last container on the stage, else at the stage's top left
+  corner; in each case at the nearest place where it touches no other container
+  (`MishkaCmsBuilder.Graph.Layout.Place.free/4`).
+  """
   @spec land(Graph.t(), map(), keyword()) :: {integer(), integer()}
   def land(%Graph{} = graph, _container, opts \\ []) do
-    %{h: bottom} = bounds(graph, opts)
-    {@edge, bottom + 32}
+    boxes = boxes(graph, opts)
+    tops = graph |> Graph.top() |> Enum.flat_map(&List.wrap(boxes[&1.id]))
+    size = {Keyword.get(opts, :width, @width), @header + @drop}
+
+    wanted =
+      case {near(graph, boxes, opts[:near]), List.last(tops)} do
+        {%{} = near, _last} -> {near.x + near.w + @gap_x, near.y}
+        {nil, %{} = last} -> {last.x, last.y + last.h + @gap_y}
+        {nil, nil} -> {@edge, @edge}
+      end
+
+    Place.free(wanted, size, tops, gap: @gap_y, edge: @edge)
+  end
+
+  defp near(graph, boxes, id) do
+    case Graph.get(graph, id) do
+      %Container{parent: nil} -> boxes[id]
+      _none -> nil
+    end
   end
 
   @doc "The builder's layout makes no room after a move: it answers no `place` op."
