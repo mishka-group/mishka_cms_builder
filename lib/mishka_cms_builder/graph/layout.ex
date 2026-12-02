@@ -36,8 +36,9 @@ defmodule MishkaCmsBuilder.Graph.Layout do
 
   The builder's `land/3` puts a new container right of the chosen one (`opts[:near]`), else under
   the last one, at the nearest place free of every other (`MishkaCmsBuilder.Graph.Layout.Place`).
-  Its `settle/3` pushes the containers under one that grew down, as far as it grew into them.
-  `settled/3` adds those ops to the ops of a change, so they are one undo step with it.
+  Its `settle/3` moves a container let go on or right against another to the nearest free place,
+  and pushes the containers under one that grew down, as far as it grew into them. `settled/3`
+  adds those ops to the ops of a change, so they are one undo step with it.
   """
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Container
@@ -54,6 +55,7 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   @row_gap 8
   @gap_x 96
   @gap_y 40
+  @settle 16
 
   @typedoc "A box on the stage: its top left corner and its size, in stage pixels."
   @type box :: %{x: integer(), y: integer(), w: pos_integer(), h: pos_integer()}
@@ -294,7 +296,8 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   The `place` ops that make room after the containers in `moved` changed, in `graph` as it is
   after the change. `opts[:why]` says what changed:
 
-    * `:placed` (the default) — each was let go where it is: nothing moves;
+    * `:placed` (the default) — each was let go where it is: one that comes within #{@settle} px
+      of another container moves to the nearest free place, #{@gap_y} px clear;
     * `:grew` — each got taller: every container under it whose span meets it is pushed down to
       #{@gap_y} px under it, and the ones under those in turn.
   """
@@ -305,7 +308,7 @@ defmodule MishkaCmsBuilder.Graph.Layout do
 
     case Keyword.get(opts, :why, :placed) do
       :grew -> grown(boxes, moved)
-      _placed -> []
+      _placed -> dropped(boxes, moved)
     end
   end
 
@@ -320,6 +323,25 @@ defmodule MishkaCmsBuilder.Graph.Layout do
       if box.y != boxes[id].y, do: [%{kind: :place, id: id, x: box.x, y: box.y}], else: []
     end)
     |> Enum.sort_by(& &1.id)
+  end
+
+  defp dropped(boxes, moved) do
+    {ops, _boxes} =
+      Enum.flat_map_reduce(moved, boxes, fn id, acc ->
+        box = Map.fetch!(acc, id)
+        others = acc |> Map.delete(id) |> Map.values()
+
+        case Place.hits({box.x, box.y}, {box.w, box.h}, others, @settle) do
+          [] ->
+            {[], acc}
+
+          _crowded ->
+            {x, y} = Place.free({box.x, box.y}, {box.w, box.h}, others, gap: @gap_y, edge: @edge)
+            {[%{kind: :place, id: id, x: x, y: y}], Map.put(acc, id, %{box | x: x, y: y})}
+        end
+      end)
+
+    ops
   end
 
   @doc """

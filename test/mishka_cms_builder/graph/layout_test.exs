@@ -171,6 +171,27 @@ defmodule MishkaCmsBuilder.Graph.LayoutTest do
     end
   end
 
+  describe "settle/3 after a drop" do
+    test "a group dropped on another settles in the nearest free place" do
+      graph = Layout.tidy(graph(~w(a b c d), [{"a", "b"}, {"b", "c"}, {"b", "d"}]))
+      c = Graph.get(graph, "c")
+      drop = %{kind: :place, id: "d", x: c.x + 30, y: c.y + 20}
+
+      assert [^drop, %{kind: :place, id: "d"}] = ops = Layout.settled(graph, [drop])
+      landed = applied(graph, ops)
+
+      refute overlapping?(landed)
+      assert Map.take(Graph.get(landed, "c"), [:x, :y]) == Map.take(c, [:x, :y])
+    end
+
+    test "a group dropped in free space stays where it was let go" do
+      graph = Layout.tidy(graph(~w(a b), [{"a", "b"}]))
+      drop = %{kind: :place, id: "b", x: 900, y: 600}
+
+      assert Layout.settled(graph, [drop]) == [drop]
+    end
+  end
+
   describe "the 8 px edge" do
     test "nothing tidied lands left of or above it, from anywhere" do
       tidy = Layout.tidy(graph(~w(a b c d e), [{"a", "b"}, {"c", "a"}, {"d", "e"}]))
