@@ -27,15 +27,18 @@ defmodule MishkaCmsBuilder.Graph.Route do
   An edge leaves and enters by the sides of its two boxes that face each other
   (`MishkaCmsBuilder.Graph.Route.Sides`): right to left, left to right, bottom to top or top to
   bottom. A port on a left or right side sits on the box's header line, so a card that grows
-  moves none of its side ports. Its line turns halfway between the two ports. Two boxes too close
-  to turn between, and an edge from a box to itself, take the outer lane: out of one side, along
-  the outside of both boxes, and back into the same side (`shape: :loop`).
+  moves none of its side ports. Edges that share a side each get their own slot on it, in the
+  order of their other ends (`MishkaCmsBuilder.Graph.Route.Slots`). A line turns halfway between
+  the two ports. Two boxes too close to turn between, and an edge from a box to itself, take the
+  outer lane: out of one side, along the outside of both boxes, and back into the same side
+  (`shape: :loop`).
 
   The label sits at the middle of the line's middle stretch.
   """
   alias MishkaCmsBuilder.Graph.Edge
   alias MishkaCmsBuilder.Graph.Layout
   alias MishkaCmsBuilder.Graph.Route.Sides
+  alias MishkaCmsBuilder.Graph.Route.Slots
 
   @reach 32
 
@@ -61,40 +64,67 @@ defmodule MishkaCmsBuilder.Graph.Route do
   @doc "The line of `edge`, or `nil` when one of its ends has no box."
   @callback route(Edge.t(), input(), keyword()) :: t() | nil
 
-  @doc "Every edge of `input` whose two ends have a box, by its id."
+  @doc """
+  Every edge of `input` whose two ends have a box, by its id: each end on its own slot of its
+  side (`MishkaCmsBuilder.Graph.Route.Slots`).
+  """
   @spec routes(input(), keyword()) :: %{String.t() => t()}
-  def routes(%{edges: edges} = input, opts \\ []) do
-    for edge <- edges, route = route(edge, input, opts), into: %{}, do: {edge.id, route}
+  def routes(%{edges: edges, boxes: boxes}, opts \\ []) do
+    plans = Enum.flat_map(edges, &plan(&1, boxes, opts))
+    ports = Slots.assign(plans, opts)
+
+    Map.new(plans, fn plan -> {plan.id, draw(plan, Map.fetch!(ports, plan.id), opts)} end)
   end
 
-  @doc "The line of `edge` between its two boxes, or `nil` when one of its ends has none."
+  @doc """
+  The line of `edge` between its two boxes, or `nil` when one of its ends has none, routed as if
+  it were the only edge.
+  """
   @spec route(Edge.t(), input(), keyword()) :: t() | nil
-  def route(%{from: from, to: to}, %{boxes: boxes}, opts \\ []) do
-    case boxes do
-      %{^from => from_box, ^to => to_box} -> path(from_box, to_box, opts)
-      _unplaced -> nil
-    end
+  def route(edge, %{boxes: boxes}, opts \\ []) do
+    %{boxes: boxes, edges: [edge]} |> routes(opts) |> Map.get(edge.id)
   end
 
   @doc "The line from box `from` to box `to`, by the sides that face each other."
   @spec path(Layout.box(), Layout.box(), keyword()) :: t()
   def path(from, to, opts \\ []) do
-    {out, into} = sides = Sides.pick(from, to, opts)
-    {from_slot, to_slot} = if from == to, do: {{0, 2}, {1, 2}}, else: {{0, 1}, {0, 1}}
+    plan = %{
+      id: "",
+      from_id: "from",
+      to_id: "to",
+      from: from,
+      to: to,
+      sides: Sides.pick(from, to, opts)
+    }
 
-    between(
-      Sides.port(from, out, opts, from_slot),
-      Sides.port(to, into, opts, to_slot),
-      sides,
-      {from, to},
-      opts
-    )
+    plan = if from == to, do: %{plan | to_id: "from"}, else: plan
+
+    draw(plan, Map.fetch!(Slots.assign([plan], opts), ""), opts)
   end
 
-  defp between(start, stop, {out, into} = sides, boxes, opts) do
+  defp plan(%{id: id, from: from, to: to}, boxes, opts) do
+    case boxes do
+      %{^from => from_box, ^to => to_box} ->
+        [
+          %{
+            id: id,
+            from_id: from,
+            to_id: to,
+            from: from_box,
+            to: to_box,
+            sides: Sides.pick(from_box, to_box, opts)
+          }
+        ]
+
+      _unplaced ->
+        []
+    end
+  end
+
+  defp draw(%{sides: {out, into} = sides} = plan, {start, stop}, opts) do
     points =
       case Sides.outer?(sides) do
-        true -> outer(start, stop, out, boxes, Keyword.get(opts, :reach, @reach))
+        true -> outer(start, stop, out, {plan.from, plan.to}, Keyword.get(opts, :reach, @reach))
         false -> turned(start, stop, out)
       end
 

@@ -24,6 +24,8 @@ defmodule MishkaCmsBuilder.Graph.RouteTest do
     |> Enum.all?(fn [{x1, y1}, {x2, y2}] -> x1 == x2 or y1 == y2 end)
   end
 
+  defp ys(route), do: MapSet.new(route.points, &elem(&1, 1))
+
   defp on_side?({x, y}, box, :left), do: x == box.x and y in box.y..(box.y + box.h)
   defp on_side?({x, y}, box, :right), do: x == box.x + box.w and y in box.y..(box.y + box.h)
   defp on_side?({x, y}, box, :top), do: y == box.y and x in box.x..(box.x + box.w)
@@ -98,6 +100,36 @@ defmodule MishkaCmsBuilder.Graph.RouteTest do
 
       assert hd(before["ab"].points) == hd(later["ab"].points)
       assert List.last(before["ba"].points) == List.last(later["ba"].points)
+    end
+  end
+
+  describe "slots" do
+    test "two edges out of one side leave at their own points, in the order of their targets" do
+      boxes = %{
+        "a" => %{x: 8, y: 200, w: 262, h: 140},
+        "up" => %{x: 500, y: 8, w: 262, h: 92},
+        "down" => %{x: 500, y: 400, w: 262, h: 92}
+      }
+
+      edges = [%{id: "to-down", from: "a", to: "down"}, %{id: "to-up", from: "a", to: "up"}]
+      routes = Route.routes(%{boxes: boxes, edges: edges})
+      {_x, up_y} = hd(routes["to-up"].points)
+      {_x, down_y} = hd(routes["to-down"].points)
+
+      assert routes["to-up"].from_side == :right and routes["to-down"].from_side == :right
+      assert up_y < down_y
+    end
+
+    test "two edges each way between the same boxes run side by side, not on one line" do
+      boxes = %{"a" => %{x: 8, y: 8, w: 262, h: 140}, "b" => %{x: 500, y: 8, w: 262, h: 140}}
+      edges = [%{id: "go", from: "a", to: "b"}, %{id: "back", from: "b", to: "a"}]
+      routes = Route.routes(%{boxes: boxes, edges: edges})
+
+      {_x, go_y} = hd(routes["go"].points)
+      {_x, back_y} = List.last(routes["back"].points)
+
+      assert go_y != back_y
+      assert MapSet.disjoint?(ys(routes["go"]), ys(routes["back"]))
     end
   end
 

@@ -92,10 +92,8 @@ defmodule MishkaCmsBuilder.Graph.SceneTest do
       for item <- graph.containers ++ Enum.reject(graph.nodes, &(&1.id == "loose")),
           do: assert(scene.boxes[item.id] == Layout.box(graph, item))
 
-      for id <- ~w(ab n1n2 in) do
-        %{from: from, to: to} = Graph.get(graph, id)
-        assert scene.routes[id] == Route.path(scene.boxes[from], scene.boxes[to])
-      end
+      placed = Enum.reject(graph.edges, &(&1.id == "lost"))
+      assert scene.routes == Route.routes(%{boxes: scene.boxes, edges: placed})
 
       assert scene.unplaced == ["lost"]
       assert scene.bounds == Layout.bounds(graph)
@@ -153,7 +151,10 @@ defmodule MishkaCmsBuilder.Graph.SceneTest do
       routes = Scene.around(scene, graph, %{"b" => {-50, -50}})
       at_edge = %{scene.boxes["b"] | x: 8, y: 8}
 
-      assert routes["ab"] == Route.path(scene.boxes["a"], at_edge)
+      carried = Enum.filter(graph.edges, &(&1.id in ~w(ab n1n2 in)))
+      there = Route.routes(%{boxes: %{scene.boxes | "b" => at_edge}, edges: carried})
+
+      assert routes["ab"] == there["ab"]
       assert_receive {^id, %{edges: 3}, %{ids: ["b"]}}
     end
   end
