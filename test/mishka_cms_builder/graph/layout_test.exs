@@ -114,6 +114,63 @@ defmodule MishkaCmsBuilder.Graph.LayoutTest do
     end
   end
 
+  describe "settle/3 after a group grew" do
+    defp stacked do
+      {:ok, graph} =
+        Graph.builder(%{
+          containers: [
+            %{id: "a", x: 8, y: 8},
+            %{id: "b", x: 8, y: 200},
+            %{id: "c", x: 100, y: 350},
+            %{id: "beside", x: 600, y: 120}
+          ],
+          nodes: [%{id: "n1", container: "a"}]
+        })
+
+      graph
+    end
+
+    defp overlapping?(graph) do
+      boxes = graph |> Layout.boxes() |> Map.take(Enum.map(Graph.top(graph), & &1.id))
+
+      for {one, a} <- boxes, {other, b} <- boxes, one < other, reduce: false do
+        acc -> acc or Place.hits({a.x, a.y}, {a.w, a.h}, [b], 0) != []
+      end
+    end
+
+    defp applied(graph, ops) do
+      Enum.reduce(ops, graph, fn params, acc ->
+        {:ok, op} = Op.build(params)
+
+        case Op.apply_to(op, acc) do
+          {:ok, next} -> next
+          {:ok, next, _id} -> next
+        end
+      end)
+    end
+
+    test "a step added to a group pushes the groups under it down, in the same ops" do
+      graph = stacked()
+      refute overlapping?(graph)
+
+      add = for i <- 1..3, do: %{kind: :add_node, container: "a", item: %{id: "s#{i}"}}
+      ops = Enum.reduce(add, [], &(&2 ++ Layout.settled(applied(graph, &2), [&1])))
+      grown = applied(graph, ops)
+
+      refute overlapping?(grown)
+      assert Graph.get(grown, "b").y > 200 and Graph.get(grown, "c").y > 350
+      assert Graph.get(grown, "beside").y == 120
+    end
+
+    test "nothing moves when the group still fits" do
+      graph = stacked()
+      op = %{kind: :rename, id: "a", label: "Renamed"}
+
+      assert Layout.settled(graph, [op]) == [op]
+      assert Layout.settle(graph, ["a"], why: :grew) == []
+    end
+  end
+
   describe "the 8 px edge" do
     test "nothing tidied lands left of or above it, from anywhere" do
       tidy = Layout.tidy(graph(~w(a b c d e), [{"a", "b"}, {"c", "a"}, {"d", "e"}]))

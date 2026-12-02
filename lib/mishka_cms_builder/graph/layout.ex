@@ -36,12 +36,14 @@ defmodule MishkaCmsBuilder.Graph.Layout do
 
   The builder's `land/3` puts a new container right of the chosen one (`opts[:near]`), else under
   the last one, at the nearest place free of every other (`MishkaCmsBuilder.Graph.Layout.Place`).
-  Its `settle/3` moves nothing.
+  Its `settle/3` pushes the containers under one that grew down, as far as it grew into them.
+  `settled/3` adds those ops to the ops of a change, so they are one undo step with it.
   """
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Container
   alias MishkaCmsBuilder.Graph.Layout.Place
   alias MishkaCmsBuilder.Graph.Node
+  alias MishkaCmsBuilder.Graph.Op
 
   @edge 8
   @width 262
@@ -288,9 +290,89 @@ defmodule MishkaCmsBuilder.Graph.Layout do
     end
   end
 
-  @doc "The builder's layout makes no room after a move: it answers no `place` op."
+  @doc """
+  The `place` ops that make room after the containers in `moved` changed, in `graph` as it is
+  after the change. `opts[:why]` says what changed:
+
+    * `:placed` (the default) — each was let go where it is: nothing moves;
+    * `:grew` — each got taller: every container under it whose span meets it is pushed down to
+      #{@gap_y} px under it, and the ones under those in turn.
+  """
   @spec settle(Graph.t(), [String.t()], keyword()) :: [map()]
-  def settle(%Graph{} = _graph, _moved, _opts \\ []), do: []
+  def settle(%Graph{} = graph, moved, opts \\ []) do
+    boxes = graph |> boxes(opts) |> Map.take(Enum.map(Graph.top(graph), & &1.id))
+    moved = Enum.filter(moved, &is_map_key(boxes, &1))
+
+    case Keyword.get(opts, :why, :placed) do
+      :grew -> grown(boxes, moved)
+      _placed -> []
+    end
+  end
+
+  defp grown(boxes, moved) do
+    moved
+    |> Enum.reduce(boxes, fn id, acc ->
+      acc
+      |> Place.pushed(id, @gap_y)
+      |> Enum.reduce(acc, fn {pushed, y}, acc -> Map.update!(acc, pushed, &%{&1 | y: y}) end)
+    end)
+    |> Enum.flat_map(fn {id, box} ->
+      if box.y != boxes[id].y, do: [%{kind: :place, id: id, x: box.x, y: box.y}], else: []
+    end)
+    |> Enum.sort_by(& &1.id)
+  end
+
+  @doc """
+  `ops` (op params, the way `MishkaCmsBuilder.DocumentSession.apply_ops/4` takes them) with the
+  `place` ops the kind's layout (`opts[:layout]`, this module when unset) answers to make room
+  after them: a container on the stage the ops placed is `settle/3`d as `:placed`, and one they
+  made taller as `:grew`. When an op cannot be tried on `graph`, `ops` come back as they are, for
+  the session to refuse.
+  """
+  @spec settled(Graph.t(), [map()], keyword()) :: [map()]
+  def settled(%Graph{} = graph, ops, opts \\ []) do
+    layout = Keyword.get(opts, :layout, __MODULE__)
+
+    case tried(graph, ops) do
+      {:ok, after_ops} ->
+        before = boxes(graph, opts)
+        later = boxes(after_ops, opts)
+        tops = Enum.map(Graph.top(after_ops), & &1.id)
+
+        placed =
+          for id <- tops,
+              was = before[id],
+              now = later[id],
+              {was.x, was.y} != {now.x, now.y},
+              do: id
+
+        grew = for id <- tops, was = before[id], now = later[id], now.h > was.h, do: id
+
+        made =
+          layout.settle(after_ops, placed, Keyword.put(opts, :why, :placed)) ++
+            layout.settle(after_ops, grew, Keyword.put(opts, :why, :grew))
+
+        ops ++ Enum.uniq_by(made, & &1.id)
+
+      :error ->
+        ops
+    end
+  end
+
+  defp tried(graph, ops) do
+    Enum.reduce_while(ops, {:ok, graph}, fn params, {:ok, acc} ->
+      with {:ok, op} <- Op.build(params),
+           {:ok, next} <- applied(Op.apply_to(op, acc)) do
+        {:cont, {:ok, next}}
+      else
+        _refused -> {:halt, :error}
+      end
+    end)
+  end
+
+  defp applied({:ok, graph}), do: {:ok, graph}
+  defp applied({:ok, graph, _id}), do: {:ok, graph}
+  defp applied(refused), do: refused
 
   @doc "`x` and `y` moved inside the stage: never left of or above the #{@edge} px edge."
   @spec clamp(integer(), integer()) :: {integer(), integer()}
