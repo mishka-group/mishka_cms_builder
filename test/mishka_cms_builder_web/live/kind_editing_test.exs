@@ -252,7 +252,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
 
   test "an arrow the canvas cannot draw is listed with the problems", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
-    [token] = MishkaCmsBuilder.States.EditorSessionState.tokens()
+
+    [token] =
+      for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
+          match?({:ok, %DocumentSession{}}, DocumentSession.fetch(token)),
+          do: token
 
     {:ok, _session} =
       DocumentSession.apply_ops(
