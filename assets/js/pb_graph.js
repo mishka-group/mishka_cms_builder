@@ -121,6 +121,9 @@ const NEST_HOLD = 400;
 const GUIDE_REACH = 24;
 const NUDGE_REST = 500;
 const NUDGE = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+// How long the canvas's note on a move that did nothing stays.
+const NOTE_FOR = 5000;
+
 // How long a pressed card stands for the chosen one while the server has not marked it.
 const PRESSED_FOR = 3000;
 
@@ -259,8 +262,11 @@ const PbGraph = {
     if (this.background(event) && event.shiftKey && this.el.dataset.editable === "true")
       return this.marqueeDown(event);
     if (this.background(event)) return this.panDown(event);
+    const pressed = event.target.closest && event.target.closest("[data-grip]");
+    if (pressed && event.button === 0 && this.el.dataset.editable !== "true")
+      return this.note(this.el.dataset.noteWatching);
     if (event.button !== 0 || this.el.dataset.editable !== "true" || this.drag?.pending) return;
-    const grip = event.target.closest && event.target.closest("[data-grip]");
+    const grip = pressed;
     const card = grip && grip.closest("[data-card]");
     if (!card || !this.el.contains(card)) return;
 
@@ -687,7 +693,20 @@ const PbGraph = {
 
     Promise.resolve(this.pushEvent(...this.landing(drag, at)))
       .then((reply) => (reply?.ok === false ? this.putBack(drag) : this.finish(drag)))
-      .catch(() => this.putBack(drag));
+      .catch(() => {
+        this.putBack(drag);
+        this.note(this.el.dataset.noteOffline);
+      });
+  },
+
+  // A short line over the canvas saying why a move did nothing, gone after NOTE_FOR ms.
+  note(text) {
+    const note = this.el.querySelector("[data-graph-note]");
+    if (!note || !text) return;
+    note.textContent = text;
+    note.dataset.shown = "true";
+    clearTimeout(this.noteTimer);
+    this.noteTimer = setTimeout(() => delete note.dataset.shown, NOTE_FOR);
   },
 
   // What the release asks the server: into the container held over, out of its parent onto the

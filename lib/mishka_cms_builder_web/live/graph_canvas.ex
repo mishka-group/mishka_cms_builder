@@ -89,7 +89,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   def run({:op, :add_container}, %{document: graph, kind: kind, selection: selection}) do
     opts = Keyword.put(Scene.options(kind), :near, selected_container(graph, selection))
     id = "c" <> Phoenix.LiveView.Utils.random_id()
-    item = %{id: id, label: gettext("New group")}
+    item = %{id: id, label: new_name(graph)}
     {x, y} = opts[:layout].land(graph, item, opts)
 
     {:all,
@@ -103,9 +103,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       when kind in [:remove_node, :remove_container, :remove_edge],
       do: {:apply, %{kind: kind, id: id}}
 
-  def run({:add, node, %{"x" => x, "y" => y}}, _session) when is_integer(x) and is_integer(y) do
+  def run({:add, node, %{"x" => x, "y" => y}}, %{document: graph})
+      when is_integer(x) and is_integer(y) do
     id = "c" <> Phoenix.LiveView.Utils.random_id()
-    group = %{id: id, label: gettext("New group"), x: x, y: y}
+    group = %{id: id, label: new_name(graph), x: x, y: y}
 
     {:apply_all,
      [%{kind: :add_container, item: group}, %{kind: :add_node, container: id, item: node}],
@@ -123,6 +124,18 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   end
 
   def run(_run, _session), do: :none
+
+  # A new container's name, one no other container has: "New group", then "New group 2", …
+  defp new_name(graph) do
+    taken = MapSet.new(graph.containers, & &1.label)
+    first = gettext("New group")
+
+    more = 2 |> Stream.iterate(&(&1 + 1)) |> Stream.map(&gettext("New group %{number}", number: &1))
+
+    [first]
+    |> Stream.concat(more)
+    |> Enum.find(&(not MapSet.member?(taken, &1)))
+  end
 
   defp selected_container(_graph, {:container, id}), do: id
 
@@ -386,8 +399,21 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       data-editable={to_string(@editable?)}
       data-snap-guides={@snap[:guides]}
       data-snap-grid={@snap[:grid]}
+      data-note-watching={gettext("You are only watching: nothing here can be moved.")}
+      data-note-offline={
+        gettext("The move was not saved: the page lost its connection. The card went back.")
+      }
       class="relative flex min-h-0 flex-1 flex-col"
     >
+      <p
+        id="pb-graph-note"
+        data-graph-note
+        role="status"
+        aria-live="polite"
+        phx-update="ignore"
+        class="pointer-events-none absolute left-1/2 top-3 z-40 m-0 hidden -translate-x-1/2 rounded-lg bg-[#17161a] px-3 py-1.5 text-[12px] font-semibold text-white data-[shown]:block"
+      >
+      </p>
       <div
         id="pb-graph-viewport"
         data-graph-viewport

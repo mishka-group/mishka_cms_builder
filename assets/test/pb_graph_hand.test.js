@@ -969,6 +969,52 @@ describe("PbGraph keeps the room a drag scrolled into", () => {
   });
 });
 
+describe("PbGraph says why a move did nothing", () => {
+  const withNote = (el) => {
+    const note = document.createElement("p");
+    note.id = "note";
+    note.dataset.graphNote = "";
+    el.prepend(note);
+    el.dataset.noteWatching = "You are only watching.";
+    el.dataset.noteOffline = "Not saved: offline.";
+    return el;
+  };
+
+  it("says the page only watches when a card is pressed there", () => {
+    const el = withNote(markup());
+    el.dataset.editable = "false";
+    const { pushed } = mount(el);
+
+    $("grip").dispatchEvent(pointer("pointerdown", 120, 50));
+
+    expect($("note").textContent).toBe("You are only watching.");
+    expect($("note").dataset.shown).toBe("true");
+    expect(pushed).toEqual([]);
+  });
+
+  it("says the move was not saved when the server never answers the release", async () => {
+    const pushed = [];
+    const el = withNote(markup());
+    const hook = Object.create(hooks.PbGraph);
+    hook.el = el;
+    hook.pushEvent = (event, payload) => {
+      pushed.push([event, payload]);
+      return event === "graph_place" ? Promise.reject(new Error("offline")) : new Promise(() => {});
+    };
+    hook.handleEvent = () => {};
+    hook.mounted();
+    live.push(hook);
+
+    $("grip").dispatchEvent(pointer("pointerdown", 120, 50));
+    window.dispatchEvent(pointer("pointermove", 220, 150));
+    window.dispatchEvent(pointer("pointerup", 220, 150));
+    await settled();
+
+    expect($("work").style.transform).toBe("");
+    expect($("note").textContent).toBe("Not saved: offline.");
+  });
+});
+
 describe("PbGraph selects no page text while a hand gesture runs", () => {
   it("refuses the browser's text selection during a pan, and allows it at rest", () => {
     mount(markup());
