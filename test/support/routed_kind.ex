@@ -36,10 +36,38 @@ defmodule MishkaCmsBuilder.Test.RoutedKind.Straight do
   end
 end
 
+defmodule MishkaCmsBuilder.Test.RoutedKind.Diagonal do
+  @moduledoc """
+  Test layout: Tidy up puts the containers on a diagonal, 300 px apart; a new one lands at
+  `{500, 500}`; nothing is ever settled.
+  """
+  @behaviour MishkaCmsBuilder.Graph.Layout
+
+  alias MishkaCmsBuilder.Graph
+
+  @impl true
+  def tidy(%Graph{} = graph, _opts) do
+    {containers, _i} =
+      Enum.map_reduce(graph.containers, 0, fn
+        %{parent: nil} = container, i -> {%{container | x: 8 + i * 300, y: 8 + i * 300}, i + 1}
+        container, i -> {container, i}
+      end)
+
+    %{graph | containers: containers}
+  end
+
+  @impl true
+  def land(_graph, _container, _opts), do: {500, 500}
+
+  @impl true
+  def settle(_graph, _moved, _opts), do: []
+end
+
 defmodule MishkaCmsBuilder.Test.RoutedKind do
   @moduledoc """
   Test editor kind: the graph demo drawn by its own router
-  (`MishkaCmsBuilder.Test.RoutedKind.Straight`).
+  (`MishkaCmsBuilder.Test.RoutedKind.Straight`) and laid out by its own layout
+  (`MishkaCmsBuilder.Test.RoutedKind.Diagonal`).
   """
   use MishkaCmsCore.Builder.Kind
 
@@ -52,6 +80,12 @@ defmodule MishkaCmsBuilder.Test.RoutedKind do
 
   graph do
     router(MishkaCmsBuilder.Test.RoutedKind.Straight)
+    layout(MishkaCmsBuilder.Test.RoutedKind.Diagonal)
+  end
+
+  toolbar do
+    action :add_group, label: "+ Group", run: {:op, :add_container}
+    action :tidy, label: "Tidy up", run: :tidy
   end
 end
 

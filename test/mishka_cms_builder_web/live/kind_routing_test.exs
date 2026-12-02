@@ -4,8 +4,9 @@
 
 defmodule MishkaCmsBuilderWeb.Live.KindRoutingTest do
   @moduledoc """
-  A kind that names its own router (`MishkaCmsBuilder.Test.RoutedKind`): its lines are the ones
-  the graph canvas draws, and the ones a drag is answered with.
+  A kind that names its own router and layout (`MishkaCmsBuilder.Test.RoutedKind`): its lines
+  are the ones the graph canvas draws and a drag is answered with, its Tidy up is the one the
+  toolbar runs, and a new group lands where it says.
   """
   use MishkaCmsBuilder.LiveCase
 
@@ -68,5 +69,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindRoutingTest do
     [px, py] = at |> String.split(",") |> Enum.map(&String.to_integer/1)
 
     assert {x, y} == {px + 100, py + 200}
+  end
+
+  test "Tidy up and + Group use the kind's layout", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    view |> element("#pb-kind-tool-tidy") |> render_click()
+
+    for {id, i} <- Enum.with_index(~w(start work check done)) do
+      at = 8 + i * 300
+      assert has_element?(view, "#pb-graph-container-#{id}[data-x='#{at}'][data-y='#{at}']")
+    end
+
+    view |> element("#pb-kind-tool-add_group") |> render_click()
+    assert has_element?(view, "[data-testid=graph-container][data-x='500'][data-y='500']")
   end
 end
