@@ -15,7 +15,9 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo.Document do
   same id resumes it, a session untouched for 24 hours is swept, and a restart loses it. `check/3`
   holds one rule of the kind's own, so a kind's refusal can be seen: a container that still holds
   nodes is not removed. `entries/1` is its small library, `new_node/3` turns an entry into a node,
-  and `code/2` is the graph as data. Like every kind's callback, each one is handed the document
+  `code/2` is the graph as JSON that `from_code/3` reads back, `part_code/3` a card's or a node's
+  own JSON, `snapshot/2` the live version (the graph as it loads), `publish/3` says it keeps
+  nothing, and `preview/4` says each node's name in turn on its own topic. Like every kind's callback, each one is handed the document
   as plain maps, the shape `load/1` answers with `MishkaCmsBuilder.Graph.dump/1`.
   """
   @behaviour MishkaCmsCore.Builder.Kind.Document
@@ -195,7 +197,120 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo.Document do
     do: {:ok, %{type: entry.type, label: entry.label, line: entry[:line] || entry.label}}
 
   @impl true
-  def code(document, _ctx), do: inspect(document, pretty: true, limit: :infinity)
+  def code(document, _ctx), do: Jason.encode!(document, pretty: true)
+
+  @doc """
+  The Code view's text read back: JSON, cast with `MishkaCmsBuilder.Graph.builder/1`. Text that is
+  not JSON is one finding on the line where reading stopped; a graph that does not hold together is
+  one finding per field.
+  """
+  @impl true
+  def from_code(text, _document, _ctx) do
+    with {:ok, data} when is_map(data) <- Jason.decode(text),
+         {:ok, graph} <- Graph.builder(data) do
+      {:ok, Graph.dump(graph)}
+    else
+      {:error, %Jason.DecodeError{position: position}} ->
+        {:error, [not_json(text, position)]}
+
+      {:ok, _other} ->
+        {:error, [%{message: gettext("The code is one JSON object."), line: 1, target: nil}]}
+
+      {:error, errors} ->
+        {:error, Enum.map(List.wrap(errors), &%{message: message(&1), line: nil, target: nil})}
+    end
+  end
+
+  defp not_json(text, position) do
+    line =
+      text
+      |> binary_part(0, min(position, byte_size(text)))
+      |> String.split("\n")
+      |> length()
+
+    %{message: gettext("This is not JSON from here on."), line: line, target: nil}
+  end
+
+  defp message(%{message: message, field: field}),
+    do: gettext("%{field}: %{message}", field: field, message: message)
+
+  defp message(%{message: message}), do: message
+  defp message(_error), do: gettext("The graph does not hold together.")
+
+  @doc "A card's or a node's own code: its fields as JSON. An edge has none here."
+  @impl true
+  def part_code({type, id}, document, _ctx) when type in [:node, :container] do
+    case Enum.find(Map.fetch!(document, plural(type)), &(&1.id == id)) do
+      nil -> :none
+      item -> {:ok, Jason.encode!(item, pretty: true)}
+    end
+  end
+
+  def part_code(_target, _document, _ctx), do: :none
+
+  @doc "A part's code read back: the demo lets its label change, as one rename."
+  @impl true
+  def from_part_code({_type, id}, text, _document, _ctx) do
+    case Jason.decode(text) do
+      {:ok, %{"label" => label}} when is_binary(label) ->
+        {:ok, [%{"kind" => "rename", "id" => id, "label" => label}]}
+
+      {:ok, _other} ->
+        {:error, [%{message: gettext("It needs a label."), line: 1, target: nil}]}
+
+      {:error, %Jason.DecodeError{position: position}} ->
+        {:error, [not_json(text, position)]}
+    end
+  end
+
+  defp plural(:node), do: :nodes
+  defp plural(:container), do: :containers
+
+  @doc "The live version is the graph as it loads; the demo keeps no drafts or versions."
+  @impl true
+  def snapshot(:live, ctx) do
+    {:ok, %{document: document}} = load(ctx)
+    {:ok, document, gettext("the live version")}
+  end
+
+  def snapshot(_ref, _ctx), do: {:error, gettext("The demo keeps no drafts or versions.")}
+
+  @doc "Publishing the demo keeps nothing: it says so."
+  @impl true
+  def publish(_document, _params, _ctx),
+    do: {:ok, %{said: gettext("Published. The demo keeps nothing, so this was only a try.")}}
+
+  @doc """
+  The demo's preview: each node's name is said in turn on the preview's own topic, one a second,
+  as a run would light its steps, then that it finished.
+  """
+  @impl true
+  def preview(:start, _params, document, ctx) do
+    topic = "builder:graph_demo:preview:" <> (ctx.token || "none")
+    lines = Enum.map(document.nodes, &gettext("Trying “%{step}”", step: &1.label))
+    spawn(fn -> say(topic, lines ++ [gettext("It finished well.")]) end)
+    {:ok, %{topics: [topic], said: gettext("Trying the demo…")}}
+  end
+
+  def preview(:stop, _params, _document, _ctx), do: {:ok, %{said: gettext("Back to editing.")}}
+
+  defp say(_topic, []), do: :ok
+
+  defp say(topic, [line | rest]) do
+    Phoenix.PubSub.broadcast(MishkaCmsCore.PubSub, topic, {:graph_demo_preview, line})
+    Process.send_after(self(), :next, 1_000)
+
+    receive do
+      :next -> say(topic, rest)
+    end
+  end
+
+  @doc "The preview's line, for the bar."
+  @impl true
+  def overlay({:graph_demo_preview, line}, overlay, _ctx),
+    do: {:ok, Map.put(overlay, :line, line)}
+
+  def overlay(_message, _overlay, _ctx), do: :ignore
 
   @doc "The demo's library: a few kinds of step, in two groups."
   @spec entries(map()) :: [map()]
@@ -234,6 +349,7 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo do
     canvas(:graph)
     persists(false)
     views([:canvas, :outline, :code])
+    code(language: "json", write: true)
     permissions(["admin:dashboard:runtime:page", "admin:dashboard:builder:graph_demo"])
     document(MishkaCmsBuilder.Dev.GraphDemo.Document)
   end
@@ -244,6 +360,10 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo do
 
   palette do
     tab(:steps, label: "Steps", entries: {MishkaCmsBuilder.Dev.GraphDemo.Document, :entries})
+  end
+
+  preview do
+    label "Try it"
   end
 
   toolbar do
