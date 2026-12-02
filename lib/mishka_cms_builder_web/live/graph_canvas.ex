@@ -58,7 +58,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   step, `:fit` asks the browser for the zoom that shows the whole stage, `{:op, :add_container}`
   adds an empty container below the rest, and `{:op, kind}` of a remove makes it on what is
   selected. `{:add, node, target}` puts a node a library entry made into the container `target`
-  names, or the selected one, or the first.
+  names, or the selected one, or the first; a `target` dropped by `PbGraph`
+  (`%{"container" => id, "index" => index}`) puts it at that place among the container's nodes.
   """
   @impl MishkaCmsBuilderWeb.Canvas
   def run(:tidy, %{document: graph, kind: kind}) do
@@ -89,6 +90,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   def run({:op, kind}, %{selection: {_type, id}})
       when kind in [:remove_node, :remove_container, :remove_edge],
       do: {:apply, %{kind: kind, id: id}}
+
+  def run({:add, node, %{"container" => container} = at}, _session) when is_binary(container),
+    do: {:apply, %{kind: :add_node, container: container, item: node, index: at["index"]}}
 
   def run({:add, node, target}, %{document: graph, selection: selection}) do
     case target || selected_container(graph, selection) || first_container(graph) do
@@ -121,10 +125,16 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       `%{routes: %{edge_id => %{d, points, label}}, seq}`, and changes nothing;
     * `graph_place` — a container let go at `x`, `y`;
     * `graph_move` — a node dropped on a container;
+    * `graph_connect_start` — a line pressed out of the port of `from`: answers the hook with
+      the `targets` the kind would take a line to, each tried as the kind's `new_edge/4` and
+      `check/3` say, without changing anything;
+    * `graph_connect` — the line let go on the card `to`: the edge the kind's `new_edge/4` makes
+      (a plain `%{from, to}` when it has none, never one from a card to itself), its ops, the
+      window it opens with `%{from, to}`, or its refusal;
     * `remove` — Delete on what is selected.
   """
   @impl MishkaCmsBuilderWeb.Canvas
-  def event("graph_drag", %{"ids" => ids, "dx" => dx, "dy" => dy} = params, session, scene)
+  def event("graph_drag", %{"ids" => ids, "dx" => dx, "dy" => dy} = params, session, scene, _ctx)
       when is_list(ids) and is_number(dx) and is_number(dy) do
     graph = session.document
 
@@ -140,17 +150,99 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
      %{routes: Map.new(routes, fn {id, route} -> {id, drawn(route)} end), seq: params["seq"]}}
   end
 
-  def event("graph_place", %{"id" => id, "x" => x, "y" => y}, _session, _scene)
+  def event("graph_place", %{"id" => id, "x" => x, "y" => y}, _session, _scene, _ctx)
       when is_integer(x) and is_integer(y),
       do: {:apply, %{kind: :place, id: id, x: x, y: y}}
 
-  def event("graph_move", %{"id" => id, "container" => container}, _session, _scene),
+  def event("graph_move", %{"id" => id, "container" => container}, _session, _scene, _ctx),
     do: {:apply, %{kind: :move_node, id: id, container: container}}
 
-  def event("remove", _params, %{selection: {type, id}}, _scene),
+  def event("remove", _params, %{selection: {type, id}}, _scene, _ctx),
     do: {:apply, %{kind: remove(type), id: id}}
 
-  def event(_event, _params, _session, _scene), do: :unhandled
+  def event("graph_connect_start", %{"from" => from}, session, _scene, ctx)
+      when is_binary(from) do
+    targets =
+      case Info.graph_connect!(session.kind) do
+        true -> for id <- ends(session.document), id != from or self?(session, from, ctx), do: id
+        false -> []
+      end
+
+    accepted = Enum.filter(targets, &accepted?(session, from, &1, ctx))
+    {:reply, %{targets: accepted}}
+  end
+
+  def event("graph_connect", %{"from" => from, "to" => to}, session, _scene, ctx)
+      when is_binary(from) and is_binary(to) do
+    case Info.graph_connect!(session.kind) && new_edge(session, from, to, ctx) do
+      false -> {:error, gettext("Lines are not drawn by hand on this canvas.")}
+      {:ok, edge} -> {:apply, %{kind: :add_edge, item: Map.merge(%{from: from, to: to}, edge)}}
+      {:ops, ops, label} -> {:apply_all, ops, label}
+      {:window, module} -> {:window, module, %{from: from, to: to}}
+      {:error, sentence} -> {:error, sentence}
+    end
+  end
+
+  def event(_event, _params, _session, _scene, _ctx), do: :unhandled
+
+  # What a card's port joins: containers, or nodes when the kind's edges join nodes.
+  defp ends(graph), do: Enum.map(graph.containers, & &1.id)
+
+  # A line back to its own card is tried only when the kind answers `new_edge/4` itself.
+  defp self?(session, _from, _ctx),
+    do: function_exported?(Info.editor_document!(session.kind), :new_edge, 4)
+
+  # The edge a line dragged from `from` to `to` makes: the kind's `new_edge/4`, or a plain edge
+  # between two different cards.
+  defp new_edge(session, from, to, ctx) do
+    document = Info.editor_document!(session.kind)
+
+    case function_exported?(document, :new_edge, 4) do
+      true -> document.new_edge(from, to, session.document_module.dump(session.document), ctx)
+      false when from == to -> {:error, gettext("Drag the line to another card.")}
+      false -> {:ok, %{from: from, to: to}}
+    end
+  end
+
+  # Whether the kind would take a line from `from` to `to`: what `new_edge/4` makes, tried on the
+  # document and through `check/3`, without storing anything. A window to fill counts as taken.
+  defp accepted?(session, from, to, ctx) do
+    case new_edge(session, from, to, ctx) do
+      {:ok, edge} ->
+        dry?(session, [%{kind: :add_edge, item: Map.merge(%{from: from, to: to}, edge)}], ctx)
+
+      {:ops, ops, _label} ->
+        dry?(session, ops, ctx)
+
+      {:window, _module} ->
+        true
+
+      {:error, _sentence} ->
+        false
+    end
+  end
+
+  defp dry?(session, ops, ctx) do
+    %{document_module: module, kind: kind} = session
+    document = Info.editor_document!(kind)
+
+    tried =
+      Enum.reduce_while(ops, {:ok, session.document}, fn params, {:ok, graph} ->
+        with {:ok, op} <- module.op(params),
+             :ok <- document.check(op, module.dump(graph), ctx),
+             {:ok, next} <- applied(module.apply_op(op, graph)) do
+          {:cont, {:ok, next}}
+        else
+          _refused -> {:halt, :refused}
+        end
+      end)
+
+    match?({:ok, _graph}, tried)
+  end
+
+  defp applied({:ok, graph}), do: {:ok, graph}
+  defp applied({:ok, graph, _focus}), do: {:ok, graph}
+  defp applied(refused), do: refused
 
   # A line as the hook reads it: points and the label as `[x, y]` pairs.
   defp drawn(route),
@@ -196,7 +288,13 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         flagged: flagged(assigns.problems),
         minimap?: Info.graph_minimap!(assigns.kind),
         tones: Map.new(Info.graph_edge_colours!(assigns.kind)),
-        snap: Info.graph_snap!(assigns.kind)
+        snap: Info.graph_snap!(assigns.kind),
+        connect?:
+          assigns.editable? and Info.graph_connect!(assigns.kind) and
+            Info.graph_edges_join!(assigns.kind) == :containers,
+        sides: Info.graph_ports!(assigns.kind)[:sides],
+        port_y: port_y(Info.graph_ports!(assigns.kind)[:anchor]),
+        joined: joined(scene, session.document)
       )
 
     ~H"""
@@ -320,7 +418,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             phx-click={@picked && "graph_place_picked"}
             phx-value-container={container.id}
             class={[
-              "absolute flex flex-col rounded-[14px] border bg-white shadow-[0_1px_2px_rgba(0,0,0,.05)] data-[dragging]:z-10 data-[dragging]:shadow-[0_14px_34px_rgba(30,28,24,.18)] data-[drop-target]:ring-2 data-[drop-target]:ring-[#8b87ea]",
+              "group/card absolute flex flex-col rounded-[14px] border bg-white shadow-[0_1px_2px_rgba(0,0,0,.05)] transition-opacity data-[dragging]:z-10 data-[dragging]:shadow-[0_14px_34px_rgba(30,28,24,.18)] data-[drop-target]:ring-2 data-[drop-target]:ring-[#8b87ea] data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-[#8b87ea] data-[connect-over]:ring-4 data-[connect-over]:ring-[#4f4bcc]",
               (selected?(@selection, :container, container.id) &&
                  "border-[#4f4bcc] ring-2 ring-[#4f4bcc]/30") || "border-[#e6e4de]"
             ]}
@@ -405,6 +503,22 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             >
               {container.note || gettext("Drop a node here")}
             </div>
+            <span
+              :for={side <- @sides}
+              :if={@connect?}
+              id={"pb-graph-port-#{container.id}-#{side}"}
+              data-testid="graph-port"
+              data-port={side}
+              data-port-of={container.id}
+              data-port-y={@port_y}
+              title={gettext("Drag to another card to connect")}
+              class={[
+                "absolute z-20 size-3 -translate-x-1/2 -translate-y-1/2 cursor-crosshair rounded-full border-2 border-white shadow-[0_0_0_1px_#8b87ea] transition-opacity",
+                (side in Map.get(@joined, container.id, []) && "bg-[#8b87ea] opacity-100") ||
+                  "bg-[#4f4bcc] opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100"
+              ]}
+              style={port_style(side, @port_y)}
+            />
           </section>
         </div>
       </div>
@@ -555,6 +669,33 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   end
 
   defp points(points), do: Enum.map_join(points, " ", fn {x, y} -> "#{x},#{y}" end)
+
+  # Where a side port sits below a card's top: on the header line, or at the middle (`nil`).
+  defp port_y(:header), do: div(Layout.metrics().header, 2)
+  defp port_y(_middle), do: nil
+
+  defp port_style(:left, y), do: "left:0; top:#{side_top(y)}; touch-action:none"
+  defp port_style(:right, y), do: "left:100%; top:#{side_top(y)}; touch-action:none"
+  defp port_style(:top, _y), do: "left:50%; top:0; touch-action:none"
+  defp port_style(:bottom, _y), do: "left:50%; top:100%; touch-action:none"
+
+  defp side_top(nil), do: "50%"
+  defp side_top(y), do: "#{y}px"
+
+  # The sides of each card an edge is joined at, so its port shows without a hover.
+  defp joined(scene, graph) do
+    Enum.reduce(graph.edges, %{}, fn edge, acc ->
+      case scene.routes[edge.id] do
+        nil ->
+          acc
+
+        route ->
+          acc
+          |> Map.update(edge.from, [route.from_side], &[route.from_side | &1])
+          |> Map.update(edge.to, [route.to_side], &[route.to_side | &1])
+      end
+    end)
+  end
 
   # The worst problem pinned to each node, by its id.
   defp flagged(problems) do

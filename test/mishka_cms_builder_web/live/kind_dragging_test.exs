@@ -142,4 +142,69 @@ defmodule MishkaCmsBuilderWeb.Live.KindDraggingTest do
 
     assert view |> has_element?("#pb-graph[data-snap-guides='6'][data-snap-grid='0']")
   end
+
+  describe "a line dragged from a port" do
+    test "every card shows its ports, and a joined side's port shows without a hover",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert view |> has_element?("#pb-graph-port-start-right[data-port-of=start]")
+      assert view |> has_element?("#pb-graph-port-done-top")
+      assert view |> has_element?("#pb-graph-port-start-right.opacity-100")
+    end
+
+    test "the start is answered with the cards the kind takes, and changes nothing",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      before = session()
+
+      view |> element("#pb-graph") |> render_hook("graph_connect_start", %{"from" => "start"})
+
+      assert_reply(view, %{targets: targets})
+      assert Enum.sort(targets) == ~w(check done work)
+      assert session().document == before.document
+      assert session().past == before.past
+    end
+
+    test "a line let go on another card is an edge, chosen, and one undo step", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      before = length(session().past)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_connect", %{"from" => "start", "to" => "done"})
+
+      assert_reply(view, %{ok: true})
+
+      assert [%{id: id}] =
+               Enum.filter(session().document.edges, &(&1.from == "start" and &1.to == "done"))
+
+      assert session().selection == {:edge, id}
+      assert view |> has_element?("#pb-graph-edge-#{id}[stroke-width='3']")
+      assert length(session().past) == before + 1
+
+      render_hook(view, "shortcut", %{"key" => "undo"})
+      refute view |> has_element?("#pb-graph-edge-#{id}")
+    end
+
+    test "a line let go on its own card, or on a card that is not there, makes nothing",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      before = session()
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_connect", %{"from" => "start", "to" => "start"})
+
+      assert_reply(view, %{ok: false})
+      assert render(view) =~ "Drag the line to another card."
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_connect", %{"from" => "start", "to" => "nowhere"})
+
+      assert_reply(view, %{ok: false})
+      assert session().document == before.document
+    end
+  end
 end

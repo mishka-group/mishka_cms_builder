@@ -4,7 +4,18 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import hooks from "../js/index.js";
-import { edgeSpeed, snapTo, wheelZoom, zoomAbout, zoomIn } from "../js/pb_graph.js";
+import {
+  cardAt,
+  connectPath,
+  edgeSpeed,
+  nearestCard,
+  portPoint,
+  sideFacing,
+  snapTo,
+  wheelZoom,
+  zoomAbout,
+  zoomIn,
+} from "../js/pb_graph.js";
 
 // The graph canvas as `GraphCanvas` draws it: two cards, "work" and "done", one line between
 // them, a zoom label, and a stage larger than its viewport so it can scroll.
@@ -412,5 +423,127 @@ describe("PbGraph keeps an edge's wide line on its drawn one", () => {
 
     expect(hook.pan).toBeFalsy();
     expect($("viewport").scrollLeft).toBe(0);
+  });
+});
+
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("connect geometry", () => {
+  const box = { x: 100, y: 40, w: 262, h: 120 };
+
+  it("puts a side port on the header line and a top or bottom one at the middle", () => {
+    expect(portPoint(box, "right", 22)).toEqual([362, 62]);
+    expect(portPoint(box, "left")).toEqual([100, 100]);
+    expect(portPoint(box, "top")).toEqual([231, 40]);
+    expect(portPoint(box, "bottom")).toEqual([231, 160]);
+  });
+
+  it("ends a line on the side that faces where it comes from", () => {
+    expect(sideFacing(box, [0, 100]).side).toBe("left");
+    expect(sideFacing(box, [900, 90]).side).toBe("right");
+    expect(sideFacing(box, [231, 600]).point).toEqual([231, 160]);
+  });
+
+  it("draws the line straight out of its port, then one bend", () => {
+    const points = connectPath([362, 62], "right", [430, 300]);
+    expect(points[0]).toEqual([362, 62]);
+    expect(points[1][1]).toBe(62);
+    expect(points.at(-1)).toEqual([430, 300]);
+  });
+
+  it("snaps to the nearest card it may join within reach, and finds the card under a point", () => {
+    const boxes = { a: box, b: { x: 430, y: 260, w: 262, h: 120 } };
+    expect(nearestCard({ at: { x: 420, y: 300 }, boxes, ids: new Set(["b"]), near: 24 })).toBe("b");
+    expect(nearestCard({ at: { x: 420, y: 300 }, boxes, ids: new Set(["a"]), near: 24 })).toBe(
+      null,
+    );
+    expect(cardAt({ at: { x: 150, y: 50 }, boxes })).toBe("a");
+    expect(cardAt({ at: { x: 50, y: 50 }, boxes })).toBe(null);
+  });
+});
+
+// The markup with a port on the right of "work", as `GraphCanvas` draws one.
+function withPort() {
+  const el = markup();
+  const port = document.createElement("span");
+  port.id = "port";
+  port.dataset.port = "right";
+  port.dataset.portOf = "work";
+  port.dataset.portY = "22";
+  $("work").appendChild(port);
+  return el;
+}
+
+const connects = (pushed) => pushed.filter(([event]) => event.startsWith("graph_connect"));
+
+describe("PbGraph drags a line out of a port", () => {
+  it("asks which cards the kind takes, lights them, snaps to one, and connects on release", async () => {
+    const { pushed } = mount(withPort(), (event) =>
+      event === "graph_connect_start" ? { targets: ["done"] } : { ok: true },
+    );
+
+    $("port").dispatchEvent(pointer("pointerdown", 362, 62));
+    expect(connects(pushed)).toEqual([["graph_connect_start", { from: "work" }]]);
+    await settled();
+    expect($("done").dataset.connect).toBe("target");
+
+    window.dispatchEvent(pointer("pointermove", 200, 400));
+    const line = document.querySelector("[data-connect-line]");
+    expect(line.getAttribute("d").startsWith("M362 62")).toBe(true);
+    expect(line.getAttribute("d")).toBe("M362 62 H281 V400 H200");
+
+    window.dispatchEvent(pointer("pointermove", 415, 300));
+    expect($("done").dataset.connectOver).toBe("true");
+    expect(line.getAttribute("d").endsWith("H561")).toBe(true);
+
+    window.dispatchEvent(pointer("pointerup", 415, 300));
+    expect(connects(pushed).at(-1)).toEqual(["graph_connect", { from: "work", to: "done" }]);
+    expect(document.querySelector("[data-connect-line]")).toBe(null);
+    expect($("done").dataset.connect).toBe(undefined);
+    expect($("done").dataset.connectOver).toBe(undefined);
+  });
+
+  it("pushes the card under the pointer even when it is not lit, so the kind says why not", async () => {
+    const { pushed } = mount(withPort(), (event) =>
+      event === "graph_connect_start" ? { targets: [] } : { ok: false },
+    );
+
+    $("port").dispatchEvent(pointer("pointerdown", 362, 62));
+    await settled();
+    expect($("done").dataset.connect).toBe("dull");
+
+    window.dispatchEvent(pointer("pointermove", 150, 60));
+    window.dispatchEvent(pointer("pointerup", 150, 60));
+    expect(connects(pushed).at(-1)).toEqual(["graph_connect", { from: "work", to: "work" }]);
+  });
+
+  it("makes nothing when let go on the bare stage, or on Escape", async () => {
+    const { pushed } = mount(withPort(), () => ({ targets: ["done"] }));
+
+    $("port").dispatchEvent(pointer("pointerdown", 362, 62));
+    window.dispatchEvent(pointer("pointermove", 900, 700));
+    window.dispatchEvent(pointer("pointerup", 900, 700));
+
+    $("port").dispatchEvent(pointer("pointerdown", 362, 62));
+    window.dispatchEvent(pointer("pointermove", 415, 300));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    window.dispatchEvent(pointer("pointerup", 415, 300));
+    await settled();
+
+    expect(connects(pushed).filter(([event]) => event === "graph_connect")).toEqual([]);
+    expect(document.querySelector("[data-connect-line]")).toBe(null);
+  });
+
+  it("works with a finger, and not for a viewer who may not edit", () => {
+    const el = withPort();
+    el.dataset.editable = "false";
+    const { pushed } = mount(el);
+
+    $("port").dispatchEvent(pointer("pointerdown", 362, 62, { pointerType: "touch" }));
+    expect(connects(pushed)).toEqual([]);
+
+    el.dataset.editable = "true";
+    $("port").dispatchEvent(pointer("pointerdown", 362, 62, { pointerType: "touch" }));
+    expect(connects(pushed)).toEqual([["graph_connect_start", { from: "work" }]]);
   });
 });
