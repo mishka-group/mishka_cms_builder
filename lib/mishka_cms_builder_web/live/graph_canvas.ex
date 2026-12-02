@@ -547,7 +547,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               phx-value-type="node"
               phx-value-id={node.id}
               class={[
-                "mx-[10px] mb-[8px] flex flex-none flex-col justify-center rounded-[10px] border px-3 text-left",
+                "mx-[10px] mb-[8px] flex flex-none touch-none select-none flex-col justify-center rounded-[10px] border px-3 text-left data-[lifted]:opacity-40",
                 (selected?(@selection, :node, node.id) && "border-[#4f4bcc] ring-2 ring-[#4f4bcc]/30") ||
                   "border-[#ecebe6] bg-[#faf9f6] hover:border-[#c9c6bd]"
               ]}
