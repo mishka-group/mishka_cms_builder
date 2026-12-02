@@ -8,7 +8,9 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo.Document do
   the graph editor can be opened and tried with no extension that has a graph of its own.
 
   `load/1` answers the same four-container graph for any id, and `save/2` writes nowhere, so the
-  kind says `persists false`. An edit lives only in the editing session store
+  kind says `persists false`. An id that starts with `many` (`/…/builder.graph_demo/many`) opens
+  the large seed instead (`many/0`): 100 containers, 300 nodes and 150 edges, tidied, the same
+  every time, for the editor's performance walk. An edit lives only in the editing session store
   (`MishkaCmsBuilder.States.EditorSessionState`, an ETS table): the same admin reopening the
   same id resumes it, a session untouched for 24 hours is swept, and a restart loses it. `check/3`
   holds one rule of the kind's own, so a kind's refusal can be seen: a container that still holds
@@ -24,6 +26,16 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo.Document do
   alias MishkaCmsBuilder.Graph.Layout
 
   @impl true
+  def load(%{id: "many" <> _rest} = ctx) do
+    {:ok,
+     %{
+       document: many() |> Layout.tidy() |> Graph.dump(),
+       title: gettext("Graph demo %{id}", id: ctx.id),
+       crumbs: [{gettext("Builder"), "/admin/dashboard"}],
+       back: "/admin/dashboard"
+     }}
+  end
+
   def load(ctx) do
     {:ok, graph} =
       Graph.builder(%{
@@ -104,6 +116,45 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo.Document do
        crumbs: [{gettext("Builder"), "/admin/dashboard"}],
        back: "/admin/dashboard"
      }}
+  end
+
+  @doc """
+  The large seed: 100 containers, 300 nodes (three in each) and 150 edges, each from a container
+  to one up to twelve places on, a third of them labelled. Built the same every time.
+  """
+  @spec many() :: Graph.t()
+  def many do
+    containers =
+      for i <- 1..100, do: %{id: "g#{i}", label: "Group #{i}", badge: gettext("in order")}
+
+    nodes =
+      for i <- 1..300,
+          do: %{
+            id: "s#{i}",
+            container: "g#{rem(i - 1, 100) + 1}",
+            type: "log",
+            label: "Step #{i}",
+            line: gettext("Log")
+          }
+
+    edges =
+      1..400
+      |> Enum.map(fn i ->
+        from = rem(i * 7, 100) + 1
+        {i, from, rem(from + rem(i * 13, 12), 100) + 1}
+      end)
+      |> Enum.uniq_by(fn {_i, from, to} -> {from, to} end)
+      |> Enum.take(150)
+      |> Enum.map(fn {i, from, to} ->
+        %{id: "p#{i}", from: "g#{from}", to: "g#{to}", label: rem(i, 3) == 0 && "pipe #{i}"}
+      end)
+      |> Enum.map(fn
+        %{label: false} = edge -> Map.delete(edge, :label)
+        edge -> edge
+      end)
+
+    {:ok, graph} = Graph.builder(%{containers: containers, nodes: nodes, edges: edges})
+    graph
   end
 
   @impl true
