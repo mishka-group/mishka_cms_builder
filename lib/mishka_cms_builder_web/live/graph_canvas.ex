@@ -22,7 +22,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   Pressing a container's header or a node pushes `select` with its `type` and `id`; pressing the
   bare stage pushes `select` with nothing. Dragging the bare stage pans it, and Ctrl or ⌘ with the
   wheel, a trackpad's pinch or two fingers zoom about the pointer; `PbGraph` draws the zoom at once
-  and pushes `graph_zoom` when it rests. A kind draws its own node, container body and edge label
+  and pushes `graph_zoom` when it rests. A dragged container snaps to guides against the other cards, and to
+  a grid, as the kind's `snap` says. A kind draws its own node, container body and edge label
   through the `graph` section's `node_component`, `container_component` and
   `edge_label_component`; each is called with the item and `selected?`, and a node with the
   kind's `overlay` too (`MishkaCmsBuilderWeb.Live.KindHost`), so it can draw a live state on it.
@@ -193,7 +194,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         range: Info.graph_zoom!(assigns.kind),
         flagged: flagged(assigns.problems),
         minimap?: Info.graph_minimap!(assigns.kind),
-        tones: Map.new(Info.graph_edge_colours!(assigns.kind))
+        tones: Map.new(Info.graph_edge_colours!(assigns.kind)),
+        snap: Info.graph_snap!(assigns.kind)
       )
 
     ~H"""
@@ -201,6 +203,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       id="pb-graph"
       phx-hook="PbGraph"
       data-editable={to_string(@editable?)}
+      data-snap-guides={@snap[:guides]}
+      data-snap-grid={@snap[:grid]}
       class="relative flex min-h-0 flex-1 flex-col"
     >
       <div

@@ -124,3 +124,50 @@ export function edgeSpeed({ at, from, to, zone = 40, speed = 18 }) {
   if (at > to - zone) return Math.ceil(((Math.min(at, to) - (to - zone)) / zone) * speed);
   return 0;
 }
+
+// Where a dragged card's `box` snaps among the `others`: on each axis, the nearest of its edges
+// and centre that comes within `near` px of another card's edge or centre lands on it, and a guide
+// line is drawn there across both cards. An axis with no guide snaps to the `grid` when there is
+// one. Answers the shift to add to the box and the guides, `{axis, at, from, to}` in stage px.
+export function snapTo({ box, others, near = 6, grid = 0 }) {
+  const x = closest(box, others, near, "x", "w");
+  const y = closest(box, others, near, "y", "h");
+  const dx = x ? x.shift : gridShift(box.x, grid);
+  const dy = y ? y.shift : gridShift(box.y, grid);
+  const moved = { ...box, x: box.x + dx, y: box.y + dy };
+
+  const guides = [];
+  if (x) guides.push(guide("x", x, moved, "y", "h"));
+  if (y) guides.push(guide("y", y, moved, "x", "w"));
+  return { dx, dy, guides };
+}
+
+const marks = (box, at, size) => [box[at], box[at] + box[size] / 2, box[at] + box[size]];
+
+function closest(box, others, near, at, size) {
+  if (!(near > 0)) return null;
+  let best = null;
+  for (const other of others) {
+    for (const mine of marks(box, at, size)) {
+      for (const theirs of marks(other, at, size)) {
+        const shift = theirs - mine;
+        if (Math.abs(shift) <= near && (!best || Math.abs(shift) < Math.abs(best.shift)))
+          best = { shift, at: theirs, other };
+      }
+    }
+  }
+  return best;
+}
+
+function gridShift(at, grid) {
+  return grid > 0 ? Math.round(at / grid) * grid - at : 0;
+}
+
+function guide(axis, { at, other }, box, across, size) {
+  return {
+    axis,
+    at: Math.round(at),
+    from: Math.min(box[across], other[across]),
+    to: Math.max(box[across] + box[size], other[across] + other[size]),
+  };
+}

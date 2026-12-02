@@ -4,7 +4,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import hooks from "../js/index.js";
-import { edgeSpeed, wheelZoom, zoomAbout, zoomIn } from "../js/pb_graph.js";
+import { edgeSpeed, snapTo, wheelZoom, zoomAbout, zoomIn } from "../js/pb_graph.js";
 
 // The graph canvas as `GraphCanvas` draws it: two cards, "work" and "done", one line between
 // them, a zoom label, and a stage larger than its viewport so it can scroll.
@@ -303,5 +303,79 @@ describe("PbGraph's drag counts the scroll and the zoom", () => {
 
     expect($("stage").style.minWidth).toBe("2800px");
     expect($("stage").style.minHeight).toBe("1800px");
+  });
+});
+
+describe("snapTo", () => {
+  const box = { x: 100, y: 44, w: 262, h: 120 };
+  const other = { x: 430, y: 40, w: 262, h: 120 };
+
+  it("lands an edge within reach on another card's, and draws a guide across both", () => {
+    const { dx, dy, guides } = snapTo({ box, others: [other], near: 6 });
+    expect(dy).toBe(-4);
+    expect(dx).toBe(0);
+    expect(guides).toEqual([{ axis: "y", at: 40, from: 100, to: 692 }]);
+  });
+
+  it("takes the nearest of edges and centres, and nothing out of reach", () => {
+    const centred = { x: 430 + 131 - 131 + 3, y: 400, w: 262, h: 60 };
+    expect(snapTo({ box: centred, others: [other], near: 6 }).dx).toBe(-3);
+    expect(snapTo({ box: { ...box, y: 60 }, others: [other], near: 6 })).toEqual({
+      dx: 0,
+      dy: 0,
+      guides: [],
+    });
+  });
+
+  it("snaps an axis with no guide to the grid, and is off at 0", () => {
+    expect(snapTo({ box: { ...box, x: 107, y: 300 }, others: [], near: 6, grid: 18 })).toEqual({
+      dx: 1,
+      dy: 6,
+      guides: [],
+    });
+    expect(snapTo({ box, others: [other], near: 0 }).dy).toBe(0);
+  });
+});
+
+describe("PbGraph snaps a dragged card to guides", () => {
+  it("shows a guide when a top comes within reach, and lands both tops level", () => {
+    const el = markup();
+    el.dataset.snapGuides = "6";
+    const { pushed } = mount(el);
+
+    $("grip").dispatchEvent(pointer("pointerdown", 0, 0));
+    window.dispatchEvent(pointer("pointermove", 20, 223));
+
+    expect($("work").style.transform).toBe("translate(20px, 220px)");
+    expect(document.querySelectorAll("[data-graph-guide]").length).toBeGreaterThan(0);
+
+    window.dispatchEvent(pointer("pointerup", 20, 223));
+    expect(pushed.filter(([event]) => event === "graph_place")).toEqual([
+      ["graph_place", { id: "work", x: 120, y: 260 }],
+    ]);
+  });
+
+  it("moves freely with Alt held, and draws no guide", () => {
+    const el = markup();
+    el.dataset.snapGuides = "6";
+    mount(el);
+
+    $("grip").dispatchEvent(pointer("pointerdown", 0, 0));
+    window.dispatchEvent(pointer("pointermove", 20, 223, { altKey: true }));
+
+    expect($("work").style.transform).toBe("translate(20px, 223px)");
+    expect(document.querySelectorAll("[data-graph-guide]").length).toBe(0);
+  });
+
+  it("clears its guides when the drag ends", async () => {
+    const el = markup();
+    el.dataset.snapGuides = "6";
+    mount(el);
+
+    $("grip").dispatchEvent(pointer("pointerdown", 0, 0));
+    window.dispatchEvent(pointer("pointermove", 20, 223));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+
+    expect(document.querySelectorAll("[data-graph-guide]").length).toBe(0);
   });
 });

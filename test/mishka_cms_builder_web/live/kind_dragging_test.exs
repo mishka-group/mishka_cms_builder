@@ -136,4 +136,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindDraggingTest do
     assert again |> has_element?("#pb-graph-container-check[data-x='640'][data-y='420']")
     for edge <- ~w(p1 p2 p3 p4), do: assert(d(again, edge) == drawn[edge])
   end
+
+  test "the canvas hands the hook the kind's guide distance and grid", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    assert view |> has_element?("#pb-graph[data-snap-guides='6'][data-snap-grid='0']")
+  end
 end

@@ -25,6 +25,9 @@
 //     Within 40 px of the viewport's edge the viewport scrolls by itself, a little faster the
 //     nearer the edge, and the stage grows to hold a card carried past its end. The stage is never
 //     smaller than the viewport, so all of it can be dropped on.
+//   * A dragged card snaps to guides: when one of its edges or its centre comes within the kind's
+//     `snap guides` px of another card's, it lands on it and a guide line shows across both; an
+//     axis with no guide snaps to the kind's `snap grid` when it has one. Alt held moves it freely.
 //   * A library entry or a node is dragged with the browser's own drag and drop, and dropped on a
 //     container: `graph_drop` with the entry, or `graph_move` with the node.
 //   * "Fit" asks for the zoom at which the whole stage fits the viewport: only the browser knows the
@@ -50,9 +53,11 @@ import {
   zoomAbout,
   zoomIn,
   edgeSpeed,
+  snapTo,
 } from "./pb_graph/geometry.js";
 
 export {
+  snapTo,
   edgeSpeed,
   fitZoom,
   labelAt,
@@ -187,6 +192,9 @@ const PbGraph = {
       startY: event.clientY,
       client: [event.clientX, event.clientY],
       start: this.stagePoint(event.clientX, event.clientY),
+      size: this.box(card),
+      others: this.others(cards),
+      free: false,
       moved: false,
       pending: false,
       dx: 0,
@@ -262,6 +270,7 @@ const PbGraph = {
     const drag = this.drag;
     if (!drag || drag.pending) return;
     drag.client = [event.clientX, event.clientY];
+    drag.free = event.altKey;
     this.dragTo(drag);
     if (drag.moved) this.edgeScroll(drag, () => this.dragTo(drag));
   },
@@ -274,11 +283,55 @@ const PbGraph = {
     drag.moved = true;
 
     const point = this.stagePoint(cx, cy);
-    drag.dx = Math.round(point.x - drag.start.x);
-    drag.dy = Math.round(point.y - drag.start.y);
+    const dx = point.x - drag.start.x;
+    const dy = point.y - drag.start.y;
+    const snap = this.snap(drag, dx, dy);
+    drag.dx = Math.round(dx + snap.dx);
+    drag.dy = Math.round(dy + snap.dy);
+    this.drawGuides(snap.guides);
 
     this.paint();
     this.ask();
+  },
+
+  // Where the guides and the grid the kind names put the dragged card moved by `dx`, `dy`.
+  snap(drag, dx, dy) {
+    const near = Number(this.el.dataset.snapGuides) || 0;
+    const grid = Number(this.el.dataset.snapGrid) || 0;
+    if (drag.free || (near === 0 && grid === 0)) return { dx: 0, dy: 0, guides: [] };
+
+    const box = { ...drag.size, x: drag.x + dx, y: drag.y + dy };
+    return snapTo({ box, others: drag.others, near, grid });
+  },
+
+  // The boxes of the cards a drag does not carry.
+  others(cards) {
+    return Array.from(this.el.querySelectorAll("[data-card]"))
+      .filter((card) => !cards.includes(card.dataset.id))
+      .map((card) => this.box(card));
+  },
+
+  drawGuides(guides) {
+    const stage = this.stage();
+    if (!stage) return;
+    stage.querySelectorAll("[data-graph-guide]").forEach((line) => line.remove());
+
+    for (const guide of guides) {
+      const line = document.createElement("div");
+      line.dataset.graphGuide = guide.axis;
+      const along = guide.axis === "x";
+      Object.assign(line.style, {
+        position: "absolute",
+        pointerEvents: "none",
+        zIndex: "30",
+        background: "#8b87ea",
+        left: `${along ? guide.at : guide.from}px`,
+        top: `${along ? guide.from : guide.at}px`,
+        width: along ? "1px" : `${guide.to - guide.from}px`,
+        height: along ? `${guide.to - guide.from}px` : "1px",
+      });
+      stage.appendChild(line);
+    }
   },
 
   // A screen point as a point on the stage, in stage pixels.
@@ -501,6 +554,7 @@ const PbGraph = {
   },
 
   clearCards(drag) {
+    this.drawGuides([]);
     for (const id of drag.cards) {
       const card = this.card(id);
       if (!card) continue;
