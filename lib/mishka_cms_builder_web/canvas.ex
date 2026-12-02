@@ -33,14 +33,19 @@ defmodule MishkaCmsBuilderWeb.Canvas do
   `document_module/0` names the `MishkaCmsBuilder.Document` the canvas edits, which
   `MishkaCmsBuilder.DocumentSession` drives. `canvas/1` and `outline/1` are function components
   the builder's host draws for the `:canvas` and `:outline` views, with `session` (the
-  `MishkaCmsBuilder.DocumentSession`), `kind` and `editable?`. A canvas that answers `canvas/1` is
-  one a kind can open on.
+  `MishkaCmsBuilder.DocumentSession`), `kind`, `editable?` and `scene`. A canvas that answers
+  `canvas/1` is one a kind can open on.
+
+  `scene/2` is what the canvas draws from, worked out from the document and the kind (the graph
+  canvas answers a `MishkaCmsBuilder.Graph.Scene`). The host calls it when the document changes,
+  never on a render that changed only the selection, the zoom or an overlay, and hands the result
+  to `canvas/1` and `event/4` as `scene`. A canvas without it is handed `nil`.
 
   `run/2` says what a toolbar or top bar button does to the document when its `run` is not the
   host's own (the zoom and a kind's windows are): `:tidy`, `:fit`, `{:op, kind}`, and
-  `{:add, node, target}` for a node a library entry made. `event/3` answers the events the
-  canvas's own markup and hook push, and `"remove"` for Delete on what is selected, `:unhandled`
-  for the rest. Both answer with an outcome the host makes:
+  `{:add, node, target}` for a node a library entry made. `event/4` answers the events the
+  canvas's own markup and hook push, with the session and the scene, and `"remove"` for Delete on
+  what is selected, `:unhandled` for the rest. Both answer with an outcome the host makes:
 
     * `{:apply, op_params}` or `{:apply_all, [op_params], label}`, through the session's funnel
       (`MishkaCmsBuilder.DocumentSession.apply_op/3`, `apply_ops/4`);
@@ -48,7 +53,7 @@ defmodule MishkaCmsBuilderWeb.Canvas do
     * `{:error, sentence}`, said in a flash, or `:none`.
   """
 
-  @typedoc "What `run/2` and `event/3` answer, for the host to make."
+  @typedoc "What `run/2` and `event/4` answer, for the host to make."
   @type outcome ::
           {:apply, map()}
           | {:apply_all, [map()], String.t()}
@@ -68,14 +73,17 @@ defmodule MishkaCmsBuilderWeb.Canvas do
   @doc "Draws the document as a list, for the `:outline` view."
   @callback outline(assigns :: map()) :: Phoenix.LiveView.Rendered.t()
 
+  @doc "What the canvas draws from, worked out when the document changes."
+  @callback scene(document :: term(), kind :: module()) :: term()
+
   @doc "What a button's `run` does to the document."
   @callback run(run :: term(), session :: struct()) :: outcome()
 
-  @doc "An event the canvas's markup or hook pushed."
-  @callback event(event :: String.t(), params :: map(), session :: struct()) ::
+  @doc "An event the canvas's markup or hook pushed, with the session and the canvas's scene."
+  @callback event(event :: String.t(), params :: map(), session :: struct(), scene :: term()) ::
               outcome() | :unhandled
 
-  @optional_callbacks canvas: 1, outline: 1, run: 2, event: 3
+  @optional_callbacks canvas: 1, outline: 1, scene: 2, run: 2, event: 4
 
   @doc "The builder's own canvas types, what `builder:canvases` starts from."
   @spec seed() :: [Descriptor.t()]

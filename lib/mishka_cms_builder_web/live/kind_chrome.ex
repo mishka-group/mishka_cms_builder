@@ -173,6 +173,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             :if={@session.view in [:canvas, :outline]}
             part={{@kind_host.canvas, @session.view}}
             session={@session}
+            scene={@scene}
             kind={@kind_host.kind}
             picked={@picked}
             editable?={@hold.mine?}
@@ -625,7 +626,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     """
   end
 
-  # The canvas type's component for the view, handed the session and the kind.
+  # The canvas type's component for the view, handed the session, the kind and its scene.
   defp drawn(%{part: {module, function}} = assigns),
     do: apply(module, function, [Map.delete(assigns, :part)])
 

@@ -344,11 +344,23 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp put_session(socket, session) do
     socket
+    |> assign(:scene, scene(socket, session))
     |> assign(:session, session)
     |> assign(:editors, editors(socket, session))
     |> assign(:findings, findings(socket, session))
     |> keep()
     |> assign(:code, code(socket, session))
+  end
+
+  # What the canvas draws from, worked out again only when the document changed.
+  defp scene(%{assigns: %{session: %{document: document}, scene: scene}}, %{document: document}),
+    do: scene
+
+  defp scene(%{assigns: %{kind_host: %{canvas: canvas}}}, session) do
+    case function_exported?(canvas, :scene, 2) do
+      true -> canvas.scene(session.document, session.kind)
+      false -> nil
+    end
   end
 
   defp code(socket, %{view: :code, kind: kind} = session),
@@ -550,10 +562,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     end
   end
 
-  # An event the canvas type's own markup or hook pushed (`MishkaCmsBuilderWeb.Canvas.handle_event/3`).
+  # An event the canvas type's own markup or hook pushed (`MishkaCmsBuilderWeb.Canvas.event/4`).
   defp canvas_event(%{assigns: %{kind_host: %{canvas: canvas}}} = socket, event, params) do
-    case function_exported?(canvas, :event, 3) &&
-           canvas.event(event, params, socket.assigns.session) do
+    case function_exported?(canvas, :event, 4) &&
+           canvas.event(event, params, socket.assigns.session, socket.assigns.scene) do
       outcome when outcome in [false, :unhandled] -> socket
       outcome -> outcome(socket, outcome)
     end
