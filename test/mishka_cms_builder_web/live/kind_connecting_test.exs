@@ -36,8 +36,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindConnectingTest do
     :ok
   end
 
-  defp edges(view) do
-    {:ok, session} = DocumentSession.fetch(:sys.get_state(view.pid).socket.assigns.session.token)
+  defp edges(_view) do
+    [token] =
+      for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
+          match?({:ok, %DocumentSession{}}, DocumentSession.fetch(token)),
+          do: token
+
+    {:ok, session} = DocumentSession.fetch(token)
     Enum.map(session.document.edges, &{&1.from, &1.to, &1.tone})
   end
 
