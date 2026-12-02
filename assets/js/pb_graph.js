@@ -158,6 +158,11 @@ const PbGraph = {
     this.onDeleteKey = (event) => this.deleteChosen(event);
     this.onNudgeKey = (event) => this.nudge(event);
     this.onDragStart = (event) => this.dragStart(event);
+    // While a hand gesture runs the browser selects no page text under it.
+    this.onSelectStart = (event) => {
+      if (this.drag || this.pan || this.marquee || this.connecting || this.piece)
+        event.preventDefault();
+    };
     this.onScroll = () => {
       this.paintFrame();
       if (this.drag?.moved && !this.drag.pending) this.dragTo(this.drag);
@@ -186,6 +191,7 @@ const PbGraph = {
     window.addEventListener("keydown", this.onNudgeKey);
     this.el.addEventListener("click", this.onClickCapture, true);
     document.addEventListener("dragstart", this.onDragStart);
+    document.addEventListener("selectstart", this.onSelectStart);
     document.addEventListener("pointerdown", this.onDocDown);
     this.el.addEventListener("click", this.onMiniClick);
     this.el.addEventListener("wheel", this.onWheel, { passive: false });
@@ -222,6 +228,7 @@ const PbGraph = {
     this.endMarquee();
     this.el.removeEventListener("click", this.onClickCapture, true);
     document.removeEventListener("dragstart", this.onDragStart);
+    document.removeEventListener("selectstart", this.onSelectStart);
     document.removeEventListener("pointerdown", this.onDocDown);
     this.endPiece();
     this.el.removeEventListener("click", this.onMiniClick);

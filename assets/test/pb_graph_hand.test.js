@@ -938,6 +938,24 @@ describe("PbGraph chooses several containers and moves them as one", () => {
 const key = (name, extra = {}) =>
   new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...extra });
 
+describe("PbGraph selects no page text while a hand gesture runs", () => {
+  it("refuses the browser's text selection during a pan, and allows it at rest", () => {
+    mount(markup());
+    const select = () => {
+      const event = new Event("selectstart", { bubbles: true, cancelable: true });
+      $("work").dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    expect(select()).toBe(false);
+    $("stage").dispatchEvent(pointer("pointerdown", 900, 700));
+    window.dispatchEvent(pointer("pointermove", 850, 650));
+    expect(select()).toBe(true);
+    window.dispatchEvent(pointer("pointerup", 850, 650));
+    expect(select()).toBe(false);
+  });
+});
+
 describe("PbGraph moves the chosen container with the arrow keys", () => {
   it("moves it 8 px a press, 40 px with Shift, and places it once the keys rest", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
