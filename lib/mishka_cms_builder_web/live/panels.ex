@@ -4381,7 +4381,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     declared = declared_names(entry)
 
     for {name, _kind, _value} = row <- attr_rows(node),
-        not MapSet.member?(declared, name),
+        name not in declared,
         do: row
   end
 
@@ -4392,13 +4392,12 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   # AN ELEMENT DECLARES NOTHING. It has no entry, so there is no control above for a row to collide
   # with and `id` is an ordinary row in its own list — excluding it there would take away the only
   # way the panel has of giving an element one.
-  defp declared_names(nil), do: MapSet.new()
+  defp declared_names(nil), do: []
 
-  defp declared_names(entry) do
-    (Inspector.attrs(entry) ++ Inspector.rest_attrs(entry))
-    |> MapSet.new(&Inspector.name/1)
-    |> MapSet.put("id")
-  end
+  defp declared_names(entry),
+    do: [
+      "id" | Enum.map(Inspector.attrs(entry) ++ Inspector.rest_attrs(entry), &Inspector.name/1)
+    ]
 
   @doc """
   Whether a free-text add box may put `name` on this node — asked by Advanced's box and by the
@@ -4426,7 +4425,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     entry = component_entry(Map.put(assigns, :selected_node, node))
 
     is_nil(Node.attr(node, name)) and not String.starts_with?(name, ":") and
-      not MapSet.member?(declared_names(entry), name)
+      name not in declared_names(entry)
   end
 
   def attr_addable?(_assigns, _gone, _name), do: false
