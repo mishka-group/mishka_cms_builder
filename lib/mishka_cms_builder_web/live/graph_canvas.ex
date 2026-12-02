@@ -59,7 +59,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   adds an empty container below the rest, and `{:op, kind}` of a remove makes it on what is
   selected. `{:add, node, target}` puts a node a library entry made into the container `target`
   names, or the selected one, or the first; a `target` dropped by `PbGraph`
-  (`%{"container" => id, "index" => index}`) puts it at that place among the container's nodes.
+  (`%{"container" => id, "index" => index}`) puts it at that place among the container's nodes,
+  and one let go on the bare stage (`%{"x" => x, "y" => y}`) makes a new container there holding
+  it, both as one undo step.
   """
   @impl MishkaCmsBuilderWeb.Canvas
   def run(:tidy, %{document: graph, kind: kind}) do
@@ -90,6 +92,15 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   def run({:op, kind}, %{selection: {_type, id}})
       when kind in [:remove_node, :remove_container, :remove_edge],
       do: {:apply, %{kind: kind, id: id}}
+
+  def run({:add, node, %{"x" => x, "y" => y}}, _session) when is_integer(x) and is_integer(y) do
+    id = "c" <> Phoenix.LiveView.Utils.random_id()
+    group = %{id: id, label: gettext("New group"), x: x, y: y}
+
+    {:apply_all,
+     [%{kind: :add_container, item: group}, %{kind: :add_node, container: id, item: node}],
+     gettext("Added a group with a node")}
+  end
 
   def run({:add, node, %{"container" => container} = at}, _session) when is_binary(container),
     do: {:apply, %{kind: :add_node, container: container, item: node, index: at["index"]}}
@@ -322,7 +333,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       <div
         id="pb-graph-viewport"
         data-graph-viewport
-        class="relative min-h-0 flex-1 touch-none overflow-auto bg-[#f7f6f2] data-[panning]:cursor-grabbing [background-image:radial-gradient(#d9d6ce_1px,transparent_1px)] [background-size:18px_18px]"
+        class="relative min-h-0 flex-1 touch-none overflow-auto bg-[#f7f6f2] data-[panning]:cursor-grabbing data-[drop-stage]:outline-dashed data-[drop-stage]:outline-2 data-[drop-stage]:-outline-offset-4 data-[drop-stage]:outline-[#8b87ea] [background-image:radial-gradient(#d9d6ce_1px,transparent_1px)] [background-size:18px_18px]"
       >
         <div
           id="pb-graph-stage"

@@ -697,3 +697,27 @@ describe("PbGraph carries a node or an entry to an exact place", () => {
     expect(dragstart.defaultPrevented).toBe(true);
   });
 });
+
+describe("PbGraph puts an entry down on the bare stage", () => {
+  it("pushes graph_drop with the stage point, the stage outlined while it is over it", () => {
+    const { pushed } = mount(withPieces());
+    $("viewport").getBoundingClientRect = () => ({ left: 0, top: 0, right: 1200, bottom: 800 });
+
+    $("tile").dispatchEvent(pointer("pointerdown", 20, 20));
+    window.dispatchEvent(pointer("pointermove", 800, 600));
+    expect($("viewport").dataset.dropStage).toBe("true");
+
+    window.dispatchEvent(pointer("pointerup", 800, 600));
+    expect(moves(pushed)).toEqual([["graph_drop", { entry: "steps:log", x: 786, y: 586 }]]);
+    expect($("viewport").dataset.dropStage).toBe(undefined);
+  });
+
+  it("never puts a node down on the bare stage", () => {
+    const { pushed } = mount(withPieces());
+
+    $("lone").dispatchEvent(pointer("pointerdown", 450, 100));
+    window.dispatchEvent(pointer("pointermove", 800, 600));
+    window.dispatchEvent(pointer("pointerup", 800, 600));
+    expect(moves(pushed)).toEqual([]);
+  });
+});

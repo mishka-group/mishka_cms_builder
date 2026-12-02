@@ -95,6 +95,25 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
     assert [%{id: "fetch"}, %{type: "log"}, %{id: "save"}] = Graph.nodes_of(graph(), "work")
   end
 
+  test "an entry let go on the bare stage makes a container there holding it, one undo step",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    groups = length(graph().containers)
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:http", "x" => 900, "y" => 640})
+
+    graph = graph()
+    assert length(graph.containers) == groups + 1
+    new = Enum.find(graph.containers, &(&1.x == 900 and &1.y == 640))
+    assert [%{type: "http"}] = Graph.nodes_of(graph, new.id)
+    assert view |> has_element?("#pb-graph-container-#{new.id}")
+
+    render_hook(view, "shortcut", %{"key" => "undo"})
+    assert length(graph().containers) == groups
+  end
+
   test "a container let go by PbGraph is placed there, and Tidy up puts it back in its column",
        %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)

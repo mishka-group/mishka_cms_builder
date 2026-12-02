@@ -8,7 +8,9 @@
 // A press on a node or an entry that travels lifts a copy of it under the pointer. Over a
 // container, a line shows where it would go among that container's nodes; let go there and the
 // hook pushes `graph_move` (a node: `id`, `container`, `index`) or `graph_drop` (an entry: `entry`,
-// `container`, `index`) once. Anywhere else, or on Escape, nothing happens. A press that did not travel is a click: a node is chosen, an entry
+// `container`, `index`) once. An entry let go on the bare stage pushes `graph_drop` with the stage
+// point (`entry`, `x`, `y`): a new container there holding it. Anywhere else, or on Escape,
+// nothing happens. A press that did not travel is a click: a node is chosen, an entry
 // picked, as before. The browser's own drag and drop is kept off these, so it never steals the
 // pointer.
 
@@ -34,6 +36,7 @@ export const Pieces = {
       moved: false,
       over: null,
       index: null,
+      stage: null,
       ghost: null,
     };
 
@@ -64,7 +67,7 @@ export const Pieces = {
   },
 
   // Where the piece would land with the pointer where it is: a container and an index among its
-  // nodes, or nowhere.
+  // nodes, the bare stage (an entry only), or nowhere.
   pieceTo(piece) {
     const at = this.stagePoint(...piece.client);
     const inStage = this.overViewport(piece.client);
@@ -73,6 +76,17 @@ export const Pieces = {
     this.markDrop(piece, over);
     piece.index = over ? this.indexIn(over, at.y, piece) : null;
     this.drawInsert(over, piece.index, piece);
+
+    piece.stage =
+      !over && inStage && piece.kind === "entry"
+        ? {
+            x: Math.max(8, Math.round(at.x) - GHOST_OFFSET),
+            y: Math.max(8, Math.round(at.y) - GHOST_OFFSET),
+          }
+        : null;
+    const viewport = this.viewport();
+    if (viewport && piece.stage) viewport.dataset.dropStage = "true";
+    else if (viewport) delete viewport.dataset.dropStage;
   },
 
   overViewport([x, y]) {
@@ -197,6 +211,8 @@ export const Pieces = {
       this.pushEvent("graph_move", { id: piece.id, container: piece.over, index: piece.index });
     } else if (piece.over) {
       this.pushEvent("graph_drop", { entry: piece.id, container: piece.over, index: piece.index });
+    } else if (piece.stage) {
+      this.pushEvent("graph_drop", { entry: piece.id, x: piece.stage.x, y: piece.stage.y });
     }
   },
 
@@ -208,6 +224,8 @@ export const Pieces = {
     delete piece.el.dataset.lifted;
     if (piece.over) delete this.card(piece.over)?.dataset.dropTarget;
     this.el.querySelectorAll("[data-graph-insert]").forEach((line) => line.remove());
+    const viewport = this.viewport();
+    if (viewport) delete viewport.dataset.dropStage;
     window.removeEventListener("pointermove", this.onPieceMove);
     window.removeEventListener("pointerup", this.onPieceUp);
     window.removeEventListener("pointercancel", this.onPieceCancel);
