@@ -51,6 +51,7 @@
 //   * A node, or a library entry, is carried with the pointer (mouse, pen or a finger) to an exact
 //     place among a container's nodes, a line showing where: `graph_move` or `graph_drop` with the
 //     container and the index (`./pb_graph/pieces.js`).
+//   * A container the server just added (`pb:graph-reveal` with its id) is scrolled into view.
 //   * "Fit" asks for the zoom at which the whole stage fits the viewport: only the browser knows the
 //     viewport's size, so the server sends `pb:graph-fit` and the hook answers `graph_zoom` with
 //     the percent, inside the stage's `data-min`..`data-max`.
@@ -186,6 +187,7 @@ const PbGraph = {
     window.addEventListener("resize", this.onResize);
 
     this.handleEvent("pb:graph-fit", () => this.fit());
+    this.handleEvent("pb:graph-reveal", ({ id }) => this.reveal(id));
     this.fill();
     this.paintFrame();
   },
@@ -1214,6 +1216,29 @@ const PbGraph = {
     const stage = this.stage();
     if (this.zoomWanted == null || !stage) return;
     if (Number(stage.dataset.zoom) !== this.zoomWanted) this.drawZoom(this.zoomWanted);
+  },
+
+  // A card the server just added, scrolled into the middle of the view when it is not all in it.
+  reveal(id) {
+    const card = this.card(id);
+    const viewport = this.viewport();
+    if (!card || !viewport) return;
+    const zoom = this.zoom();
+    const box = this.box(card);
+    const [left, top] = [box.x * zoom, box.y * zoom];
+    const [right, bottom] = [left + box.w * zoom, top + box.h * zoom];
+    const shown =
+      left >= viewport.scrollLeft &&
+      top >= viewport.scrollTop &&
+      right <= viewport.scrollLeft + viewport.clientWidth &&
+      bottom <= viewport.scrollTop + viewport.clientHeight;
+    if (shown) return;
+
+    viewport.scrollTo({
+      left: Math.max(0, (left + right) / 2 - viewport.clientWidth / 2),
+      top: Math.max(0, (top + bottom) / 2 - viewport.clientHeight / 2),
+      behavior: "smooth",
+    });
   },
 
   fit() {

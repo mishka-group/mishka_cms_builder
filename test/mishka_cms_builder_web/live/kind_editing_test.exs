@@ -169,6 +169,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
     assert added.x > start.x + 262
   end
 
+  test "+ Group asks the browser to scroll the new group into view, and Tidy up to fit",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    view |> element("#pb-kind-tool-add_group") |> render_click()
+    [added] = Enum.reject(graph().containers, &(&1.id in ~w(start work check done)))
+    assert_push_event(view, "pb:graph-reveal", %{id: id})
+    assert id == added.id
+
+    view |> element("#pb-kind-tool-tidy") |> render_click()
+    assert_push_event(view, "pb:graph-fit", %{})
+  end
+
   test "the zoom row steps inside the kind's range, and fit asks the browser", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
 

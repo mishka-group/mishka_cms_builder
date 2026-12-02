@@ -58,8 +58,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   @doc """
   What the graph canvas's own buttons do: `:tidy` puts every container in its column as one undo
-  step, `:fit` asks the browser for the zoom that shows the whole stage, `{:op, :add_container}`
-  adds an empty container in a free place beside the chosen one (the layout's `land/3` with `near`),
+  step and then fits the canvas to the view, `:fit` asks the browser for the zoom that shows the whole stage, `{:op, :add_container}`
+  adds an empty container in a free place beside the chosen one (the layout's `land/3` with `near`)
+  and asks the browser to scroll it into view (`pb:graph-reveal`),
   and `{:op, kind}` of a remove makes it on what is
   selected. `{:add, node, target}` puts a node a library entry made into the container `target`
   names, or the selected one, or the first; a `target` dropped by `PbGraph`
@@ -78,8 +79,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
           do: %{kind: :place, id: id, x: x, y: y}
 
     case places do
-      [] -> :none
-      places -> {:apply_all, places, gettext("Tidied up")}
+      [] -> {:push, "pb:graph-fit", %{}}
+      places -> {:all, [{:apply_all, places, gettext("Tidied up")}, {:push, "pb:graph-fit", %{}}]}
     end
   end
 
@@ -87,10 +88,15 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   def run({:op, :add_container}, %{document: graph, kind: kind, selection: selection}) do
     opts = Keyword.put(Scene.options(kind), :near, selected_container(graph, selection))
-    item = %{label: gettext("New group")}
+    id = "c" <> Phoenix.LiveView.Utils.random_id()
+    item = %{id: id, label: gettext("New group")}
     {x, y} = opts[:layout].land(graph, item, opts)
 
-    {:apply, %{kind: :add_container, item: Map.merge(item, %{x: x, y: y})}}
+    {:all,
+     [
+       {:apply, %{kind: :add_container, item: Map.merge(item, %{x: x, y: y})}},
+       {:push, "pb:graph-reveal", %{id: id}}
+     ]}
   end
 
   def run({:op, kind}, %{selection: {_type, id}})

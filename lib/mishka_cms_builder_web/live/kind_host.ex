@@ -687,6 +687,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp made(socket, {:window, module}), do: made(socket, {:window, module, %{}})
 
+  defp made(socket, {:all, outcomes}) do
+    Enum.reduce_while(outcomes, {true, socket}, fn outcome, {true, acc} ->
+      case made(acc, outcome) do
+        {true, next} -> {:cont, {true, next}}
+        {false, next} -> {:halt, {false, next}}
+      end
+    end)
+  end
+
   defp made(socket, {:window, module, params}),
     do: {true, assign(socket, :window, %{module: module, as: :window, params: params})}
 

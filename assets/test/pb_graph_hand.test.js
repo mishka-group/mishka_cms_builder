@@ -922,3 +922,29 @@ describe("PbGraph moves the chosen container with the arrow keys", () => {
     expect(pushed).toEqual([]);
   });
 });
+
+describe("PbGraph scrolls a new container into view", () => {
+  it("scrolls to a container out of view, and leaves one in view alone", () => {
+    const handlers = {};
+    const el = markup();
+    const hook = Object.create(hooks.PbGraph);
+    hook.el = el;
+    hook.pushEvent = () => Promise.resolve({ ok: true });
+    hook.handleEvent = (name, fun) => (handlers[name] = fun);
+    hook.mounted();
+    live.push(hook);
+
+    const viewport = $("viewport");
+    Object.defineProperty(viewport, "clientWidth", { value: 400 });
+    Object.defineProperty(viewport, "clientHeight", { value: 200 });
+    const calls = [];
+    viewport.scrollTo = (to) => calls.push(to);
+
+    handlers["pb:graph-reveal"]({ id: "work" });
+    handlers["pb:graph-reveal"]({ id: "done" });
+
+    expect(calls.length).toBe(1);
+    expect(calls[0].left).toBe(430 + 131 - 200);
+    expect(calls[0].top).toBe(260 + 60 - 100);
+  });
+});
