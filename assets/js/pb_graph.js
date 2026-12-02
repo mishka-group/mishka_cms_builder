@@ -442,13 +442,27 @@ const PbGraph = {
     drag.hover = over;
     drag.nest = null;
     if (!over || over === drag.parent) return;
+    this.askNestable(drag);
 
     drag.nestTimer = setTimeout(() => {
       if (this.drag !== drag || drag.pending || drag.hover !== over) return;
+      if (drag.nestable && !drag.nestable.has(over)) return;
       drag.nest = over;
       const card = this.card(over);
       if (card) card.dataset.nestTarget = "true";
     }, NEST_HOLD);
+  },
+
+  // Which containers the dragged one may go into, asked of the server once a drag: until it
+  // answers any is lit; after, only those, so a refused drop is never offered.
+  askNestable(drag) {
+    if (drag.askedNest) return;
+    drag.askedNest = true;
+    Promise.resolve(this.pushEvent("graph_nest_targets", { id: drag.id }))
+      .then((reply) => {
+        if (Array.isArray(reply?.targets)) drag.nestable = new Set(reply.targets);
+      })
+      .catch(() => {});
   },
 
   // Where the guides and the grid the kind names put the dragged card moved by `dx`, `dy`.

@@ -6,7 +6,7 @@ defmodule MishkaCmsBuilder.Test.LineKind.Document do
   @moduledoc """
   Test document: the graph demo's, with a `new_edge/4` of its own. A line to `done` opens the
   kind's window (`MishkaCmsBuilder.Test.LineKind.Window`) on its two ends; a line to anything
-  else makes an `:ok` edge.
+  else makes an `:ok` edge. Nothing may be nested into `done`.
   """
   @behaviour MishkaCmsCore.Builder.Kind.Document
 
@@ -19,7 +19,10 @@ defmodule MishkaCmsBuilder.Test.LineKind.Document do
   defdelegate save(document, ctx), to: GraphDemo.Document
 
   @impl true
-  defdelegate check(op, document, ctx), to: GraphDemo.Document
+  def check(%{kind: :nest, container: "done"}, _document, _ctx),
+    do: {:error, "Nothing goes into Done."}
+
+  def check(op, document, ctx), do: GraphDemo.Document.check(op, document, ctx)
 
   @impl true
   defdelegate problems(document, ctx), to: GraphDemo.Document

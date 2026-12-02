@@ -130,7 +130,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     taken = MapSet.new(graph.containers, & &1.label)
     first = gettext("New group")
 
-    more = 2 |> Stream.iterate(&(&1 + 1)) |> Stream.map(&gettext("New group %{number}", number: &1))
+    more =
+      2 |> Stream.iterate(&(&1 + 1)) |> Stream.map(&gettext("New group %{number}", number: &1))
 
     [first]
     |> Stream.concat(more)
@@ -171,6 +172,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     * `graph_nest` — the container `id` held over the container `container` and let go there:
       it goes inside it; with `container` empty and an `x`, `y`, it comes out onto the stage at
       that place, as one undo step;
+    * `graph_nest_targets` — a container dragged and held: answers the hook with the `targets`
+      it may go into, each tried through the document and `check/3` without changing anything, so
+      only those are lit;
     * `graph_reconnect` — the `end` (`"from"` or `"to"`) of the edge `id` carried to the card
       `to`: one `:set_edge`, through the kind's `check/3` like any change;
     * `remove` — Delete on what is selected.
@@ -249,6 +253,16 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   def event("graph_remove_many", %{"ids" => ids}, _session, _scene, _ctx) when is_list(ids) do
     ops = for id <- ids, is_binary(id), do: %{kind: :remove_container, id: id}
     many(ops, &ngettext("Removed a container", "Removed %{count} containers", &1))
+  end
+
+  def event("graph_nest_targets", %{"id" => id}, session, _scene, ctx) when is_binary(id) do
+    targets =
+      for %{id: other} <- session.document.containers,
+          other != id,
+          dry?(session, [%{kind: :nest, id: id, container: other}], ctx),
+          do: other
+
+    {:reply, %{targets: targets}}
   end
 
   def event("graph_nest", %{"id" => id} = params, _session, _scene, _ctx) do

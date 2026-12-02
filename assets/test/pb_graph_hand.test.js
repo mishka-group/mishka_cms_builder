@@ -823,6 +823,23 @@ describe("PbGraph puts a container inside another, and takes it out", () => {
     expect(sent(pushed, "graph_place")).toEqual([]);
   });
 
+  it("lights no container the server says it may not go into", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { pushed } = mount(markup(), (event) =>
+      event === "graph_nest_targets" ? { targets: [] } : { ok: true },
+    );
+
+    $("grip").dispatchEvent(pointer("pointerdown", 110, 50));
+    window.dispatchEvent(pointer("pointermove", 500, 300));
+    expect(sent(pushed, "graph_nest_targets")).toEqual([["graph_nest_targets", { id: "work" }]]);
+    for (let i = 0; i < 3; i++) await Promise.resolve();
+    vi.advanceTimersByTime(500);
+    expect($("done").dataset.nestTarget).toBe(undefined);
+
+    window.dispatchEvent(pointer("pointerup", 500, 300));
+    expect(sent(pushed, "graph_nest")).toEqual([]);
+  });
+
   it("places as usual when it only passes over another container", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { pushed } = mount(markup());

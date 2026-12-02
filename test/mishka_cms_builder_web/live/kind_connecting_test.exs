@@ -83,6 +83,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindConnectingTest do
     end
   end
 
+  describe "nesting by a held drag" do
+    test "the canvas is told which containers a dragged one may go into", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/test.lines/demo")
+
+      view |> element("#pb-graph") |> render_hook("graph_nest_targets", %{"id" => "start"})
+
+      assert_reply(view, %{targets: targets})
+      assert Enum.sort(targets) == ["check", "work"]
+    end
+  end
+
   describe "edges between nodes (edges_join :nodes)" do
     @nodes "/admin/dashboard/runtime/builder/test.node_lines/demo"
 
