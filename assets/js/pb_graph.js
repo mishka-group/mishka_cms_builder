@@ -20,99 +20,65 @@
 //     them back too. A patch that arrives during a drag (a save, a run's dots) does not break it:
 //     `updated()` draws the drag again over it. A press that did not travel is a click, and is
 //     left to `phx-click`.
+//   * A drag goes by the stage point under the pointer, not by the pointer's travel on the screen,
+//     so a wheel, a pan or a zoom in the middle of it still lands the card under the pointer.
+//     Within 40 px of the viewport's edge the viewport scrolls by itself, a little faster the
+//     nearer the edge, and the stage grows to hold a card carried past its end. The stage is never
+//     smaller than the viewport, so all of it can be dropped on.
+//   * A dragged card snaps to guides: when one of its edges or its centre comes within the kind's
+//     `snap guides` px of another card's, it lands on it and a guide line shows across both; an
+//     axis with no guide snaps to the kind's `snap grid` when it has one. Alt held moves it freely.
 //   * A library entry or a node is dragged with the browser's own drag and drop, and dropped on a
 //     container: `graph_drop` with the entry, or `graph_move` with the node.
 //   * "Fit" asks for the zoom at which the whole stage fits the viewport: only the browser knows the
 //     viewport's size, so the server sends `pb:graph-fit` and the hook answers `graph_zoom` with
 //     the percent, inside the stage's `data-min`..`data-max`.
 //   * A press on the minimap scrolls the viewport there, and the minimap's frame follows the scroll.
+//   * The bare stage is dragged to pan, by mouse, pen or one finger. Ctrl or ⌘ with the wheel, a
+//     trackpad's pinch (which the browser sends as such a wheel) and two fingers zoom about the
+//     pointer: the stage's zoom changes at once on the page, the scroll keeps the point under the
+//     pointer where it was, and once the wheel rests the hook pushes `graph_zoom` with the percent,
+//     so the server draws the same; a patch that comes before then keeps the zoom the hook set.
 //
 // Pure geometry is exported so it can be tested without a page.
 
-// The zoom, in percent, at which a `w` by `h` stage fits a `vw` by `vh` viewport, stepped down to
-// a multiple of `step` and kept inside `min`..`max`.
-export function fitZoom({ w, h, vw, vh, min, max, step }) {
-  if (!(w > 0 && h > 0 && vw > 0 && vh > 0)) return null;
-  const raw = Math.floor(Math.min(vw / w, vh / h) * 100);
-  const stepped = Math.floor(raw / step) * step;
-  return Math.min(max, Math.max(min, stepped));
-}
+import {
+  fitZoom,
+  labelAt,
+  landed,
+  pathOf,
+  readPoints,
+  stretch,
+  wheelZoom,
+  zoomAbout,
+  zoomIn,
+  edgeSpeed,
+  snapTo,
+} from "./pb_graph/geometry.js";
 
-// Where a card lands: its start plus the pointer's travel in stage pixels, never past the 8 px edge.
-export function landed({ x, y, dx, dy, zoom }) {
-  return {
-    x: Math.max(8, Math.round(x + dx / zoom)),
-    y: Math.max(8, Math.round(y + dy / zoom)),
-  };
-}
-
-const across = (side) => side === "left" || side === "right";
-
-// An orthogonal line with one end moved by `dx`, `dy`: the end moves, and the corner next to it
-// moves along with it on the axis across its first leg, so every leg stays horizontal or vertical.
-// `from` and `to` say which ends sit on the dragged cards; both moved is the whole line moved. A
-// line of a single leg gets two corners halfway first, so it can bend.
-export function stretch({ points, fromSide, toSide, from, to, dx, dy }) {
-  if (from && to) return points.map(([x, y]) => [x + dx, y + dy]);
-
-  let line = points.map(([x, y]) => [x, y]);
-  if (!from && !to) return line;
-  if (line.length === 2) line = elbow(line, fromSide);
-
-  const last = line.length - 1;
-  if (from) bend(line, 0, 1, fromSide, dx, dy);
-  if (to) bend(line, last, last - 1, toSide, dx, dy);
-  return line;
-}
-
-function elbow([[x1, y1], [x2, y2]], side) {
-  if (across(side)) {
-    const mx = Math.round((x1 + x2) / 2);
-    return [[x1, y1], [mx, y1], [mx, y2], [x2, y2]];
-  }
-  const my = Math.round((y1 + y2) / 2);
-  return [[x1, y1], [x1, my], [x2, my], [x2, y2]];
-}
-
-function bend(line, end, next, side, dx, dy) {
-  line[end] = [line[end][0] + dx, line[end][1] + dy];
-  if (across(side)) line[next] = [line[next][0], line[next][1] + dy];
-  else line[next] = [line[next][0] + dx, line[next][1]];
-}
-
-// The SVG `d` of a line, as the server writes it: a move, then `H` or `V` per leg (`L` otherwise).
-export function pathOf(points) {
-  const [[x, y], ...rest] = points;
-  const legs = [];
-  let at = [x, y];
-  for (const [px, py] of rest) {
-    if (py === at[1]) legs.push(`H${px}`);
-    else if (px === at[0]) legs.push(`V${py}`);
-    else legs.push(`L${px} ${py}`);
-    at = [px, py];
-  }
-  return [`M${x} ${y}`, ...legs].join(" ");
-}
-
-// Where a label sits on a line: the middle of its middle leg.
-export function labelAt(points) {
-  const leg = Math.floor((points.length - 1) / 2);
-  const [x1, y1] = points[leg];
-  const [x2, y2] = points[Math.min(leg + 1, points.length - 1)];
-  return [Math.round((x1 + x2) / 2), Math.round((y1 + y2) / 2)];
-}
-
-// `data-points` ("x,y x,y …") as `[[x, y], …]`.
-export function readPoints(text) {
-  return (text || "")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((pair) => pair.split(",").map(Number));
-}
+export {
+  snapTo,
+  edgeSpeed,
+  fitZoom,
+  labelAt,
+  landed,
+  pathOf,
+  readPoints,
+  stretch,
+  wheelZoom,
+  zoomAbout,
+  zoomIn,
+};
 
 const TRAVEL = 3;
 const ASK_EVERY = 50;
+const ZOOM_REST = 150;
+const EDGE_ZONE = 40;
+const EDGE_SPEED = 18;
+const ROOM = 160;
+// What a press on the stage lands on that is not the bare stage, so it does not pan.
+const FOREGROUND =
+  "[data-card], [data-port], [data-label-for], [data-edge-hit], button, a, input, textarea, select";
 const ENTRY = "application/x-pb-graph-entry";
 const NODE = "application/x-pb-graph-node";
 
@@ -140,8 +106,15 @@ const PbGraph = {
     this.onDragOver = (event) => this.dragOver(event);
     this.onDrop = (event) => this.drop(event);
     this.onDragEnd = () => this.clearDrop();
-    this.onScroll = () => this.paintFrame();
+    this.onScroll = () => {
+      this.paintFrame();
+      if (this.drag?.moved && !this.drag.pending) this.dragTo(this.drag);
+    };
+    this.onResize = () => this.fill();
     this.onMiniClick = (event) => this.miniJump(event);
+    this.onWheel = (event) => this.wheel(event);
+    this.onPanMove = (event) => this.panMove(event);
+    this.onPanUp = (event) => this.panUp(event);
 
     this.el.addEventListener("pointerdown", this.onDown);
     this.el.addEventListener("click", this.onClickCapture, true);
@@ -150,9 +123,12 @@ const PbGraph = {
     this.el.addEventListener("drop", this.onDrop);
     document.addEventListener("dragend", this.onDragEnd);
     this.el.addEventListener("click", this.onMiniClick);
+    this.el.addEventListener("wheel", this.onWheel, { passive: false });
     this.viewport()?.addEventListener("scroll", this.onScroll);
+    window.addEventListener("resize", this.onResize);
 
     this.handleEvent("pb:graph-fit", () => this.fit());
+    this.fill();
     this.paintFrame();
   },
 
@@ -161,6 +137,8 @@ const PbGraph = {
   updated() {
     this.viewport()?.removeEventListener("scroll", this.onScroll);
     this.viewport()?.addEventListener("scroll", this.onScroll);
+    this.keepZoom();
+    this.fill();
     this.paintFrame();
 
     const drag = this.drag;
@@ -176,13 +154,19 @@ const PbGraph = {
     this.el.removeEventListener("drop", this.onDrop);
     document.removeEventListener("dragend", this.onDragEnd);
     this.el.removeEventListener("click", this.onMiniClick);
+    this.el.removeEventListener("wheel", this.onWheel);
+    window.removeEventListener("resize", this.onResize);
+    if (this.drag?.scrolling) cancelAnimationFrame(this.drag.scrolling);
     this.unlisten();
+    this.unlistenPan();
+    clearTimeout(this.zoomTimer);
     if (this.drag?.timer) clearTimeout(this.drag.timer);
     this.drag = null;
   },
 
   // THE CARD FOLLOWS, ITS LINES STRETCH, THE SERVER ROUTES THEM AS IT GOES AND PLACES IT ONCE.
   down(event) {
+    if (this.background(event)) return this.panDown(event);
     if (event.button !== 0 || this.el.dataset.editable !== "true" || this.drag?.pending) return;
     const grip = event.target.closest && event.target.closest("[data-grip]");
     const card = grip && grip.closest("[data-card]");
@@ -206,7 +190,11 @@ const PbGraph = {
       y: Number(card.dataset.y),
       startX: event.clientX,
       startY: event.clientY,
-      zoom: this.zoom(),
+      client: [event.clientX, event.clientY],
+      start: this.stagePoint(event.clientX, event.clientY),
+      size: this.box(card),
+      others: this.others(cards),
+      free: false,
       moved: false,
       pending: false,
       dx: 0,
@@ -237,6 +225,16 @@ const PbGraph = {
     return ids;
   },
 
+  // A card's box on the stage, in stage pixels, as the server placed and sized it.
+  box(card) {
+    return {
+      x: Number(card.dataset.x),
+      y: Number(card.dataset.y),
+      w: Number.parseFloat(card.style.width) || 0,
+      h: Number.parseFloat(card.style.height) || 0,
+    };
+  },
+
   card(id) {
     return this.el.querySelector(`[data-card][data-id="${CSS.escape(id)}"]`);
   },
@@ -264,6 +262,11 @@ const PbGraph = {
     return lines;
   },
 
+  // The wide, unseen line a press chooses an edge by.
+  hit(id) {
+    return this.el.querySelector(`path[data-edge-hit="${CSS.escape(id)}"]`);
+  },
+
   label(id) {
     return this.el.querySelector(`[data-label-for="${CSS.escape(id)}"]`);
   },
@@ -271,22 +274,156 @@ const PbGraph = {
   move(event) {
     const drag = this.drag;
     if (!drag || drag.pending) return;
-    const dx = event.clientX - drag.startX;
-    const dy = event.clientY - drag.startY;
+    drag.client = [event.clientX, event.clientY];
+    drag.free = event.altKey;
+    this.dragTo(drag);
+    if (drag.moved) this.edgeScroll(drag, () => this.dragTo(drag));
+  },
 
-    if (!drag.moved && Math.hypot(dx, dy) < TRAVEL) return;
+  // The drag at the stage point now under the pointer: what the pointer travelled, the scroll and
+  // the zoom since the press all count.
+  dragTo(drag) {
+    const [cx, cy] = drag.client;
+    if (!drag.moved && Math.hypot(cx - drag.startX, cy - drag.startY) < TRAVEL) return;
     drag.moved = true;
-    drag.dx = Math.round(dx / drag.zoom);
-    drag.dy = Math.round(dy / drag.zoom);
+
+    const point = this.stagePoint(cx, cy);
+    const dx = point.x - drag.start.x;
+    const dy = point.y - drag.start.y;
+    const snap = this.snap(drag, dx, dy);
+    drag.dx = Math.round(dx + snap.dx);
+    drag.dy = Math.round(dy + snap.dy);
+    this.drawGuides(snap.guides);
 
     this.paint();
     this.ask();
+  },
+
+  // Where the guides and the grid the kind names put the dragged card moved by `dx`, `dy`.
+  snap(drag, dx, dy) {
+    const near = Number(this.el.dataset.snapGuides) || 0;
+    const grid = Number(this.el.dataset.snapGrid) || 0;
+    if (drag.free || (near === 0 && grid === 0)) return { dx: 0, dy: 0, guides: [] };
+
+    const box = { ...drag.size, x: drag.x + dx, y: drag.y + dy };
+    return snapTo({ box, others: drag.others, near, grid });
+  },
+
+  // The boxes of the cards a drag does not carry.
+  others(cards) {
+    return Array.from(this.el.querySelectorAll("[data-card]"))
+      .filter((card) => !cards.includes(card.dataset.id))
+      .map((card) => this.box(card));
+  },
+
+  drawGuides(guides) {
+    const stage = this.stage();
+    if (!stage) return;
+    stage.querySelectorAll("[data-graph-guide]").forEach((line) => line.remove());
+
+    for (const guide of guides) {
+      const line = document.createElement("div");
+      line.dataset.graphGuide = guide.axis;
+      const along = guide.axis === "x";
+      Object.assign(line.style, {
+        position: "absolute",
+        pointerEvents: "none",
+        zIndex: "30",
+        background: "#8b87ea",
+        left: `${along ? guide.at : guide.from}px`,
+        top: `${along ? guide.from : guide.at}px`,
+        width: along ? "1px" : `${guide.to - guide.from}px`,
+        height: along ? `${guide.to - guide.from}px` : "1px",
+      });
+      stage.appendChild(line);
+    }
+  },
+
+  // A screen point as a point on the stage, in stage pixels.
+  stagePoint(clientX, clientY) {
+    const stage = this.stage();
+    const rect = stage ? stage.getBoundingClientRect() : { left: 0, top: 0 };
+    const zoom = this.zoom();
+    return { x: (clientX - rect.left) / zoom, y: (clientY - rect.top) / zoom };
+  },
+
+  // Near the viewport's edge the viewport scrolls, once a frame, while the pointer stays there:
+  // `state.client` is where the pointer is, `again` draws what follows it once more, and the loop
+  // stops when `state` is no longer the pointer's.
+  edgeScroll(state, again) {
+    if (state.scrolling) return;
+    const step = () => {
+      state.scrolling = null;
+      const viewport = this.viewport();
+      if (!viewport || !this.following(state)) return;
+
+      const rect = viewport.getBoundingClientRect();
+      const [cx, cy] = state.client;
+      const edge = { zone: EDGE_ZONE, speed: EDGE_SPEED };
+      const sx = edgeSpeed({ at: cx, from: rect.left, to: rect.right, ...edge });
+      const sy = edgeSpeed({ at: cy, from: rect.top, to: rect.bottom, ...edge });
+      if (sx === 0 && sy === 0) return;
+
+      viewport.scrollLeft += sx;
+      viewport.scrollTop += sy;
+      again();
+      state.scrolling = requestAnimationFrame(step);
+    };
+    state.scrolling = requestAnimationFrame(step);
+  },
+
+  // Whether `state` is a drag the pointer still carries.
+  following(state) {
+    return this.drag === state && state.moved && !state.pending;
+  },
+
+  // The stage is at least as large as the viewport, and as large as a card carried past its end.
+  fill() {
+    const viewport = this.viewport();
+    const stage = this.stage();
+    if (!viewport || !stage) return;
+    const zoom = this.zoom();
+    stage.style.minWidth = `${Math.ceil(viewport.clientWidth / zoom)}px`;
+    stage.style.minHeight = `${Math.ceil(viewport.clientHeight / zoom)}px`;
+  },
+
+  shrink() {
+    const stage = this.stage();
+    if (!stage) return;
+    stage.style.width = `${stage.dataset.w}px`;
+    stage.style.height = `${stage.dataset.h}px`;
+    stage.querySelector("svg")?.setAttribute("width", stage.dataset.w);
+    stage.querySelector("svg")?.setAttribute("height", stage.dataset.h);
+  },
+
+  grow(drag) {
+    const stage = this.stage();
+    if (!stage) return;
+    let w = Number(stage.dataset.w) || 0;
+    let h = Number(stage.dataset.h) || 0;
+
+    for (const id of drag.cards) {
+      const card = this.card(id);
+      if (!card) continue;
+      const box = this.box(card);
+      w = Math.max(w, box.x + drag.dx + box.w + ROOM);
+      h = Math.max(h, box.y + drag.dy + box.h + ROOM);
+    }
+
+    stage.style.width = `${w}px`;
+    stage.style.height = `${h}px`;
+    const svg = stage.querySelector("svg");
+    if (svg) {
+      svg.setAttribute("width", w);
+      svg.setAttribute("height", h);
+    }
   },
 
   // The drag drawn where it is: every carried card moved, every joined line stretched from the
   // newest line the server answered.
   paint() {
     const drag = this.drag;
+    this.grow(drag);
     for (const id of drag.cards) {
       const card = this.card(id);
       if (!card) continue;
@@ -300,6 +437,7 @@ const PbGraph = {
       const rest = [drag.dx - line.base.at[0], drag.dy - line.base.at[1]];
       const points = stretch({ ...line, points: line.base.points, dx: rest[0], dy: rest[1] });
       path.setAttribute("d", pathOf(points));
+      this.hit(line.id)?.setAttribute("d", path.getAttribute("d"));
 
       const label = this.label(line.id);
       const [lx, ly] =
@@ -359,19 +497,15 @@ const PbGraph = {
     const drag = this.drag;
     if (!drag || drag.pending) return;
     this.unlisten();
+    drag.client = [event.clientX, event.clientY];
+    this.dragTo(drag);
 
     if (!drag.moved) {
       this.drag = null;
       return;
     }
 
-    const at = landed({
-      x: drag.x,
-      y: drag.y,
-      dx: event.clientX - drag.startX,
-      dy: event.clientY - drag.startY,
-      zoom: drag.zoom,
-    });
+    const at = landed({ x: drag.x, y: drag.y, dx: drag.dx, dy: drag.dy, zoom: 1 });
 
     drag.pending = true;
     drag.at = at;
@@ -408,9 +542,11 @@ const PbGraph = {
     if (!drag || this.drag !== drag) return;
     this.drag = null;
     this.clearCards(drag);
+    this.shrink();
 
     for (const line of drag.lines) {
       this.el.querySelector(`path[data-edge="${CSS.escape(line.id)}"]`)?.setAttribute("d", line.d);
+      this.hit(line.id)?.setAttribute("d", line.d);
       const label = this.label(line.id);
       if (label && line.label) [label.style.left, label.style.top] = line.label;
     }
@@ -425,6 +561,7 @@ const PbGraph = {
   },
 
   clearCards(drag) {
+    this.drawGuides([]);
     for (const id of drag.cards) {
       const card = this.card(id);
       if (!card) continue;
@@ -490,6 +627,177 @@ const PbGraph = {
   clearDrop() {
     if (this.over) delete this.over.dataset.dropTarget;
     this.over = null;
+  },
+
+  // THE BARE STAGE PANS, AND ZOOMS ABOUT THE POINTER.
+  background(event) {
+    const viewport = this.viewport();
+    const target = event.target;
+    return !!(
+      viewport &&
+      target.closest &&
+      viewport.contains(target) &&
+      !target.closest(FOREGROUND)
+    );
+  },
+
+  panDown(event) {
+    if (event.button !== 0 && event.button !== 1) return;
+    const viewport = this.viewport();
+    if (event.button === 1) event.preventDefault();
+
+    const pan = (this.pan ||= { pointers: new Map(), moved: false, pinch: null });
+    pan.pointers.set(event.pointerId, [event.clientX, event.clientY]);
+
+    if (pan.pointers.size === 1) {
+      this.panFrom(pan, [event.clientX, event.clientY]);
+      window.addEventListener("pointermove", this.onPanMove);
+      window.addEventListener("pointerup", this.onPanUp);
+      window.addEventListener("pointercancel", this.onPanUp);
+    } else if (pan.pointers.size === 2) {
+      const [a, b] = Array.from(pan.pointers.values());
+      pan.pinch = { distance: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, zoom: this.zoom() * 100 };
+      pan.moved = true;
+    }
+    viewport.dataset.panning = "true";
+  },
+
+  panFrom(pan, [x, y]) {
+    const viewport = this.viewport();
+    pan.from = [x, y];
+    pan.scroll = [viewport.scrollLeft, viewport.scrollTop];
+  },
+
+  panMove(event) {
+    const pan = this.pan;
+    if (!pan || !pan.pointers.has(event.pointerId)) return;
+    pan.pointers.set(event.pointerId, [event.clientX, event.clientY]);
+
+    if (pan.pinch && pan.pointers.size >= 2) {
+      const [a, b] = Array.from(pan.pointers.values());
+      const distance = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      this.zoomTo(
+        (pan.pinch.zoom * distance) / pan.pinch.distance,
+        (a[0] + b[0]) / 2,
+        (a[1] + b[1]) / 2,
+      );
+      return;
+    }
+
+    const dx = event.clientX - pan.from[0];
+    const dy = event.clientY - pan.from[1];
+    if (!pan.moved && Math.hypot(dx, dy) < TRAVEL) return;
+    pan.moved = true;
+
+    const viewport = this.viewport();
+    viewport.scrollLeft = pan.scroll[0] - dx;
+    viewport.scrollTop = pan.scroll[1] - dy;
+  },
+
+  panUp(event) {
+    const pan = this.pan;
+    if (!pan) return;
+    pan.pointers.delete(event.pointerId);
+
+    if (pan.pointers.size === 1) {
+      pan.pinch = null;
+      this.panFrom(pan, Array.from(pan.pointers.values())[0]);
+      return;
+    }
+    if (pan.pointers.size > 0) return;
+
+    if (pan.moved) this.swallow();
+    this.pan = null;
+    this.unlistenPan();
+  },
+
+  unlistenPan() {
+    window.removeEventListener("pointermove", this.onPanMove);
+    window.removeEventListener("pointerup", this.onPanUp);
+    window.removeEventListener("pointercancel", this.onPanUp);
+    const viewport = this.viewport();
+    if (viewport) delete viewport.dataset.panning;
+  },
+
+  // Ctrl or ⌘ with the wheel, and a trackpad's pinch, zoom about the pointer; a plain wheel scrolls.
+  wheel(event) {
+    if (!(event.ctrlKey || event.metaKey)) return;
+    const viewport = this.viewport();
+    if (!viewport || !viewport.contains(event.target)) return;
+    event.preventDefault();
+
+    const now = Math.round(this.zoom() * 100);
+    const base =
+      this.zoomExact !== undefined && Math.round(this.zoomExact) === now ? this.zoomExact : now;
+    const stage = this.stage();
+    const exact = Math.min(
+      Number(stage.dataset.max) || 400,
+      Math.max(Number(stage.dataset.min) || 10, wheelZoom({ percent: base, deltaY: event.deltaY })),
+    );
+
+    this.zoomTo(exact, event.clientX, event.clientY);
+    this.zoomExact = exact;
+  },
+
+  // The stage drawn at `percent`, the point under the pointer kept there, and the server told once
+  // the zoom rests.
+  zoomTo(percent, clientX, clientY) {
+    const viewport = this.viewport();
+    const stage = this.stage();
+    if (!viewport || !stage) return;
+
+    const from = this.zoom();
+    const next = zoomIn({
+      percent,
+      min: Number(stage.dataset.min) || 10,
+      max: Number(stage.dataset.max) || 400,
+    });
+    this.zoomExact = undefined;
+    if (next === Math.round(from * 100)) return;
+
+    const rect = viewport.getBoundingClientRect();
+    const offset = [clientX - rect.left, clientY - rect.top];
+    const left = zoomAbout({
+      scroll: viewport.scrollLeft,
+      offset: offset[0],
+      from,
+      to: next / 100,
+    });
+    const top = zoomAbout({ scroll: viewport.scrollTop, offset: offset[1], from, to: next / 100 });
+
+    this.drawZoom(next);
+    viewport.scrollLeft = left;
+    viewport.scrollTop = top;
+
+    this.zoomWanted = next;
+    clearTimeout(this.zoomTimer);
+    this.zoomTimer = setTimeout(() => this.sendZoom(next), ZOOM_REST);
+    this.fill();
+    if (this.drag?.moved && !this.drag.pending) this.dragTo(this.drag);
+  },
+
+  sendZoom(zoom) {
+    Promise.resolve(this.pushEvent("graph_zoom", { zoom }))
+      .catch(() => {})
+      .finally(() => {
+        if (this.zoomWanted === zoom) this.zoomWanted = null;
+      });
+  },
+
+  drawZoom(percent) {
+    const stage = this.stage();
+    stage.dataset.zoom = String(percent);
+    stage.style.setProperty("--pb-graph-zoom", String(percent / 100));
+    const label = this.el.querySelector("#pb-graph-zoom-label");
+    if (label) label.textContent = `${percent}%`;
+    this.paintFrame();
+  },
+
+  // A patch drawn before the server heard of the zoom the hook set keeps the hook's.
+  keepZoom() {
+    const stage = this.stage();
+    if (this.zoomWanted == null || !stage) return;
+    if (Number(stage.dataset.zoom) !== this.zoomWanted) this.drawZoom(this.zoomWanted);
   },
 
   fit() {

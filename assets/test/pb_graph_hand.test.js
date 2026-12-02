@@ -1,0 +1,416 @@
+// SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+//
+// SPDX-License-Identifier: Apache-2.0
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import hooks from "../js/index.js";
+import { edgeSpeed, snapTo, wheelZoom, zoomAbout, zoomIn } from "../js/pb_graph.js";
+
+// The graph canvas as `GraphCanvas` draws it: two cards, "work" and "done", one line between
+// them, a zoom label, and a stage larger than its viewport so it can scroll.
+function markup(zoom = 100) {
+  document.body.innerHTML = `
+    <div id="pb-graph" data-editable="true">
+      <div id="viewport" data-graph-viewport style="width:600px;height:400px;overflow:auto">
+        <div id="stage" data-graph-stage data-zoom="${zoom}" data-w="1200" data-h="800"
+          data-min="60" data-max="130" data-step="10"
+          style="--pb-graph-zoom:${zoom / 100}; width:1200px; height:800px">
+          <svg id="svg">
+            <path id="pipe" data-edge="p1" data-from="work" data-to="done"
+              data-points="370,100 400,100 400,300 430,300" data-from-side="right"
+              data-to-side="left" d="M370 100 H400 V300 H430"></path>
+          </svg>
+          <section id="work" data-card data-id="work" data-x="100" data-y="40"
+            style="left:100px; top:40px; width:262px; height:120px">
+            <button id="grip" data-grip>Work</button>
+          </section>
+          <section id="done" data-card data-id="done" data-x="430" data-y="260"
+            style="left:430px; top:260px; width:262px; height:120px">
+            <button data-grip>Done</button>
+          </section>
+        </div>
+      </div>
+      <span id="pb-graph-zoom-label">${zoom}%</span>
+    </div>`;
+  return document.getElementById("pb-graph");
+}
+
+function mount(el, answer = () => ({ ok: true })) {
+  const pushed = [];
+  const hook = Object.create(hooks.PbGraph);
+  hook.el = el;
+  hook.pushEvent = (event, payload) => {
+    pushed.push([event, payload]);
+    return Promise.resolve().then(() => answer(event, payload));
+  };
+  hook.handleEvent = () => {};
+  hook.mounted();
+  return { hook, pushed };
+}
+
+const pointer = (type, x, y, extra = {}) =>
+  new PointerEvent(type, {
+    bubbles: true,
+    button: 0,
+    pointerId: 1,
+    clientX: x,
+    clientY: y,
+    ...extra,
+  });
+
+const $ = (id) => document.getElementById(id);
+
+afterEach(() => {
+  vi.useRealTimers();
+  document.body.innerHTML = "";
+});
+
+describe("zoom arithmetic", () => {
+  it("keeps the stage point under the pointer when the zoom changes", () => {
+    // The pointer 100 px into the viewport, scrolled 200 px: stage point 300 at zoom 1.
+    const scroll = zoomAbout({ scroll: 200, offset: 100, from: 1, to: 1.2 });
+    expect(scroll).toBe(260);
+    expect((scroll + 100) / 1.2).toBeCloseTo(300);
+  });
+
+  it("is a whole percent inside the range, and a wheel turns it smoothly", () => {
+    expect(zoomIn({ percent: 141.6, min: 60, max: 130 })).toBe(130);
+    expect(zoomIn({ percent: 87.4, min: 60, max: 130 })).toBe(87);
+    expect(wheelZoom({ percent: 100, deltaY: -100 })).toBeGreaterThan(100);
+    expect(wheelZoom({ percent: 100, deltaY: 100 })).toBeLessThan(100);
+  });
+});
+
+describe("PbGraph pans by the bare stage", () => {
+  it("scrolls the viewport with the pointer, chooses nothing and pushes nothing", () => {
+    const { hook, pushed } = mount(markup());
+    const viewport = $("viewport");
+    viewport.scrollLeft = 100;
+    viewport.scrollTop = 50;
+
+    $("stage").dispatchEvent(pointer("pointerdown", 300, 200));
+    window.dispatchEvent(pointer("pointermove", 260, 170));
+    window.dispatchEvent(pointer("pointerup", 260, 170));
+
+    expect(viewport.scrollLeft).toBe(140);
+    expect(viewport.scrollTop).toBe(80);
+    expect(pushed).toEqual([]);
+    expect(hook.swallowClick).toBe(true);
+    expect($("work").style.transform).toBe("");
+  });
+
+  it("leaves a press on the stage that did not travel to the click that clears the choice", () => {
+    const { hook } = mount(markup());
+
+    $("svg").dispatchEvent(pointer("pointerdown", 300, 200));
+    window.dispatchEvent(pointer("pointerup", 301, 200));
+
+    expect(hook.swallowClick).toBeFalsy();
+    expect($("viewport").scrollLeft).toBe(0);
+  });
+
+  it("does not pan from a card, which the card's own drag takes", () => {
+    mount(markup());
+    $("viewport").scrollLeft = 100;
+
+    $("grip").dispatchEvent(pointer("pointerdown", 300, 200));
+    window.dispatchEvent(pointer("pointermove", 200, 200));
+
+    expect($("viewport").scrollLeft).toBe(100);
+    expect($("work").style.transform).toBe("translate(-100px)");
+  });
+
+  it("pans for a viewer who may not edit too", () => {
+    const el = markup();
+    el.dataset.editable = "false";
+    mount(el);
+
+    $("stage").dispatchEvent(pointer("pointerdown", 300, 200));
+    window.dispatchEvent(pointer("pointermove", 250, 200));
+
+    expect($("viewport").scrollLeft).toBe(50);
+  });
+});
+
+describe("PbGraph zooms about the pointer", () => {
+  it("zooms with Ctrl and the wheel at once, keeps the point under the pointer, and tells the server once it rests", () => {
+    vi.useFakeTimers();
+    const { pushed } = mount(markup());
+    const viewport = $("viewport");
+    viewport.scrollLeft = 200;
+
+    for (let i = 0; i < 3; i++) {
+      const wheel = new WheelEvent("wheel", {
+        bubbles: true,
+        cancelable: true,
+        ctrlKey: true,
+        deltaY: -40,
+        clientX: 100,
+        clientY: 0,
+      });
+      $("stage").dispatchEvent(wheel);
+      expect(wheel.defaultPrevented).toBe(true);
+    }
+
+    const zoom = Number($("stage").dataset.zoom);
+    expect(zoom).toBeGreaterThan(100);
+    expect($("stage").style.getPropertyValue("--pb-graph-zoom")).toBe(String(zoom / 100));
+    expect($("pb-graph-zoom-label").textContent).toBe(`${zoom}%`);
+    expect((viewport.scrollLeft + 100) / (zoom / 100)).toBeCloseTo(300, 0);
+    expect(pushed).toEqual([]);
+
+    vi.advanceTimersByTime(200);
+    expect(pushed).toEqual([["graph_zoom", { zoom }]]);
+  });
+
+  it("leaves a plain wheel to scroll the page, and stays inside the kind's range", () => {
+    mount(markup(125));
+
+    const plain = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -400 });
+    $("stage").dispatchEvent(plain);
+    expect(plain.defaultPrevented).toBe(false);
+    expect($("stage").dataset.zoom).toBe("125");
+
+    $("stage").dispatchEvent(
+      new WheelEvent("wheel", { bubbles: true, cancelable: true, metaKey: true, deltaY: -800 }),
+    );
+    expect($("stage").dataset.zoom).toBe("130");
+  });
+
+  it("keeps the zoom it set over a patch drawn before the server heard of it", () => {
+    vi.useFakeTimers();
+    const { hook } = mount(markup());
+
+    $("stage").dispatchEvent(
+      new WheelEvent("wheel", { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -100 }),
+    );
+    const zoom = $("stage").dataset.zoom;
+
+    $("stage").dataset.zoom = "100";
+    $("stage").style.setProperty("--pb-graph-zoom", "1");
+    hook.updated();
+
+    expect($("stage").dataset.zoom).toBe(zoom);
+  });
+
+  it("zooms with two fingers about the middle of them", () => {
+    mount(markup());
+    const touch = { pointerType: "touch" };
+
+    $("stage").dispatchEvent(pointer("pointerdown", 100, 100, { ...touch, pointerId: 1 }));
+    $("stage").dispatchEvent(pointer("pointerdown", 200, 100, { ...touch, pointerId: 2 }));
+    window.dispatchEvent(pointer("pointermove", 220, 100, { ...touch, pointerId: 2 }));
+
+    expect($("stage").dataset.zoom).toBe("120");
+
+    window.dispatchEvent(pointer("pointerup", 220, 100, { ...touch, pointerId: 2 }));
+    window.dispatchEvent(pointer("pointerup", 100, 100, { ...touch, pointerId: 1 }));
+    expect($("stage").dataset.zoom).toBe("120");
+  });
+});
+
+describe("edgeSpeed", () => {
+  it("is nothing in the middle, faster nearer an edge, negative at the start", () => {
+    expect(edgeSpeed({ at: 300, from: 0, to: 600 })).toBe(0);
+    expect(edgeSpeed({ at: 590, from: 0, to: 600 })).toBeGreaterThan(
+      edgeSpeed({ at: 570, from: 0, to: 600 }),
+    );
+    expect(edgeSpeed({ at: 700, from: 0, to: 600 })).toBe(18);
+    expect(edgeSpeed({ at: 5, from: 0, to: 600 })).toBeLessThan(0);
+  });
+});
+
+// The stage's box on the screen follows the viewport's scroll, as a browser's does.
+function scrolling() {
+  const viewport = $("viewport");
+  const stage = $("stage");
+  stage.getBoundingClientRect = () => ({ left: -viewport.scrollLeft, top: -viewport.scrollTop });
+  viewport.getBoundingClientRect = () => ({ left: 0, top: 0, right: 600, bottom: 400 });
+  return viewport;
+}
+
+describe("PbGraph's drag counts the scroll and the zoom", () => {
+  it("keeps the card under the pointer when the viewport scrolls in the middle of a drag", async () => {
+    const { pushed } = mount(markup());
+    const viewport = scrolling();
+
+    $("grip").dispatchEvent(pointer("pointerdown", 110, 50));
+    window.dispatchEvent(pointer("pointermove", 210, 50));
+    expect($("work").style.transform).toBe("translate(100px)");
+
+    viewport.scrollLeft = 300;
+    viewport.dispatchEvent(new Event("scroll"));
+    expect($("work").style.transform).toBe("translate(400px)");
+
+    window.dispatchEvent(pointer("pointerup", 210, 50));
+    expect(pushed.filter(([event]) => event === "graph_place")).toEqual([
+      ["graph_place", { id: "work", x: 500, y: 40 }],
+    ]);
+  });
+
+  it("keeps it under the pointer when the zoom changes in the middle of a drag", () => {
+    const { hook } = mount(markup());
+    scrolling();
+
+    $("grip").dispatchEvent(pointer("pointerdown", 0, 0));
+    window.dispatchEvent(pointer("pointermove", 130, 0));
+    hook.zoomTo(65, 0, 0);
+
+    expect($("work").style.transform).toBe("translate(200px)");
+  });
+
+  it("scrolls the viewport near its edge while the pointer stays there, and grows the stage", () => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    mount(markup());
+    const viewport = scrolling();
+
+    $("grip").dispatchEvent(pointer("pointerdown", 200, 100));
+    window.dispatchEvent(pointer("pointermove", 598, 100));
+    const before = Number.parseInt($("work").style.transform.match(/-?\d+/)[0], 10);
+
+    for (let i = 0; i < 60; i++) vi.advanceTimersToNextFrame();
+
+    expect(viewport.scrollLeft).toBeGreaterThan(0);
+    const after = Number.parseInt($("work").style.transform.match(/-?\d+/)[0], 10);
+    expect(after).toBe(before + viewport.scrollLeft);
+    expect(Number.parseInt($("stage").style.width, 10)).toBe(100 + after + 262 + 160);
+    expect($("svg").getAttribute("width")).toBe($("stage").style.width.replace("px", ""));
+  });
+
+  it("stops scrolling when the pointer leaves the edge, and puts the stage back on Escape", () => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    mount(markup());
+    const viewport = scrolling();
+
+    $("grip").dispatchEvent(pointer("pointerdown", 200, 100));
+    window.dispatchEvent(pointer("pointermove", 598, 100));
+    vi.advanceTimersToNextFrame();
+    window.dispatchEvent(pointer("pointermove", 300, 100));
+    vi.advanceTimersToNextFrame();
+    const at = viewport.scrollLeft;
+    vi.advanceTimersToNextFrame();
+    expect(viewport.scrollLeft).toBe(at);
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect($("stage").style.width).toBe("1200px");
+  });
+
+  it("is never smaller than the viewport, so all of it can be dropped on", () => {
+    markup(50);
+    Object.defineProperty($("viewport"), "clientWidth", { value: 1400 });
+    Object.defineProperty($("viewport"), "clientHeight", { value: 900 });
+    mount(document.getElementById("pb-graph"));
+
+    expect($("stage").style.minWidth).toBe("2800px");
+    expect($("stage").style.minHeight).toBe("1800px");
+  });
+});
+
+describe("snapTo", () => {
+  const box = { x: 100, y: 44, w: 262, h: 120 };
+  const other = { x: 430, y: 40, w: 262, h: 120 };
+
+  it("lands an edge within reach on another card's, and draws a guide across both", () => {
+    const { dx, dy, guides } = snapTo({ box, others: [other], near: 6 });
+    expect(dy).toBe(-4);
+    expect(dx).toBe(0);
+    expect(guides).toEqual([{ axis: "y", at: 40, from: 100, to: 692 }]);
+  });
+
+  it("takes the nearest of edges and centres, and nothing out of reach", () => {
+    const centred = { x: 430 + 131 - 131 + 3, y: 400, w: 262, h: 60 };
+    expect(snapTo({ box: centred, others: [other], near: 6 }).dx).toBe(-3);
+    expect(snapTo({ box: { ...box, y: 60 }, others: [other], near: 6 })).toEqual({
+      dx: 0,
+      dy: 0,
+      guides: [],
+    });
+  });
+
+  it("snaps an axis with no guide to the grid, and is off at 0", () => {
+    expect(snapTo({ box: { ...box, x: 107, y: 300 }, others: [], near: 6, grid: 18 })).toEqual({
+      dx: 1,
+      dy: 6,
+      guides: [],
+    });
+    expect(snapTo({ box, others: [other], near: 0 }).dy).toBe(0);
+  });
+});
+
+describe("PbGraph snaps a dragged card to guides", () => {
+  it("shows a guide when a top comes within reach, and lands both tops level", () => {
+    const el = markup();
+    el.dataset.snapGuides = "6";
+    const { pushed } = mount(el);
+
+    $("grip").dispatchEvent(pointer("pointerdown", 0, 0));
+    window.dispatchEvent(pointer("pointermove", 20, 223));
+
+    expect($("work").style.transform).toBe("translate(20px, 220px)");
+    expect(document.querySelectorAll("[data-graph-guide]").length).toBeGreaterThan(0);
+
+    window.dispatchEvent(pointer("pointerup", 20, 223));
+    expect(pushed.filter(([event]) => event === "graph_place")).toEqual([
+      ["graph_place", { id: "work", x: 120, y: 260 }],
+    ]);
+  });
+
+  it("moves freely with Alt held, and draws no guide", () => {
+    const el = markup();
+    el.dataset.snapGuides = "6";
+    mount(el);
+
+    $("grip").dispatchEvent(pointer("pointerdown", 0, 0));
+    window.dispatchEvent(pointer("pointermove", 20, 223, { altKey: true }));
+
+    expect($("work").style.transform).toBe("translate(20px, 223px)");
+    expect(document.querySelectorAll("[data-graph-guide]").length).toBe(0);
+  });
+
+  it("clears its guides when the drag ends", async () => {
+    const el = markup();
+    el.dataset.snapGuides = "6";
+    mount(el);
+
+    $("grip").dispatchEvent(pointer("pointerdown", 0, 0));
+    window.dispatchEvent(pointer("pointermove", 20, 223));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+
+    expect(document.querySelectorAll("[data-graph-guide]").length).toBe(0);
+  });
+});
+
+describe("PbGraph keeps an edge's wide line on its drawn one", () => {
+  it("moves the line a press chooses the edge by with the drawn line, and puts it back", () => {
+    markup();
+    const hit = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    hit.id = "hit";
+    hit.dataset.edgeHit = "p1";
+    hit.setAttribute("d", $("pipe").getAttribute("d"));
+    $("svg").appendChild(hit);
+    mount(document.getElementById("pb-graph"));
+
+    $("grip").dispatchEvent(pointer("pointerdown", 0, 0));
+    window.dispatchEvent(pointer("pointermove", 50, 30));
+    expect($("hit").getAttribute("d")).toBe($("pipe").getAttribute("d"));
+    expect($("hit").getAttribute("d")).not.toBe("M370 100 H400 V300 H430");
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect($("hit").getAttribute("d")).toBe("M370 100 H400 V300 H430");
+  });
+
+  it("does not pan from an edge's wide line, which chooses the edge", () => {
+    markup();
+    const hit = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    hit.id = "hit";
+    hit.dataset.edgeHit = "p1";
+    $("svg").appendChild(hit);
+    const { hook } = mount(document.getElementById("pb-graph"));
+
+    $("hit").dispatchEvent(pointer("pointerdown", 300, 200));
+    window.dispatchEvent(pointer("pointermove", 200, 200));
+
+    expect(hook.pan).toBeFalsy();
+    expect($("viewport").scrollLeft).toBe(0);
+  });
+});

@@ -20,7 +20,11 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   area shrinks and grows with it.
 
   Pressing a container's header or a node pushes `select` with its `type` and `id`; pressing the
-  bare stage pushes `select` with nothing. A kind draws its own node, container body and edge label
+  bare stage pushes `select` with nothing. Every edge has a wide, unseen line over its drawn one,
+  so pressing anywhere along it chooses it, with a label or without; Delete then removes it. Dragging the bare stage pans it, and Ctrl or ⌘ with the
+  wheel, a trackpad's pinch or two fingers zoom about the pointer; `PbGraph` draws the zoom at once
+  and pushes `graph_zoom` when it rests. A dragged container snaps to guides against the other cards, and to
+  a grid, as the kind's `snap` says. A kind draws its own node, container body and edge label
   through the `graph` section's `node_component`, `container_component` and
   `edge_label_component`; each is called with the item and `selected?`, and a node with the
   kind's `overlay` too (`MishkaCmsBuilderWeb.Live.KindHost`), so it can draw a live state on it.
@@ -191,7 +195,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         range: Info.graph_zoom!(assigns.kind),
         flagged: flagged(assigns.problems),
         minimap?: Info.graph_minimap!(assigns.kind),
-        tones: Map.new(Info.graph_edge_colours!(assigns.kind))
+        tones: Map.new(Info.graph_edge_colours!(assigns.kind)),
+        snap: Info.graph_snap!(assigns.kind)
       )
 
     ~H"""
@@ -199,12 +204,14 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       id="pb-graph"
       phx-hook="PbGraph"
       data-editable={to_string(@editable?)}
+      data-snap-guides={@snap[:guides]}
+      data-snap-grid={@snap[:grid]}
       class="relative flex min-h-0 flex-1 flex-col"
     >
       <div
         id="pb-graph-viewport"
         data-graph-viewport
-        class="relative min-h-0 flex-1 overflow-auto bg-[#f7f6f2] [background-image:radial-gradient(#d9d6ce_1px,transparent_1px)] [background-size:18px_18px]"
+        class="relative min-h-0 flex-1 touch-none overflow-auto bg-[#f7f6f2] data-[panning]:cursor-grabbing [background-image:radial-gradient(#d9d6ce_1px,transparent_1px)] [background-size:18px_18px]"
       >
         <div
           id="pb-graph-stage"
@@ -258,6 +265,21 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               stroke-width={if selected?(@selection, :edge, edge.id), do: 3, else: 1.75}
               stroke-dasharray={if edge.tone == :loop, do: "5 4"}
               marker-end={"url(#pb-graph-arrow-#{edge.tone})"}
+            />
+            <path
+              :for={{edge, route} <- @routes}
+              id={"pb-graph-edge-hit-#{edge.id}"}
+              data-testid="graph-edge-hit"
+              data-edge-hit={edge.id}
+              d={route.d}
+              fill="none"
+              stroke="transparent"
+              stroke-width="12"
+              pointer-events="stroke"
+              class="cursor-pointer"
+              phx-click="select"
+              phx-value-type="edge"
+              phx-value-id={edge.id}
             />
           </svg>
 
