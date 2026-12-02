@@ -114,3 +114,13 @@ export function zoomAbout({ scroll, offset, from, to }) {
 export function wheelZoom({ percent, deltaY }) {
   return percent * Math.exp(-deltaY * 0.002);
 }
+
+// How far a viewport scrolls in one frame with the pointer `at` between its edges `from` and `to`:
+// nothing outside the `zone` along each edge, up to `speed` px right at the edge, negative
+// towards the start.
+export function edgeSpeed({ at, from, to, zone = 40, speed = 18 }) {
+  if (to - from <= zone * 2) return 0;
+  if (at < from + zone) return -Math.ceil(((from + zone - Math.max(at, from)) / zone) * speed);
+  if (at > to - zone) return Math.ceil(((Math.min(at, to) - (to - zone)) / zone) * speed);
+  return 0;
+}

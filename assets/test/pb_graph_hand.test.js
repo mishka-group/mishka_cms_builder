@@ -4,7 +4,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import hooks from "../js/index.js";
-import { wheelZoom, zoomAbout, zoomIn } from "../js/pb_graph.js";
+import { edgeSpeed, wheelZoom, zoomAbout, zoomIn } from "../js/pb_graph.js";
 
 // The graph canvas as `GraphCanvas` draws it: two cards, "work" and "done", one line between
 // them, a zoom label, and a stage larger than its viewport so it can scroll.
@@ -206,5 +206,102 @@ describe("PbGraph zooms about the pointer", () => {
     window.dispatchEvent(pointer("pointerup", 220, 100, { ...touch, pointerId: 2 }));
     window.dispatchEvent(pointer("pointerup", 100, 100, { ...touch, pointerId: 1 }));
     expect($("stage").dataset.zoom).toBe("120");
+  });
+});
+
+describe("edgeSpeed", () => {
+  it("is nothing in the middle, faster nearer an edge, negative at the start", () => {
+    expect(edgeSpeed({ at: 300, from: 0, to: 600 })).toBe(0);
+    expect(edgeSpeed({ at: 590, from: 0, to: 600 })).toBeGreaterThan(
+      edgeSpeed({ at: 570, from: 0, to: 600 }),
+    );
+    expect(edgeSpeed({ at: 700, from: 0, to: 600 })).toBe(18);
+    expect(edgeSpeed({ at: 5, from: 0, to: 600 })).toBeLessThan(0);
+  });
+});
+
+// The stage's box on the screen follows the viewport's scroll, as a browser's does.
+function scrolling() {
+  const viewport = $("viewport");
+  const stage = $("stage");
+  stage.getBoundingClientRect = () => ({ left: -viewport.scrollLeft, top: -viewport.scrollTop });
+  viewport.getBoundingClientRect = () => ({ left: 0, top: 0, right: 600, bottom: 400 });
+  return viewport;
+}
+
+describe("PbGraph's drag counts the scroll and the zoom", () => {
+  it("keeps the card under the pointer when the viewport scrolls in the middle of a drag", async () => {
+    const { pushed } = mount(markup());
+    const viewport = scrolling();
+
+    $("grip").dispatchEvent(pointer("pointerdown", 110, 50));
+    window.dispatchEvent(pointer("pointermove", 210, 50));
+    expect($("work").style.transform).toBe("translate(100px)");
+
+    viewport.scrollLeft = 300;
+    viewport.dispatchEvent(new Event("scroll"));
+    expect($("work").style.transform).toBe("translate(400px)");
+
+    window.dispatchEvent(pointer("pointerup", 210, 50));
+    expect(pushed.filter(([event]) => event === "graph_place")).toEqual([
+      ["graph_place", { id: "work", x: 500, y: 40 }],
+    ]);
+  });
+
+  it("keeps it under the pointer when the zoom changes in the middle of a drag", () => {
+    const { hook } = mount(markup());
+    scrolling();
+
+    $("grip").dispatchEvent(pointer("pointerdown", 0, 0));
+    window.dispatchEvent(pointer("pointermove", 130, 0));
+    hook.zoomTo(65, 0, 0);
+
+    expect($("work").style.transform).toBe("translate(200px)");
+  });
+
+  it("scrolls the viewport near its edge while the pointer stays there, and grows the stage", () => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    mount(markup());
+    const viewport = scrolling();
+
+    $("grip").dispatchEvent(pointer("pointerdown", 200, 100));
+    window.dispatchEvent(pointer("pointermove", 598, 100));
+    const before = Number.parseInt($("work").style.transform.match(/-?\d+/)[0], 10);
+
+    for (let i = 0; i < 60; i++) vi.advanceTimersToNextFrame();
+
+    expect(viewport.scrollLeft).toBeGreaterThan(0);
+    const after = Number.parseInt($("work").style.transform.match(/-?\d+/)[0], 10);
+    expect(after).toBe(before + viewport.scrollLeft);
+    expect(Number.parseInt($("stage").style.width, 10)).toBe(100 + after + 262 + 160);
+    expect($("svg").getAttribute("width")).toBe($("stage").style.width.replace("px", ""));
+  });
+
+  it("stops scrolling when the pointer leaves the edge, and puts the stage back on Escape", () => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    mount(markup());
+    const viewport = scrolling();
+
+    $("grip").dispatchEvent(pointer("pointerdown", 200, 100));
+    window.dispatchEvent(pointer("pointermove", 598, 100));
+    vi.advanceTimersToNextFrame();
+    window.dispatchEvent(pointer("pointermove", 300, 100));
+    vi.advanceTimersToNextFrame();
+    const at = viewport.scrollLeft;
+    vi.advanceTimersToNextFrame();
+    expect(viewport.scrollLeft).toBe(at);
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect($("stage").style.width).toBe("1200px");
+  });
+
+  it("is never smaller than the viewport, so all of it can be dropped on", () => {
+    markup(50);
+    Object.defineProperty($("viewport"), "clientWidth", { value: 1400 });
+    Object.defineProperty($("viewport"), "clientHeight", { value: 900 });
+    mount(document.getElementById("pb-graph"));
+
+    expect($("stage").style.minWidth).toBe("2800px");
+    expect($("stage").style.minHeight).toBe("1800px");
   });
 });
