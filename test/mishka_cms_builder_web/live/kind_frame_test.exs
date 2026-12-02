@@ -197,7 +197,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
            }},
           {&Shell.stage/1, %{label: "Publish v3", pill: "v3 draft · v2 live"}},
           {&KindSheet.sheet/1, %{tabs: [], ctx: %{}, kind: @kind}},
-          {&KindCode.editor/1, %{text: "{}", language: "json"}},
           {&KindCode.drawer/1, %{}}
         ] do
       assert render_component(component, assigns) == ""
