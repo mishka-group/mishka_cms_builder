@@ -873,3 +873,52 @@ describe("PbGraph chooses several containers and moves them as one", () => {
     asked.mockRestore();
   });
 });
+
+const key = (name, extra = {}) =>
+  new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...extra });
+
+describe("PbGraph moves the chosen container with the arrow keys", () => {
+  it("moves it 8 px a press, 40 px with Shift, and places it once the keys rest", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { pushed } = mount(markup());
+    $("work").dataset.selected = "true";
+
+    for (let i = 0; i < 3; i++) document.body.dispatchEvent(key("ArrowRight"));
+    const down = key("ArrowDown", { shiftKey: true });
+    document.body.dispatchEvent(down);
+
+    expect(down.defaultPrevented).toBe(true);
+    expect($("work").style.transform).toBe("translate(24px, 40px)");
+    expect(sent(pushed, "graph_place")).toEqual([]);
+
+    vi.advanceTimersByTime(300);
+    document.body.dispatchEvent(key("ArrowLeft"));
+    vi.advanceTimersByTime(300);
+    expect(sent(pushed, "graph_place")).toEqual([]);
+
+    vi.advanceTimersByTime(300);
+    expect(sent(pushed, "graph_place")).toEqual([["graph_place", { id: "work", x: 116, y: 80 }]]);
+  });
+
+  it("leaves the keys alone while typing, with nothing chosen, or for a viewer", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const el = markup();
+    const { pushed } = mount(el);
+
+    const plain = key("ArrowRight");
+    document.body.dispatchEvent(plain);
+    expect(plain.defaultPrevented).toBe(false);
+
+    $("work").dataset.selected = "true";
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    input.dispatchEvent(key("ArrowRight"));
+
+    el.dataset.editable = "false";
+    document.body.dispatchEvent(key("ArrowRight"));
+    vi.advanceTimersByTime(1000);
+
+    expect($("work").style.transform).toBe("");
+    expect(pushed).toEqual([]);
+  });
+});

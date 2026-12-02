@@ -41,6 +41,9 @@
 //     several containers; the browser keeps the set (the server's selection stays the one last
 //     pressed). Dragging one of them moves them all, and the release pushes `graph_place_many`
 //     once, one undo step. Delete with several chosen asks once, then pushes `graph_remove_many`.
+//   * The arrow keys move the chosen container (or the containers chosen together) 8 px, 40 px
+//     with Shift; its lines follow as in a drag, and once the keys rest for 500 ms the hook pushes
+//     the place once, so a burst of presses is one undo step.
 //   * A chosen arrow shows a handle on each end. Pressing one carries that end: the arrow is drawn
 //     from its other end to the pointer, snaps to a card within 24 px, and on release over another
 //     card the hook pushes `graph_reconnect` once (`id`, `end`, `to`); let go anywhere else, or
@@ -109,6 +112,8 @@ const EDGE_SPEED = 18;
 const ROOM = 160;
 const CONNECT_SNAP = 24;
 const NEST_HOLD = 400;
+const NUDGE_REST = 500;
+const NUDGE = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 // What a press on the stage lands on that is not the bare stage, so it does not pan.
 const FOREGROUND =
   "[data-card], [data-port], [data-edge-end], [data-label-for], [data-edge-hit], button, a, input, textarea, select";
@@ -142,6 +147,7 @@ const PbGraph = {
     this.onMarqueeMove = (event) => this.marqueeMove(event);
     this.onMarqueeUp = (event) => this.marqueeUp(event);
     this.onDeleteKey = (event) => this.deleteChosen(event);
+    this.onNudgeKey = (event) => this.nudge(event);
     this.onDragStart = (event) => this.dragStart(event);
     this.onScroll = () => {
       this.paintFrame();
@@ -168,6 +174,7 @@ const PbGraph = {
 
     this.el.addEventListener("pointerdown", this.onDown);
     window.addEventListener("keydown", this.onDeleteKey, true);
+    window.addEventListener("keydown", this.onNudgeKey);
     this.el.addEventListener("click", this.onClickCapture, true);
     document.addEventListener("dragstart", this.onDragStart);
     document.addEventListener("pointerdown", this.onDocDown);
@@ -199,6 +206,8 @@ const PbGraph = {
   destroyed() {
     this.el.removeEventListener("pointerdown", this.onDown);
     window.removeEventListener("keydown", this.onDeleteKey, true);
+    window.removeEventListener("keydown", this.onNudgeKey);
+    clearTimeout(this.drag?.rest);
     this.endMarquee();
     this.el.removeEventListener("click", this.onClickCapture, true);
     document.removeEventListener("dragstart", this.onDragStart);
@@ -356,6 +365,7 @@ const PbGraph = {
   // The drag at the stage point now under the pointer: what the pointer travelled, the scroll and
   // the zoom since the press all count.
   dragTo(drag) {
+    if (drag.nudging) return;
     const [cx, cy] = drag.client;
     if (!drag.moved && Math.hypot(cx - drag.startX, cy - drag.startY) < TRAVEL) return;
     drag.moved = true;
@@ -604,6 +614,12 @@ const PbGraph = {
       return;
     }
 
+    this.release(drag);
+  },
+
+  // The drag let go: where it lands is asked of the server once.
+  release(drag) {
+    if (this.drag !== drag || drag.pending) return;
     const at = landed({ x: drag.x, y: drag.y, dx: drag.dx, dy: drag.dy, zoom: 1 });
 
     if (drag.parent && !drag.nest && drag.hover === drag.parent) return this.cancel(drag);
@@ -626,6 +642,41 @@ const PbGraph = {
     if (drag.nest) return ["graph_nest", { id: drag.id, container: drag.nest }];
     if (drag.parent) return ["graph_nest", { id: drag.id, container: "", x: at.x, y: at.y }];
     return ["graph_place", { id: drag.id, x: at.x, y: at.y }];
+  },
+
+  // THE ARROW KEYS. A drag with no pointer: each press moves the chosen containers by a step, and
+  // the drag is let go once the keys rest.
+  nudge(event) {
+    const step = NUDGE[event.key];
+    if (!step || this.el.dataset.editable !== "true") return;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const target = event.target;
+    if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)))
+      return;
+    if (this.drag && (!this.drag.nudging || this.drag.pending)) return;
+
+    const selected = this.el.querySelector("[data-card][data-selected]");
+    const ids = (this.chosen.size > 0 ? [...this.chosen] : [selected?.dataset.id]).filter(
+      (id) => id && this.card(id) && !this.card(id).dataset.parent,
+    );
+    if (ids.length === 0) return;
+    event.preventDefault();
+
+    let drag = this.drag;
+    if (!drag) {
+      drag = this.drag = this.dragState(this.card(ids[0]), ids, 0, 0);
+      drag.moved = true;
+      drag.nudging = true;
+    }
+
+    const size = event.shiftKey ? 40 : 8;
+    drag.dx += step[0] * size;
+    drag.dy += step[1] * size;
+    this.paint();
+    this.ask();
+
+    clearTimeout(drag.rest);
+    drag.rest = setTimeout(() => this.release(drag), NUDGE_REST);
   },
 
   // Where each of the containers a drag carries lands.
