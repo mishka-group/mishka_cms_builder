@@ -40,6 +40,8 @@ describe("the keys of an editor kind", () => {
     expect(PB_KIND_SHORTCUTS({ metaKey: true, key: "ش", code: "KeyA" })).toBe("select_all");
     expect(PB_KIND_SHORTCUTS({ ctrlKey: true, key: "f", code: "KeyF" })).toBe("find");
     expect(PB_KIND_SHORTCUTS({ shiftKey: true, key: "?", code: "Slash" })).toBe("help");
+    expect(PB_KIND_SHORTCUTS({ shiftKey: true, key: "/", code: "Slash" })).toBe("help");
+    expect(PB_KIND_SHORTCUTS({ key: "/", code: "Slash" })).toBe(null);
     expect(PB_KIND_SHORTCUTS({ metaKey: true, shiftKey: true, key: "a", code: "KeyA" })).toBe(null);
   });
 

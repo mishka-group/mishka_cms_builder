@@ -806,12 +806,14 @@ export const PB_SHORTCUTS = (event) => {
 // is typed.
 export const PB_KIND_SHORTCUTS = (event) => {
   const mod = event.metaKey || event.ctrlKey;
-  const { letter, key } = PB_KEYS(event);
+  const { letter, key, code } = PB_KEYS(event);
   const is = (want) => (letter ? letter === want : key === want);
 
   if (mod && !event.shiftKey && !event.altKey && is("a")) return "select_all";
   if (mod && !event.shiftKey && !event.altKey && is("f")) return "find";
-  if (!mod && !event.altKey && event.key === "?") return "help";
+  // `?` by its character, or by where it sits: Shift and the Slash key.
+  if (!mod && !event.altKey && (key === "?" || (event.shiftKey && code === "Slash")))
+    return "help";
   return null;
 };
 
