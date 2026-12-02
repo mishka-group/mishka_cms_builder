@@ -8,6 +8,7 @@ defmodule MishkaCmsBuilder.Graph.RouteTest do
   on the header line, and every leg is straight.
   """
   use ExUnit.Case, async: true
+  use ExUnitProperties
 
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Op
@@ -23,6 +24,12 @@ defmodule MishkaCmsBuilder.Graph.RouteTest do
     |> Enum.chunk_every(2, 1, :discard)
     |> Enum.all?(fn [{x1, y1}, {x2, y2}] -> x1 == x2 or y1 == y2 end)
   end
+
+  # The leg from `port` to `next` runs straight out of `side`, at least the 16 px stub long.
+  defp leaves?({x, y}, {nx, ny}, :right), do: ny == y and nx - x >= 16
+  defp leaves?({x, y}, {nx, ny}, :left), do: ny == y and x - nx >= 16
+  defp leaves?({x, y}, {nx, ny}, :bottom), do: nx == x and ny - y >= 16
+  defp leaves?({x, y}, {nx, ny}, :top), do: nx == x and y - ny >= 16
 
   defp ys(route), do: MapSet.new(route.points, &elem(&1, 1))
 
@@ -130,6 +137,38 @@ defmodule MishkaCmsBuilder.Graph.RouteTest do
 
       assert go_y != back_y
       assert MapSet.disjoint?(ys(routes["go"]), ys(routes["back"]))
+    end
+  end
+
+  describe "stubs and corners" do
+    property "every line is straight legs, out of and into its ports by at least a stub" do
+      check all(
+              x <- StreamData.integer(8..900),
+              y <- StreamData.integer(8..900),
+              h <- StreamData.integer(92..300),
+              to_h <- StreamData.integer(92..300)
+            ) do
+        to = %{x: x, y: y, w: 262, h: to_h}
+        from = %{@box | h: h}
+        route = Route.path(from, to)
+
+        assert straight?(route.points)
+        assert length(route.points) >= 2
+
+        [first, second | _rest] = route.points
+        [last, before | _rest] = Enum.reverse(route.points)
+
+        assert leaves?(first, second, route.from_side)
+        assert leaves?(last, before, route.to_side)
+      end
+    end
+
+    test "corners are rounded in d, and the points keep the square corners" do
+      route = Route.path(@box, %{@box | x: 900, y: 700})
+
+      assert route.d =~ "Q"
+      assert Route.d(route.points, 0) =~ ~r/^M\d+ \d+( [HV]\d+)+$/
+      assert straight?(route.points)
     end
   end
 

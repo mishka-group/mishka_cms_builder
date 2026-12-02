@@ -103,7 +103,7 @@ defmodule MishkaCmsBuilder.Graph.SceneTest do
 
     test "draws every line through the points it gives, each leg straight" do
       for {_id, %{points: points, d: d}} <- Scene.build(graph()).routes do
-        assert d == Route.d(points)
+        assert d == Route.d(points, 6)
 
         points
         |> Enum.chunk_every(2, 1, :discard)

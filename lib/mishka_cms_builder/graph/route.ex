@@ -33,14 +33,16 @@ defmodule MishkaCmsBuilder.Graph.Route do
   outer lane: out of one side, along the outside of both boxes, and back into the same side
   (`shape: :loop`).
 
+  Every line runs straight out of its port for the kind's `edge stub` (16 px) before it turns, so
+  an arrow head never lies along a card's border, and its corners are rounded by `edge corner`
+  (6 px) in its `d`. Its `points` stay the square corners, which `PbGraph` stretches.
+
   The label sits at the middle of the line's middle stretch.
   """
   alias MishkaCmsBuilder.Graph.Edge
   alias MishkaCmsBuilder.Graph.Layout
   alias MishkaCmsBuilder.Graph.Route.Sides
   alias MishkaCmsBuilder.Graph.Route.Slots
-
-  @reach 32
 
   @typedoc "A side of a box an edge leaves or enters by."
   @type side :: :left | :right | :top | :bottom
@@ -122,11 +124,17 @@ defmodule MishkaCmsBuilder.Graph.Route do
   end
 
   defp draw(%{sides: {out, into} = sides} = plan, {start, stop}, opts) do
-    points =
+    stub = Sides.number(opts, :stub)
+    from_stub = ahead(start, out, stub)
+    to_stub = ahead(stop, into, stub)
+
+    middle =
       case Sides.outer?(sides) do
-        true -> outer(start, stop, out, {plan.from, plan.to}, Keyword.get(opts, :reach, @reach))
-        false -> turned(start, stop, out)
+        true -> outer(from_stub, to_stub, out, {plan.from, plan.to}, stub)
+        false -> elbow(from_stub, to_stub, sides, {plan.from, plan.to}, stub)
       end
+
+    points = simplify([start | middle] ++ [stop])
 
     shape =
       cond do
@@ -135,38 +143,96 @@ defmodule MishkaCmsBuilder.Graph.Route do
         true -> :down
       end
 
-    line(points, out, into, shape, middle(points))
+    line(points, out, into, shape, middle(points), opts)
   end
 
-  defp turned({sx, sy}, {tx, ty}, side) when side in [:left, :right] do
-    mx = div(sx + tx, 2)
-    [{sx, sy}, {mx, sy}, {mx, ty}, {tx, ty}]
+  defp ahead({x, y}, side, by) do
+    {nx, ny} = Sides.normal(side)
+    {x + nx * by, y + ny * by}
   end
 
-  defp turned({sx, sy}, {tx, ty}, _side) do
-    my = div(sy + ty, 2)
-    [{sx, sy}, {sx, my}, {tx, my}, {tx, ty}]
+  # From the end of one stub to the end of the other: turning once halfway when the ends face
+  # each other, else round the boxes' far side.
+  defp elbow({sx, sy}, {tx, ty}, {out, _into}, boxes, stub) when out in [:left, :right] do
+    case (out == :right and tx >= sx) or (out == :left and tx <= sx) do
+      true ->
+        mx = div(sx + tx, 2)
+        [{sx, sy}, {mx, sy}, {mx, ty}, {tx, ty}]
+
+      false ->
+        my = between(boxes, :y, stub)
+        [{sx, sy}, {sx, my}, {tx, my}, {tx, ty}]
+    end
   end
 
-  defp outer({sx, sy}, {tx, ty}, side, {a, b}, reach) do
+  defp elbow({sx, sy}, {tx, ty}, {out, _into}, boxes, stub) do
+    case (out == :bottom and ty >= sy) or (out == :top and ty <= sy) do
+      true ->
+        my = div(sy + ty, 2)
+        [{sx, sy}, {sx, my}, {tx, my}, {tx, ty}]
+
+      false ->
+        mx = between(boxes, :x, stub)
+        [{sx, sy}, {mx, sy}, {mx, ty}, {tx, ty}]
+    end
+  end
+
+  # A line across `axis` that clears both boxes: the middle of the gap between them, or past the
+  # far side of both when they overlap on that axis.
+  defp between({a, b}, axis, stub) do
+    size = if axis == :y, do: :h, else: :w
+    {first, second} = if Map.fetch!(a, axis) <= Map.fetch!(b, axis), do: {a, b}, else: {b, a}
+    first_end = Map.fetch!(first, axis) + Map.fetch!(first, size)
+
+    case Map.fetch!(second, axis) - first_end do
+      gap when gap > 0 -> first_end + div(gap, 2)
+      _overlap -> max(first_end, Map.fetch!(second, axis) + Map.fetch!(second, size)) + stub
+    end
+  end
+
+  defp outer({sx, sy}, {tx, ty}, side, {a, b}, stub) do
     case side do
       :right ->
-        rx = max(a.x + a.w, b.x + b.w) + reach
+        rx = max(max(a.x + a.w, b.x + b.w) + stub, max(sx, tx))
         [{sx, sy}, {rx, sy}, {rx, ty}, {tx, ty}]
 
       :left ->
-        lx = max(min(a.x, b.x) - reach, 0)
+        lx = max(min(min(a.x, b.x) - stub, min(sx, tx)), 0)
         [{sx, sy}, {lx, sy}, {lx, ty}, {tx, ty}]
 
       :bottom ->
-        by = max(a.y + a.h, b.y + b.h) + reach
+        by = max(max(a.y + a.h, b.y + b.h) + stub, max(sy, ty))
         [{sx, sy}, {sx, by}, {tx, by}, {tx, ty}]
 
       :top ->
-        ty_lane = max(min(a.y, b.y) - reach, 0)
-        [{sx, sy}, {sx, ty_lane}, {tx, ty_lane}, {tx, ty}]
+        top = max(min(min(a.y, b.y) - stub, min(sy, ty)), 0)
+        [{sx, sy}, {sx, top}, {tx, top}, {tx, ty}]
     end
   end
+
+  @doc """
+  `points` with the repeated points and the corners that do not turn taken out, so every point
+  left is an end or a real turn.
+  """
+  @spec simplify([{integer(), integer()}]) :: [{integer(), integer()}]
+  def simplify(points) do
+    points
+    |> Enum.dedup()
+    |> drop_straight([])
+  end
+
+  defp drop_straight([a, b, c | rest], kept) do
+    case straight?(a, b, c) do
+      true -> drop_straight([a, c | rest], kept)
+      false -> drop_straight([b, c | rest], [a | kept])
+    end
+  end
+
+  defp drop_straight(tail, kept), do: Enum.reverse(kept, tail)
+
+  defp straight?({x, _}, {x, _}, {x, _}), do: true
+  defp straight?({_, y}, {_, y}, {_, y}), do: true
+  defp straight?(_a, _b, _c), do: false
 
   # The middle of the line's middle stretch.
   defp middle(points) do
@@ -178,22 +244,55 @@ defmodule MishkaCmsBuilder.Graph.Route do
 
   @doc """
   The SVG `d` of a line through `points`: a move to the first, then one `H` or `V` per leg, or an
-  `L` for a leg that is neither.
+  `L` for a leg that is neither. With a `corner` radius above 0 each turn is rounded by a
+  quadratic curve, never wider than half of either leg it joins.
   """
-  @spec d([{integer(), integer()}]) :: String.t()
-  def d([{x, y} | rest]) do
+  @spec d([{integer(), integer()}], non_neg_integer()) :: String.t()
+  def d(points, corner \\ 0)
+
+  def d([{x, y} | rest], 0) do
     {legs, _at} = Enum.map_reduce(rest, {x, y}, &{leg(&2, &1), &1})
     Enum.join(["M#{x} #{y}" | legs], " ")
   end
+
+  def d([first | _rest] = points, corner) do
+    {x, y} = first
+
+    turns =
+      points
+      |> Enum.chunk_every(3, 1, :discard)
+      |> Enum.flat_map(fn [a, b, c] -> rounded(a, b, c, corner) end)
+
+    {legs, _at} = Enum.map_reduce(turns ++ [{:to, List.last(points)}], {x, y}, &step/2)
+    Enum.join(["M#{x} #{y}" | legs], " ")
+  end
+
+  defp rounded(a, {bx, by} = b, c, corner) do
+    r = Enum.min([corner, div(span(a, b), 2), div(span(b, c), 2)])
+    {ix, iy} = toward(b, a, r)
+    {ox, oy} = toward(b, c, r)
+    [{:to, {ix, iy}}, {:curve, {bx, by}, {ox, oy}}]
+  end
+
+  defp step({:to, point}, at), do: {leg(at, point), point}
+  defp step({:curve, {cx, cy}, {x, y}}, _at), do: {"Q#{cx} #{cy} #{x} #{y}", {x, y}}
+
+  defp span({x1, y1}, {x2, y2}), do: abs(x1 - x2) + abs(y1 - y2)
+
+  defp toward({x, y}, {tx, ty}, r), do: {x + sign(tx - x) * r, y + sign(ty - y) * r}
+
+  defp sign(n) when n > 0, do: 1
+  defp sign(n) when n < 0, do: -1
+  defp sign(_n), do: 0
 
   defp leg({_x, y}, {to_x, y}), do: "H#{to_x}"
   defp leg({x, _y}, {x, to_y}), do: "V#{to_y}"
   defp leg(_from, {to_x, to_y}), do: "L#{to_x} #{to_y}"
 
-  defp line(points, from_side, to_side, shape, label),
+  defp line(points, from_side, to_side, shape, label, opts),
     do: %{
       points: points,
-      d: d(points),
+      d: d(points, Sides.number(opts, :corner)),
       from_side: from_side,
       to_side: to_side,
       shape: shape,
