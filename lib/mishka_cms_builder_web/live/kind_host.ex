@@ -671,7 +671,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
     case session.selection == before do
       true -> next
-      false -> patched(next)
+      false -> next |> rail_for(session.selection) |> patched()
     end
   end
 
@@ -713,7 +713,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     {:halt, next}
   end
 
-  # Choosing a node, a container or an edge opens the rail tab that names that selection.
+  # Choosing a node, a container or an edge opens the rail tab that names that selection, as a
+  # change that chooses one does (a node a library entry added).
   defp rail_for(socket, {type, _id}) do
     case Enum.find(socket.assigns.kind_host.rails, &(&1.config[:selection] == type)) do
       nil -> socket
