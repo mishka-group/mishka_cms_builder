@@ -279,16 +279,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     """
   end
 
-  attr(:palette, :list, required: true)
-  attr(:width, :integer, default: 248, doc: "the kind's `chrome` `library_width`, in pixels")
-  attr(:tab, :string, required: true)
-  attr(:query, :string, default: "")
-  attr(:picked, :string, default: nil)
-  attr(:class, :string, default: nil)
-
-  # THE LIBRARY: the kind's palette tabs, a search, and the entries in their groups. Pressing an
-  # entry picks it (a press on a container then puts it there); dragging it onto a container puts
-  # it there at once, through `PbGraph`'s drop.
   @notices [
     success: %{icon: "hero-check-circle", colour: "[background:#16a34a]", after: 5000},
     info: %{icon: "hero-information-circle", colour: "[background:#2563eb]", after: 5000},
@@ -341,6 +331,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     """
   end
 
+  attr(:palette, :list, required: true)
+  attr(:width, :integer, default: 248, doc: "the kind's `chrome` `library_width`, in pixels")
+  attr(:tab, :string, required: true)
+  attr(:query, :string, default: "")
+  attr(:picked, :string, default: nil)
+  attr(:class, :string, default: nil)
+
+  # THE LIBRARY: the kind's palette tabs, a search, and the entries in their groups. Pressing an
+  # entry picks it (a press on a container then puts it there); dragging it onto a container puts
+  # it there at once, through `PbGraph`'s drop.
   defp library(assigns) do
     assigns =
       assign(assigns,
