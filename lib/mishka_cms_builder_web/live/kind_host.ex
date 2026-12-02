@@ -380,11 +380,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   @doc false
   def handle_params(params, uri, socket) do
+    first? = is_nil(socket.assigns.kind_host.path)
+
     next =
       socket
       |> update(:kind_host, &%{&1 | path: URI.parse(uri).path})
       |> viewed(params)
-      |> selected(params)
+      |> selected(params, first?)
 
     {:halt, next}
   end
@@ -399,18 +401,26 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     end
   end
 
-  defp selected(%{assigns: %{session: session}} = socket, params) do
+  # An address that names what is chosen opens the rail tab for it, on the page's first load as
+  # when the address changes.
+  defp selected(%{assigns: %{session: session}} = socket, params, first?) do
     selection = from_address(session.kind, params)
 
-    case {connected?(socket), selection == session.selection} do
-      {true, false} ->
-        stored(socket, DocumentSession.select(session.token, selection, :address))
+    chosen =
+      case {connected?(socket), selection == session.selection} do
+        {true, false} ->
+          stored(socket, DocumentSession.select(session.token, selection, :address))
 
-      {false, false} ->
-        assign(socket, :session, %{session | selection: valid(session, selection)})
+        {false, false} ->
+          assign(socket, :session, %{session | selection: valid(session, selection)})
 
-      _same ->
-        socket
+        _same ->
+          socket
+      end
+
+    case first? or selection != session.selection do
+      true -> rail_for(chosen, chosen.assigns.session.selection)
+      false -> chosen
     end
   end
 
