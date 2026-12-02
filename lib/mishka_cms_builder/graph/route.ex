@@ -37,10 +37,17 @@ defmodule MishkaCmsBuilder.Graph.Route do
   an arrow head never lies along a card's border, and its corners are rounded by `edge corner`
   (6 px) in its `d`. Its `points` stay the square corners, which `PbGraph` stretches.
 
+  No line runs through a card that is not one of its ends, with the kind's `edge air` (12 px) to
+  spare, when such a line exists: an elbow that hits a card turns elsewhere, or the line is
+  searched for round the cards (`MishkaCmsBuilder.Graph.Route.Search`, `shape: :around`). When
+  none is found the elbow is drawn: an edge always has a line. `input` may name the boxes to keep
+  clear of as `obstacles` (ids); without it, every box no other box holds.
+
   The label sits at the middle of the line's middle stretch.
   """
   alias MishkaCmsBuilder.Graph.Edge
   alias MishkaCmsBuilder.Graph.Layout
+  alias MishkaCmsBuilder.Graph.Route.Search
   alias MishkaCmsBuilder.Graph.Route.Sides
   alias MishkaCmsBuilder.Graph.Route.Slots
 
@@ -57,8 +64,15 @@ defmodule MishkaCmsBuilder.Graph.Route do
           label: {number(), number()}
         }
 
-  @typedoc "What a router routes: the box of every card by its id, and the edges."
-  @type input :: %{boxes: %{String.t() => Layout.box()}, edges: [Edge.t()]}
+  @typedoc """
+  What a router routes: the box of every card by its id, the edges, and, when the caller knows
+  them, the ids of the outermost cards a line keeps clear of (`obstacles`).
+  """
+  @type input :: %{
+          required(:boxes) => %{String.t() => Layout.box()},
+          required(:edges) => [Edge.t()],
+          optional(:obstacles) => [String.t()]
+        }
 
   @doc "Every edge of `input` whose two ends have a box, by its id."
   @callback routes(input(), keyword()) :: %{String.t() => t()}
@@ -71,12 +85,27 @@ defmodule MishkaCmsBuilder.Graph.Route do
   side (`MishkaCmsBuilder.Graph.Route.Slots`).
   """
   @spec routes(input(), keyword()) :: %{String.t() => t()}
-  def routes(%{edges: edges, boxes: boxes}, opts \\ []) do
+  def routes(%{edges: edges, boxes: boxes} = input, opts \\ []) do
     plans = Enum.flat_map(edges, &plan(&1, boxes, opts))
     ports = Slots.assign(plans, opts)
+    outer = outermost(input)
 
-    Map.new(plans, fn plan -> {plan.id, draw(plan, Map.fetch!(ports, plan.id), opts)} end)
+    Map.new(plans, fn plan -> {plan.id, draw(plan, Map.fetch!(ports, plan.id), outer, opts)} end)
   end
+
+  # The boxes a line keeps clear of: the ones `input` names as `obstacles`, else every box no
+  # other box holds.
+  defp outermost(%{obstacles: ids, boxes: boxes}), do: Enum.flat_map(ids, &List.wrap(boxes[&1]))
+
+  defp outermost(%{boxes: boxes}) do
+    all = Map.values(boxes)
+    Enum.reject(all, fn box -> Enum.any?(all, &(&1 != box and holds?(&1, box))) end)
+  end
+
+  defp holds?(outer, box),
+    do:
+      outer.x <= box.x and outer.y <= box.y and outer.x + outer.w >= box.x + box.w and
+        outer.y + outer.h >= box.y + box.h
 
   @doc """
   The line of `edge` between its two boxes, or `nil` when one of its ends has none, routed as if
@@ -101,7 +130,7 @@ defmodule MishkaCmsBuilder.Graph.Route do
 
     plan = if from == to, do: %{plan | to_id: "from"}, else: plan
 
-    draw(plan, Map.fetch!(Slots.assign([plan], opts), ""), opts)
+    draw(plan, Map.fetch!(Slots.assign([plan], opts), ""), [], opts)
   end
 
   defp plan(%{id: id, from: from, to: to}, boxes, opts) do
@@ -123,21 +152,29 @@ defmodule MishkaCmsBuilder.Graph.Route do
     end
   end
 
-  defp draw(%{sides: {out, into} = sides} = plan, {start, stop}, opts) do
+  defp draw(%{sides: {out, into} = sides} = plan, {start, stop}, outer, opts) do
     stub = Sides.number(opts, :stub)
     from_stub = ahead(start, out, stub)
     to_stub = ahead(stop, into, stub)
+    boxes = {plan.from, plan.to}
 
-    middle =
+    {elbow, turn} =
       case Sides.outer?(sides) do
-        true -> outer(from_stub, to_stub, out, {plan.from, plan.to}, stub)
-        false -> elbow(from_stub, to_stub, sides, {plan.from, plan.to}, stub)
+        true -> outer(from_stub, to_stub, out, boxes, stub)
+        false -> elbow(from_stub, to_stub, sides, boxes, stub)
       end
+
+    rects = Search.obstacles(outer, plan.from, plan.to, [from_stub, to_stub], opts)
+
+    {how, middle} =
+      Search.around(from_stub, to_stub, elbow, turn, rects, sides) ||
+        {:elbow, elbow.(elem(turn, 1))}
 
     points = simplify([start | middle] ++ [stop])
 
     shape =
       cond do
+        how == :searched -> :around
         Sides.outer?(sides) -> :loop
         out in [:left, :right] -> :side
         true -> :down
@@ -151,29 +188,19 @@ defmodule MishkaCmsBuilder.Graph.Route do
     {x + nx * by, y + ny * by}
   end
 
-  # From the end of one stub to the end of the other: turning once halfway when the ends face
-  # each other, else round the boxes' far side.
+  # From the end of one stub to the end of the other, as a function of where it turns, and
+  # where it turns first: halfway when the ends face each other, else round the boxes' far side.
   defp elbow({sx, sy}, {tx, ty}, {out, _into}, boxes, stub) when out in [:left, :right] do
     case (out == :right and tx >= sx) or (out == :left and tx <= sx) do
-      true ->
-        mx = div(sx + tx, 2)
-        [{sx, sy}, {mx, sy}, {mx, ty}, {tx, ty}]
-
-      false ->
-        my = between(boxes, :y, stub)
-        [{sx, sy}, {sx, my}, {tx, my}, {tx, ty}]
+      true -> {&[{sx, sy}, {&1, sy}, {&1, ty}, {tx, ty}], {:x, div(sx + tx, 2)}}
+      false -> {&[{sx, sy}, {sx, &1}, {tx, &1}, {tx, ty}], {:y, between(boxes, :y, stub)}}
     end
   end
 
   defp elbow({sx, sy}, {tx, ty}, {out, _into}, boxes, stub) do
     case (out == :bottom and ty >= sy) or (out == :top and ty <= sy) do
-      true ->
-        my = div(sy + ty, 2)
-        [{sx, sy}, {sx, my}, {tx, my}, {tx, ty}]
-
-      false ->
-        mx = between(boxes, :x, stub)
-        [{sx, sy}, {mx, sy}, {mx, ty}, {tx, ty}]
+      true -> {&[{sx, sy}, {sx, &1}, {tx, &1}, {tx, ty}], {:y, div(sy + ty, 2)}}
+      false -> {&[{sx, sy}, {&1, sy}, {&1, ty}, {tx, ty}], {:x, between(boxes, :x, stub)}}
     end
   end
 
@@ -191,22 +218,14 @@ defmodule MishkaCmsBuilder.Graph.Route do
   end
 
   defp outer({sx, sy}, {tx, ty}, side, {a, b}, stub) do
+    across = &[{sx, sy}, {&1, sy}, {&1, ty}, {tx, ty}]
+    along = &[{sx, sy}, {sx, &1}, {tx, &1}, {tx, ty}]
+
     case side do
-      :right ->
-        rx = max(max(a.x + a.w, b.x + b.w) + stub, max(sx, tx))
-        [{sx, sy}, {rx, sy}, {rx, ty}, {tx, ty}]
-
-      :left ->
-        lx = max(min(min(a.x, b.x) - stub, min(sx, tx)), 0)
-        [{sx, sy}, {lx, sy}, {lx, ty}, {tx, ty}]
-
-      :bottom ->
-        by = max(max(a.y + a.h, b.y + b.h) + stub, max(sy, ty))
-        [{sx, sy}, {sx, by}, {tx, by}, {tx, ty}]
-
-      :top ->
-        top = max(min(min(a.y, b.y) - stub, min(sy, ty)), 0)
-        [{sx, sy}, {sx, top}, {tx, top}, {tx, ty}]
+      :right -> {across, {:x, max(max(a.x + a.w, b.x + b.w) + stub, max(sx, tx))}}
+      :left -> {across, {:x, max(min(min(a.x, b.x) - stub, min(sx, tx)), 0)}}
+      :bottom -> {along, {:y, max(max(a.y + a.h, b.y + b.h) + stub, max(sy, ty))}}
+      :top -> {along, {:y, max(min(min(a.y, b.y) - stub, min(sy, ty)), 0)}}
     end
   end
 

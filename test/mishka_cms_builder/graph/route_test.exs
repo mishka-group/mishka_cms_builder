@@ -13,6 +13,7 @@ defmodule MishkaCmsBuilder.Graph.RouteTest do
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Op
   alias MishkaCmsBuilder.Graph.Route
+  alias MishkaCmsBuilder.Graph.Route.Search
   alias MishkaCmsBuilder.Graph.Scene
 
   @moduletag :unit
@@ -169,6 +170,90 @@ defmodule MishkaCmsBuilder.Graph.RouteTest do
       assert route.d =~ "Q"
       assert Route.d(route.points, 0) =~ ~r/^M\d+ \d+( [HV]\d+)+$/
       assert straight?(route.points)
+    end
+  end
+
+  describe "round the cards" do
+    defp cuts_any?(route, boxes) do
+      route.points
+      |> Enum.chunk_every(2, 1, :discard)
+      |> Enum.any?(fn [a, b] -> Enum.any?(boxes, &Search.cuts?(a, b, Search.rect(&1))) end)
+    end
+
+    test "an arrow past the next card in a row goes round it, not through it" do
+      boxes = %{
+        "a" => %{x: 8, y: 8, w: 262, h: 140},
+        "b" => %{x: 366, y: 8, w: 262, h: 140},
+        "c" => %{x: 724, y: 8, w: 262, h: 140}
+      }
+
+      edges =
+        for {f, t} <- [{"a", "b"}, {"b", "c"}, {"a", "c"}], do: %{id: f <> t, from: f, to: t}
+
+      routes = Route.routes(%{boxes: boxes, edges: edges})
+
+      refute cuts_any?(routes["ac"], [boxes["b"]])
+      assert straight?(routes["ac"].points)
+    end
+
+    test "a loop back to an earlier card in the row goes round the cards between" do
+      boxes = %{
+        "work" => %{x: 366, y: 8, w: 262, h: 148},
+        "check" => %{x: 724, y: 8, w: 262, h: 148},
+        "start" => %{x: 8, y: 8, w: 262, h: 92},
+        "done" => %{x: 724, y: 196, w: 262, h: 96}
+      }
+
+      edges = [
+        %{id: "p1", from: "start", to: "work"},
+        %{id: "p2", from: "work", to: "check"},
+        %{id: "p3", from: "work", to: "done"},
+        %{id: "p4", from: "check", to: "start"}
+      ]
+
+      routes = Route.routes(%{boxes: boxes, edges: edges})
+
+      refute cuts_any?(routes["p4"], [boxes["work"], boxes["done"]])
+      refute cuts_any?(routes["p3"], [boxes["check"]])
+    end
+
+    property "no arrow runs through a card that is not one of its ends" do
+      check all(
+              spots <-
+                StreamData.uniq_list_of(
+                  StreamData.tuple({StreamData.integer(0..3), StreamData.integer(0..3)}),
+                  min_length: 3,
+                  max_length: 7
+                ),
+              pairs <-
+                StreamData.list_of(
+                  StreamData.tuple({StreamData.integer(0..6), StreamData.integer(0..6)}),
+                  min_length: 1,
+                  max_length: 8
+                )
+            ) do
+        boxes =
+          for {{col, row}, i} <- Enum.with_index(spots),
+              into: %{},
+              do: {"b#{i}", %{x: 8 + col * 400, y: 8 + row * 260, w: 262, h: 140}}
+
+        n = map_size(boxes)
+
+        edges =
+          for {{f, t}, i} <- Enum.with_index(pairs),
+              f < n,
+              t < n,
+              f != t,
+              do: %{id: "e#{i}", from: "b#{f}", to: "b#{t}"}
+
+        routes = Route.routes(%{boxes: boxes, edges: edges})
+
+        for %{id: id, from: from, to: to} <- edges do
+          others = boxes |> Map.drop([from, to]) |> Map.values()
+          refute cuts_any?(routes[id], others), "#{id} #{from}->#{to} cuts a card"
+          assert straight?(routes[id].points)
+        end
+      end
     end
   end
 

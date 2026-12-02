@@ -21,7 +21,8 @@ defmodule MishkaCmsBuilder.Graph.Scene do
   ## Telemetry
 
     * `[:mishka_cms, :builder, :graph, :scene, :start | :stop]` — a span around `build/2`. `:stop`
-      measures `duration`, `edges` (how many edges the graph has) and `unplaced`.
+      measures `duration`, `edges` (how many edges the graph has), `unplaced`, and `searched`
+      (how many lines had to be searched for round the cards, `shape: :around`).
     * `[:mishka_cms, :builder, :graph, :drag]` — one `around/4`. Measurement `%{edges: n}`, the
       edges routed again; metadata `%{ids: moved_ids}`.
   """
@@ -73,7 +74,10 @@ defmodule MishkaCmsBuilder.Graph.Scene do
   def build(%Graph{} = graph, opts \\ []) do
     :telemetry.span([:mishka_cms, :builder, :graph, :scene], %{}, fn ->
       boxes = Layout.boxes(graph, opts)
-      routes = router(opts).routes(%{boxes: boxes, edges: graph.edges}, opts)
+
+      routes =
+        router(opts).routes(%{boxes: boxes, edges: graph.edges, obstacles: top(graph)}, opts)
+
       unplaced = for edge <- graph.edges, not is_map_key(routes, edge.id), do: edge.id
 
       scene = %__MODULE__{
@@ -85,7 +89,8 @@ defmodule MishkaCmsBuilder.Graph.Scene do
         unplaced: unplaced
       }
 
-      {scene, %{edges: length(graph.edges), unplaced: length(unplaced)}, %{}}
+      searched = Enum.count(routes, fn {_id, route} -> route[:shape] == :around end)
+      {scene, %{edges: length(graph.edges), unplaced: length(unplaced), searched: searched}, %{}}
     end)
   end
 
@@ -109,7 +114,7 @@ defmodule MishkaCmsBuilder.Graph.Scene do
         &(is_map_key(carried, &1.from) or is_map_key(carried, &1.to))
       )
 
-    routes = router(opts).routes(%{boxes: boxes, edges: edges}, opts)
+    routes = router(opts).routes(%{boxes: boxes, edges: edges, obstacles: top(graph)}, opts)
 
     :telemetry.execute([:mishka_cms, :builder, :graph, :drag], %{edges: map_size(routes)}, %{
       ids: Map.keys(moved)
@@ -147,6 +152,8 @@ defmodule MishkaCmsBuilder.Graph.Scene do
     do: inside(kids, Map.get(kids, id, []) ++ rest, Map.put(seen, id, true))
 
   defp router(opts), do: Keyword.get(opts, :router, Route)
+
+  defp top(graph), do: for(%{parent: nil, id: id} <- graph.containers, do: id)
 
   # A container inside another is drawn after it, so it sits over the space its parent keeps for it.
   defp outer_first(graph) do
