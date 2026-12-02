@@ -938,6 +938,24 @@ describe("PbGraph chooses several containers and moves them as one", () => {
 const key = (name, extra = {}) =>
   new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...extra });
 
+describe("PbGraph keeps the room a drag scrolled into", () => {
+  it("keeps the stage as large as what is in view when a drag ends, and after a patch", () => {
+    const { hook } = mount(markup());
+    const viewport = $("viewport");
+    viewport.scrollLeft = 1500;
+    viewport.scrollTop = 900;
+
+    hook.shrink();
+    expect($("stage").style.width).toBe("1200px");
+    expect(Number.parseInt($("stage").style.minWidth, 10)).toBeGreaterThanOrEqual(1500);
+    expect(Number.parseInt($("stage").style.minHeight, 10)).toBeGreaterThanOrEqual(900);
+
+    $("stage").style.minWidth = "";
+    hook.updated();
+    expect(Number.parseInt($("stage").style.minWidth, 10)).toBeGreaterThanOrEqual(1500);
+  });
+});
+
 describe("PbGraph selects no page text while a hand gesture runs", () => {
   it("refuses the browser's text selection during a pan, and allows it at rest", () => {
     mount(markup());

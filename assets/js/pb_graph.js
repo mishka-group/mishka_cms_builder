@@ -527,13 +527,26 @@ const PbGraph = {
     const stage = this.stage();
     if (!viewport || !stage) return;
     const zoom = this.zoom();
-    stage.style.minWidth = `${Math.ceil(viewport.clientWidth / zoom)}px`;
-    stage.style.minHeight = `${Math.ceil(viewport.clientHeight / zoom)}px`;
+    const keep = this.keep || { w: 0, h: 0 };
+    stage.style.minWidth = `${Math.max(Math.ceil(viewport.clientWidth / zoom), keep.w)}px`;
+    stage.style.minHeight = `${Math.max(Math.ceil(viewport.clientHeight / zoom), keep.h)}px`;
   },
 
+  // After a drag the stage goes back to the size the server drew, but never smaller than what is
+  // in view: a stage that grew under a card and was scrolled keeps that room, so the browser does
+  // not clamp the scroll and the card stays under the pointer.
   shrink() {
     const stage = this.stage();
     if (!stage) return;
+    const viewport = this.viewport();
+    if (viewport) {
+      const zoom = this.zoom();
+      this.keep = {
+        w: Math.ceil((viewport.scrollLeft + viewport.clientWidth) / zoom),
+        h: Math.ceil((viewport.scrollTop + viewport.clientHeight) / zoom),
+      };
+      this.fill();
+    }
     stage.style.width = `${stage.dataset.w}px`;
     stage.style.height = `${stage.dataset.h}px`;
     stage.querySelector("svg")?.setAttribute("width", stage.dataset.w);
