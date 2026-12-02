@@ -32,11 +32,11 @@ function markup(zoom = 100) {
               data-points="370,100 400,100 400,300 430,300" data-from-side="right"
               data-to-side="left" d="M370 100 H400 V300 H430"></path>
           </svg>
-          <section id="work" data-card data-id="work" data-x="100" data-y="40"
+          <section id="work" data-card data-id="work" data-end="work" data-x="100" data-y="40"
             style="left:100px; top:40px; width:262px; height:120px">
             <button id="grip" data-grip>Work</button>
           </section>
-          <section id="done" data-card data-id="done" data-x="430" data-y="260"
+          <section id="done" data-card data-id="done" data-end="done" data-x="430" data-y="260"
             style="left:430px; top:260px; width:262px; height:120px">
             <button data-grip>Done</button>
           </section>
@@ -551,6 +551,50 @@ describe("PbGraph drags a line out of a port", () => {
     el.dataset.editable = "true";
     $("port").dispatchEvent(pointer("pointerdown", 362, 62, { pointerType: "touch" }));
     expect(connects(pushed)).toEqual([["graph_connect_start", { from: "work" }]]);
+  });
+});
+
+// The markup of a kind whose edges join nodes: the cards are no ends, each one's node is, with
+// the stage box it was drawn at, and the port sits on the node.
+function withNodePort() {
+  const el = markup();
+  for (const id of ["work", "done"]) delete $(id).dataset.end;
+  const nodes = [
+    ["fetch", "work", 110, 80],
+    ["mail", "done", 440, 300],
+  ];
+  for (const [id, card, x, y] of nodes) {
+    const node = document.createElement("button");
+    node.id = id;
+    Object.assign(node.dataset, { end: id, x: `${x}`, y: `${y}`, endW: "242", endH: "40" });
+    $(card).appendChild(node);
+  }
+  const port = document.createElement("span");
+  port.id = "port";
+  Object.assign(port.dataset, { port: "right", portOf: "fetch", portY: "20" });
+  $("work").appendChild(port);
+  return el;
+}
+
+describe("PbGraph drags a line between nodes, for a kind whose edges join nodes", () => {
+  it("starts at the node's port, lights the nodes, and joins the node it is let go on", async () => {
+    const { pushed } = mount(withNodePort(), (event) =>
+      event === "graph_connect_start" ? { targets: ["mail"] } : { ok: true },
+    );
+
+    $("port").dispatchEvent(pointer("pointerdown", 352, 100));
+    expect(connects(pushed)).toEqual([["graph_connect_start", { from: "fetch" }]]);
+    await settled();
+    expect($("mail").dataset.connect).toBe("target");
+    expect($("done").dataset.connect).toBe(undefined);
+
+    window.dispatchEvent(pointer("pointermove", 500, 320));
+    const line = document.querySelector("[data-connect-line]");
+    expect(line.getAttribute("d").startsWith("M352 100")).toBe(true);
+    expect($("mail").dataset.connectOver).toBe("true");
+
+    window.dispatchEvent(pointer("pointerup", 500, 320));
+    expect(connects(pushed).at(-1)).toEqual(["graph_connect", { from: "fetch", to: "mail" }]);
   });
 });
 

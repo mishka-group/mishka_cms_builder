@@ -82,4 +82,33 @@ defmodule MishkaCmsBuilderWeb.Live.KindConnectingTest do
       assert edges(view) == before
     end
   end
+
+  describe "edges between nodes (edges_join :nodes)" do
+    @nodes "/admin/dashboard/runtime/builder/test.node_lines/demo"
+
+    test "the ports sit on the nodes, not on the containers", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @nodes)
+
+      assert has_element?(view, "[data-port][data-port-of=fetch]")
+      assert has_element?(view, "[data-port][data-port-of=save]")
+      refute has_element?(view, "[data-port][data-port-of=work]")
+      assert has_element?(view, "#pb-graph-node-fetch[data-end=fetch]")
+      refute has_element?(view, "#pb-graph-container-work[data-end]")
+    end
+
+    test "a line from a node is offered every other node, and joins two nodes", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @nodes)
+
+      view |> element("#pb-graph") |> render_hook("graph_connect_start", %{"from" => "fetch"})
+      assert_reply(view, %{targets: targets})
+      assert "mail" in targets and "save" in targets
+      refute "fetch" in targets
+      refute "work" in targets
+
+      line(view, "fetch", "mail")
+
+      assert_reply(view, %{ok: true})
+      assert {"fetch", "mail", :ok} in edges(view)
+    end
+  end
 end

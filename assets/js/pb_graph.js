@@ -900,7 +900,7 @@ const PbGraph = {
       side,
       start: fixed,
       client: [event.clientX, event.clientY],
-      targets: new Set(Object.keys(this.cardBoxes())),
+      targets: new Set(Object.keys(this.endBoxes())),
       over: null,
       moved: false,
       path,
@@ -919,7 +919,7 @@ const PbGraph = {
   // server says which, the line snaps to a lit card within CONNECT_SNAP px, and a release on a card
   // pushes `graph_connect` once; a release on the bare stage makes nothing.
   connectDown(event, port) {
-    const card = port.closest("[data-card]");
+    const card = this.end(port.dataset.portOf);
     if (event.button !== 0 || !card) return;
     event.preventDefault();
     event.stopPropagation();
@@ -930,7 +930,7 @@ const PbGraph = {
     const connect = {
       from,
       side: port.dataset.port,
-      start: portPoint(this.box(card), port.dataset.port, Number(port.dataset.portY) || null),
+      start: portPoint(this.endBox(card), port.dataset.port, Number(port.dataset.portY) || null),
       client: [event.clientX, event.clientY],
       targets: null,
       over: null,
@@ -967,9 +967,9 @@ const PbGraph = {
   lit(connect, targets) {
     if (this.connecting !== connect) return;
     connect.targets = new Set(targets);
-    this.el.querySelectorAll("[data-card]").forEach((card) => {
-      if (card.dataset.id === connect.from && !connect.targets.has(connect.from)) return;
-      card.dataset.connect = connect.targets.has(card.dataset.id) ? "target" : "dull";
+    this.el.querySelectorAll("[data-end]").forEach((card) => {
+      if (card.dataset.end === connect.from && !connect.targets.has(connect.from)) return;
+      card.dataset.connect = connect.targets.has(card.dataset.end) ? "target" : "dull";
     });
     this.connectTo(connect);
   },
@@ -986,7 +986,7 @@ const PbGraph = {
   // The line from the port to the pointer, or to the side of the lit card it snapped to.
   connectTo(connect) {
     const at = this.stagePoint(...connect.client);
-    const boxes = this.cardBoxes();
+    const boxes = this.endBoxes();
     const over = connect.targets
       ? nearestCard({ at, boxes, ids: connect.targets, near: CONNECT_SNAP })
       : null;
@@ -1000,9 +1000,34 @@ const PbGraph = {
 
   markOver(connect, over) {
     if (connect.over === over) return;
-    if (connect.over) delete this.card(connect.over)?.dataset.connectOver;
+    if (connect.over) delete this.end(connect.over)?.dataset.connectOver;
     connect.over = over;
-    if (over) this.card(over).dataset.connectOver = "true";
+    if (over) this.end(over).dataset.connectOver = "true";
+  },
+
+  // WHAT A LINE JOINS: the cards, or the nodes when the kind's edges join nodes (`data-end`). A
+  // node's box is the stage box the server drew it at (`data-x`, `data-y`, `data-end-w`,
+  // `data-end-h`); a card's is its own.
+  end(id) {
+    return this.el.querySelector(`[data-end="${CSS.escape(id)}"]`);
+  },
+
+  endBox(el) {
+    if (!el.dataset.endW) return this.box(el);
+    return {
+      x: Number(el.dataset.x),
+      y: Number(el.dataset.y),
+      w: Number(el.dataset.endW),
+      h: Number(el.dataset.endH),
+    };
+  },
+
+  endBoxes() {
+    const boxes = {};
+    this.el.querySelectorAll("[data-end]").forEach((el) => {
+      boxes[el.dataset.end] = this.endBox(el);
+    });
+    return boxes;
   },
 
   // Every card's box, by id.
@@ -1021,7 +1046,7 @@ const PbGraph = {
     this.connectTo(connect);
 
     const at = this.stagePoint(event.clientX, event.clientY);
-    const to = connect.over || cardAt({ at, boxes: this.cardBoxes() });
+    const to = connect.over || cardAt({ at, boxes: this.endBoxes() });
     this.endConnect();
     if (!connect.moved || !to) return;
 

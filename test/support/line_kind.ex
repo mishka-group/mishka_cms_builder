@@ -59,13 +59,37 @@ defmodule MishkaCmsBuilder.Test.LineKind do
   end
 end
 
+defmodule MishkaCmsBuilder.Test.NodeLineKind do
+  @moduledoc """
+  Test editor kind: the same document, with its edges joined to nodes (`edges_join :nodes`), so
+  the ports sit on the nodes and a line goes from node to node.
+  """
+  use MishkaCmsCore.Builder.Kind
+
+  editor do
+    key "test.node_lines"
+    label "Node lines graph"
+    canvas(:graph)
+    document(MishkaCmsBuilder.Test.LineKind.Document)
+  end
+
+  graph do
+    edges_join(:nodes)
+  end
+end
+
 defmodule MishkaCmsBuilder.Test.LineKind.Plugin do
-  @moduledoc "Adds `MishkaCmsBuilder.Test.LineKind` on `builder:kinds`."
+  @moduledoc "Adds `MishkaCmsBuilder.Test.LineKind` and `MishkaCmsBuilder.Test.NodeLineKind` on `builder:kinds`."
   use MishkaInstaller.Event.Hook, event: "builder:kinds"
 
   @impl true
   def call(%{kinds: kinds} = payload),
-    do: {:reply, %{payload | kinds: kinds ++ [MishkaCmsBuilder.Test.LineKind]}}
+    do:
+      {:reply,
+       %{
+         payload
+         | kinds: kinds ++ [MishkaCmsBuilder.Test.LineKind, MishkaCmsBuilder.Test.NodeLineKind]
+       }}
 
   def call(payload), do: {:reply, payload}
 end

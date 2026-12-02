@@ -199,8 +199,13 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       when is_binary(from) do
     targets =
       case Info.graph_connect!(session.kind) do
-        true -> for id <- ends(session.document), id != from or self?(session, from, ctx), do: id
-        false -> []
+        true ->
+          for id <- ends(session.document, session.kind),
+              id != from or self?(session, from, ctx),
+              do: id
+
+        false ->
+          []
       end
 
     accepted = Enum.filter(targets, &accepted?(session, from, &1, ctx))
@@ -256,8 +261,13 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   defp many([op], _label), do: {:apply, op}
   defp many(ops, label), do: {:apply_all, ops, label.(length(ops))}
 
-  # What a card's port joins: containers, or nodes when the kind's edges join nodes.
-  defp ends(graph), do: Enum.map(graph.containers, & &1.id)
+  # What a port joins: containers, or nodes when the kind's edges join nodes.
+  defp ends(graph, kind) do
+    case Info.graph_edges_join!(kind) do
+      :nodes -> Enum.map(graph.nodes, & &1.id)
+      :containers -> Enum.map(graph.containers, & &1.id)
+    end
+  end
 
   # A line back to its own card is tried only when the kind answers `new_edge/4` itself.
   defp self?(session, _from, _ctx),
@@ -362,9 +372,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         tones: Map.new(Info.graph_edge_colours!(assigns.kind)),
         snap: Info.graph_snap!(assigns.kind),
         edge_ends: edge_ends(assigns.editable?, session.selection, scene, session.document),
-        connect?:
-          assigns.editable? and Info.graph_connect!(assigns.kind) and
-            Info.graph_edges_join!(assigns.kind) == :containers,
+        connect?: assigns.editable? and Info.graph_connect!(assigns.kind),
+        join: Info.graph_edges_join!(assigns.kind),
         sides: Info.graph_ports!(assigns.kind)[:sides],
         port_y: port_y(Info.graph_ports!(assigns.kind)[:anchor]),
         joined: joined(scene, session.document)
@@ -521,6 +530,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             data-selected={selected?(@selection, :container, container.id)}
             data-x={@boxes[container.id].x}
             data-y={@boxes[container.id].y}
+            data-end={@join == :containers && container.id}
             phx-click={@picked && "graph_place_picked"}
             phx-value-container={container.id}
             class={[
@@ -566,12 +576,17 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               id={"pb-graph-node-#{node.id}"}
               data-testid="graph-node"
               data-graph-node={node.id}
+              data-end={@join == :nodes && node.id}
+              data-x={@join == :nodes && @boxes[node.id].x}
+              data-y={@join == :nodes && @boxes[node.id].y}
+              data-end-w={@join == :nodes && @boxes[node.id].w}
+              data-end-h={@join == :nodes && @boxes[node.id].h}
               draggable="false"
               phx-click={!@picked && "select"}
               phx-value-type="node"
               phx-value-id={node.id}
               class={[
-                "mx-[10px] mb-[8px] flex flex-none touch-none select-none flex-col justify-center rounded-[10px] border px-3 text-left data-[lifted]:opacity-40",
+                "mx-[10px] mb-[8px] flex flex-none touch-none select-none flex-col justify-center rounded-[10px] border px-3 text-left data-[lifted]:opacity-40 data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-[#8b87ea] data-[connect-over]:ring-4 data-[connect-over]:ring-[#4f4bcc]",
                 (selected?(@selection, :node, node.id) && "border-[#4f4bcc] ring-2 ring-[#4f4bcc]/30") ||
                   "border-[#ecebe6] bg-[#faf9f6] hover:border-[#c9c6bd]"
               ]}
@@ -610,8 +625,25 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               {container.note || gettext("Drop a node here")}
             </div>
             <span
+              :for={
+                {node, side} <- node_ports(@connect? and @join == :nodes, @graph, container, @sides)
+              }
+              id={"pb-graph-port-#{node.id}-#{side}"}
+              data-testid="graph-port"
+              data-port={side}
+              data-port-of={node.id}
+              data-port-y={div(@boxes[node.id].h, 2)}
+              title={gettext("Drag to another node to connect")}
+              class={[
+                "absolute z-20 size-3 -translate-x-1/2 -translate-y-1/2 cursor-crosshair rounded-full border-2 border-white shadow-[0_0_0_1px_#8b87ea] transition-opacity",
+                (side in Map.get(@joined, node.id, []) && "bg-[#8b87ea] opacity-100") ||
+                  "bg-[#4f4bcc] opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100"
+              ]}
+              style={node_port_style(side, @boxes[node.id], @boxes[container.id])}
+            />
+            <span
               :for={side <- @sides}
-              :if={@connect?}
+              :if={@connect? and @join == :containers}
               id={"pb-graph-port-#{container.id}-#{side}"}
               data-testid="graph-port"
               data-port={side}
@@ -834,6 +866,22 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   defp port_style(:right, y), do: "left:100%; top:#{side_top(y)}; touch-action:none"
   defp port_style(:top, _y), do: "left:50%; top:0; touch-action:none"
   defp port_style(:bottom, _y), do: "left:50%; top:100%; touch-action:none"
+
+  # The ports of a container's nodes, on their left and right sides, when edges join nodes.
+  defp node_ports(false, _graph, _container, _sides), do: []
+
+  defp node_ports(true, graph, container, sides) do
+    for node <- Graph.nodes_of(graph, container.id),
+        side <- sides,
+        side in [:left, :right],
+        do: {node, side}
+  end
+
+  # A node's port, placed on the card from the node's own box.
+  defp node_port_style(side, node, card) do
+    x = if side == :left, do: node.x - card.x, else: node.x + node.w - card.x
+    "left:#{x}px; top:#{node.y - card.y + div(node.h, 2)}px; touch-action:none"
+  end
 
   defp side_top(nil), do: "50%"
   defp side_top(y), do: "#{y}px"
