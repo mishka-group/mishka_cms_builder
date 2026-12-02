@@ -33,7 +33,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   Without them the builder
   draws its plain ones.
 
-  `outline/1` is the same graph as a nested list: each container and its nodes, in order.
+  `outline/1` is the same graph as a nested list: each container and its nodes, in order, and
+  where each container's edges go.
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -700,7 +701,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   attr(:session, :map, required: true, doc: "the `MishkaCmsBuilder.DocumentSession`")
   attr(:kind, :atom, default: nil)
 
-  @doc "The graph as a nested list: every container with its nodes under it."
+  @doc """
+  The graph as a nested list: every container with its nodes under it, then where its edges go
+  (each one chosen with a press, as on the canvas).
+  """
   @impl MishkaCmsBuilderWeb.Canvas
   def outline(%{session: session} = assigns) do
     assigns = assign(assigns, graph: session.document, selection: session.selection)
@@ -743,10 +747,46 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               </button>
             </li>
           </ul>
+          <ul
+            :if={leaving(@graph, container.id) != []}
+            class="ml-4 mt-1.5 space-y-1 border-t border-[#f0efe9] pt-1.5"
+            aria-label={gettext("Where it goes")}
+          >
+            <li :for={edge <- leaving(@graph, container.id)} id={"pb-outline-edge-#{edge.id}"}>
+              <button
+                type="button"
+                phx-click="select"
+                phx-value-type="edge"
+                phx-value-id={edge.id}
+                aria-current={to_string(selected?(@selection, :edge, edge.id))}
+                class={[
+                  "flex w-full items-center gap-1.5 rounded-[8px] px-2 py-1 text-left text-[12px] text-[#5c5a54]",
+                  selected?(@selection, :edge, edge.id) && "bg-[#eeedfb] text-[#4f4bcc]"
+                ]}
+              >
+                <span aria-hidden="true">→</span>
+                <span class="font-semibold text-[#23221e]">{target_label(@graph, edge.to)}</span>
+                <span :if={edge.label} class="truncate">· {edge.label}</span>
+              </button>
+            </li>
+          </ul>
         </li>
       </ul>
     </div>
     """
+  end
+
+  # The edges that leave the container `id` or one of its nodes, in the graph's order.
+  defp leaving(graph, id) do
+    from = MapSet.new([id | Enum.map(Graph.nodes_of(graph, id), & &1.id)])
+    Enum.filter(graph.edges, &MapSet.member?(from, &1.from))
+  end
+
+  defp target_label(graph, id) do
+    case Graph.get(graph, id) do
+      %{label: label} when is_binary(label) -> label
+      _none -> id
+    end
   end
 
   defp points(points), do: Enum.map_join(points, " ", fn {x, y} -> "#{x},#{y}" end)

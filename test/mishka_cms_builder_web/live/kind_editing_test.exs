@@ -213,6 +213,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
     assert view |> has_element?("#pb-graph-edge-hit-p1")
   end
 
+  test "the outline lists where each group's arrows go, and an arrow is chosen from it",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path <> "?view=outline")
+
+    assert view |> has_element?("#pb-outline-container-work #pb-outline-edge-p2", "Check")
+    assert view |> has_element?("#pb-outline-container-work #pb-outline-edge-p3", "Done")
+    assert view |> has_element?("#pb-outline-container-start #pb-outline-edge-p1")
+    refute view |> has_element?("#pb-outline-container-done [id^=pb-outline-edge-]")
+
+    view |> element("#pb-outline-edge-p3 button") |> render_click()
+    assert view |> has_element?("#pb-outline-edge-p3 button[aria-current=true]")
+  end
+
   test "the code view shows the graph as data", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path <> "?view=code")
 
