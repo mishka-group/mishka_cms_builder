@@ -467,7 +467,7 @@ defmodule MishkaCmsBuilder.Graph.Layout do
         |> Enum.take(2)
         |> Enum.sum()
 
-      room = if axis.main == :x and widest > 0, do: widest + 64, else: 0
+      room = if axis.main == :x and widest > 0, do: widest + 96, else: 0
       max(axis.gap + @lane * through, room)
     end
   end

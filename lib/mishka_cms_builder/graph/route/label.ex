@@ -9,8 +9,8 @@ defmodule MishkaCmsBuilder.Graph.Route.Label do
   A label is drawn centred on its point, as a pill about as wide as its text. The places tried
   are along the line's legs, the longest leg first: its middle, then 8 px steps out from it
   toward each end. The first place whose pill touches no card and no label placed before it
-  wins; labels are placed in the order of their edge ids, so the same graph always gets the same
-  places. When no place is free
+  wins; the longest labels are placed first, then by edge id, so the shorter ones fill the room
+  left and the same graph always gets the same places. When no place is free
   the label sits at the middle of the longest leg. An edge with no label gets that middle too, so
   a kind's own label component still has a place.
   """
@@ -33,7 +33,7 @@ defmodule MishkaCmsBuilder.Graph.Route.Label do
 
     {placed, _taken} =
       lines
-      |> Enum.sort_by(&elem(&1, 0))
+      |> Enum.sort_by(fn {id, _points, text} -> {-String.length(text || ""), id} end)
       |> Enum.map_reduce([], fn {id, points, text}, taken ->
         spot(id, points, text, cards, taken)
       end)
