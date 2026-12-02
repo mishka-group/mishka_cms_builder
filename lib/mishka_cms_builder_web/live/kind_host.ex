@@ -497,7 +497,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     do: step(socket, key)
 
   def handle_event("shortcut", %{"key" => "delete"}, socket),
-    do: {:halt, canvas_event(socket, "remove", %{})}
+    do: canvas_event(socket, "remove", %{})
 
   def handle_event("shortcut", %{"key" => "fit"}, socket),
     do: {:halt, press(socket, %{run: :fit})}
@@ -558,16 +558,24 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         {:halt, assign(socket, :command_open, false)}
 
       _none ->
-        {:halt, canvas_event(socket, event, params)}
+        canvas_event(socket, event, params)
     end
   end
 
-  # An event the canvas type's own markup or hook pushed (`MishkaCmsBuilderWeb.Canvas.event/4`).
+  # An event the canvas type's own markup or hook pushed (`MishkaCmsBuilderWeb.Canvas.event/4`),
+  # answered: the canvas's own reply, or whether its change was made.
   defp canvas_event(%{assigns: %{kind_host: %{canvas: canvas}}} = socket, event, params) do
     case function_exported?(canvas, :event, 4) &&
            canvas.event(event, params, socket.assigns.session, socket.assigns.scene) do
-      outcome when outcome in [false, :unhandled] -> socket
-      outcome -> outcome(socket, outcome)
+      outcome when outcome in [false, :unhandled] ->
+        {:halt, socket}
+
+      {:reply, reply} ->
+        {:halt, reply, socket}
+
+      outcome ->
+        {made?, next} = made(socket, outcome)
+        {:halt, %{ok: made?}, next}
     end
   end
 
@@ -638,30 +646,37 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   # WHAT A CANVAS TYPE ANSWERS, made: one op or a run of them through the session's funnel, an
   # event for its hook, a refusal said in a flash, or nothing.
-  defp outcome(%{assigns: %{hold: %{mine?: false}}} = socket, {kind, _params} = _outcome)
-       when kind in [:apply],
-       do: watching(socket)
+  defp outcome(socket, outcome) do
+    {_made?, next} = made(socket, outcome)
+    next
+  end
 
-  defp outcome(%{assigns: %{hold: %{mine?: false}}} = socket, {:apply_all, _list, _label}),
-    do: watching(socket)
+  # The outcome made, and whether it was: an op refused, an error or a page that only watches is not.
+  defp made(%{assigns: %{hold: %{mine?: false}}} = socket, {:apply, _params}),
+    do: {false, watching(socket)}
 
-  defp outcome(socket, {:apply, params}),
+  defp made(%{assigns: %{hold: %{mine?: false}}} = socket, {:apply_all, _list, _label}),
+    do: {false, watching(socket)}
+
+  defp made(socket, {:apply, params}),
     do:
-      applied(
+      funnelled(
         socket,
         DocumentSession.apply_op(socket.assigns.session.token, params, op_opts(socket))
       )
 
-  defp outcome(socket, {:apply_all, list, label}),
+  defp made(socket, {:apply_all, list, label}),
     do:
-      applied(
+      funnelled(
         socket,
         DocumentSession.apply_ops(socket.assigns.session.token, list, label, op_opts(socket))
       )
 
-  defp outcome(socket, {:push, event, payload}), do: push_event(socket, event, payload)
-  defp outcome(socket, {:error, reason}), do: put_flash(socket, :error, refused(reason))
-  defp outcome(socket, :none), do: socket
+  defp made(socket, {:push, event, payload}), do: {true, push_event(socket, event, payload)}
+  defp made(socket, {:error, reason}), do: {false, put_flash(socket, :error, refused(reason))}
+  defp made(socket, :none), do: {true, socket}
+
+  defp funnelled(socket, result), do: {match?({:ok, _session}, result), applied(socket, result)}
 
   defp watching(
          %{assigns: %{hold: %{holder: %{actor_id: id}}, current_user: %{id: id}}} = socket

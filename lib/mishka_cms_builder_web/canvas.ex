@@ -50,7 +50,15 @@ defmodule MishkaCmsBuilderWeb.Canvas do
     * `{:apply, op_params}` or `{:apply_all, [op_params], label}`, through the session's funnel
       (`MishkaCmsBuilder.DocumentSession.apply_op/3`, `apply_ops/4`);
     * `{:push, event, payload}` for the canvas's hook;
+    * `{:reply, map}`, from `event/4` only: the map is the answer to the hook's `pushEvent`, and
+      nothing else changes;
     * `{:error, sentence}`, said in a flash, or `:none`.
+
+  An event a hook pushed always gets an answer: `{:reply, map}` gives `map`, and every other
+  outcome gives `%{ok: true}` when it was made and `%{ok: false}` when it was not (refused by the
+  funnel, by a plugin or the kind's `check/3`, said as an error, or this page is only watching).
+  A hook reads it from the promise `pushEvent` returns, so it can put back what it moved on its own
+  when the server did not take the change.
   """
 
   @typedoc "What `run/2` and `event/4` answer, for the host to make."
@@ -58,6 +66,7 @@ defmodule MishkaCmsBuilderWeb.Canvas do
           {:apply, map()}
           | {:apply_all, [map()], String.t()}
           | {:push, String.t(), map()}
+          | {:reply, map()}
           | {:error, String.t()}
           | :none
 
