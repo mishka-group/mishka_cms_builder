@@ -151,18 +151,111 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   def box(_graph, _node, _opts), do: nil
 
   @doc """
-  The box every container fits in, from the stage's top left corner: the stage's size. An empty
-  graph is the edge alone.
+  The box of every container and of every node in a container, by id, worked out in one pass
+  over the graph: the same boxes `box/3` gives one by one, without walking the graph again for
+  each. A container whose parent is gone, and what it holds, has no box.
   """
-  @spec bounds(Graph.t(), keyword()) :: %{w: non_neg_integer(), h: non_neg_integer()}
-  def bounds(%Graph{} = graph, opts \\ []) do
+  @spec boxes(Graph.t(), keyword()) :: %{String.t() => box()}
+  def boxes(%Graph{} = graph, opts \\ []) do
+    index = index(graph)
+    width = Keyword.get(opts, :width, @width)
+
+    {boxes, _heights} =
+      Enum.reduce(Map.get(index.kids, nil, []), {%{}, %{}}, fn container, acc ->
+        put_box(index, container, {container.x, container.y, width}, acc)
+      end)
+
+    boxes
+  end
+
+  @doc """
+  The height the containers inside each container take in it, by the container's id: what
+  `inner_height/3` gives one by one, read from the `boxes/2` of the graph.
+  """
+  @spec inner_heights(Graph.t(), %{String.t() => box()}) :: %{String.t() => non_neg_integer()}
+  def inner_heights(%Graph{} = graph, boxes) do
+    kids = Enum.group_by(graph.containers, & &1.parent)
+
+    Map.new(graph.containers, fn %{id: id} ->
+      inner =
+        kids
+        |> Map.get(id, [])
+        |> Enum.flat_map(&List.wrap(boxes[&1.id]))
+        |> Enum.map(&(&1.h + @row_gap))
+        |> Enum.sum()
+
+      {id, inner}
+    end)
+  end
+
+  defp index(graph),
+    do: %{
+      kids: Enum.group_by(graph.containers, & &1.parent),
+      rows: Enum.group_by(graph.nodes, & &1.container)
+    }
+
+  defp put_box(index, %Container{id: id}, {x, y, w}, {boxes, heights}) do
+    {h, heights} = height(index, id, heights)
+    rows = Map.get(index.rows, id, [])
+
+    boxes =
+      rows
+      |> Enum.with_index()
+      |> Enum.reduce(Map.put(boxes, id, %{x: x, y: y, w: w, h: h}), fn {node, i}, acc ->
+        Map.put(acc, node.id, %{
+          x: x + @inset,
+          y: y + @header + i * @row,
+          w: w - 2 * @inset,
+          h: @row - @row_gap
+        })
+      end)
+
+    first = y + @header + length(rows) * @row
+
+    {acc, _below} =
+      index.kids
+      |> Map.get(id, [])
+      |> Enum.reduce({{boxes, heights}, first}, fn kid, {acc, top} ->
+        {boxes, heights} = put_box(index, kid, {x + @inset, top, w - 2 * @inset}, acc)
+        {{boxes, heights}, top + Map.fetch!(heights, kid.id) + @row_gap}
+      end)
+
+    acc
+  end
+
+  defp height(_index, id, heights) when is_map_key(heights, id), do: {heights[id], heights}
+
+  defp height(index, id, heights) do
+    {inner, heights} =
+      index.kids
+      |> Map.get(id, [])
+      |> Enum.reduce({0, heights}, fn kid, {sum, acc} ->
+        {h, acc} = height(index, kid.id, acc)
+        {sum + h + @row_gap, acc}
+      end)
+
+    h = @header + length(Map.get(index.rows, id, [])) * @row + inner + @drop
+    {h, Map.put(heights, id, h)}
+  end
+
+  @doc """
+  The box every container fits in, from the stage's top left corner: the stage's size. An empty
+  graph is the edge alone. In place of `opts` it takes the graph's `boxes/2`, already worked out.
+  """
+  @spec bounds(Graph.t(), keyword() | %{String.t() => box()}) ::
+          %{w: non_neg_integer(), h: non_neg_integer()}
+  def bounds(graph, opts_or_boxes \\ [])
+
+  def bounds(%Graph{} = graph, boxes) when is_map(boxes) do
     graph
     |> Graph.top()
-    |> Enum.map(&box(graph, &1, opts))
+    |> Enum.flat_map(&List.wrap(boxes[&1.id]))
     |> Enum.reduce(%{w: @edge, h: @edge}, fn box, acc ->
       %{w: max(acc.w, box.x + box.w + @edge), h: max(acc.h, box.y + box.h + @edge)}
     end)
   end
+
+  def bounds(%Graph{} = graph, opts), do: bounds(graph, boxes(graph, opts))
 
   @doc "Where a new container lands: at the stage's left edge, 32 px under everything."
   @spec land(Graph.t(), map(), keyword()) :: {integer(), integer()}

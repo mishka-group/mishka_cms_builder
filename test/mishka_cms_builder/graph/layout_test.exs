@@ -113,6 +113,36 @@ defmodule MishkaCmsBuilder.Graph.LayoutTest do
     assert second.y + second.h < container.y + container.h
   end
 
+  test "boxes/2 gives in one pass the box box/3 gives for every container and node" do
+    {:ok, graph} =
+      Graph.builder(%{
+        containers: [
+          %{id: "a", x: 40, y: 40},
+          %{id: "b", parent: "a"},
+          %{id: "c", parent: "b"},
+          %{id: "d", parent: "a"},
+          %{id: "e", x: 500, y: 90}
+        ],
+        nodes:
+          for(
+            {id, home} <- [n1: "a", n2: "a", n3: "b", n4: "c", n5: "d", n6: "e", n7: "e"],
+            do: %{id: "#{id}", container: home}
+          ) ++ [%{id: "loose"}]
+      })
+
+    boxes = Layout.boxes(graph, width: 300)
+
+    for item <- graph.containers ++ graph.nodes,
+        do: assert(boxes[item.id] == Layout.box(graph, item, width: 300))
+
+    refute Map.has_key?(boxes, "loose")
+
+    for %{id: id} <- graph.containers,
+        do: assert(Layout.inner_heights(graph, boxes)[id] == Layout.inner_height(graph, id))
+
+    assert Layout.bounds(graph, boxes) == Layout.bounds(graph, width: 300)
+  end
+
   describe "Route.path/3" do
     @left %{x: 8, y: 8, w: 262, h: 140}
 

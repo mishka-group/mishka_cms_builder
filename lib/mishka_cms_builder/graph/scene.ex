@@ -9,7 +9,7 @@ defmodule MishkaCmsBuilder.Graph.Scene do
   are drawn in, and the edges that could not be drawn.
 
   `MishkaCmsBuilderWeb.Live.KindHost` builds it with `build/2` when the document changes, not on
-  every render, and hands it to the canvas and to the canvas's events. `around/4` answers a drag:
+  every render, from the boxes `MishkaCmsBuilder.Graph.Layout.boxes/2` works out in one pass, and hands it to the canvas and to the canvas's events. `around/4` answers a drag:
   the lines of the edges joined to the dragged containers, with those containers at a trial place,
   routed by the same router, without touching the document.
 
@@ -72,15 +72,15 @@ defmodule MishkaCmsBuilder.Graph.Scene do
   @spec build(Graph.t(), keyword()) :: t()
   def build(%Graph{} = graph, opts \\ []) do
     :telemetry.span([:mishka_cms, :builder, :graph, :scene], %{}, fn ->
-      boxes = boxes(graph, opts)
+      boxes = Layout.boxes(graph, opts)
       routes = router(opts).routes(%{boxes: boxes, edges: graph.edges}, opts)
       unplaced = for edge <- graph.edges, not is_map_key(routes, edge.id), do: edge.id
 
       scene = %__MODULE__{
         boxes: boxes,
-        inner: Map.new(graph.containers, &{&1.id, Layout.inner_height(graph, &1.id, opts)}),
+        inner: Layout.inner_heights(graph, boxes),
         routes: routes,
-        bounds: Layout.bounds(graph, opts),
+        bounds: Layout.bounds(graph, boxes),
         drawn: outer_first(graph),
         unplaced: unplaced
       }
@@ -100,10 +100,8 @@ defmodule MishkaCmsBuilder.Graph.Scene do
     trial = %{graph | containers: Enum.map(graph.containers, &at(&1, moved))}
     carried = carried(trial, Map.keys(moved))
 
-    boxes =
-      Enum.reduce(Map.keys(carried), scene.boxes, fn id, boxes ->
-        Map.put(boxes, id, Layout.box(trial, Graph.get(trial, id), opts))
-      end)
+    there = Layout.boxes(trial, opts)
+    boxes = Map.merge(scene.boxes, Map.take(there, Map.keys(carried)))
 
     edges =
       Enum.filter(
@@ -131,7 +129,9 @@ defmodule MishkaCmsBuilder.Graph.Scene do
   # The ids a drag of `ids` carries, as `%{id => true}`: those containers, every container inside
   # them, and the nodes of all of them.
   defp carried(graph, ids) do
-    containers = inside(graph, ids, %{})
+    kids = Enum.group_by(graph.containers, & &1.parent, & &1.id)
+    known = MapSet.new(graph.containers, & &1.id)
+    containers = inside(kids, Enum.filter(ids, &MapSet.member?(known, &1)), %{})
 
     for node <- graph.nodes,
         is_map_key(containers, node.container),
@@ -139,44 +139,26 @@ defmodule MishkaCmsBuilder.Graph.Scene do
         do: {node.id, true}
   end
 
-  defp inside(_graph, [], seen), do: seen
+  defp inside(_kids, [], seen), do: seen
 
-  defp inside(graph, [id | rest], seen) when is_map_key(seen, id), do: inside(graph, rest, seen)
+  defp inside(kids, [id | rest], seen) when is_map_key(seen, id), do: inside(kids, rest, seen)
 
-  defp inside(graph, [id | rest], seen) do
-    case Graph.get(graph, id) do
-      nil ->
-        inside(graph, rest, seen)
-
-      _item ->
-        inside(
-          graph,
-          Enum.map(Graph.children(graph, id), & &1.id) ++ rest,
-          Map.put(seen, id, true)
-        )
-    end
-  end
+  defp inside(kids, [id | rest], seen),
+    do: inside(kids, Map.get(kids, id, []) ++ rest, Map.put(seen, id, true))
 
   defp router(opts), do: Keyword.get(opts, :router, Route)
 
-  defp boxes(graph, opts) do
-    containers = Map.new(graph.containers, &{&1.id, Layout.box(graph, &1, opts)})
-
-    for node <- graph.nodes,
-        box = Layout.box(graph, node, opts),
-        into: containers,
-        do: {node.id, box}
-  end
-
   # A container inside another is drawn after it, so it sits over the space its parent keeps for it.
   defp outer_first(graph) do
+    kids = Enum.group_by(graph.containers, & &1.parent)
+
     {drawn, _seen} =
-      Enum.flat_map_reduce(Graph.top(graph), MapSet.new(), &with_inner(graph, &1, &2))
+      Enum.flat_map_reduce(Map.get(kids, nil, []), MapSet.new(), &with_inner(kids, &1, &2))
 
     drawn
   end
 
-  defp with_inner(graph, container, seen) do
+  defp with_inner(kids, container, seen) do
     case MapSet.member?(seen, container.id) do
       true ->
         {[], seen}
@@ -184,9 +166,9 @@ defmodule MishkaCmsBuilder.Graph.Scene do
       false ->
         {inner, seen} =
           Enum.flat_map_reduce(
-            Graph.children(graph, container.id),
+            Map.get(kids, container.id, []),
             MapSet.put(seen, container.id),
-            &with_inner(graph, &1, &2)
+            &with_inner(kids, &1, &2)
           )
 
         {[container | inner], seen}
