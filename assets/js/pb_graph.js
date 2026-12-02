@@ -112,6 +112,8 @@ const EDGE_SPEED = 18;
 const ROOM = 160;
 const CONNECT_SNAP = 24;
 const NEST_HOLD = 400;
+// How far a guide line reaches past the two cards it lines up, so it shows between and beyond them.
+const GUIDE_REACH = 24;
 const NUDGE_REST = 500;
 const NUDGE = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 // What a press on the stage lands on that is not the bare stage, so it does not pan.
@@ -436,11 +438,11 @@ const PbGraph = {
         position: "absolute",
         pointerEvents: "none",
         zIndex: "30",
-        background: "#8b87ea",
-        left: `${along ? guide.at : guide.from}px`,
-        top: `${along ? guide.from : guide.at}px`,
-        width: along ? "1px" : `${guide.to - guide.from}px`,
-        height: along ? `${guide.to - guide.from}px` : "1px",
+        background: "#4f4bcc",
+        left: `${along ? guide.at : guide.from - GUIDE_REACH}px`,
+        top: `${along ? guide.from - GUIDE_REACH : guide.at}px`,
+        width: along ? "1px" : `${guide.to - guide.from + 2 * GUIDE_REACH}px`,
+        height: along ? `${guide.to - guide.from + 2 * GUIDE_REACH}px` : "1px",
       });
       stage.appendChild(line);
     }
