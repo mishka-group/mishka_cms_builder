@@ -235,7 +235,7 @@ describe("the right-press menu and the clipboard", () => {
               { key: "remove", label: "Remove", danger: true },
             ],
     }),
-    graph_copy: ({ ids }) => ({ clip: { containers: [{ id: ids[0] }], nodes: [], edges: [] } }),
+    graph_copy: () => ({ clip: "clip_k3j9x0aa", containers: 1, nodes: 1 }),
   };
 
   const menu = async (target, x = 150, y = 50) => {
@@ -265,7 +265,7 @@ describe("the right-press menu and the clipboard", () => {
     $("menu").querySelector("[data-graph-menu-item=paste]").click();
 
     expect(named(pushed, "graph_paste")).toEqual([
-      ["graph_paste", { clip: { containers: [{ id: "work" }], nodes: [], edges: [] }, x: 600, y: 500 }],
+      ["graph_paste", { clip: "clip_k3j9x0aa", x: 600, y: 500 }],
     ]);
   });
 

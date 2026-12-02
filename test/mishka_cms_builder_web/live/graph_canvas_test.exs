@@ -168,11 +168,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       {:ok, view, _html} = live(conn, @path)
 
       hook(view, "graph_copy", %{"ids" => ["work", "check"]})
-      assert_reply(view, %{clip: clip})
-      assert Enum.map(clip.containers, & &1.id) == ["work", "check"]
-      assert clip.edges |> Enum.map(& &1.id) |> Enum.sort() == ["p2", "p4"]
+      assert_reply(view, %{clip: clip, containers: 2, nodes: 4})
+      assert is_binary(clip)
 
-      clip = clip |> Jason.encode!() |> Jason.decode!()
       before = graph()
       hook(view, "graph_paste", %{"clip" => clip, "x" => 1500, "y" => 1200})
 
@@ -195,29 +193,62 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       {:ok, view, _html} = live(conn, @path)
 
       hook(view, "graph_copy", %{"ids" => ["mail"]})
-      assert_reply(view, %{clip: clip})
+      assert_reply(view, %{clip: clip, containers: 0})
       hook(view, "graph_remove", %{"ids" => ["mail"]})
       refute Graph.get(graph(), "mail")
 
-      clip = clip |> Jason.encode!() |> Jason.decode!()
       hook(view, "graph_paste", %{"clip" => clip, "into" => "done"})
 
       assert [_end, %{id: "mail", type: "email", label: "Email the buyer"}] =
                Graph.nodes_of(graph(), "done")
     end
 
+    test "a paste the browser makes up is refused: only the server's own copy is pasted",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      before = graph()
+
+      made_up = %{
+        "containers" => [%{"id" => "x", "label" => "X", "x" => 40, "y" => 900}],
+        "nodes" => [
+          %{"id" => "evil", "container" => "x", "type" => "anything", "label" => "Evil"}
+        ],
+        "edges" => []
+      }
+
+      hook(view, "graph_paste", %{"clip" => made_up, "x" => 40, "y" => 900})
+      hook(view, "graph_paste", %{"clip" => "clip_notmine0", "x" => 40, "y" => 900})
+
+      assert graph() == before
+      assert render(view) =~ "There is nothing to paste."
+    end
+
+    test "a pasted step of a type this person may not add from the library is refused",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      before = graph()
+
+      hook(view, "graph_copy", %{"ids" => ["trigger"]})
+      assert_reply(view, %{clip: clip})
+      hook(view, "graph_paste", %{"clip" => clip, "into" => "done"})
+      hook(view, "graph_duplicate", %{"ids" => ["start"]})
+
+      assert graph() == before
+      assert render(view) =~ "cannot be added here."
+    end
+
     test "a duplicate lands beside its source, one undo step", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
-      done = Graph.get(graph(), "done")
+      check = Graph.get(graph(), "check")
 
-      hook(view, "graph_duplicate", %{"ids" => ["done"]})
+      hook(view, "graph_duplicate", %{"ids" => ["check"]})
 
-      copy = Enum.find(graph().containers, &(&1.label == "Done copy"))
-      assert {copy.x, copy.y} == {done.x + 24, done.y + 24}
+      copy = Enum.find(graph().containers, &(&1.label == "Check copy"))
+      assert {copy.x, copy.y} == {check.x + 24, check.y + 24}
       refute Enum.any?(graph().edges, &(&1.to == copy.id or &1.from == copy.id))
 
       undo(view)
-      refute Enum.find(graph().containers, &(&1.label == "Done copy"))
+      refute Enum.find(graph().containers, &(&1.label == "Check copy"))
     end
 
     test "the menu's own items: rename, remove, add a group at the point", %{conn: conn} do

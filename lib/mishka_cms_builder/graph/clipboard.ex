@@ -21,6 +21,8 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
       `:at`;
     * every copied node is handed to `:fresh` first (the kind's `new_node/3` with `copy_of`, when
       it answers one) for its new id and name; without one it gets a new id and "copy" after it.
+      `:allowed` is asked of every pasted node first, copied or cut, and answers `:ok` or
+      `{:error, sentence}` (a step type this person may not add), which refuses the paste;
       `:fresh` may refuse a copy with `{:error, sentence}` (a part a workflow allows once), and the
       paste is refused with that sentence;
     * an edge whose two ends came along is made again between the new ones; an edge to a part that
@@ -126,35 +128,35 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
   defp top?(%{item: item}), do: is_nil(item["parent"])
 
   defp nodes_only(graph, nodes, edges, opts) do
+    {into, first} = holder(graph, nodes, opts)
+
+    with {:ok, node_ops, node_ids} <- node_ops(graph, nodes, fn _node -> into end, opts) do
+      label = ngettext("Pasted a step", "Pasted %{count} steps", length(node_ops))
+      {:ops, first ++ node_ops ++ edge_ops(graph, edges, node_ids), label}
+    end
+  end
+
+  # The container steps alone are pasted into: the one `:into` names, or a new one at `:at`.
+  defp holder(graph, nodes, opts) do
     case opts[:into] && Graph.get(graph, opts[:into]) do
       %Graph.Container{id: into} ->
-        with {:ok, node_ops, node_ids} <- node_ops(graph, nodes, fn _node -> into end, opts) do
-          label = ngettext("Pasted a step", "Pasted %{count} steps", length(node_ops))
-          {:ops, node_ops ++ edge_ops(graph, edges, node_ids), label}
-        end
+        {into, []}
 
       _none ->
         id = Op.new_id("c")
         {x, y} = Keyword.get(opts, :at, {40, 40})
-
-        container = %{
-          kind: :add_container,
-          item: %{"id" => id, "label" => named(graph, hd(nodes)), "x" => x, "y" => y}
-        }
-
-        with {:ok, node_ops, node_ids} <- node_ops(graph, nodes, fn _node -> id end, opts) do
-          label = ngettext("Pasted a step", "Pasted %{count} steps", length(node_ops))
-          {:ops, [container | node_ops] ++ edge_ops(graph, edges, node_ids), label}
-        end
+        item = %{"id" => id, "label" => named(graph, hd(nodes)), "x" => x, "y" => y}
+        {id, [%{kind: :add_container, item: item}]}
     end
   end
 
   defp node_ops(graph, nodes, container_of, opts) do
     fresh = Keyword.get(opts, :fresh, &fresh/1)
+    allowed = Keyword.get(opts, :allowed, fn _node -> :ok end)
 
     made =
       Enum.reduce_while(nodes, {[], %{}}, fn node, {ops, ids} ->
-        case copied_node(graph, node, fresh) do
+        case pasted_node(graph, node, fresh, allowed) do
           {:error, sentence} ->
             {:halt, {:error, sentence}}
 
@@ -171,14 +173,16 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
     end
   end
 
-  # A node as it is pasted: as it was when its id is free again (a cut), else what `fresh` makes
-  # of it, or the sentence `fresh` refuses the copy with.
-  defp copied_node(graph, node, fresh) do
+  # A node as it is pasted, once `allowed` takes it: as it was when its id is free again (a cut),
+  # else what `fresh` makes of it; or the sentence either refuses it with.
+  defp pasted_node(graph, node, fresh, allowed) do
     plain = Map.delete(node, "container")
 
-    case Graph.get(graph, node["id"]) do
-      nil -> plain
-      _taken -> with %{} = made <- fresh.(plain), do: plain_map(made)
+    with :ok <- allowed.(node) do
+      case Graph.get(graph, node["id"]) do
+        nil -> plain
+        _taken -> with %{} = made <- fresh.(plain), do: plain_map(made)
+      end
     end
   end
 

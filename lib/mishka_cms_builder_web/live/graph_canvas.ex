@@ -54,6 +54,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   @node_keys ~w(id type label line tone icon data)
 
+  # The key the copied parts of one editing session are kept under, in its LiveView's process.
+  @clip :mishka_cms_builder_graph_clip
+
   @impl MishkaCmsBuilderWeb.Canvas
   def document_module, do: Document.Graph
 
@@ -185,7 +188,26 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       only those are lit;
     * `graph_reconnect` — the `end` (`"from"` or `"to"`) of the edge `id` carried to the card
       `to`: one `:set_edge`, through the kind's `check/3` like any change;
-    * `remove` — Delete on what is selected.
+    * `remove` — Delete on what is selected;
+    * `graph_insert` (`edge`, `entry`) and `graph_splice` (`edge`, `node`) — a library entry, or
+      a node already on the canvas, put on an edge: the kind's `splice/4`, or the builder's rule
+      (`MishkaCmsBuilder.Graph.Splice`), one undo step, the new card chosen and brought into view;
+    * `graph_quick_add` (`entry`, `x`, `y`) — a new container at the nearest free place to the
+      point, holding the step; `graph_add_after` (`container`, `entry`) — a new container beside
+      `container`, joined from it by a plain edge; `graph_quick_entries` — answers the library's
+      entries this person may add, for quick add's search;
+    * `graph_ctx_menu` (`type`) — answers the right-press menu's items for a node, a container,
+      an edge or the canvas: the builder's and those on `builder:context:actions`; `ctx` with a
+      builder item (`rename`, `duplicate`, `remove`, `tidy`, `fit`, `add_container`) makes it;
+    * `graph_copy` (`ids`) — keeps the parts, what they hold and the edges among them in this
+      page's LiveView process and answers only an opaque `clip` id and the counts;
+      `graph_paste` (`clip`, `x`, `y`, `into`) adds that copy again (new ids where theirs are
+      taken, as they were after a cut), every node checked against the library this person may
+      add from and the kind's `new_node/3` (`copy_of`), so a copy the browser makes up, or a step
+      they may not add, is refused with a sentence; `graph_remove` (`ids`) removes them, steps
+      first; `graph_duplicate` (`ids`) pastes a copy 24 px off;
+    * `tree_rename` (`id`, `value`) and `tree_drop` (`type`, `id`, `parent`, `index`) — the Layers
+      tab's rename and drag: one `rename`, `move_node` or `nest`.
   """
   @impl MishkaCmsBuilderWeb.Canvas
   def event("graph_drag", %{"ids" => ids, "dx" => dx, "dy" => dy} = params, session, scene, _ctx)
@@ -346,8 +368,13 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     {:reply, %{items: items}}
   end
 
-  def event("graph_copy", %{"ids" => ids}, session, _scene, _ctx) when is_list(ids),
-    do: {:reply, %{clip: Clipboard.copy(session.document, Enum.filter(ids, &is_binary/1))}}
+  def event("graph_copy", %{"ids" => ids}, session, _scene, _ctx) when is_list(ids) do
+    clip = Clipboard.copy(session.document, Enum.filter(ids, &is_binary/1))
+    id = Op.new_id("clip")
+    Process.put({@clip, session.token}, {id, clip})
+
+    {:reply, %{clip: id, containers: length(clip.containers), nodes: length(clip.nodes)}}
+  end
 
   def event("graph_remove", %{"ids" => ids}, session, _scene, _ctx) when is_list(ids) do
     clip = Clipboard.copy(session.document, Enum.filter(ids, &is_binary/1))
@@ -359,24 +386,43 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     many(nodes ++ containers, &ngettext("Cut a part", "Cut %{count} parts", &1))
   end
 
-  def event("graph_paste", %{"clip" => clip} = params, session, _scene, ctx) when is_map(clip) do
+  def event("graph_paste", %{"clip" => id} = params, session, _scene, ctx) when is_binary(id) do
     at =
       case params do
         %{"x" => x, "y" => y} when is_integer(x) and is_integer(y) -> {max(x, 8), max(y, 8)}
         _nowhere -> nil
       end
 
-    session.document
-    |> Clipboard.paste(clip, at: at, into: params["into"], fresh: fresh(session, ctx))
-    |> pasted()
+    case Process.get({@clip, session.token}) do
+      {^id, clip} ->
+        session.document
+        |> Clipboard.paste(clip,
+          at: at,
+          into: params["into"],
+          fresh: fresh(session, ctx),
+          allowed: allowed(session, ctx)
+        )
+        |> pasted()
+
+      _none ->
+        {:error, gettext("There is nothing to paste. Copy a part on this canvas first.")}
+    end
   end
+
+  def event("graph_paste", _params, _session, _scene, _ctx),
+    do: {:error, gettext("There is nothing to paste. Copy a part on this canvas first.")}
 
   def event("graph_duplicate", %{"ids" => ids}, session, _scene, ctx) when is_list(ids) do
     clip = Clipboard.copy(session.document, Enum.filter(ids, &is_binary/1))
     into = for %{"container" => container} <- [dumped_node(session, ids)], do: container
 
     session.document
-    |> Clipboard.paste(clip, shift: 24, into: List.first(into), fresh: fresh(session, ctx))
+    |> Clipboard.paste(clip,
+      shift: 24,
+      into: List.first(into),
+      fresh: fresh(session, ctx),
+      allowed: allowed(session, ctx)
+    )
     |> pasted()
   end
 
@@ -488,20 +534,42 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
       true ->
         dumped = session.document_module.dump(session.document)
+        &kind_copy(document, &1, dumped, ctx)
+    end
+  end
 
-        fn node ->
-          copy =
-            for {key, value} <- node,
-                key in @node_keys,
-                into: %{},
-                do: {String.to_existing_atom(key), value}
+  defp kind_copy(document, node, dumped, ctx) do
+    copy =
+      for {key, value} <- node, key in @node_keys, into: %{} do
+        {String.to_existing_atom(key), value}
+      end
 
-          case document.new_node(Map.put(copy, :copy_of, node["id"]), dumped, ctx) do
-            {:ok, made} -> node |> Clipboard.fresh() |> Map.merge(stringed(made))
-            {:error, sentence} -> {:error, sentence}
-            _ops -> Clipboard.fresh(node)
-          end
-        end
+    case document.new_node(Map.put(copy, :copy_of, node["id"]), dumped, ctx) do
+      {:ok, made} -> node |> Clipboard.fresh() |> Map.merge(stringed(made))
+      {:error, sentence} -> {:error, sentence}
+      _ops -> Clipboard.fresh(node)
+    end
+  end
+
+  # Whether this person may add a pasted node: its type is one of the library's entries as they
+  # see it (`MishkaCmsBuilderWeb.Live.KindParts.palette/2`, the list `graph_drop` and quick add
+  # take a step from), so a paste never adds a step they could not have added by hand.
+  defp allowed(session, ctx) do
+    types =
+      for {_tab, _label, entries} <- KindParts.palette(session.kind, ctx),
+          entry <- entries,
+          type = entry.config[:type],
+          into: MapSet.new(),
+          do: to_string(type)
+
+    fn node ->
+      case MapSet.member?(types, to_string(node["type"])) do
+        true ->
+          :ok
+
+        false ->
+          {:error, gettext("%{step} cannot be added here.", step: node["label"] || node["type"])}
+      end
     end
   end
 

@@ -9,10 +9,11 @@
 //     tree or the bare canvas opens the menu for it: the builder's items and those plugins add on
 //     `builder:context:actions`, asked of the server once per kind of target
 //     (`graph_ctx_menu`, `type`). The page's own menu never shows over the canvas.
-//   * Copy, Cut, Paste and "Add a step here" are the hook's: Copy asks the server for the parts as
-//     data (`graph_copy`, `ids`) and keeps them in the page; Cut does the same, then removes them
-//     (`graph_remove`); Paste hands them back (`graph_paste`, `clip`, and the stage point last
-//     pointed at, or `into` the chosen container for steps alone). "Add a step here" opens the
+//   * Copy, Cut, Paste and "Add a step here" are the hook's: Copy asks the server to keep the parts
+//     (`graph_copy`, `ids`); the server keeps them and answers an opaque `clip` id with the counts,
+//     which is all the page holds. Cut does the same, then removes them (`graph_remove`); Paste
+//     sends the id back (`graph_paste`, `clip`, and the stage point last pointed at, or `into` the
+//     chosen container for steps alone), and the server checks every step it adds. "Add a step here" opens the
 //     quick add on the arrow, Rename turns the menu into a field (Enter keeps, Escape leaves),
 //     Code chooses the part and opens the code drawer, Edit the condition chooses the arrow.
 //     Every other item is pushed as `ctx` (`action`, `type`, `id`, and the point on the canvas),
@@ -207,12 +208,12 @@ export const Menu = {
     items[next].focus();
   },
 
-  // THE CLIPBOARD, kept in the page.
+  // THE CLIPBOARD: the server keeps the parts; the page keeps the id it answered and the counts.
   async copy(ids) {
     if (ids.length === 0) return null;
     const reply = await Promise.resolve(this.pushEvent("graph_copy", { ids })).catch(() => null);
-    if (reply?.clip) this.clip = reply.clip;
-    return reply?.clip || null;
+    if (reply?.clip) this.clip = reply;
+    return reply?.clip ? reply : null;
   },
 
   async cut(ids) {
@@ -222,9 +223,9 @@ export const Menu = {
 
   paste(point, into) {
     if (!this.clip) return;
-    const params = { clip: this.clip, ...(point || this.pointed()) };
+    const params = { clip: this.clip.clip, ...(point || this.pointed()) };
     const chosen = into || this.chosenContainer();
-    if (chosen && (this.clip.containers || []).length === 0) params.into = chosen;
+    if (chosen && !this.clip.containers) params.into = chosen;
     this.pushEvent("graph_paste", params);
   },
 
