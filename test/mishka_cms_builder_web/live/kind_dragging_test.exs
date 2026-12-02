@@ -346,4 +346,50 @@ defmodule MishkaCmsBuilderWeb.Live.KindDraggingTest do
       refute view |> has_element?("#pb-graph-container-done[data-selected]")
     end
   end
+
+  describe "room made after a change, in the same undo step" do
+    test "a group let go on another settles beside it", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      check = Graph.get(session().document, "check")
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_place", %{"id" => "done", "x" => check.x + 20, "y" => check.y + 20})
+
+      assert_reply(view, %{ok: true})
+      scene = Scene.build(session().document, Scene.options(GraphDemo))
+      refute overlap?(scene.boxes["done"], scene.boxes["check"])
+    end
+
+    test "a step a kind's own form adds pushes the group under it down", %{conn: conn} do
+      {:ok, _view, _html} = live(conn, @path)
+      %{token: token, document: graph} = session()
+      done_y = Graph.get(graph, "done").y
+
+      for n <- 1..4 do
+        {:ok, _session} =
+          DocumentSession.apply_op(token, %{
+            "kind" => "add_node",
+            "container" => "check",
+            "item" => %{"type" => "log", "label" => "Log #{n}"}
+          })
+      end
+
+      graph = session().document
+      scene = Scene.build(graph, Scene.options(GraphDemo))
+      check = scene.boxes["check"]
+      done = scene.boxes["done"]
+
+      assert Graph.get(graph, "done").y > done_y
+      assert done.y >= check.y + check.h
+
+      pushed = Graph.get(graph, "done").y
+      {:ok, _session} = DocumentSession.undo(token)
+      assert length(Graph.nodes_of(session().document, "check")) == 5
+      assert Graph.get(session().document, "done").y < pushed
+    end
+  end
+
+  defp overlap?(a, b),
+    do: a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h
 end
