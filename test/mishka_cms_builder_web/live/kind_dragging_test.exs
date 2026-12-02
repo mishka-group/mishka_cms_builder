@@ -227,4 +227,39 @@ defmodule MishkaCmsBuilderWeb.Live.KindDraggingTest do
     assert length(session().past) == before + 1
     assert view |> has_element?("#pb-graph-edge-p3[data-to=start]")
   end
+
+  describe "a node or a library entry carried to a place" do
+    test "a node let go between two nodes of another container lands there, one undo step",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      before = length(session().past)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_move", %{"id" => "log", "container" => "work", "index" => 1})
+
+      assert_reply(view, %{ok: true})
+      graph = session().document
+      assert graph |> Graph.nodes_of("work") |> Enum.map(& &1.id) == ~w(fetch log save)
+      refute graph |> Graph.nodes_of("check") |> Enum.any?(&(&1.id == "log"))
+      assert length(session().past) == before + 1
+    end
+
+    test "a node let go above another in its own container comes first", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_move", %{"id" => "save", "container" => "work", "index" => 0})
+
+      assert session().document |> Graph.nodes_of("work") |> Enum.map(& &1.id) == ~w(save fetch)
+    end
+
+    test "the browser's own drag and drop is off the nodes, so the pointer carries them",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert view |> has_element?("#pb-graph-node-fetch[draggable=false]")
+    end
+  end
 end

@@ -7,6 +7,7 @@ import hooks from "../js/index.js";
 import {
   cardAt,
   connectPath,
+  dropIndex,
   edgeSpeed,
   nearestCard,
   portPoint,
@@ -596,5 +597,103 @@ describe("PbGraph carries an arrow's end to another card", () => {
 
     expect(pushed).toEqual([]);
     expect($("pipe").style.opacity).toBe("");
+  });
+});
+
+describe("dropIndex", () => {
+  it("is the place before the first row whose middle is below the point", () => {
+    expect(dropIndex([320, 370], 300)).toBe(0);
+    expect(dropIndex([320, 370], 345)).toBe(1);
+    expect(dropIndex([320, 370], 900)).toBe(2);
+    expect(dropIndex([], 10)).toBe(0);
+  });
+});
+
+// The markup with a node "lone" in "work", two nodes in "done" (rows at stage y 300–340 and
+// 350–390), and a library entry outside the canvas, each with its box on the screen.
+function withPieces() {
+  const el = markup();
+  const node = (id, top, parent) => {
+    const button = document.createElement("button");
+    button.id = id;
+    button.dataset.graphNode = id;
+    button.getBoundingClientRect = () => ({
+      left: 440,
+      right: 680,
+      top,
+      bottom: top + 40,
+      width: 240,
+      height: 40,
+    });
+    $(parent).appendChild(button);
+  };
+  node("lone", 90, "work");
+  node("first", 300, "done");
+  node("second", 350, "done");
+
+  const body = document.createElement("div");
+  body.id = "pb-kind-body";
+  body.dataset.openLibrary = "true";
+  body.innerHTML = `<button id="tile" data-graph-entry="steps:log" draggable="true">Log</button>`;
+  document.body.appendChild(body);
+  return el;
+}
+
+const moves = (pushed) =>
+  pushed.filter(([event]) => event === "graph_move" || event === "graph_drop");
+
+describe("PbGraph carries a node or an entry to an exact place", () => {
+  it("carries a node between two nodes of another container, a line showing where", () => {
+    const { pushed } = mount(withPieces());
+
+    $("lone").dispatchEvent(pointer("pointerdown", 450, 100));
+    window.dispatchEvent(pointer("pointermove", 480, 200));
+    expect(document.querySelector("[data-graph-ghost]")).not.toBe(null);
+
+    window.dispatchEvent(pointer("pointermove", 500, 345));
+    expect($("done").dataset.dropTarget).toBe("true");
+    expect(document.querySelector("[data-graph-insert]").dataset.graphInsert).toBe("1");
+
+    window.dispatchEvent(pointer("pointerup", 500, 345));
+    expect(moves(pushed)).toEqual([["graph_move", { id: "lone", container: "done", index: 1 }]]);
+    expect(document.querySelector("[data-graph-ghost]")).toBe(null);
+    expect(document.querySelector("[data-graph-insert]")).toBe(null);
+    expect($("done").dataset.dropTarget).toBe(undefined);
+  });
+
+  it("carries a library entry out of its drawer onto a container, first of its nodes", () => {
+    const { pushed } = mount(withPieces());
+
+    $("tile").dispatchEvent(pointer("pointerdown", 20, 20));
+    window.dispatchEvent(pointer("pointermove", 60, 40));
+    expect($("pb-kind-body").dataset.openLibrary).toBe(undefined);
+
+    window.dispatchEvent(pointer("pointermove", 500, 290, { pointerType: "touch" }));
+    window.dispatchEvent(pointer("pointerup", 500, 290, { pointerType: "touch" }));
+    expect(moves(pushed)).toEqual([
+      ["graph_drop", { entry: "steps:log", container: "done", index: 0 }],
+    ]);
+  });
+
+  it("leaves a press that did not travel to the click, and puts nothing down on Escape", () => {
+    const { pushed } = mount(withPieces());
+
+    $("lone").dispatchEvent(pointer("pointerdown", 450, 100));
+    window.dispatchEvent(pointer("pointerup", 451, 100));
+
+    $("lone").dispatchEvent(pointer("pointerdown", 450, 100));
+    window.dispatchEvent(pointer("pointermove", 500, 345));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    window.dispatchEvent(pointer("pointerup", 500, 345));
+
+    expect(moves(pushed)).toEqual([]);
+    expect(document.querySelector("[data-graph-ghost]")).toBe(null);
+  });
+
+  it("keeps the browser's own drag and drop off nodes and entries", () => {
+    mount(withPieces());
+    const dragstart = new Event("dragstart", { bubbles: true, cancelable: true });
+    $("tile").dispatchEvent(dragstart);
+    expect(dragstart.defaultPrevented).toBe(true);
   });
 });

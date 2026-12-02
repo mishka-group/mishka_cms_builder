@@ -37,8 +37,9 @@
 //     from its other end to the pointer, snaps to a card within 24 px, and on release over another
 //     card the hook pushes `graph_reconnect` once (`id`, `end`, `to`); let go anywhere else, or
 //     Escape, and it stays as it was.
-//   * A library entry or a node is dragged with the browser's own drag and drop, and dropped on a
-//     container: `graph_drop` with the entry, or `graph_move` with the node.
+//   * A node, or a library entry, is carried with the pointer (mouse, pen or a finger) to an exact
+//     place among a container's nodes, a line showing where: `graph_move` or `graph_drop` with the
+//     container and the index (`./pb_graph/pieces.js`).
 //   * "Fit" asks for the zoom at which the whole stage fits the viewport: only the browser knows the
 //     viewport's size, so the server sends `pb:graph-fit` and the hook answers `graph_zoom` with
 //     the percent, inside the stage's `data-min`..`data-max`.
@@ -51,6 +52,7 @@
 //
 // Pure geometry is exported so it can be tested without a page.
 
+import { Pieces } from "./pb_graph/pieces.js";
 import {
   fitZoom,
   labelAt,
@@ -68,10 +70,12 @@ import {
   connectPath,
   nearestCard,
   cardAt,
+  dropIndex,
 } from "./pb_graph/geometry.js";
 
 export {
   cardAt,
+  dropIndex,
   connectPath,
   nearestCard,
   portPoint,
@@ -99,8 +103,6 @@ const CONNECT_SNAP = 24;
 // What a press on the stage lands on that is not the bare stage, so it does not pan.
 const FOREGROUND =
   "[data-card], [data-port], [data-edge-end], [data-label-for], [data-edge-hit], button, a, input, textarea, select";
-const ENTRY = "application/x-pb-graph-entry";
-const NODE = "application/x-pb-graph-node";
 
 const PbGraph = {
   mounted() {
@@ -123,9 +125,6 @@ const PbGraph = {
       }
     };
     this.onDragStart = (event) => this.dragStart(event);
-    this.onDragOver = (event) => this.dragOver(event);
-    this.onDrop = (event) => this.drop(event);
-    this.onDragEnd = () => this.clearDrop();
     this.onScroll = () => {
       this.paintFrame();
       if (this.drag?.moved && !this.drag.pending) this.dragTo(this.drag);
@@ -135,6 +134,15 @@ const PbGraph = {
     this.onWheel = (event) => this.wheel(event);
     this.onPanMove = (event) => this.panMove(event);
     this.onPanUp = (event) => this.panUp(event);
+    this.onPieceMove = (event) => this.pieceMove(event);
+    this.onPieceUp = (event) => this.pieceUp(event);
+    this.onPieceCancel = () => this.endPiece();
+    this.onPieceKey = (event) => event.key === "Escape" && this.endPiece();
+    this.onDocDown = (event) => {
+      const entry = event.target.closest && event.target.closest("[data-graph-entry]");
+      if (entry && entry.getAttribute("draggable") !== "false")
+        this.pieceDown(event, entry, "entry");
+    };
     this.onConnectMove = (event) => this.connectMove(event);
     this.onConnectUp = (event) => this.connectUp(event);
     this.onConnectCancel = () => this.endConnect();
@@ -143,9 +151,7 @@ const PbGraph = {
     this.el.addEventListener("pointerdown", this.onDown);
     this.el.addEventListener("click", this.onClickCapture, true);
     document.addEventListener("dragstart", this.onDragStart);
-    this.el.addEventListener("dragover", this.onDragOver);
-    this.el.addEventListener("drop", this.onDrop);
-    document.addEventListener("dragend", this.onDragEnd);
+    document.addEventListener("pointerdown", this.onDocDown);
     this.el.addEventListener("click", this.onMiniClick);
     this.el.addEventListener("wheel", this.onWheel, { passive: false });
     this.viewport()?.addEventListener("scroll", this.onScroll);
@@ -174,9 +180,8 @@ const PbGraph = {
     this.el.removeEventListener("pointerdown", this.onDown);
     this.el.removeEventListener("click", this.onClickCapture, true);
     document.removeEventListener("dragstart", this.onDragStart);
-    this.el.removeEventListener("dragover", this.onDragOver);
-    this.el.removeEventListener("drop", this.onDrop);
-    document.removeEventListener("dragend", this.onDragEnd);
+    document.removeEventListener("pointerdown", this.onDocDown);
+    this.endPiece();
     this.el.removeEventListener("click", this.onMiniClick);
     this.el.removeEventListener("wheel", this.onWheel);
     window.removeEventListener("resize", this.onResize);
@@ -195,6 +200,8 @@ const PbGraph = {
     if (handle && this.el.dataset.editable === "true") return this.reconnectDown(event, handle);
     const port = event.target.closest && event.target.closest("[data-port]");
     if (port && this.el.dataset.editable === "true") return this.connectDown(event, port);
+    const node = event.target.closest && event.target.closest("[data-graph-node]");
+    if (node) return this.pieceDown(event, node, "node");
     if (this.background(event)) return this.panDown(event);
     if (event.button !== 0 || this.el.dataset.editable !== "true" || this.drag?.pending) return;
     const grip = event.target.closest && event.target.closest("[data-grip]");
@@ -404,6 +411,7 @@ const PbGraph = {
   // Whether `state` is a drag the pointer still carries.
   following(state) {
     if (this.connecting === state) return true;
+    if (this.piece === state) return state.moved;
     return this.drag === state && state.moved && !state.pending;
   },
 
@@ -607,56 +615,16 @@ const PbGraph = {
     window.removeEventListener("keydown", this.onKey);
   },
 
-  // A LIBRARY ENTRY OR A NODE, DROPPED ON A CONTAINER.
+  // The browser's own drag and drop never starts from a card, a node or a library entry: the
+  // pointer carries them, so a drag the browser began would cancel it.
   dragStart(event) {
-    // A card being moved by its title is not also a node dragged by the browser: Chrome can start
-    // one from the press, and would cancel the pointer the card follows.
-    if (this.drag && !this.drag.pending) {
+    const target = event.target.closest && event.target;
+    if (
+      (this.drag && !this.drag.pending) ||
+      this.piece ||
+      (target && target.closest("[data-graph-entry], [data-graph-node], [data-card]"))
+    )
       event.preventDefault();
-      return;
-    }
-    if (this.el.dataset.editable !== "true") return;
-    const entry = event.target.closest && event.target.closest("[data-graph-entry]");
-    const node = event.target.closest && event.target.closest("[data-graph-node]");
-
-    if (entry) {
-      event.dataTransfer.setData(ENTRY, entry.dataset.graphEntry);
-      event.dataTransfer.effectAllowed = "copy";
-    } else if (node && this.el.contains(node)) {
-      event.dataTransfer.setData(NODE, node.dataset.graphNode);
-      event.dataTransfer.effectAllowed = "move";
-    }
-  },
-
-  dragOver(event) {
-    const types = Array.from(event.dataTransfer?.types || []);
-    if (!types.includes(ENTRY) && !types.includes(NODE)) return;
-    const card = event.target.closest && event.target.closest("[data-card]");
-    if (!card) return;
-
-    event.preventDefault();
-    if (this.over !== card) {
-      this.clearDrop();
-      this.over = card;
-      card.dataset.dropTarget = "true";
-    }
-  },
-
-  drop(event) {
-    const card = event.target.closest && event.target.closest("[data-card]");
-    const entry = event.dataTransfer?.getData(ENTRY);
-    const node = event.dataTransfer?.getData(NODE);
-    this.clearDrop();
-    if (!card) return;
-
-    event.preventDefault();
-    if (entry) this.pushEvent("graph_drop", { entry, container: card.dataset.id });
-    if (node) this.pushEvent("graph_move", { id: node, container: card.dataset.id });
-  },
-
-  clearDrop() {
-    if (this.over) delete this.over.dataset.dropTarget;
-    this.over = null;
   },
 
   // AN ARROW'S END, CARRIED TO ANOTHER CARD: a chosen arrow shows a handle on each end; the line is
@@ -1056,5 +1024,7 @@ const PbGraph = {
     frame.style.height = `${Math.min(100, (viewport.clientHeight / h) * 100)}%`;
   },
 };
+
+Object.assign(PbGraph, Pieces);
 
 export default PbGraph;

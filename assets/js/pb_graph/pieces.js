@@ -1,0 +1,216 @@
+// SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+//
+// SPDX-License-Identifier: Apache-2.0
+
+// THE GRAPH CANVAS'S PIECES: a node, or a library entry, carried with the pointer (mouse, pen or
+// finger) to an exact place. `PbGraph` (`../pb_graph.js`) mixes these in.
+//
+// A press on a node or an entry that travels lifts a copy of it under the pointer. Over a
+// container, a line shows where it would go among that container's nodes; let go there and the
+// hook pushes `graph_move` (a node: `id`, `container`, `index`) or `graph_drop` (an entry: `entry`,
+// `container`, `index`) once. Anywhere else, or on Escape, nothing happens. A press that did not travel is a click: a node is chosen, an entry
+// picked, as before. The browser's own drag and drop is kept off these, so it never steals the
+// pointer.
+
+import { cardAt, dropIndex } from "./geometry.js";
+
+const TRAVEL = 4;
+const GHOST_OFFSET = 14;
+
+export const Pieces = {
+  // Whether this press starts carrying a node or an entry.
+  pieceDown(event, el, kind) {
+    if (event.button !== 0 || this.el.dataset.editable !== "true") return false;
+    this.endPiece();
+
+    this.piece = {
+      kind,
+      el,
+      id: kind === "node" ? el.dataset.graphNode : el.dataset.graphEntry,
+      from: kind === "node" ? el.closest("[data-card]")?.dataset.id : null,
+      startX: event.clientX,
+      startY: event.clientY,
+      client: [event.clientX, event.clientY],
+      moved: false,
+      over: null,
+      index: null,
+      ghost: null,
+    };
+
+    window.addEventListener("pointermove", this.onPieceMove);
+    window.addEventListener("pointerup", this.onPieceUp);
+    window.addEventListener("pointercancel", this.onPieceCancel);
+    window.addEventListener("keydown", this.onPieceKey);
+    return true;
+  },
+
+  pieceMove(event) {
+    const piece = this.piece;
+    if (!piece) return;
+    piece.client = [event.clientX, event.clientY];
+
+    if (!piece.moved) {
+      if (Math.hypot(event.clientX - piece.startX, event.clientY - piece.startY) < TRAVEL) return;
+      piece.moved = true;
+      piece.ghost = this.ghost(piece.el);
+      piece.el.dataset.lifted = "true";
+      this.closeLibrary();
+    }
+
+    event.preventDefault();
+    this.moveGhost(piece);
+    this.pieceTo(piece);
+    this.edgeScroll(piece, () => this.pieceTo(piece));
+  },
+
+  // Where the piece would land with the pointer where it is: a container and an index among its
+  // nodes, or nowhere.
+  pieceTo(piece) {
+    const at = this.stagePoint(...piece.client);
+    const inStage = this.overViewport(piece.client);
+    const over = inStage ? cardAt({ at, boxes: this.cardBoxes() }) : null;
+
+    this.markDrop(piece, over);
+    piece.index = over ? this.indexIn(over, at.y, piece) : null;
+    this.drawInsert(over, piece.index, piece);
+  },
+
+  overViewport([x, y]) {
+    const viewport = this.viewport();
+    if (!viewport) return false;
+    const rect = viewport.getBoundingClientRect();
+    if (!(rect.right > rect.left)) return true;
+    return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+  },
+
+  // The rows of the container `id` other than the carried node, as stage y of their middles.
+  rows(id, piece) {
+    const card = this.card(id);
+    if (!card) return [];
+    const stage = this.stage().getBoundingClientRect();
+    const zoom = this.zoom();
+    return Array.from(card.querySelectorAll(":scope > [data-graph-node]"))
+      .filter((node) => !(piece.kind === "node" && node.dataset.graphNode === piece.id))
+      .map((node) => {
+        const rect = node.getBoundingClientRect();
+        return {
+          node,
+          top: (rect.top - stage.top) / zoom,
+          bottom: (rect.bottom - stage.top) / zoom,
+        };
+      });
+  },
+
+  indexIn(id, y, piece) {
+    const rows = this.rows(id, piece);
+    return dropIndex(
+      rows.map((row) => (row.top + row.bottom) / 2),
+      y,
+    );
+  },
+
+  markDrop(piece, over) {
+    if (piece.over === over) return;
+    if (piece.over) delete this.card(piece.over)?.dataset.dropTarget;
+    piece.over = over;
+    if (over) this.card(over).dataset.dropTarget = "true";
+  },
+
+  // A line across the container where the piece would go.
+  drawInsert(over, index, piece) {
+    this.el.querySelectorAll("[data-graph-insert]").forEach((line) => line.remove());
+    if (!over) return;
+    const card = this.card(over);
+    const box = this.box(card);
+    const rows = this.rows(over, piece);
+    const header = card.querySelector("[data-grip], button")?.getBoundingClientRect();
+    const zoom = this.zoom();
+    const stage = this.stage().getBoundingClientRect();
+
+    let y;
+    if (rows.length === 0) y = header ? (header.bottom - stage.top) / zoom - box.y + 2 : 48;
+    else if (index < rows.length) y = rows[index].top - box.y - 4;
+    else y = rows[rows.length - 1].bottom - box.y + 4;
+
+    const line = document.createElement("div");
+    line.dataset.graphInsert = String(index);
+    Object.assign(line.style, {
+      position: "absolute",
+      left: "10px",
+      right: "10px",
+      top: `${Math.round(y)}px`,
+      height: "2px",
+      borderRadius: "2px",
+      background: "#4f4bcc",
+      pointerEvents: "none",
+      zIndex: "25",
+    });
+    card.appendChild(line);
+  },
+
+  ghost(el) {
+    const rect = el.getBoundingClientRect();
+    const ghost = el.cloneNode(true);
+    ghost.removeAttribute("id");
+    ghost.dataset.graphGhost = "";
+    for (const attr of Array.from(ghost.attributes)) {
+      if (attr.name.startsWith("phx-") || attr.name.startsWith("data-graph-")) {
+        if (attr.name !== "data-graph-ghost") ghost.removeAttribute(attr.name);
+      }
+    }
+    Object.assign(ghost.style, {
+      position: "fixed",
+      left: "0px",
+      top: "0px",
+      width: `${rect.width || 200}px`,
+      margin: "0",
+      pointerEvents: "none",
+      zIndex: "2147483000",
+      opacity: "0.92",
+      boxShadow: "0 14px 34px rgba(30,28,24,.18)",
+      background: "#fff",
+    });
+    document.body.appendChild(ghost);
+    return ghost;
+  },
+
+  moveGhost(piece) {
+    const [x, y] = piece.client;
+    piece.ghost.style.transform = `translate(${x - GHOST_OFFSET}px, ${y - GHOST_OFFSET}px)`;
+  },
+
+  // A drawer of the library on a tablet closes once a tile is carried out of it.
+  closeLibrary() {
+    document.getElementById("pb-kind-body")?.removeAttribute("data-open-library");
+  },
+
+  pieceUp(event) {
+    const piece = this.piece;
+    if (!piece) return;
+    piece.client = [event.clientX, event.clientY];
+    if (piece.moved) this.pieceTo(piece);
+    this.endPiece();
+    if (!piece.moved) return;
+
+    this.swallow();
+    if (piece.over && piece.kind === "node") {
+      this.pushEvent("graph_move", { id: piece.id, container: piece.over, index: piece.index });
+    } else if (piece.over) {
+      this.pushEvent("graph_drop", { entry: piece.id, container: piece.over, index: piece.index });
+    }
+  },
+
+  endPiece() {
+    const piece = this.piece;
+    if (!piece) return;
+    this.piece = null;
+    piece.ghost?.remove();
+    delete piece.el.dataset.lifted;
+    if (piece.over) delete this.card(piece.over)?.dataset.dropTarget;
+    this.el.querySelectorAll("[data-graph-insert]").forEach((line) => line.remove());
+    window.removeEventListener("pointermove", this.onPieceMove);
+    window.removeEventListener("pointerup", this.onPieceUp);
+    window.removeEventListener("pointercancel", this.onPieceCancel);
+    window.removeEventListener("keydown", this.onPieceKey);
+  },
+};

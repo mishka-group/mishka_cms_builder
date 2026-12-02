@@ -124,7 +124,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       with the lines of their edges there (`MishkaCmsBuilder.Graph.Scene.around/4`), as
       `%{routes: %{edge_id => %{d, points, label}}, seq}`, and changes nothing;
     * `graph_place` — a container let go at `x`, `y`;
-    * `graph_move` — a node dropped on a container;
+    * `graph_move` — a node let go on a container, at `index` among its nodes (last without one);
     * `graph_connect_start` — a line pressed out of the port of `from`: answers the hook with
       the `targets` the kind would take a line to, each tried as the kind's `new_edge/4` and
       `check/3` say, without changing anything;
@@ -156,8 +156,14 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       when is_integer(x) and is_integer(y),
       do: {:apply, %{kind: :place, id: id, x: x, y: y}}
 
-  def event("graph_move", %{"id" => id, "container" => container}, _session, _scene, _ctx),
-    do: {:apply, %{kind: :move_node, id: id, container: container}}
+  def event(
+        "graph_move",
+        %{"id" => id, "container" => container} = params,
+        _session,
+        _scene,
+        _ctx
+      ),
+      do: {:apply, %{kind: :move_node, id: id, container: container, index: params["index"]}}
 
   def event("remove", _params, %{selection: {type, id}}, _scene, _ctx),
     do: {:apply, %{kind: remove(type), id: id}}
@@ -483,7 +489,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               id={"pb-graph-node-#{node.id}"}
               data-testid="graph-node"
               data-graph-node={node.id}
-              draggable={to_string(@editable?)}
+              draggable="false"
               phx-click={!@picked && "select"}
               phx-value-type="node"
               phx-value-id={node.id}
