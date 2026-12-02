@@ -13,6 +13,10 @@ defmodule MishkaCmsBuilder.Graph.Scene do
   the lines of the edges joined to the dragged containers, with those containers at a trial place,
   routed by the same router, without touching the document.
 
+  An edge with an end that has no box is not dropped without a word: it is kept in `unplaced`,
+  and `problems/2` turns each one into a warning pinned to the edge, for the host to list with the
+  kind's own problems.
+
   `options/1` reads what a kind says about its canvas (the `graph` section of
   `MishkaCmsCore.Builder.Kind`): its container width, its `router` (`MishkaCmsBuilder.Graph.Route`
   when it names none), its `layout` (`MishkaCmsBuilder.Graph.Layout` when it names none), its
@@ -26,6 +30,8 @@ defmodule MishkaCmsBuilder.Graph.Scene do
     * `[:mishka_cms, :builder, :graph, :drag]` — one `around/4`. Measurement `%{edges: n}`, the
       edges routed again; metadata `%{ids: moved_ids}`.
   """
+  use Gettext, backend: MishkaCmsCore.Gettext
+
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Container
   alias MishkaCmsBuilder.Graph.Layout
@@ -150,6 +156,30 @@ defmodule MishkaCmsBuilder.Graph.Scene do
 
   defp inside(kids, [id | rest], seen),
     do: inside(kids, Map.get(kids, id, []) ++ rest, Map.put(seen, id, true))
+
+  @doc """
+  What the scene could not draw, as problems a kind's own are listed with: one warning pinned to
+  each edge in `unplaced`, by its `edge` id.
+  """
+  @spec problems(t(), Graph.t()) :: [%{message: String.t(), level: :warning, edge: String.t()}]
+  def problems(%__MODULE__{unplaced: unplaced}, %Graph{} = graph) do
+    for id <- unplaced do
+      named =
+        case Graph.get(graph, id) do
+          %{label: label} when is_binary(label) and label != "" -> label
+          _unnamed -> id
+        end
+
+      %{
+        message:
+          gettext("The connection %{edge} cannot be drawn: one of its ends is not on the canvas.",
+            edge: named
+          ),
+        level: :warning,
+        edge: id
+      }
+    end
+  end
 
   defp router(opts), do: Keyword.get(opts, :router, Route)
 

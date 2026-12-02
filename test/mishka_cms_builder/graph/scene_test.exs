@@ -111,6 +111,15 @@ defmodule MishkaCmsBuilder.Graph.SceneTest do
       end
     end
 
+    test "an edge it cannot draw is a warning pinned to that edge" do
+      graph = graph()
+
+      assert [%{edge: "lost", level: :warning, message: message}] =
+               graph |> Scene.build() |> Scene.problems(graph)
+
+      assert message =~ ~r/\w/
+    end
+
     test "lets a kind's own router draw the lines" do
       scene = Scene.build(graph(), router: Straight)
       assert scene.routes["ab"].shape == :straight
