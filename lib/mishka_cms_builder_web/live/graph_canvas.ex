@@ -351,6 +351,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         edge_label_component: assigns.kind |> Info.graph_edge_label_component() |> set(),
         range: Info.graph_zoom!(assigns.kind),
         flagged: flagged(assigns.problems),
+        edge_flags: flagged(assigns.problems, :edge),
         minimap?: Info.graph_minimap!(assigns.kind),
         tones: Map.new(Info.graph_edge_colours!(assigns.kind)),
         snap: Info.graph_snap!(assigns.kind),
@@ -462,6 +463,22 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               style="touch-action:none"
             />
           </svg>
+
+          <span
+            :for={{edge, route} <- @routes}
+            :if={@edge_flags[edge.id]}
+            id={"pb-graph-edge-problem-#{edge.id}"}
+            data-testid="graph-edge-problem"
+            data-problem-for={edge.id}
+            title={@edge_flags[edge.id].message}
+            class={[
+              "pointer-events-auto absolute z-10 grid size-4 -translate-x-1/2 -translate-y-[150%] place-items-center rounded-full text-[10px] font-bold text-white",
+              (@edge_flags[edge.id].level == :error && "bg-[#c2410c]") || "bg-[#cf8a24]"
+            ]}
+            style={"left:#{elem(route.label, 0)}px; top:#{elem(route.label, 1)}px"}
+          >
+            !
+          </span>
 
           <button
             :for={{edge, route} <- @routes}
@@ -830,13 +847,13 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     end)
   end
 
-  # The worst problem pinned to each node, by its id.
-  defp flagged(problems) do
+  # The worst problem pinned to each node (or edge), by its id.
+  defp flagged(problems, on \\ :node) do
     problems
-    |> Enum.filter(&is_binary(&1[:node]))
+    |> Enum.filter(&is_binary(&1[on]))
     |> Enum.sort_by(&(&1[:level] != :error))
     |> Enum.reverse()
-    |> Map.new(&{&1.node, &1})
+    |> Map.new(&{Map.fetch!(&1, on), &1})
   end
 
   # The colour of an edge's tone, from the kind's `edge_colours`.
