@@ -13,7 +13,10 @@ defmodule MishkaCmsBuilder.Test.LineKind.Document do
   alias MishkaCmsBuilder.Dev.GraphDemo
 
   @impl true
-  defdelegate load(ctx), to: GraphDemo.Document
+  def load(ctx) do
+    {:ok, loaded} = GraphDemo.Document.load(ctx)
+    {:ok, Map.put(loaded, :hint, "Drag a card by its title.")}
+  end
 
   @impl true
   defdelegate save(document, ctx), to: GraphDemo.Document

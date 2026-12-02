@@ -7,8 +7,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   What the builder page draws for an editor kind (`MishkaCmsBuilderWeb.Live.KindHost`), built from
   the same `MishkaCmsBuilderWeb.Live.Shell` parts as the page editor: the top bar with the back
   link, crumbs, title, saved state, views, the kind's top bar buttons and everyone with the record
-  open; the toolbar over the canvas; the canvas type's drawing of the document; the right rail;
-  the ⌘K palette; and a kind's window or drawer.
+  open; the toolbar over the canvas, with the kind's hint at its end when its document's `load/1`
+  answers one (`hint: "Drag a group by its title."`, a sentence on how to use the canvas); the
+  canvas type's drawing of the document; the right rail; the ⌘K palette; and a kind's window or
+  drawer.
 
   The rail draws a tab by its descriptor's `render`: a LiveComponent module, handed `session`,
   `kind`, `id`, `current_user` (who acts, for the tab's own reads and writes) and `overlay` (the
@@ -158,7 +160,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         />
         <main id="pb-kind-center" class="flex min-w-0 flex-1 flex-col">
           <div
-            :if={@kind_host.toolbar != [] and @session.view == :canvas}
+            :if={
+              (@kind_host.toolbar != [] or is_binary(@kind_host.loaded[:hint])) and
+                @session.view == :canvas
+            }
             id="pb-kind-toolbar"
             class="flex flex-none items-center gap-2 overflow-x-auto border-b border-[#e6e4de] bg-white px-3.5 py-[9px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
@@ -169,6 +174,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               overlay={@overlay}
               id={"pb-kind-tool-#{action.key}"}
             />
+            <span
+              :if={is_binary(@kind_host.loaded[:hint])}
+              id="pb-kind-toolbar-hint"
+              class="ml-auto min-w-0 truncate pl-3 text-[11.5px] font-medium text-[#6f6d68] max-[1060px]:hidden"
+            >
+              {@kind_host.loaded[:hint]}
+            </span>
           </div>
           <.drawn
             :if={@session.view in [:canvas, :outline]}
@@ -293,7 +305,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   (`MishkaCmsCore.Layouts.flash_group/1`, the same ids and the same `FlashAutoDismiss` hook), with
   the editor's own times, the ones of the core's toasts (`MishkaGervaz.Toast`): a confirmation or
   an info leaves after 5 seconds, and a warning or an error, such as a refused connection, stays
-  until it is pressed, so it can be read while the hand is still on the canvas.
+  until it is pressed, so it can be read while the hand is still on the canvas. They sit under
+  the top bar (56 px), so they never cover its Versions button or who has the record open.
   """
   def notices(assigns) do
     assigns = assign(assigns, :notices, @notices)
@@ -301,7 +314,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     ~H"""
     <div
       id="mishka-flash"
-      class="pointer-events-none fixed end-4 top-4 z-[9999] flex flex-col items-end gap-2"
+      class="pointer-events-none fixed end-4 top-[68px] z-[9999] flex flex-col items-end gap-2"
     >
       <div
         :for={{kind, notice} <- @notices}

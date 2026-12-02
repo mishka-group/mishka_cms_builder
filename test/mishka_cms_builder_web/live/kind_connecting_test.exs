@@ -83,6 +83,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindConnectingTest do
     end
   end
 
+  test "a kind's hint, answered with its document, is drawn on the toolbar's line", %{conn: conn} do
+    {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/test.lines/demo")
+    assert has_element?(view, "#pb-kind-toolbar-hint", "Drag a card by its title.")
+
+    {:ok, demo, _html} = live(conn, "/admin/dashboard/runtime/builder/test.node_lines/demo")
+    assert has_element?(demo, "#pb-kind-toolbar-hint")
+  end
+
   describe "nesting by a held drag" do
     test "the canvas is told which containers a dragged one may go into", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/test.lines/demo")
