@@ -55,6 +55,8 @@ defmodule MishkaCmsBuilderWeb.Canvas do
     * `{:apply, op_params}` or `{:apply_all, [op_params], label}`, through the session's funnel
       (`MishkaCmsBuilder.DocumentSession.apply_op/3`, `apply_ops/4`);
     * `{:push, event, payload}` for the canvas's hook;
+    * `{:all, outcomes}`: each made in order, stopping at the first that is not (a change, then
+      a push for the hook that follows it);
     * `{:window, module}` or `{:window, module, params}`: opens one of the kind's windows, handed
       `params` (a form filled in ahead, such as the two ends of a line the admin dragged);
     * `{:reply, map}`, from `event/5` only: the map is the answer to the hook's `pushEvent`, and
@@ -75,6 +77,7 @@ defmodule MishkaCmsBuilderWeb.Canvas do
           | {:push, String.t(), map()}
           | {:window, module()}
           | {:window, module(), map()}
+          | {:all, [outcome()]}
           | {:reply, map()}
           | {:error, String.t()}
           | :none

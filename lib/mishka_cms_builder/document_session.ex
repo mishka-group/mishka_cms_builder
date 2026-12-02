@@ -35,6 +35,12 @@ defmodule MishkaCmsBuilder.DocumentSession do
     5. the change is put on the undo stack, stored, announced as `{:op_applied, kind}`, and
        `builder:node:after_<kind>` is announced once it is stored.
 
+  On a graph (`MishkaCmsBuilder.Graph`) the change carries the room its kind's layout makes after
+  it (`MishkaCmsBuilder.Graph.Layout.settled/3` with `MishkaCmsBuilder.Graph.Scene.options/1`): a
+  group let go on another settles beside it, a group that grew pushes the ones under it down, a new
+  label widens its gap, in the same undo step and through the same funnel, whether the change came
+  from the canvas or from a kind's own form.
+
   A refused op stores nothing and announces nothing. `apply_ops/4` folds a run of ops over one
   document and keeps one undo step for all of them, refusing the whole run at its first refusal.
 
@@ -54,6 +60,9 @@ defmodule MishkaCmsBuilder.DocumentSession do
   alias MishkaCmsCore.Builder.Events
   alias MishkaCmsCore.Builder.Kind.Info
   alias MishkaCmsBuilder.EditorSession
+  alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Layout
+  alias MishkaCmsBuilder.Graph.Scene
   alias MishkaCmsBuilder.EditorSession.Journal.Stack
   alias MishkaCmsBuilder.States.EditorHistoryState
   alias MishkaCmsBuilder.States.EditorSessionState
@@ -187,7 +196,9 @@ defmodule MishkaCmsBuilder.DocumentSession do
 
   defp one_op(session, params, opts, step) do
     with {:ok, op} <- funnel(session, params, session.document, opts),
-         {:ok, document, focus} <- run(session, op, session.document) do
+         {:ok, changed, focus} <- run(session, op, session.document) do
+      document = settled(session, [params], changed, opts)
+
       next =
         session
         |> record(document, entry(op, document, session, step))
@@ -224,8 +235,9 @@ defmodule MishkaCmsBuilder.DocumentSession do
   end
 
   defp fold(session, params_list, opts) do
-    Enum.reduce_while(params_list, {:ok, session.document, nil}, fn params,
-                                                                    {:ok, document, focus} ->
+    session
+    |> room(params_list)
+    |> Enum.reduce_while({:ok, session.document, nil}, fn params, {:ok, document, focus} ->
       with {:ok, op} <- funnel(session, params, document, opts),
            {:ok, next, landed} <- run(session, op, document) do
         {:cont, {:ok, next, landed || focus}}
@@ -233,6 +245,36 @@ defmodule MishkaCmsBuilder.DocumentSession do
         refused -> {:halt, refused}
       end
     end)
+  end
+
+  # A graph's change with the `place` ops its kind's layout makes room with after it
+  # (`MishkaCmsBuilder.Graph.Layout.settled/3`): a group let go on another settles beside it, a
+  # group that grew pushes the ones under it down, a new label widens its gap. Any other document
+  # is changed as it is.
+  defp room(%{document: %Graph{} = graph, kind: kind}, params_list),
+    do: Layout.settled(graph, params_list, Scene.options(kind))
+
+  defp room(_session, params_list), do: params_list
+
+  # The document one op left, with the room its kind's layout makes after it, through the funnel
+  # like any change; a place the funnel refuses leaves the op's own document.
+  defp settled(session, params_list, document, opts) do
+    extra = session |> room(params_list) |> Enum.drop(length(params_list))
+
+    tried =
+      Enum.reduce_while(extra, {:ok, document}, fn params, {:ok, acc} ->
+        with {:ok, op} <- funnel(session, params, acc, opts),
+             {:ok, next, _landed} <- run(session, op, acc) do
+          {:cont, {:ok, next}}
+        else
+          _refused -> {:halt, :refused}
+        end
+      end)
+
+    case tried do
+      {:ok, next} -> next
+      :refused -> document
+    end
   end
 
   defp funnel(session, params, document, opts) do

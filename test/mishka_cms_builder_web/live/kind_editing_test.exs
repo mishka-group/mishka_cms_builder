@@ -158,6 +158,30 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
     assert_patch(view, @path <> "?container=#{added.id}&view=canvas")
   end
 
+  test "+ Group with a group chosen lands right of it, on no other group", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    view |> element("#pb-graph-container-head-start") |> render_click()
+    start = Graph.get(graph(), "start")
+
+    view |> element("#pb-kind-tool-add_group") |> render_click()
+
+    [added] = Enum.reject(graph().containers, &(&1.id in ~w(start work check done)))
+    assert added.x > start.x + 262
+  end
+
+  test "+ Group asks the browser to scroll the new group into view, and Tidy up to fit",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    view |> element("#pb-kind-tool-add_group") |> render_click()
+    [added] = Enum.reject(graph().containers, &(&1.id in ~w(start work check done)))
+    assert_push_event(view, "pb:graph-reveal", %{id: id})
+    assert id == added.id
+
+    view |> element("#pb-kind-tool-tidy") |> render_click()
+    assert_push_event(view, "pb:graph-fit", %{})
+  end
+
   test "the zoom row steps inside the kind's range, and fit asks the browser", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
 
@@ -226,6 +250,44 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
     assert view |> has_element?("#pb-outline-edge-p3 button[aria-current=true]")
   end
 
+  test "an arrow the canvas cannot draw is listed with the problems", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    [token] =
+      for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
+          match?({:ok, %DocumentSession{}}, DocumentSession.fetch(token)),
+          do: token
+
+    {:ok, _session} =
+      DocumentSession.apply_ops(
+        token,
+        [
+          %{"kind" => "replace", "graph" => loose(graph())},
+          %{"kind" => "add_edge", "item" => %{"id" => "lost", "from" => "start", "to" => "loose"}}
+        ],
+        "Loose"
+      )
+
+    assert render(view) =~ "cannot be drawn"
+    refute view |> has_element?("#pb-graph-edge-lost")
+  end
+
+  test "a problem pinned to an arrow is marked on it", %{conn: conn} do
+    {:ok, _view, _html} = live(conn, @path)
+    graph = graph()
+
+    html =
+      render_component(&MishkaCmsBuilderWeb.Live.GraphCanvas.canvas/1,
+        session: %{document: graph, selection: nil, zoom: 100},
+        kind: GraphDemo,
+        problems: [%{edge: "p1", level: :warning, message: "This pipe has no cap."}]
+      )
+
+    assert html =~ ~s(id="pb-graph-edge-problem-p1")
+    assert html =~ "This pipe has no cap."
+    refute html =~ ~s(id="pb-graph-edge-problem-p2")
+  end
+
   test "the code view shows the graph as data", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path <> "?view=code")
 
@@ -255,5 +317,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
 
     assert view |> has_element?("#pb-kind-saved", "Kept in this session")
     refute view |> has_element?("#pb-kind-saved", "Saved")
+  end
+
+  # The graph with a node that sits in no container, so an arrow to it has nowhere to end.
+  defp loose(graph) do
+    node = %{id: "loose", label: "Loose", type: "log"}
+
+    graph
+    |> Map.from_struct()
+    |> Map.update!(:nodes, &(Enum.map(&1, fn n -> Map.from_struct(n) end) ++ [node]))
+    |> Map.update!(:containers, &Enum.map(&1, fn c -> Map.from_struct(c) end))
+    |> Map.update!(:edges, &Enum.map(&1, fn e -> Map.from_struct(e) end))
   end
 end

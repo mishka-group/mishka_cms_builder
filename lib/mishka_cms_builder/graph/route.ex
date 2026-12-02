@@ -162,7 +162,7 @@ defmodule MishkaCmsBuilder.Graph.Route do
             to_id: to,
             from: from_box,
             to: to_box,
-            label: Map.get(edge, :label),
+            label: Layout.label_text(edge, opts),
             sides: Sides.pick(from_box, to_box, opts)
           }
         ]

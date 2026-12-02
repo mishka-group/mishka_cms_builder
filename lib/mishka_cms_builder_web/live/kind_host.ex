@@ -64,6 +64,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   import Phoenix.LiveView
 
   alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Scene
   alias MishkaCmsBuilder.EditorSession.Keeper
   alias MishkaCmsBuilder.Hold
   alias MishkaCmsBuilder.EditorSession
@@ -343,11 +345,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp first_tab([]), do: nil
 
   defp put_session(socket, session) do
+    scene = scene(socket, session)
+
     socket
-    |> assign(:scene, scene(socket, session))
+    |> assign(:scene, scene)
     |> assign(:session, session)
     |> assign(:editors, editors(socket, session))
-    |> assign(:findings, findings(socket, session))
+    |> assign(:findings, findings(socket, session, scene))
     |> keep()
     |> assign(:code, code(socket, session))
   end
@@ -374,14 +378,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp session_ctx(socket, session),
     do: ctx(socket.assigns[:current_user], %{"id" => session.resource_id}, session.token)
 
-  defp findings(socket, %{kind: kind} = session) do
+  # What is wrong: the kind's own problems, then what the canvas could not draw (an edge with an
+  # end that has no box, `MishkaCmsBuilder.Graph.Scene.problems/2`).
+  defp findings(socket, %{kind: kind} = session, scene) do
     problems =
       kind
       |> Info.editor_document!()
       |> apply(:problems, [plain(session), session_ctx(socket, session)])
 
-    KindParts.findings(kind, problems)
+    KindParts.findings(kind, problems ++ drawn_problems(scene, session.document))
   end
+
+  defp drawn_problems(%Scene{} = scene, %Graph{} = graph), do: Scene.problems(scene, graph)
+  defp drawn_problems(_scene, _document), do: []
 
   defp editors(socket, session) do
     case connected?(socket) do
@@ -677,6 +686,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp made(socket, {:push, event, payload}), do: {true, push_event(socket, event, payload)}
 
   defp made(socket, {:window, module}), do: made(socket, {:window, module, %{}})
+
+  defp made(socket, {:all, outcomes}) do
+    Enum.reduce_while(outcomes, {true, socket}, fn outcome, {true, acc} ->
+      case made(acc, outcome) do
+        {true, next} -> {:cont, {true, next}}
+        {false, next} -> {:halt, {false, next}}
+      end
+    end)
+  end
 
   defp made(socket, {:window, module, params}),
     do: {true, assign(socket, :window, %{module: module, as: :window, params: params})}

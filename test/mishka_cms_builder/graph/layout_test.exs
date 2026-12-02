@@ -450,4 +450,31 @@ defmodule MishkaCmsBuilder.Graph.LayoutTest do
       assert Map.take(Graph.get(graph, "b"), [:x, :y]) == %{x: 900, y: 900}
     end
   end
+
+  describe "a label's text" do
+    test "is the edge's label, or what the kind's label_text answers" do
+      edge = %{id: "e", from: "a", to: "b", label: "retry"}
+
+      assert Layout.label_text(edge, []) == "retry"
+      assert Layout.label_text(edge, label_text: &"#{&1.label}, max 3") == "retry, max 3"
+      assert Layout.label_width("retry, max 3") > Layout.label_width("retry")
+    end
+
+    test "a new edge's gap is widened for the text the kind draws, not the bare label" do
+      {:ok, graph} =
+        Graph.builder(%{
+          containers: [%{id: "a", label: "A", x: 8, y: 8}, %{id: "b", label: "B", x: 370, y: 8}],
+          edges: [%{id: "e", from: "a", to: "b", label: "ok"}]
+        })
+
+      assert Layout.settle(graph, ["e"], why: :joined) == []
+
+      long = fn _edge -> String.duplicate("x", 40) end
+
+      assert [%{kind: :place, id: "b", x: x} | _rest] =
+               Layout.settle(graph, ["e"], why: :joined, label_text: long)
+
+      assert x > 370
+    end
+  end
 end
