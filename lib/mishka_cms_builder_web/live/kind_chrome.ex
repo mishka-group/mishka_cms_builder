@@ -26,7 +26,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   alias MishkaCmsBuilderWeb.Live.Shell
   alias MishkaCmsCore.Builder.Descriptor
   alias MishkaCmsCore.Builder.Kind.Info
-  alias MishkaCmsCore.Layouts
+  alias MishkaCmsCore.CoreComponents
   alias MishkaCmsCore.Localized
 
   @narrow_only "hidden max-[900px]:flex"
@@ -56,7 +56,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       )
 
     ~H"""
-    <Layouts.flash_group flash={@flash} />
+    <.notices flash={@flash} />
     <div
       id="pb-root"
       phx-hook="PbShortcuts"
@@ -289,6 +289,58 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   # THE LIBRARY: the kind's palette tabs, a search, and the entries in their groups. Pressing an
   # entry picks it (a press on a container then puts it there); dragging it onto a container puts
   # it there at once, through `PbGraph`'s drop.
+  @notices [
+    success: %{icon: "hero-check-circle", colour: "[background:#16a34a]", after: 5000},
+    info: %{icon: "hero-information-circle", colour: "[background:#2563eb]", after: 5000},
+    warning: %{icon: "hero-exclamation-triangle", colour: "[background:#b45309]", after: nil},
+    error: %{icon: "hero-x-circle", colour: "[background:#dc2626]", after: nil}
+  ]
+
+  attr(:flash, :map, required: true)
+
+  @doc """
+  The page's notices, in the corner, as the core's flash group draws them
+  (`MishkaCmsCore.Layouts.flash_group/1`, the same ids and the same `FlashAutoDismiss` hook), with
+  the editor's own times, the ones of the core's toasts (`MishkaGervaz.Toast`): a confirmation or
+  an info leaves after 5 seconds, and a warning or an error, such as a refused connection, stays
+  until it is pressed, so it can be read while the hand is still on the canvas.
+  """
+  def notices(assigns) do
+    assigns = assign(assigns, :notices, @notices)
+
+    ~H"""
+    <div
+      id="mishka-flash"
+      class="pointer-events-none fixed end-4 top-4 z-[9999] flex flex-col items-end gap-2"
+    >
+      <div
+        :for={{kind, notice} <- @notices}
+        :if={message = Phoenix.Flash.get(@flash, kind)}
+        id={"flash-#{kind}"}
+        phx-hook="FlashAutoDismiss"
+        data-kind={kind}
+        data-dismiss-after={notice.after}
+        phx-click={JS.push("lv:clear-flash", value: %{key: kind}) |> JS.hide(to: "#flash-#{kind}")}
+        role={if kind in [:warning, :error], do: "alert", else: "status"}
+        aria-live={if kind in [:warning, :error], do: "assertive", else: "polite"}
+        title={notice.after == nil && gettext("Press to close")}
+        class={[
+          "pointer-events-auto flex max-w-[32rem] cursor-pointer items-start gap-2 rounded-lg px-4 py-3 font-[system-ui,sans-serif] text-white [box-shadow:0_4px_12px_rgba(0,0,0,0.15)]",
+          notice.colour
+        ]}
+      >
+        <CoreComponents.icon name={notice.icon} class="mt-0.5 size-5 shrink-0" />
+        <span>{message}</span>
+        <CoreComponents.icon
+          :if={notice.after == nil}
+          name="hero-x-mark"
+          class="mt-0.5 size-4 shrink-0 opacity-70"
+        />
+      </div>
+    </div>
+    """
+  end
+
   defp library(assigns) do
     assigns =
       assign(assigns,
