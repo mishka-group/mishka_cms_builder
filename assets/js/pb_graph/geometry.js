@@ -1,0 +1,116 @@
+// SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+//
+// SPDX-License-Identifier: Apache-2.0
+
+// THE GRAPH CANVAS'S GEOMETRY: the pure arithmetic `PbGraph` (`../pb_graph.js`) draws a drag with,
+// kept apart from the page so it can be tested on its own.
+
+// The zoom, in percent, at which a `w` by `h` stage fits a `vw` by `vh` viewport, stepped down to
+// a multiple of `step` and kept inside `min`..`max`.
+export function fitZoom({ w, h, vw, vh, min, max, step }) {
+  if (!(w > 0 && h > 0 && vw > 0 && vh > 0)) return null;
+  const raw = Math.floor(Math.min(vw / w, vh / h) * 100);
+  const stepped = Math.floor(raw / step) * step;
+  return Math.min(max, Math.max(min, stepped));
+}
+
+// Where a card lands: its start plus the pointer's travel in stage pixels, never past the 8 px edge.
+export function landed({ x, y, dx, dy, zoom }) {
+  return {
+    x: Math.max(8, Math.round(x + dx / zoom)),
+    y: Math.max(8, Math.round(y + dy / zoom)),
+  };
+}
+
+const across = (side) => side === "left" || side === "right";
+
+// An orthogonal line with one end moved by `dx`, `dy`: the end moves, and the corner next to it
+// moves along with it on the axis across its first leg, so every leg stays horizontal or vertical.
+// `from` and `to` say which ends sit on the dragged cards; both moved is the whole line moved. A
+// line of a single leg gets two corners halfway first, so it can bend.
+export function stretch({ points, fromSide, toSide, from, to, dx, dy }) {
+  if (from && to) return points.map(([x, y]) => [x + dx, y + dy]);
+
+  let line = points.map(([x, y]) => [x, y]);
+  if (!from && !to) return line;
+  if (line.length === 2) line = elbow(line, fromSide);
+
+  const last = line.length - 1;
+  if (from) bend(line, 0, 1, fromSide, dx, dy);
+  if (to) bend(line, last, last - 1, toSide, dx, dy);
+  return line;
+}
+
+function elbow([[x1, y1], [x2, y2]], side) {
+  if (across(side)) {
+    const mx = Math.round((x1 + x2) / 2);
+    return [
+      [x1, y1],
+      [mx, y1],
+      [mx, y2],
+      [x2, y2],
+    ];
+  }
+  const my = Math.round((y1 + y2) / 2);
+  return [
+    [x1, y1],
+    [x1, my],
+    [x2, my],
+    [x2, y2],
+  ];
+}
+
+function bend(line, end, next, side, dx, dy) {
+  line[end] = [line[end][0] + dx, line[end][1] + dy];
+  if (across(side)) line[next] = [line[next][0], line[next][1] + dy];
+  else line[next] = [line[next][0] + dx, line[next][1]];
+}
+
+// The SVG `d` of a line, as the server writes it: a move, then `H` or `V` per leg (`L` otherwise).
+export function pathOf(points) {
+  const [[x, y], ...rest] = points;
+  const legs = [];
+  let at = [x, y];
+  for (const [px, py] of rest) {
+    if (py === at[1]) legs.push(`H${px}`);
+    else if (px === at[0]) legs.push(`V${py}`);
+    else legs.push(`L${px} ${py}`);
+    at = [px, py];
+  }
+  return [`M${x} ${y}`, ...legs].join(" ");
+}
+
+// Where a label sits on a line: the middle of its middle leg.
+export function labelAt(points) {
+  const leg = Math.floor((points.length - 1) / 2);
+  const [x1, y1] = points[leg];
+  const [x2, y2] = points[Math.min(leg + 1, points.length - 1)];
+  return [Math.round((x1 + x2) / 2), Math.round((y1 + y2) / 2)];
+}
+
+// `data-points` ("x,y x,y …") as `[[x, y], …]`.
+export function readPoints(text) {
+  return (text || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((pair) => pair.split(",").map(Number));
+}
+
+// The zoom, in percent, that `percent` comes to inside `min`..`max`, as a whole number.
+export function zoomIn({ percent, min, max }) {
+  return Math.min(max, Math.max(min, Math.round(percent)));
+}
+
+// The scroll offset that keeps the stage point under the pointer where it is when the zoom goes
+// `from` → `to` (both as factors): `scroll` is the viewport's offset on that axis and `offset` the
+// pointer's distance from the viewport's edge.
+export function zoomAbout({ scroll, offset, from, to }) {
+  return ((scroll + offset) / from) * to - offset;
+}
+
+// The zoom a wheel's `deltaY` turns `percent` into: a mouse wheel's notch is about a step, a
+// trackpad's pinch (a wheel with Ctrl held) moves smoothly.
+export function wheelZoom({ percent, deltaY }) {
+  return percent * Math.exp(-deltaY * 0.002);
+}

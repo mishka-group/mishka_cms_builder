@@ -20,7 +20,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   area shrinks and grows with it.
 
   Pressing a container's header or a node pushes `select` with its `type` and `id`; pressing the
-  bare stage pushes `select` with nothing. A kind draws its own node, container body and edge label
+  bare stage pushes `select` with nothing. Dragging the bare stage pans it, and Ctrl or ⌘ with the
+  wheel, a trackpad's pinch or two fingers zoom about the pointer; `PbGraph` draws the zoom at once
+  and pushes `graph_zoom` when it rests. A kind draws its own node, container body and edge label
   through the `graph` section's `node_component`, `container_component` and
   `edge_label_component`; each is called with the item and `selected?`, and a node with the
   kind's `overlay` too (`MishkaCmsBuilderWeb.Live.KindHost`), so it can draw a live state on it.
@@ -204,7 +206,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       <div
         id="pb-graph-viewport"
         data-graph-viewport
-        class="relative min-h-0 flex-1 overflow-auto bg-[#f7f6f2] [background-image:radial-gradient(#d9d6ce_1px,transparent_1px)] [background-size:18px_18px]"
+        class="relative min-h-0 flex-1 touch-none overflow-auto bg-[#f7f6f2] data-[panning]:cursor-grabbing [background-image:radial-gradient(#d9d6ce_1px,transparent_1px)] [background-size:18px_18px]"
       >
         <div
           id="pb-graph-stage"
