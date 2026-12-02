@@ -4,15 +4,16 @@
 
 defmodule MishkaCmsBuilder.Graph.LayoutTest do
   @moduledoc """
-  Where containers sit and how edges run between them: tidy puts a chain in columns, a line runs
-  right to left, bottom to top or as a loop, and nothing lands past the stage's 8 px edge.
+  Where containers sit: tidy puts a chain in columns, every box is worked out in one pass, and
+  nothing lands past the stage's 8 px edge.
   """
   use ExUnit.Case, async: true
 
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Layout
+  alias MishkaCmsBuilder.Graph.Layout.Order
+  alias MishkaCmsBuilder.Graph.Layout.Place
   alias MishkaCmsBuilder.Graph.Op
-  alias MishkaCmsBuilder.Graph.Route
 
   @moduletag :unit
 
@@ -28,9 +29,6 @@ defmodule MishkaCmsBuilder.Graph.LayoutTest do
   end
 
   defp at(graph, id), do: Graph.get(graph, id) |> Map.take([:x, :y])
-
-  defp numbers(d),
-    do: ~r/-?\d+/ |> Regex.scan(d) |> List.flatten() |> Enum.map(&String.to_integer/1)
 
   describe "tidy/2" do
     test "puts a chain in columns, left to right, on one row" do
@@ -66,10 +64,268 @@ defmodule MishkaCmsBuilder.Graph.LayoutTest do
 
     test "stacks one column by each container's height, with no overlap" do
       nodes = for i <- 1..3, do: %{id: "n#{i}", container: "a"}
-      tidy = Layout.tidy(graph(~w(a b), [], nodes))
+      tidy = Layout.tidy(graph(~w(s a b), [{"s", "a"}, {"s", "b"}], nodes))
       %{h: h} = Layout.size(tidy, Graph.get(tidy, "a"))
 
       assert at(tidy, "b").y >= at(tidy, "a").y + h
+    end
+  end
+
+  describe "tidy/2 orders and levels" do
+    @fixtures [
+      {~w(start work check done),
+       [{"start", "work"}, {"work", "check"}, {"work", "done"}, {"check", "work"}]},
+      {~w(a b c d), [{"a", "d"}, {"b", "c"}]},
+      {~w(a b c x y z), [{"a", "z"}, {"b", "y"}, {"c", "x"}]},
+      {~w(s m n t), [{"s", "n"}, {"s", "m"}, {"m", "t"}, {"n", "t"}]},
+      {~w(a b c d e f g),
+       [{"a", "b"}, {"a", "c"}, {"b", "g"}, {"c", "d"}, {"c", "e"}, {"e", "f"}, {"d", "f"}]}
+    ]
+
+    defp crossings(graph, order) do
+      ids = Enum.map(graph.containers, & &1.id)
+      links = Order.links(graph)
+      ranks = Order.ranks(ids, links)
+      Order.crossings(order.(ids, ranks), links, ranks)
+    end
+
+    defp as_given(ids, ranks) do
+      for rank <- 0..Enum.max(Map.values(ranks)), do: Enum.filter(ids, &(ranks[&1] == rank))
+    end
+
+    defp as_drawn(tidy) do
+      fn ids, ranks ->
+        for rank <- 0..Enum.max(Map.values(ranks)),
+            do: ids |> Enum.filter(&(ranks[&1] == rank)) |> Enum.sort_by(&at(tidy, &1).y)
+      end
+    end
+
+    test "no two cards overlap, and a second tidy changes nothing" do
+      for {ids, edges} <- @fixtures do
+        tidy = Layout.tidy(graph(ids, edges))
+
+        refute overlapping?(tidy)
+        assert Layout.tidy(tidy) == tidy
+      end
+    end
+
+    test "each column crosses its arrows no more than the graph's own order does" do
+      for {ids, edges} <- @fixtures do
+        graph = graph(ids, edges)
+        tidy = Layout.tidy(graph)
+
+        assert crossings(tidy, as_drawn(tidy)) <= crossings(graph, &as_given/2)
+      end
+
+      for {ids, edges} <- Enum.slice(@fixtures, 1..2) do
+        tidy = Layout.tidy(graph(ids, edges))
+        assert crossings(tidy, as_drawn(tidy)) == 0
+      end
+    end
+
+    test "a card sits level with the card that feeds it when its column has room" do
+      tidy = Layout.tidy(graph(~w(a b c x), [{"a", "b"}, {"b", "c"}, {"x", "c"}]))
+
+      assert at(tidy, "b").y == at(tidy, "a").y
+      assert at(tidy, "c").y >= at(tidy, "b").y
+    end
+
+    test "direction :down puts the ranks in rows, top to bottom" do
+      tidy = Layout.tidy(graph(~w(a b c), [{"a", "b"}, {"b", "c"}]), direction: :down)
+
+      assert [8, 8, 8] == Enum.map(~w(a b c), &at(tidy, &1).x)
+      assert at(tidy, "a").y < at(tidy, "b").y and at(tidy, "b").y < at(tidy, "c").y
+    end
+  end
+
+  describe "tidy/2 makes room" do
+    test "the gap between two columns grows a lane per arrow through it" do
+      one = Layout.tidy(graph(~w(a b), [{"a", "b"}]))
+      three = Layout.tidy(graph(~w(a b c d e f), [{"a", "b"}, {"c", "d"}, {"e", "f"}]))
+
+      gap = fn tidy, from, to -> at(tidy, to).x - at(tidy, from).x - 262 end
+
+      assert gap.(one, "a", "b") == 96 + 8
+      assert gap.(three, "a", "b") == 96 + 3 * 8
+    end
+
+    test "a channel with labels is wide enough for its two widest side by side" do
+      {:ok, graph} =
+        Graph.builder(%{
+          containers: Enum.map(~w(a b), &%{id: &1}),
+          edges: [
+            %{id: "go", from: "a", to: "b", label: "saved and sent on"},
+            %{id: "back", from: "b", to: "a", label: "retry · 3×"}
+          ]
+        })
+
+      tidy = Layout.tidy(graph)
+      gap = at(tidy, "b").x - at(tidy, "a").x - 262
+
+      assert gap >= 17 * 7 + 22 + (10 * 7 + 22)
+    end
+
+    test "groups with no arrow go in a row under the rest" do
+      tidy = Layout.tidy(graph(~w(lone a b other), [{"a", "b"}]))
+      %{h: h} = Layout.box(tidy, Graph.get(tidy, "a"))
+
+      assert at(tidy, "a") == %{x: 8, y: 8}
+      assert at(tidy, "lone").y >= 8 + h and at(tidy, "lone").y == at(tidy, "other").y
+      assert at(tidy, "lone").x < at(tidy, "other").x
+      refute overlapping?(tidy)
+    end
+  end
+
+  describe "land/3" do
+    defp placed(graph, ids) do
+      boxes = Layout.boxes(graph)
+      Enum.map(ids, &boxes[&1])
+    end
+
+    defp touches?(%{x: x, y: y}, size, boxes),
+      do: Place.hits({x, y}, size, boxes, 0) != []
+
+    test "a new group lands right of the chosen one, on no card" do
+      graph = Layout.tidy(graph(~w(a b c), [{"a", "b"}, {"a", "c"}]))
+      {x, y} = Layout.land(graph, %{}, near: "a")
+      a = Layout.box(graph, Graph.get(graph, "a"))
+
+      assert x > a.x + a.w
+      refute touches?(%{x: x, y: y}, {262, 92}, placed(graph, ~w(a b c)))
+    end
+
+    test "without a chosen group it lands under the last one, and on an empty stage at the corner" do
+      graph = Layout.tidy(graph(~w(a b), [{"a", "b"}]))
+      b = Layout.box(graph, Graph.get(graph, "b"))
+      {x, y} = Layout.land(graph, %{})
+
+      assert x == b.x and y >= b.y + b.h
+      refute touches?(%{x: x, y: y}, {262, 92}, placed(graph, ~w(a b)))
+      assert Layout.land(graph(~w(), []), %{}) == {8, 8}
+    end
+
+    test "a crowded place gives the nearest free one" do
+      {:ok, graph} =
+        Graph.builder(%{
+          containers: [
+            %{id: "a", x: 8, y: 8},
+            %{id: "b", x: 366, y: 8},
+            %{id: "c", x: 366, y: 140},
+            %{id: "d", x: 366, y: 272}
+          ]
+        })
+
+      at = Layout.land(graph, %{}, near: "a")
+      refute touches?(%{x: elem(at, 0), y: elem(at, 1)}, {262, 92}, placed(graph, ~w(a b c d)))
+    end
+  end
+
+  describe "settle/3 after a group grew" do
+    defp stacked do
+      {:ok, graph} =
+        Graph.builder(%{
+          containers: [
+            %{id: "a", x: 8, y: 8},
+            %{id: "b", x: 8, y: 200},
+            %{id: "c", x: 100, y: 350},
+            %{id: "beside", x: 600, y: 120}
+          ],
+          nodes: [%{id: "n1", container: "a"}]
+        })
+
+      graph
+    end
+
+    defp overlapping?(graph) do
+      boxes = graph |> Layout.boxes() |> Map.take(Enum.map(Graph.top(graph), & &1.id))
+
+      for {one, a} <- boxes, {other, b} <- boxes, one < other, reduce: false do
+        acc -> acc or Place.hits({a.x, a.y}, {a.w, a.h}, [b], 0) != []
+      end
+    end
+
+    defp applied(graph, ops) do
+      Enum.reduce(ops, graph, fn params, acc ->
+        {:ok, op} = Op.build(params)
+
+        case Op.apply_to(op, acc) do
+          {:ok, next} -> next
+          {:ok, next, _id} -> next
+        end
+      end)
+    end
+
+    test "a step added to a group pushes the groups under it down, in the same ops" do
+      graph = stacked()
+      refute overlapping?(graph)
+
+      add = for i <- 1..3, do: %{kind: :add_node, container: "a", item: %{id: "s#{i}"}}
+      ops = Enum.reduce(add, [], &(&2 ++ Layout.settled(applied(graph, &2), [&1])))
+      grown = applied(graph, ops)
+
+      refute overlapping?(grown)
+      assert Graph.get(grown, "b").y > 200 and Graph.get(grown, "c").y > 350
+      assert Graph.get(grown, "beside").y == 120
+    end
+
+    test "nothing moves when the group still fits" do
+      graph = stacked()
+      op = %{kind: :rename, id: "a", label: "Renamed"}
+
+      assert Layout.settled(graph, [op]) == [op]
+      assert Layout.settle(graph, ["a"], why: :grew) == []
+    end
+  end
+
+  describe "settle/3 after a drop" do
+    test "a group dropped on another settles in the nearest free place" do
+      graph = Layout.tidy(graph(~w(a b c d), [{"a", "b"}, {"b", "c"}, {"b", "d"}]))
+      c = Graph.get(graph, "c")
+      drop = %{kind: :place, id: "d", x: c.x + 30, y: c.y + 20}
+
+      assert [^drop, %{kind: :place, id: "d"}] = ops = Layout.settled(graph, [drop])
+      landed = applied(graph, ops)
+
+      refute overlapping?(landed)
+      assert Map.take(Graph.get(landed, "c"), [:x, :y]) == Map.take(c, [:x, :y])
+    end
+
+    test "a group dropped in free space stays where it was let go" do
+      graph = Layout.tidy(graph(~w(a b), [{"a", "b"}]))
+      drop = %{kind: :place, id: "b", x: 900, y: 600}
+
+      assert Layout.settled(graph, [drop]) == [drop]
+    end
+  end
+
+  describe "settle/3 after an edge was added" do
+    test "a labelled edge between two close groups side by side moves the right one and those after it" do
+      {:ok, graph} =
+        Graph.builder(%{
+          containers: [%{id: "a", x: 8, y: 8}, %{id: "b", x: 374, y: 8}, %{id: "c", x: 740, y: 8}]
+        })
+
+      add = %{
+        kind: :add_edge,
+        item: %{id: "loop", from: "b", to: "a", label: "retry the call, max 3"}
+      }
+
+      ops = Layout.settled(graph, [add])
+      widened = applied(graph, ops)
+      gap = Graph.get(widened, "b").x - 8 - 262
+
+      assert gap >= 21 * 7 + 22
+      assert Graph.get(widened, "c").x - Graph.get(widened, "b").x == 740 - 374
+      assert Graph.get(widened, "a").x == 8
+    end
+
+    test "an edge with room for its label moves nothing" do
+      {:ok, graph} =
+        Graph.builder(%{containers: [%{id: "a", x: 8, y: 8}, %{id: "b", x: 600, y: 8}]})
+
+      add = %{kind: :add_edge, item: %{id: "go", from: "a", to: "b", label: "ok"}}
+
+      assert Layout.settled(graph, [add]) == [add]
     end
   end
 
@@ -113,45 +369,34 @@ defmodule MishkaCmsBuilder.Graph.LayoutTest do
     assert second.y + second.h < container.y + container.h
   end
 
-  describe "Route.path/3" do
-    @left %{x: 8, y: 8, w: 262, h: 140}
+  test "boxes/2 gives in one pass the box box/3 gives for every container and node" do
+    {:ok, graph} =
+      Graph.builder(%{
+        containers: [
+          %{id: "a", x: 40, y: 40},
+          %{id: "b", parent: "a"},
+          %{id: "c", parent: "b"},
+          %{id: "d", parent: "a"},
+          %{id: "e", x: 500, y: 90}
+        ],
+        nodes:
+          for(
+            {id, home} <- [n1: "a", n2: "a", n3: "b", n4: "c", n5: "d", n6: "e", n7: "e"],
+            do: %{id: "#{id}", container: home}
+          ) ++ [%{id: "loose"}]
+      })
 
-    test "right to left when the target is to the right" do
-      to = %{x: 400, y: 200, w: 262, h: 140}
-      route = Route.path(@left, to)
+    boxes = Layout.boxes(graph, width: 300)
 
-      assert route.shape == :side
-      assert route.d =~ ~r/^M270 78 H\d+ V270 H400$/
-    end
+    for item <- graph.containers ++ graph.nodes,
+        do: assert(boxes[item.id] == Layout.box(graph, item, width: 300))
 
-    test "bottom to top when the target is below" do
-      to = %{x: 40, y: 300, w: 262, h: 140}
-      route = Route.path(@left, to)
+    refute Map.has_key?(boxes, "loose")
 
-      assert route.shape == :down
-      assert route.d =~ ~r/^M139 148 V\d+ H171 V300$/
-    end
+    for %{id: id} <- graph.containers,
+        do: assert(Layout.inner_heights(graph, boxes)[id] == Layout.inner_height(graph, id))
 
-    test "a loop along the right when the target is behind, or the box itself" do
-      back = Route.path(%{@left | x: 400}, @left)
-      self = Route.path(@left, @left)
-
-      assert back.shape == :loop and self.shape == :loop
-      [_sx, _sy, rx | _rest] = numbers(back.d)
-      assert rx > 400 + 262
-      assert self.d =~ ~r/^M270 54 H\d+ V101 H270$/
-    end
-
-    test "no line runs past the stage edge" do
-      boxes = [@left, %{x: 8, y: 300, w: 262, h: 92}, %{x: 400, y: 8, w: 262, h: 92}]
-
-      for from <- boxes, to <- boxes, n <- numbers(Route.path(from, to).d), do: assert(n >= 8)
-    end
-
-    test "the label sits on the line's middle stretch" do
-      route = Route.path(@left, %{x: 400, y: 8, w: 262, h: 140})
-      assert route.label == {335, 78}
-    end
+    assert Layout.bounds(graph, boxes) == Layout.bounds(graph, width: 300)
   end
 
   describe "a container inside a container" do
