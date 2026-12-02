@@ -64,7 +64,7 @@ defmodule MishkaCmsBuilder.Graph.LayoutTest do
 
     test "stacks one column by each container's height, with no overlap" do
       nodes = for i <- 1..3, do: %{id: "n#{i}", container: "a"}
-      tidy = Layout.tidy(graph(~w(a b), [], nodes))
+      tidy = Layout.tidy(graph(~w(s a b), [{"s", "a"}, {"s", "b"}], nodes))
       %{h: h} = Layout.size(tidy, Graph.get(tidy, "a"))
 
       assert at(tidy, "b").y >= at(tidy, "a").y + h
@@ -135,6 +135,44 @@ defmodule MishkaCmsBuilder.Graph.LayoutTest do
 
       assert [8, 8, 8] == Enum.map(~w(a b c), &at(tidy, &1).x)
       assert at(tidy, "a").y < at(tidy, "b").y and at(tidy, "b").y < at(tidy, "c").y
+    end
+  end
+
+  describe "tidy/2 makes room" do
+    test "the gap between two columns grows a lane per arrow through it" do
+      one = Layout.tidy(graph(~w(a b), [{"a", "b"}]))
+      three = Layout.tidy(graph(~w(a b c d e f), [{"a", "b"}, {"c", "d"}, {"e", "f"}]))
+
+      gap = fn tidy, from, to -> at(tidy, to).x - at(tidy, from).x - 262 end
+
+      assert gap.(one, "a", "b") == 96 + 8
+      assert gap.(three, "a", "b") == 96 + 3 * 8
+    end
+
+    test "a channel with labels is wide enough for its two widest side by side" do
+      {:ok, graph} =
+        Graph.builder(%{
+          containers: Enum.map(~w(a b), &%{id: &1}),
+          edges: [
+            %{id: "go", from: "a", to: "b", label: "saved and sent on"},
+            %{id: "back", from: "b", to: "a", label: "retry · 3×"}
+          ]
+        })
+
+      tidy = Layout.tidy(graph)
+      gap = at(tidy, "b").x - at(tidy, "a").x - 262
+
+      assert gap >= 17 * 7 + 22 + (10 * 7 + 22)
+    end
+
+    test "groups with no arrow go in a row under the rest" do
+      tidy = Layout.tidy(graph(~w(lone a b other), [{"a", "b"}]))
+      %{h: h} = Layout.box(tidy, Graph.get(tidy, "a"))
+
+      assert at(tidy, "a") == %{x: 8, y: 8}
+      assert at(tidy, "lone").y >= 8 + h and at(tidy, "lone").y == at(tidy, "other").y
+      assert at(tidy, "lone").x < at(tidy, "other").x
+      refute overlapping?(tidy)
     end
   end
 

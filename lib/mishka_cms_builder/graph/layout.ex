@@ -58,6 +58,7 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   @gap_x 96
   @gap_y 40
   @settle 16
+  @lane 8
 
   @typedoc "A box on the stage: its top left corner and its size, in stage pixels."
   @type box :: %{x: integer(), y: integer(), w: pos_integer(), h: pos_integer()}
@@ -409,20 +410,26 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   With `direction: :right` (the default) the containers joined by edges go in columns, left to
   right by rank (`MishkaCmsBuilder.Graph.Layout.Order`), each column ordered to cut crossings,
   each container level with the mean of the containers that lead into it where the column has
-  room, #{@gap_x} px between two columns. With `direction: :down` ranks are rows, top to bottom.
+  room. The gap between two columns is #{@gap_x} px plus #{@lane} px per edge that runs through
+  it, and wide enough for the two widest labels there side by side. The containers with no edge
+  go in a row under the rest. With `direction: :down` ranks are rows, top to bottom.
   """
   @spec tidy(Graph.t(), keyword()) :: Graph.t()
   def tidy(%Graph{containers: containers} = graph, opts \\ []) do
     boxes = boxes(graph, opts)
     links = Order.links(graph)
-    joined = graph |> Graph.top() |> Enum.map(& &1.id)
+    linked = links |> Enum.flat_map(&Tuple.to_list/1) |> MapSet.new()
+
+    {joined, alone} =
+      graph |> Graph.top() |> Enum.map(& &1.id) |> Enum.split_with(&MapSet.member?(linked, &1))
 
     ranks = Order.ranks(joined, links)
     columns = Order.columns(joined, ranks, links)
     axis = axis(Keyword.get(opts, :direction, :right))
-    gaps = Enum.map(columns, fn _column -> axis.gap end)
+    gaps = gaps(graph, columns, ranks, links, axis)
 
     places = level(columns, boxes, Order.forward(joined, links), gaps, axis)
+    places = Map.merge(places, row(alone, boxes, places))
 
     %{
       graph
@@ -441,6 +448,50 @@ defmodule MishkaCmsBuilder.Graph.Layout do
 
   defp axis(_right),
     do: %{main: :x, cross: :y, main_size: :w, cross_size: :h, gap: @gap_x, apart: @gap_y}
+
+  # The gap after each rank: the base, a lane per link through the channel, room for its labels.
+  defp gaps(graph, columns, ranks, links, axis) do
+    labels = labels(graph, ranks)
+
+    for rank <- 0..(length(columns) - 1)//1 do
+      through =
+        Enum.count(links, fn {from, to} ->
+          min(ranks[from], ranks[to]) <= rank and max(ranks[from], ranks[to]) > rank
+        end)
+
+      widest =
+        labels
+        |> Enum.filter(fn {low, _width} -> low == rank end)
+        |> Enum.map(&elem(&1, 1))
+        |> Enum.sort(:desc)
+        |> Enum.take(2)
+        |> Enum.sum()
+
+      room = if axis.main == :x and widest > 0, do: widest + 64, else: 0
+      max(axis.gap + @lane * through, room)
+    end
+  end
+
+  # `{rank the label's channel starts at, width}` of every labelled edge between neighbouring ranks.
+  defp labels(graph, ranks) do
+    parents = Map.new(graph.containers, &{&1.id, &1.parent})
+    home = Map.new(graph.nodes, &{&1.id, &1.container})
+
+    for %{label: label, from: from, to: to} <- graph.edges,
+        is_binary(label) and label != "",
+        a = ranks[outermost(parents, Map.get(home, from, from))],
+        b = ranks[outermost(parents, Map.get(home, to, to))],
+        a != nil and b != nil and abs(a - b) == 1,
+        do: {min(a, b), String.length(label) * 7 + 22}
+  end
+
+  defp outermost(parents, id) do
+    case parents do
+      %{^id => nil} -> id
+      %{^id => parent} -> outermost(parents, parent)
+      _gone -> nil
+    end
+  end
 
   # Each rank at its place along the main axis, each container in it at the mean cross place of
   # the containers leading into it, or the next free place in its rank.
@@ -478,4 +529,17 @@ defmodule MishkaCmsBuilder.Graph.Layout do
 
   defp point(main, cross, %{main: :x}), do: {main, cross}
   defp point(main, cross, _axis), do: {cross, main}
+
+  # The containers with no edge, in a row under everything placed.
+  defp row(ids, boxes, places) do
+    bottom =
+      places
+      |> Enum.map(fn {id, {_x, y}} -> y + boxes[id].h + @gap_y end)
+      |> Enum.max(fn -> @edge end)
+
+    {row, _x} =
+      Enum.map_reduce(ids, @edge, fn id, x -> {{id, {x, bottom}}, x + boxes[id].w + @gap_y} end)
+
+    Map.new(row)
+  end
 end
