@@ -6,11 +6,14 @@
 // (`MishkaCmsBuilderWeb.Live.GraphCanvas`), because each of these follows the pointer between two
 // events and a round trip per move would drag the card behind the mouse.
 //
-//   * A container is moved by its title. While the pointer is down the card follows it with a CSS
-//     `transform` and the pipes joined to it are dimmed, since they still point at where it was; on
-//     release the hook pushes `graph_place` ONCE with where it landed, in stage pixels (the
-//     pointer's travel divided by the CSS zoom), and the server draws it there and routes its pipes
-//     again. A press that did not travel is a click, and is left to `phx-click`.
+//   * A container is moved by its title. While the pointer is down the card, and every container
+//     inside it, follows the pointer with a CSS `transform`, and every line joined to them is
+//     STRETCHED each move: the end on the card moves with it, and the corner next to it keeps its
+//     first leg straight (`stretch`), from the line's `data-points` and the side it leaves or enters
+//     by. On release the hook pushes `graph_place`
+//     ONCE with where the card landed, in stage pixels (the pointer's travel divided by the CSS
+//     zoom), and the server draws it there and routes its lines again. A press that did not
+//     travel is a click, and is left to `phx-click`.
 //   * A library entry or a node is dragged with the browser's own drag and drop, and dropped on a
 //     container: `graph_drop` with the entry, or `graph_move` with the node.
 //   * "Fit" asks for the zoom at which the whole stage fits the viewport: only the browser knows the
@@ -35,6 +38,71 @@ export function landed({ x, y, dx, dy, zoom }) {
     x: Math.max(8, Math.round(x + dx / zoom)),
     y: Math.max(8, Math.round(y + dy / zoom)),
   };
+}
+
+const across = (side) => side === "left" || side === "right";
+
+// An orthogonal line with one end moved by `dx`, `dy`: the end moves, and the corner next to it
+// moves along with it on the axis across its first leg, so every leg stays horizontal or vertical.
+// `from` and `to` say which ends sit on the dragged cards; both moved is the whole line moved. A
+// line of a single leg gets two corners halfway first, so it can bend.
+export function stretch({ points, fromSide, toSide, from, to, dx, dy }) {
+  if (from && to) return points.map(([x, y]) => [x + dx, y + dy]);
+
+  let line = points.map(([x, y]) => [x, y]);
+  if (!from && !to) return line;
+  if (line.length === 2) line = elbow(line, fromSide);
+
+  const last = line.length - 1;
+  if (from) bend(line, 0, 1, fromSide, dx, dy);
+  if (to) bend(line, last, last - 1, toSide, dx, dy);
+  return line;
+}
+
+function elbow([[x1, y1], [x2, y2]], side) {
+  if (across(side)) {
+    const mx = Math.round((x1 + x2) / 2);
+    return [[x1, y1], [mx, y1], [mx, y2], [x2, y2]];
+  }
+  const my = Math.round((y1 + y2) / 2);
+  return [[x1, y1], [x1, my], [x2, my], [x2, y2]];
+}
+
+function bend(line, end, next, side, dx, dy) {
+  line[end] = [line[end][0] + dx, line[end][1] + dy];
+  if (across(side)) line[next] = [line[next][0], line[next][1] + dy];
+  else line[next] = [line[next][0] + dx, line[next][1]];
+}
+
+// The SVG `d` of a line, as the server writes it: a move, then `H` or `V` per leg (`L` otherwise).
+export function pathOf(points) {
+  const [[x, y], ...rest] = points;
+  const legs = [];
+  let at = [x, y];
+  for (const [px, py] of rest) {
+    if (py === at[1]) legs.push(`H${px}`);
+    else if (px === at[0]) legs.push(`V${py}`);
+    else legs.push(`L${px} ${py}`);
+    at = [px, py];
+  }
+  return [`M${x} ${y}`, ...legs].join(" ");
+}
+
+// Where a label sits on a line: the middle of its middle leg.
+export function labelAt(points) {
+  const leg = Math.floor((points.length - 1) / 2);
+  const [x1, y1] = points[leg];
+  const [x2, y2] = points[Math.min(leg + 1, points.length - 1)];
+  return [Math.round((x1 + x2) / 2), Math.round((y1 + y2) / 2)];
+}
+
+// `data-points` ("x,y x,y …") as `[[x, y], …]`.
+export function readPoints(text) {
+  return (text || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((pair) => pair.split(",").map(Number));
 }
 
 const TRAVEL = 3;
@@ -91,33 +159,83 @@ const PbGraph = {
     this.el.removeEventListener("drop", this.onDrop);
     document.removeEventListener("dragend", this.onDragEnd);
     this.el.removeEventListener("click", this.onMiniClick);
-    window.removeEventListener("pointermove", this.onMove);
-    window.removeEventListener("pointerup", this.onUp);
+    this.unlisten();
+    this.drag = null;
   },
 
-  // THE CARD FOLLOWS, THE SERVER HEARS ONCE.
+  // THE CARD FOLLOWS, ITS LINES STRETCH, THE SERVER PLACES IT ONCE.
   down(event) {
-    if (event.button !== 0 || this.el.dataset.editable !== "true") return;
+    if (event.button !== 0 || this.el.dataset.editable !== "true" || this.drag) return;
     const grip = event.target.closest && event.target.closest("[data-grip]");
     const card = grip && grip.closest("[data-card]");
     if (!card || !this.el.contains(card)) return;
 
+    const cards = this.carried(card.dataset.id);
+    const ends = new Set(cards);
+    for (const id of cards) {
+      const section = this.card(id);
+      const nodes = section ? section.querySelectorAll("[data-graph-node]") : [];
+      nodes.forEach((node) => ends.add(node.dataset.graphNode));
+    }
+
     this.drag = {
-      card,
       id: card.dataset.id,
+      cards,
       x: Number(card.dataset.x),
       y: Number(card.dataset.y),
       startX: event.clientX,
       startY: event.clientY,
       zoom: this.zoom(),
       moved: false,
-      pipes: this.el.querySelectorAll(
-        `[data-from="${CSS.escape(card.dataset.id)}"], [data-to="${CSS.escape(card.dataset.id)}"]`,
-      ),
+      dx: 0,
+      dy: 0,
+      lines: this.lines(ends),
     };
 
     window.addEventListener("pointermove", this.onMove);
     window.addEventListener("pointerup", this.onUp);
+  },
+
+  // The container `id` and every container inside it, at any depth.
+  carried(id) {
+    const ids = [id];
+    for (let i = 0; i < ids.length; i++) {
+      this.el
+        .querySelectorAll(`[data-card][data-parent="${CSS.escape(ids[i])}"]`)
+        .forEach((inner) => ids.includes(inner.dataset.id) || ids.push(inner.dataset.id));
+    }
+    return ids;
+  },
+
+  card(id) {
+    return this.el.querySelector(`[data-card][data-id="${CSS.escape(id)}"]`);
+  },
+
+  // Every line with an end in `ends`, as it was drawn when the drag started.
+  lines(ends) {
+    const lines = [];
+    this.el.querySelectorAll("path[data-edge]").forEach((path) => {
+      const from = ends.has(path.dataset.from);
+      const to = ends.has(path.dataset.to);
+      if (!from && !to) return;
+      const label = this.label(path.dataset.edge);
+
+      lines.push({
+        id: path.dataset.edge,
+        from,
+        to,
+        fromSide: path.dataset.fromSide,
+        toSide: path.dataset.toSide,
+        d: path.getAttribute("d"),
+        label: label && [label.style.left, label.style.top],
+        base: { points: readPoints(path.dataset.points), at: [0, 0], label: null },
+      });
+    });
+    return lines;
+  },
+
+  label(id) {
+    return this.el.querySelector(`[data-label-for="${CSS.escape(id)}"]`);
   },
 
   move(event) {
@@ -127,20 +245,44 @@ const PbGraph = {
     const dy = event.clientY - drag.startY;
 
     if (!drag.moved && Math.hypot(dx, dy) < TRAVEL) return;
-    if (!drag.moved) {
-      drag.moved = true;
-      drag.card.dataset.dragging = "true";
-      drag.pipes.forEach((pipe) => pipe.setAttribute("data-dimmed", "true"));
+    drag.moved = true;
+    drag.dx = Math.round(dx / drag.zoom);
+    drag.dy = Math.round(dy / drag.zoom);
+
+    this.paint();
+  },
+
+  // The drag drawn where it is: every carried card moved, every joined line stretched.
+  paint() {
+    const drag = this.drag;
+    for (const id of drag.cards) {
+      const card = this.card(id);
+      if (!card) continue;
+      card.style.transform = `translate(${drag.dx}px, ${drag.dy}px)`;
+      card.dataset.dragging = "true";
     }
 
-    drag.card.style.transform = `translate(${dx / drag.zoom}px, ${dy / drag.zoom}px)`;
+    for (const line of drag.lines) {
+      const path = this.el.querySelector(`path[data-edge="${CSS.escape(line.id)}"]`);
+      if (!path || line.base.points.length < 2) continue;
+      const rest = [drag.dx - line.base.at[0], drag.dy - line.base.at[1]];
+      const points = stretch({ ...line, points: line.base.points, dx: rest[0], dy: rest[1] });
+      path.setAttribute("d", pathOf(points));
+
+      const label = this.label(line.id);
+      const [lx, ly] =
+        rest[0] === 0 && rest[1] === 0 && line.base.label ? line.base.label : labelAt(points);
+      if (label) {
+        label.style.left = `${lx}px`;
+        label.style.top = `${ly}px`;
+      }
+    }
   },
 
   up(event) {
     const drag = this.drag;
     this.drag = null;
-    window.removeEventListener("pointermove", this.onMove);
-    window.removeEventListener("pointerup", this.onUp);
+    this.unlisten();
     if (!drag || !drag.moved) return;
 
     const at = landed({
@@ -152,14 +294,22 @@ const PbGraph = {
     });
 
     // Drawn where it landed until the server's answer redraws it there, so it does not jump back.
-    drag.card.style.transform = "";
-    drag.card.style.left = `${at.x}px`;
-    drag.card.style.top = `${at.y}px`;
-    delete drag.card.dataset.dragging;
-    drag.pipes.forEach((pipe) => pipe.removeAttribute("data-dimmed"));
+    for (const id of drag.cards) {
+      const card = this.card(id);
+      if (!card) continue;
+      card.style.transform = "";
+      card.style.left = `${Number(card.dataset.x) + at.x - drag.x}px`;
+      card.style.top = `${Number(card.dataset.y) + at.y - drag.y}px`;
+      delete card.dataset.dragging;
+    }
     this.swallowClick = true;
 
     this.pushEvent("graph_place", { id: drag.id, x: at.x, y: at.y });
+  },
+
+  unlisten() {
+    window.removeEventListener("pointermove", this.onMove);
+    window.removeEventListener("pointerup", this.onUp);
   },
 
   // A LIBRARY ENTRY OR A NODE, DROPPED ON A CONTAINER.

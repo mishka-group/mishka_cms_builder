@@ -14,7 +14,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   kind's layout (`MishkaCmsBuilder.Graph.Layout` unless the kind names its own); a container
   inside another is drawn in the room its parent keeps for it under its nodes, and is moved with
   its parent, not on its own; every edge is one path of a single `<svg>`, routed on the server by
-  the kind's router (`MishkaCmsBuilder.Graph.Route` unless it names its own). The stage is scaled with CSS `zoom` through `--pb-graph-zoom`, so the scroll
+  the kind's router (`MishkaCmsBuilder.Graph.Route` unless it names its own). Each path carries
+  its `data-points` and the sides it leaves and enters by, so `PbGraph` can stretch it while a
+  card is dragged. The stage is scaled with CSS `zoom` through `--pb-graph-zoom`, so the scroll
   area shrinks and grows with it.
 
   Pressing a container's header or a node pushes `select` with its `type` and `id`; pressing the
@@ -215,16 +217,19 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             <path
               :for={{edge, route} <- @routes}
               id={"pb-graph-edge-#{edge.id}"}
+              data-edge={edge.id}
               data-from={edge.from}
               data-to={edge.to}
               data-shape={route.shape}
+              data-points={points(route.points)}
+              data-from-side={route.from_side}
+              data-to-side={route.to_side}
               d={route.d}
               fill="none"
               stroke={tone(@tones, edge.tone)}
               stroke-width={if selected?(@selection, :edge, edge.id), do: 3, else: 1.75}
               stroke-dasharray={if edge.tone == :loop, do: "5 4"}
               marker-end={"url(#pb-graph-arrow-#{edge.tone})"}
-              class="transition-opacity data-[dimmed]:opacity-20"
             />
           </svg>
 
@@ -234,13 +239,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             type="button"
             id={"pb-graph-edge-label-#{edge.id}"}
             data-testid="graph-edge-label"
-            data-from={edge.from}
-            data-to={edge.to}
+            data-label-for={edge.id}
             phx-click="select"
             phx-value-type="edge"
             phx-value-id={edge.id}
             class={[
-              "absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border bg-white px-2 py-0.5 text-[10.5px] font-semibold transition-opacity data-[dimmed]:opacity-20",
+              "absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border bg-white px-2 py-0.5 text-[10.5px] font-semibold",
               selected?(@selection, :edge, edge.id) && "ring-2 ring-[#4f4bcc]"
             ]}
             style={"left:#{elem(route.label, 0)}px; top:#{elem(route.label, 1)}px; color:#{tone(@tones, edge.tone)}; border-color:#{tone(@tones, edge.tone)}"}
@@ -499,6 +503,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     </div>
     """
   end
+
+  defp points(points), do: Enum.map_join(points, " ", fn {x, y} -> "#{x},#{y}" end)
 
   # The worst problem pinned to each node, by its id.
   defp flagged(problems) do

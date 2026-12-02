@@ -4,21 +4,37 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import hooks from "../js/index.js";
-import { fitZoom, landed } from "../js/pb_graph.js";
+import { fitZoom, labelAt, landed, pathOf, readPoints, stretch } from "../js/pb_graph.js";
 
-// The graph canvas as `GraphCanvas` draws it: a stage with one card, one pipe joined to it, and its
-// label, at the zoom the server holds.
+// The graph canvas as `GraphCanvas` draws it: a stage with the card "work" (a node "fetch" in it,
+// and the container "inner" inside it), the card "done", a line from "work" to "done" with its
+// label, a line from the node "fetch" to "done", and a line between two other cards.
 function markup(zoom = 100) {
   document.body.innerHTML = `
     <div id="pb-graph" data-editable="true">
       <div data-graph-viewport style="width:600px;height:400px;overflow:auto">
         <div data-graph-stage data-zoom="${zoom}" data-w="1200" data-h="800" data-min="60"
           data-max="130" data-step="10">
-          <svg><path id="pipe" data-from="work" data-to="done"></path>
-            <path id="other" data-from="a" data-to="b"></path></svg>
-          <button id="label" data-from="work" data-to="done"></button>
+          <svg>
+            <path id="pipe" data-edge="p1" data-from="work" data-to="done"
+              data-points="370,100 400,100 400,300 430,300" data-from-side="right"
+              data-to-side="left" d="M370 100 H400 V300 H430"></path>
+            <path id="node-pipe" data-edge="p2" data-from="fetch" data-to="done"
+              data-points="350,80 400,80 400,300 430,300" data-from-side="right"
+              data-to-side="left" d="M350 80 H400 V300 H430"></path>
+            <path id="other" data-edge="p3" data-from="a" data-to="b"
+              data-points="0,0 10,0" data-from-side="right" data-to-side="left" d="M0 0 H10"></path>
+          </svg>
+          <button id="label" data-label-for="p1" style="left: 400px; top: 200px"></button>
           <section id="card" data-card data-id="work" data-x="100" data-y="40">
             <button id="grip" data-grip>Work</button>
+            <button data-graph-node="fetch">Fetch</button>
+          </section>
+          <section id="inner" data-card data-id="inner" data-parent="work" data-x="110" data-y="140">
+            <button data-grip="false">Inner</button>
+          </section>
+          <section id="done" data-card data-id="done" data-x="430" data-y="260">
+            <button data-grip>Done</button>
           </section>
         </div>
       </div>
@@ -26,11 +42,16 @@ function markup(zoom = 100) {
   return document.getElementById("pb-graph");
 }
 
-function mount(el) {
+// A hook over `el` whose pushes answer with `answer(event, payload)`, in a promise as LiveView's
+// own `pushEvent` does.
+function mount(el, answer = () => ({ ok: true })) {
   const pushed = [];
   const hook = Object.create(hooks.PbGraph);
   hook.el = el;
-  hook.pushEvent = (event, payload) => pushed.push([event, payload]);
+  hook.pushEvent = (event, payload) => {
+    pushed.push([event, payload]);
+    return Promise.resolve().then(() => answer(event, payload));
+  };
   hook.handleEvent = () => {};
   hook.mounted();
   return { hook, pushed };
@@ -38,6 +59,10 @@ function mount(el) {
 
 const pointer = (type, x, y) =>
   new PointerEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y });
+
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+const d = (id) => document.getElementById(id).getAttribute("d");
+const places = (pushed) => pushed.filter(([event]) => event === "graph_place");
 
 afterEach(() => {
   document.body.innerHTML = "";
@@ -59,28 +84,133 @@ describe("landed", () => {
   });
 });
 
-describe("PbGraph's container drag", () => {
-  it("follows the pointer with a transform, dims the joined pipes, and pushes once on release", () => {
-    const { pushed } = mount(markup(50));
-    const grip = document.getElementById("grip");
-    const card = document.getElementById("card");
+describe("stretch", () => {
+  const side = {
+    points: [
+      [370, 100],
+      [400, 100],
+      [400, 300],
+      [430, 300],
+    ],
+    fromSide: "right",
+    toSide: "left",
+  };
 
-    grip.dispatchEvent(pointer("pointerdown", 10, 10));
+  const straight = (points) =>
+    points.slice(1).every(([x, y], i) => x === points[i][0] || y === points[i][1]);
+
+  it("moves the source end, and the corner next to it keeps the first leg straight", () => {
+    const points = stretch({ ...side, from: true, to: false, dx: 50, dy: 30 });
+
+    expect(points).toEqual([
+      [420, 130],
+      [400, 130],
+      [400, 300],
+      [430, 300],
+    ]);
+    expect(straight(points)).toBe(true);
+  });
+
+  it("moves the target end, and a line out of a bottom port bends across", () => {
+    const down = {
+      points: [
+        [100, 200],
+        [100, 250],
+        [300, 250],
+        [300, 300],
+      ],
+      fromSide: "bottom",
+      toSide: "top",
+    };
+
+    expect(stretch({ ...side, from: false, to: true, dx: 10, dy: -40 })).toEqual([
+      [370, 100],
+      [400, 100],
+      [400, 260],
+      [440, 260],
+    ]);
+    expect(stretch({ ...down, from: true, to: false, dx: 40, dy: 10 })).toEqual([
+      [140, 210],
+      [140, 250],
+      [300, 250],
+      [300, 300],
+    ]);
+  });
+
+  it("moves a line whose two ends moved as a whole, and bends a single leg in two", () => {
+    expect(stretch({ ...side, from: true, to: true, dx: 5, dy: 5 })[0]).toEqual([375, 105]);
+
+    const points = stretch({
+      points: [
+        [0, 0],
+        [100, 0],
+      ],
+      fromSide: "right",
+      toSide: "left",
+      from: true,
+      to: false,
+      dx: 0,
+      dy: 40,
+    });
+
+    expect(points).toEqual([
+      [0, 40],
+      [50, 40],
+      [50, 0],
+      [100, 0],
+    ]);
+    expect(straight(points)).toBe(true);
+  });
+
+  it("is drawn and labelled as the server draws it", () => {
+    expect(pathOf(side.points)).toBe("M370 100 H400 V300 H430");
+    expect(
+      pathOf([
+        [0, 0],
+        [10, 20],
+      ]),
+    ).toBe("M0 0 L10 20");
+    expect(labelAt(side.points)).toEqual([400, 200]);
+    expect(readPoints("1,2 3,4")).toEqual([
+      [1, 2],
+      [3, 4],
+    ]);
+  });
+});
+
+describe("PbGraph's container drag", () => {
+  it("moves the card and every card inside it, and stretches every line joined to them", () => {
+    const { pushed } = mount(markup(50));
+
+    document.getElementById("grip").dispatchEvent(pointer("pointerdown", 10, 10));
     window.dispatchEvent(pointer("pointermove", 40, 30));
     window.dispatchEvent(pointer("pointermove", 70, 40));
 
-    expect(card.style.transform).toBe("translate(120px, 60px)");
-    expect(document.getElementById("pipe").hasAttribute("data-dimmed")).toBe(true);
-    expect(document.getElementById("label").hasAttribute("data-dimmed")).toBe(true);
-    expect(document.getElementById("other").hasAttribute("data-dimmed")).toBe(false);
-    expect(pushed).toEqual([]);
+    expect(document.getElementById("card").style.transform).toBe("translate(120px, 60px)");
+    expect(document.getElementById("inner").style.transform).toBe("translate(120px, 60px)");
+    expect(document.getElementById("done").style.transform).toBe("");
 
+    expect(d("pipe")).toBe("M490 160 H400 V300 H430");
+    expect(d("node-pipe")).toBe("M470 140 H400 V300 H430");
+    expect(d("other")).toBe("M0 0 H10");
+    expect(document.getElementById("pipe").hasAttribute("data-dimmed")).toBe(false);
+    expect(document.getElementById("label").style.top).toBe("230px");
+    expect(places(pushed)).toEqual([]);
+  });
+
+  it("pushes once on release and draws the card where it landed", () => {
+    const { pushed } = mount(markup(50));
+    const card = document.getElementById("card");
+
+    document.getElementById("grip").dispatchEvent(pointer("pointerdown", 10, 10));
+    window.dispatchEvent(pointer("pointermove", 70, 40));
     window.dispatchEvent(pointer("pointerup", 70, 40));
 
-    expect(pushed).toEqual([["graph_place", { id: "work", x: 220, y: 100 }]]);
+    expect(places(pushed)).toEqual([["graph_place", { id: "work", x: 220, y: 100 }]]);
     expect(card.style.transform).toBe("");
     expect(card.style.left).toBe("220px");
-    expect(document.getElementById("pipe").hasAttribute("data-dimmed")).toBe(false);
+    expect(document.getElementById("inner").style.left).toBe("230px");
+    expect(card.hasAttribute("data-dragging")).toBe(false);
   });
 
   it("leaves a press that did not travel to the click", () => {
