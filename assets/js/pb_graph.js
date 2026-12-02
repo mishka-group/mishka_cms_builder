@@ -117,6 +117,9 @@ const NEST_HOLD = 400;
 const GUIDE_REACH = 24;
 const NUDGE_REST = 500;
 const NUDGE = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+// How long a pressed card stands for the chosen one while the server has not marked it.
+const PRESSED_FOR = 3000;
+
 // How near, in screen px, a press must be to a chosen arrow's end to carry it.
 const HANDLE_REACH = 14;
 
@@ -198,6 +201,7 @@ const PbGraph = {
   // A patch redraws the cards and lines as the server holds them; a drag going on, or one waiting
   // for its answer, is drawn again over it.
   updated() {
+    this.caughtUp();
     this.viewport()?.removeEventListener("scroll", this.onScroll);
     this.viewport()?.addEventListener("scroll", this.onScroll);
     this.keepZoom();
@@ -679,8 +683,8 @@ const PbGraph = {
       return;
     if (this.drag && (!this.drag.nudging || this.drag.pending)) return;
 
-    const selected = this.el.querySelector("[data-card][data-selected]");
-    const ids = (this.chosen.size > 0 ? [...this.chosen] : [selected?.dataset.id]).filter(
+    const selected = this.pressed?.id ?? this.el.querySelector("[data-card][data-selected]")?.dataset.id;
+    const ids = (this.chosen.size > 0 ? [...this.chosen] : [selected]).filter(
       (id) => id && this.card(id) && !this.card(id).dataset.parent,
     );
     if (ids.length === 0) return;
@@ -732,7 +736,17 @@ const PbGraph = {
     } else if (card || this.background(event)) {
       this.chosen.clear();
       this.paintChosen();
+      this.pressed = card ? { id: card.dataset.id, at: Date.now() } : null;
     }
+  },
+
+  // The card pressed last is the chosen one for the arrow keys until the server marks it so (or
+  // PRESSED_FOR ms pass without that): a key pressed in between moves it, not the one before.
+  caughtUp() {
+    if (!this.pressed) return;
+    const selected = this.el.querySelector("[data-card][data-selected]")?.dataset.id;
+    if (selected === this.pressed.id || Date.now() - this.pressed.at > PRESSED_FOR)
+      this.pressed = null;
   },
 
   paintChosen() {

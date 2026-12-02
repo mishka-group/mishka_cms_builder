@@ -961,6 +961,24 @@ describe("PbGraph moves the chosen container with the arrow keys", () => {
     expect(sent(pushed, "graph_place")).toEqual([["graph_place", { id: "work", x: 116, y: 80 }]]);
   });
 
+  it("moves the card just pressed, before the server has marked it chosen", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { hook } = mount(markup());
+    $("done").dataset.selected = "true";
+
+    $("grip").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    document.body.dispatchEvent(key("ArrowRight"));
+
+    expect($("work").style.transform).toMatch(/^translate\(8px/);
+    expect($("done").style.transform).toBe("");
+
+    vi.advanceTimersByTime(1000);
+    delete $("done").dataset.selected;
+    $("work").dataset.selected = "true";
+    hook.updated();
+    expect(hook.pressed).toBe(null);
+  });
+
   it("leaves the keys alone while typing, with nothing chosen, or for a viewer", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const el = markup();
