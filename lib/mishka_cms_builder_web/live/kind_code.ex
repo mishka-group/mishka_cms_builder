@@ -82,7 +82,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
           <span class="rounded-[6px] bg-[#f2f1ec] px-1.5 py-0.5 font-['Space_Grotesk'] text-[10px] font-bold uppercase tracking-[0.08em] text-[#6d6a63]">
             {@language}
           </span>
-          <span class="min-w-0 flex-1 truncate text-[12px] font-semibold text-[#6d6a63]">
+          <span class="min-w-0 flex-1 truncate text-[12px] font-semibold text-[#6d6a63] max-[1280px]:invisible">
             {(@writable? &&
                 gettext("The whole document. Change it and apply, or paste one in.")) ||
               gettext("The whole document, to read, copy or download.")}
@@ -116,7 +116,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
             type="button"
             id={"#{@id}-discard"}
             phx-click="code_discard"
-            class={[button_class(:quiet), "hidden group-data-[dirty=true]/code:inline-flex"]}
+            class={[
+              String.replace(button_class(:quiet), "inline-flex ", ""),
+              "hidden group-data-[dirty=true]/code:inline-flex"
+            ]}
           >
             {gettext("Discard")}
           </button>
@@ -136,7 +139,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
           :if={@said && @findings == []}
           id={"#{@id}-said"}
           role="status"
-          class="flex-none border-b border-[#e3f1e9] bg-[#f1f9f4] px-4 py-2 text-[11.5px] font-bold text-[#21704a]"
+          class="flex-none border-b border-[#e3f1e9] bg-[#f1f9f4] px-4 py-2 text-[11.5px] font-bold text-[#21704a] group-data-[dirty=true]/code:hidden"
         >
           {@said}
         </p>
