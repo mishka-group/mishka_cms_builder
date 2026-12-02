@@ -144,6 +144,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     * `graph_connect` — the line let go on the card `to`: the edge the kind's `new_edge/4` makes
       (a plain `%{from, to}` when it has none, never one from a card to itself), its ops, the
       window it opens with `%{from, to}`, or its refusal;
+    * `graph_place_many` — several containers let go together, `places` a list of `id`, `x`, `y`:
+      one undo step;
+    * `graph_remove_many` — Delete on several chosen containers, `ids`: one undo step;
     * `graph_nest` — the container `id` held over the container `container` and let go there:
       it goes inside it; with `container` empty and an `x`, `y`, it comes out onto the stage at
       that place, as one undo step;
@@ -207,6 +210,21 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     end
   end
 
+  def event("graph_place_many", %{"places" => places}, _session, _scene, _ctx)
+      when is_list(places) do
+    ops =
+      for %{"id" => id, "x" => x, "y" => y} <- places,
+          is_integer(x) and is_integer(y),
+          do: %{kind: :place, id: id, x: x, y: y}
+
+    many(ops, &ngettext("Moved a container", "Moved %{count} containers", &1))
+  end
+
+  def event("graph_remove_many", %{"ids" => ids}, _session, _scene, _ctx) when is_list(ids) do
+    ops = for id <- ids, is_binary(id), do: %{kind: :remove_container, id: id}
+    many(ops, &ngettext("Removed a container", "Removed %{count} containers", &1))
+  end
+
   def event("graph_nest", %{"id" => id} = params, _session, _scene, _ctx) do
     nest = %{kind: :nest, id: id, container: params["container"] || ""}
 
@@ -224,6 +242,11 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       do: {:apply, %{kind: :set_edge, id: id, item: %{side => to}}}
 
   def event(_event, _params, _session, _scene, _ctx), do: :unhandled
+
+  # Several ops as one undo step named by how many there are.
+  defp many([], _label), do: :none
+  defp many([op], _label), do: {:apply, op}
+  defp many(ops, label), do: {:apply_all, ops, label.(length(ops))}
 
   # What a card's port joins: containers, or nodes when the kind's edges join nodes.
   defp ends(graph), do: Enum.map(graph.containers, & &1.id)
@@ -470,12 +493,13 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             data-card
             data-id={container.id}
             data-parent={container.parent}
+            data-selected={selected?(@selection, :container, container.id)}
             data-x={@boxes[container.id].x}
             data-y={@boxes[container.id].y}
             phx-click={@picked && "graph_place_picked"}
             phx-value-container={container.id}
             class={[
-              "group/card absolute flex flex-col rounded-[14px] border bg-white shadow-[0_1px_2px_rgba(0,0,0,.05)] transition-opacity data-[dragging]:z-10 data-[dragging]:shadow-[0_14px_34px_rgba(30,28,24,.18)] data-[drop-target]:ring-2 data-[drop-target]:ring-[#8b87ea] data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-[#8b87ea] data-[connect-over]:ring-4 data-[connect-over]:ring-[#4f4bcc] data-[nest-target]:bg-[#f2f1fc] data-[nest-target]:ring-4 data-[nest-target]:ring-[#4f4bcc]",
+              "group/card absolute flex flex-col rounded-[14px] border bg-white shadow-[0_1px_2px_rgba(0,0,0,.05)] transition-opacity data-[dragging]:z-10 data-[dragging]:shadow-[0_14px_34px_rgba(30,28,24,.18)] data-[drop-target]:ring-2 data-[drop-target]:ring-[#8b87ea] data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-[#8b87ea] data-[connect-over]:ring-4 data-[connect-over]:ring-[#4f4bcc] data-[nest-target]:bg-[#f2f1fc] data-[nest-target]:ring-4 data-[nest-target]:ring-[#4f4bcc] data-[chosen]:ring-2 data-[chosen]:ring-[#4f4bcc]/60",
               (selected?(@selection, :container, container.id) &&
                  "border-[#4f4bcc] ring-2 ring-[#4f4bcc]/30") || "border-[#e6e4de]"
             ]}

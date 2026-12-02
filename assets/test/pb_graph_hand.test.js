@@ -57,8 +57,12 @@ function mount(el, answer = () => ({ ok: true })) {
   };
   hook.handleEvent = () => {};
   hook.mounted();
+  live.push(hook);
   return { hook, pushed };
 }
+
+// Every hook a test mounted, taken off the page after it as LiveView would.
+const live = [];
 
 const pointer = (type, x, y, extra = {}) =>
   new PointerEvent(type, {
@@ -73,6 +77,7 @@ const pointer = (type, x, y, extra = {}) =>
 const $ = (id) => document.getElementById(id);
 
 afterEach(() => {
+  for (const hook of live.splice(0)) hook.destroyed();
   vi.useRealTimers();
   document.body.innerHTML = "";
 });
@@ -788,5 +793,83 @@ describe("PbGraph puts a container inside another, and takes it out", () => {
     expect(sent(pushed, "graph_nest")).toEqual([
       ["graph_nest", { id: "inner", container: "", x: 810, y: 600 }],
     ]);
+  });
+});
+
+const click = (el, extra = {}) =>
+  el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...extra }));
+
+describe("PbGraph chooses several containers and moves them as one", () => {
+  it("adds a container to the set with Shift-click, and a plain press chooses one again", () => {
+    mount(markup());
+    const doneGrip = $("done").querySelector("[data-grip]");
+
+    click($("grip"), { shiftKey: true });
+    click(doneGrip, { shiftKey: true });
+    expect($("work").dataset.chosen).toBe("true");
+    expect($("done").dataset.chosen).toBe("true");
+
+    click(doneGrip, { shiftKey: true });
+    expect($("done").dataset.chosen).toBe(undefined);
+
+    click($("grip"));
+    expect($("work").dataset.chosen).toBe(undefined);
+  });
+
+  it("moves all of them by one of them, and places them with one push", () => {
+    const { pushed } = mount(markup());
+    click($("grip"), { shiftKey: true });
+    click($("done").querySelector("[data-grip]"), { shiftKey: true });
+
+    $("grip").dispatchEvent(pointer("pointerdown", 0, 0));
+    window.dispatchEvent(pointer("pointermove", 40, 30));
+    expect($("work").style.transform).toBe("translate(40px, 30px)");
+    expect($("done").style.transform).toBe("translate(40px, 30px)");
+    expect(sent(pushed, "graph_drag")[0][1].ids).toEqual(["work", "done"]);
+
+    window.dispatchEvent(pointer("pointerup", 40, 30));
+    expect(sent(pushed, "graph_place_many")).toEqual([
+      [
+        "graph_place_many",
+        {
+          places: [
+            { id: "work", x: 140, y: 70 },
+            { id: "done", x: 470, y: 290 },
+          ],
+        },
+      ],
+    ]);
+    expect(sent(pushed, "graph_place")).toEqual([]);
+  });
+
+  it("chooses the containers a Shift-drag box on the bare stage touches", () => {
+    mount(markup());
+
+    $("stage").dispatchEvent(pointer("pointerdown", 50, 20, { shiftKey: true }));
+    window.dispatchEvent(pointer("pointermove", 450, 270));
+    expect(document.querySelector("[data-graph-marquee]")).not.toBe(null);
+    window.dispatchEvent(pointer("pointerup", 450, 270));
+
+    expect($("work").dataset.chosen).toBe("true");
+    expect($("done").dataset.chosen).toBe("true");
+    expect(document.querySelector("[data-graph-marquee]")).toBe(null);
+    expect($("viewport").scrollLeft).toBe(0);
+  });
+
+  it("asks once, then removes all of them with Delete", () => {
+    const { pushed } = mount(markup());
+    const asked = vi.spyOn(window, "confirm").mockReturnValue(true);
+    click($("grip"), { shiftKey: true });
+    click($("done").querySelector("[data-grip]"), { shiftKey: true });
+
+    const key = new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true });
+    document.body.dispatchEvent(key);
+
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(key.defaultPrevented).toBe(true);
+    expect(sent(pushed, "graph_remove_many")).toEqual([
+      ["graph_remove_many", { ids: ["work", "done"] }],
+    ]);
+    asked.mockRestore();
   });
 });

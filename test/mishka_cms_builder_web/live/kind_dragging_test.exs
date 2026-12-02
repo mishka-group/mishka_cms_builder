@@ -301,4 +301,49 @@ defmodule MishkaCmsBuilderWeb.Live.KindDraggingTest do
       assert %{parent: nil} = Graph.get(session().document, "done")
     end
   end
+
+  describe "several containers chosen together" do
+    test "let go together, they are placed as one undo step", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      before = length(session().past)
+
+      places = [
+        %{"id" => "check", "x" => 900, "y" => 40},
+        %{"id" => "done", "x" => 900, "y" => 400}
+      ]
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_place_many", %{"places" => places})
+
+      assert_reply(view, %{ok: true})
+      assert %{x: 900, y: 40} = Graph.get(session().document, "check")
+      assert %{x: 900, y: 400} = Graph.get(session().document, "done")
+      assert length(session().past) == before + 1
+
+      render_hook(view, "shortcut", %{"key" => "undo"})
+      refute match?(%{x: 900}, Graph.get(session().document, "check"))
+      refute match?(%{x: 900}, Graph.get(session().document, "done"))
+    end
+
+    test "removed together, the kind's refusal of one keeps them all", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_remove_many", %{"ids" => ["check", "done"]})
+
+      assert_reply(view, %{ok: false})
+      assert Graph.get(session().document, "check")
+      assert Graph.get(session().document, "done")
+    end
+
+    test "the chosen container carries data-selected, for the hook's Shift-click", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      view |> element("#pb-graph-container-head-work") |> render_click()
+      assert view |> has_element?("#pb-graph-container-work[data-selected]")
+      refute view |> has_element?("#pb-graph-container-done[data-selected]")
+    end
+  end
 end

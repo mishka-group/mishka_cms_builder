@@ -37,6 +37,10 @@
 //     hook pushes `graph_nest` instead of `graph_place`. A container inside another, dragged off
 //     its parent, comes out onto the stage where it was let go (`graph_nest` with no container and
 //     the place); let go over its own parent, it goes back.
+//   * Shift-click on a container's title, or a Shift-drag on the bare stage (a box), chooses
+//     several containers; the browser keeps the set (the server's selection stays the one last
+//     pressed). Dragging one of them moves them all, and the release pushes `graph_place_many`
+//     once, one undo step. Delete with several chosen asks once, then pushes `graph_remove_many`.
 //   * A chosen arrow shows a handle on each end. Pressing one carries that end: the arrow is drawn
 //     from its other end to the pointer, snaps to a card within 24 px, and on release over another
 //     card the hook pushes `graph_reconnect` once (`id`, `end`, `to`); let go anywhere else, or
@@ -109,6 +113,9 @@ const NEST_HOLD = 400;
 const FOREGROUND =
   "[data-card], [data-port], [data-edge-end], [data-label-for], [data-edge-hit], button, a, input, textarea, select";
 
+// Whether two boxes overlap.
+const touches = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
 const PbGraph = {
   mounted() {
     this.viewport = () => this.el.querySelector("[data-graph-viewport]");
@@ -127,8 +134,14 @@ const PbGraph = {
         event.stopPropagation();
         event.preventDefault();
         this.swallowClick = false;
+        return;
       }
+      this.choose(event);
     };
+    this.chosen = new Set();
+    this.onMarqueeMove = (event) => this.marqueeMove(event);
+    this.onMarqueeUp = (event) => this.marqueeUp(event);
+    this.onDeleteKey = (event) => this.deleteChosen(event);
     this.onDragStart = (event) => this.dragStart(event);
     this.onScroll = () => {
       this.paintFrame();
@@ -154,6 +167,7 @@ const PbGraph = {
     this.onConnectKey = (event) => event.key === "Escape" && this.endConnect();
 
     this.el.addEventListener("pointerdown", this.onDown);
+    window.addEventListener("keydown", this.onDeleteKey, true);
     this.el.addEventListener("click", this.onClickCapture, true);
     document.addEventListener("dragstart", this.onDragStart);
     document.addEventListener("pointerdown", this.onDocDown);
@@ -175,6 +189,7 @@ const PbGraph = {
     this.keepZoom();
     this.fill();
     this.paintFrame();
+    this.paintChosen();
 
     const drag = this.drag;
     if (drag?.pending && this.placedThere(drag)) this.finish();
@@ -183,6 +198,8 @@ const PbGraph = {
 
   destroyed() {
     this.el.removeEventListener("pointerdown", this.onDown);
+    window.removeEventListener("keydown", this.onDeleteKey, true);
+    this.endMarquee();
     this.el.removeEventListener("click", this.onClickCapture, true);
     document.removeEventListener("dragstart", this.onDragStart);
     document.removeEventListener("pointerdown", this.onDocDown);
@@ -207,6 +224,8 @@ const PbGraph = {
     if (port && this.el.dataset.editable === "true") return this.connectDown(event, port);
     const node = event.target.closest && event.target.closest("[data-graph-node]");
     if (node) return this.pieceDown(event, node, "node");
+    if (this.background(event) && event.shiftKey && this.el.dataset.editable === "true")
+      return this.marqueeDown(event);
     if (this.background(event)) return this.panDown(event);
     if (event.button !== 0 || this.el.dataset.editable !== "true" || this.drag?.pending) return;
     const grip = event.target.closest && event.target.closest("[data-grip]");
@@ -216,7 +235,20 @@ const PbGraph = {
     // A drag whose release never came (let go outside the window) is put back first.
     this.cancel();
 
-    const cards = this.carried(card.dataset.id);
+    const id = card.dataset.id;
+    const ids = this.chosen.has(id) && this.chosen.size > 1 ? [...this.chosen] : [id];
+    this.drag = this.dragState(card, ids, event.clientX, event.clientY);
+
+    window.addEventListener("pointermove", this.onMove);
+    window.addEventListener("pointerup", this.onUp);
+    window.addEventListener("pointercancel", this.onCancel);
+    window.addEventListener("keydown", this.onKey);
+  },
+
+  // A drag of the containers `ids` by the card `card`'s title, pressed at `clientX`, `clientY`:
+  // every container inside them moves along, and every line joined to any of them stretches.
+  dragState(card, ids, clientX, clientY) {
+    const cards = [...new Set(ids.flatMap((one) => this.carried(one)))];
     const ends = new Set(cards);
     for (const id of cards) {
       const section = this.card(id);
@@ -224,8 +256,9 @@ const PbGraph = {
       nodes.forEach((node) => ends.add(node.dataset.graphNode));
     }
 
-    this.drag = {
+    return {
       id: card.dataset.id,
+      ids,
       parent: card.dataset.parent || null,
       hover: null,
       nest: null,
@@ -233,10 +266,10 @@ const PbGraph = {
       cards,
       x: Number(card.dataset.x),
       y: Number(card.dataset.y),
-      startX: event.clientX,
-      startY: event.clientY,
-      client: [event.clientX, event.clientY],
-      start: this.stagePoint(event.clientX, event.clientY),
+      startX: clientX,
+      startY: clientY,
+      client: [clientX, clientY],
+      start: this.stagePoint(clientX, clientY),
       size: this.box(card),
       others: this.others(cards),
       free: false,
@@ -252,11 +285,6 @@ const PbGraph = {
       asked: [0, 0],
       timer: null,
     };
-
-    window.addEventListener("pointermove", this.onMove);
-    window.addEventListener("pointerup", this.onUp);
-    window.addEventListener("pointercancel", this.onCancel);
-    window.addEventListener("keydown", this.onKey);
   },
 
   // The container `id` and every container inside it, at any depth.
@@ -348,6 +376,7 @@ const PbGraph = {
   // The container under the pointer, not one the drag carries: held there for NEST_HOLD ms, it is
   // lit as the one the dragged container would go into.
   hold(drag, point) {
+    if (drag.ids.length > 1) return;
     const boxes = this.cardBoxes();
     for (const id of drag.cards) delete boxes[id];
     const over = cardAt({ at: point, boxes });
@@ -541,7 +570,7 @@ const PbGraph = {
     drag.askedAt = Date.now();
     drag.asked = at;
 
-    Promise.resolve(this.pushEvent("graph_drag", { ids: [drag.id], dx: at[0], dy: at[1], seq }))
+    Promise.resolve(this.pushEvent("graph_drag", { ids: drag.ids, dx: at[0], dy: at[1], seq }))
       .then((reply) => this.routed(drag, reply, at))
       .catch(() => {})
       .finally(() => {
@@ -593,9 +622,130 @@ const PbGraph = {
   // What the release asks the server: into the container held over, out of its parent onto the
   // stage, or to the place it was let go.
   landing(drag, at) {
+    if (drag.ids.length > 1) return ["graph_place_many", { places: this.places(drag) }];
     if (drag.nest) return ["graph_nest", { id: drag.id, container: drag.nest }];
     if (drag.parent) return ["graph_nest", { id: drag.id, container: "", x: at.x, y: at.y }];
     return ["graph_place", { id: drag.id, x: at.x, y: at.y }];
+  },
+
+  // Where each of the containers a drag carries lands.
+  places(drag) {
+    return drag.ids.map((id) => {
+      const card = this.card(id);
+      const box = card ? this.box(card) : { x: 8, y: 8 };
+      return { id, ...landed({ x: box.x, y: box.y, dx: drag.dx, dy: drag.dy, zoom: 1 }) };
+    });
+  },
+
+  // SEVERAL CONTAINERS CHOSEN. Shift-click on a title adds or takes one away; a plain press on a
+  // title or on the stage chooses one again, as the server does.
+  choose(event) {
+    const grip = event.target.closest && event.target.closest("[data-grip]");
+    const card = grip && grip.closest("[data-card]");
+
+    if (event.shiftKey && card && this.el.dataset.editable === "true") {
+      event.stopPropagation();
+      event.preventDefault();
+      const id = card.dataset.id;
+      if (this.chosen.size === 0) {
+        const selected = this.el.querySelector("[data-card][data-selected]");
+        if (selected) this.chosen.add(selected.dataset.id);
+      }
+      if (this.chosen.has(id)) this.chosen.delete(id);
+      else this.chosen.add(id);
+      this.paintChosen();
+    } else if (card || this.background(event)) {
+      this.chosen.clear();
+      this.paintChosen();
+    }
+  },
+
+  paintChosen() {
+    for (const id of this.chosen) if (!this.card(id)) this.chosen.delete(id);
+    this.el.querySelectorAll("[data-card]").forEach((card) => {
+      if (this.chosen.has(card.dataset.id)) card.dataset.chosen = "true";
+      else delete card.dataset.chosen;
+    });
+  },
+
+  // A Shift-drag on the bare stage draws a box; the containers on the stage it touches are chosen.
+  marqueeDown(event) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    this.endMarquee();
+    const box = document.createElement("div");
+    box.dataset.graphMarquee = "";
+    Object.assign(box.style, {
+      position: "absolute",
+      border: "1px solid #4f4bcc",
+      background: "rgba(79,75,204,.08)",
+      pointerEvents: "none",
+      zIndex: "30",
+    });
+    this.stage().appendChild(box);
+    this.marquee = { from: this.stagePoint(event.clientX, event.clientY), box, rect: null };
+    window.addEventListener("pointermove", this.onMarqueeMove);
+    window.addEventListener("pointerup", this.onMarqueeUp);
+    window.addEventListener("pointercancel", this.onMarqueeUp);
+  },
+
+  marqueeMove(event) {
+    const marquee = this.marquee;
+    if (!marquee) return;
+    const to = this.stagePoint(event.clientX, event.clientY);
+    const rect = {
+      x: Math.min(marquee.from.x, to.x),
+      y: Math.min(marquee.from.y, to.y),
+      w: Math.abs(to.x - marquee.from.x),
+      h: Math.abs(to.y - marquee.from.y),
+    };
+    marquee.rect = rect;
+    Object.assign(marquee.box.style, {
+      left: `${rect.x}px`,
+      top: `${rect.y}px`,
+      width: `${rect.w}px`,
+      height: `${rect.h}px`,
+    });
+  },
+
+  marqueeUp(event) {
+    const marquee = this.marquee;
+    if (!marquee) return;
+    this.marqueeMove(event);
+    this.endMarquee();
+    if (!marquee.rect || marquee.rect.w + marquee.rect.h < TRAVEL) return;
+
+    this.swallow();
+    this.chosen = new Set(
+      Array.from(this.el.querySelectorAll("[data-card]:not([data-parent])"))
+        .filter((card) => touches(this.box(card), marquee.rect))
+        .map((card) => card.dataset.id),
+    );
+    this.paintChosen();
+  },
+
+  endMarquee() {
+    this.marquee?.box.remove();
+    this.marquee = null;
+    window.removeEventListener("pointermove", this.onMarqueeMove);
+    window.removeEventListener("pointerup", this.onMarqueeUp);
+    window.removeEventListener("pointercancel", this.onMarqueeUp);
+  },
+
+  // Delete with several chosen removes them all, once asked, as one undo step.
+  deleteChosen(event) {
+    if (this.chosen.size < 2 || this.el.dataset.editable !== "true") return;
+    if (event.key !== "Delete" && event.key !== "Backspace") return;
+    const target = event.target;
+    if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)))
+      return;
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const ids = [...this.chosen];
+    if (!window.confirm(`Remove these ${ids.length} groups?`)) return;
+    this.chosen.clear();
+    this.pushEvent("graph_remove_many", { ids });
   },
 
   // The click a release makes is not a press on the card; one that never comes is not waited for.
