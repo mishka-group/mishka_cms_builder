@@ -20,6 +20,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsCore.Builder.Descriptor
   alias MishkaCmsCore.Sidebar
+  alias Phoenix.LiveView.JS
 
   slot(:inner_block, required: true)
 
@@ -324,7 +325,13 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   attr(:var, :string, required: true)
   attr(:min, :integer, required: true)
   attr(:max, :integer, required: true)
-  attr(:tabs, :list, required: true, doc: "`%{key, label, icon}` for each tab, `key` a string")
+
+  attr(:tabs, :list,
+    required: true,
+    doc:
+      "`%{key, label, icon}` for each tab, `key` a string, `icon` an icon name or `nil`; a `count` draws a badge"
+  )
+
   attr(:tab, :string, required: true, doc: "the key of the open tab")
   attr(:tab_event, :string, required: true, doc: "pushed with `tab` when a tab is pressed")
 
@@ -342,8 +349,15 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   The right rail: a grip on the canvas side, then the tab strip with the collapse chevron on the
   outside edge — mirrored from `side_panel/1`, so both fold away from the canvas rather than toward
   it — and the open tab's content. Collapsed, it is a 34px strip that opens it again.
+
+  A tab is drawn with its icon when it names one, and with its label alone when it does not. A
+  label is never cut: the server works out from the labels' lengths whether they all fit the
+  rail's width (`data-fit="labels"`), and when they do not the strip shows the icons alone
+  (`data-fit="icons"`), each tab named by its title, as the page's left panel does.
   """
   def rail(assigns) do
+    assigns = assign(assigns, :fit, strip_fit(assigns.tabs, assigns.width))
+
     ~H"""
     <.grip
       :if={!@hidden}
@@ -373,23 +387,14 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         >
           <Panels.icon name={:chevron} size={13} />
         </button>
-        <div class="flex min-w-0 flex-1 gap-0.5 rounded-[10px] bg-[#f2f1ec] p-[3px]">
-          <button
-            :for={tab <- @tabs}
-            type="button"
-            id={"pb-rail-#{tab.key}"}
-            phx-click={@tab_event}
-            phx-value-tab={tab.key}
-            title={tab.label}
-            class={[
-              "flex h-[30px] min-w-0 flex-1 items-center justify-center gap-1.5 truncate rounded-[8px] px-1 text-[10.5px] font-bold",
-              (@tab == tab.key &&
-                 "bg-white text-[#4f4bcc] shadow-[0_1px_3px_rgba(30,28,24,.12)]") || "text-[#6d6a63]"
-            ]}
-          >
-            <Panels.icon name={tab.icon} size={13} class="flex-none" />{tab.label}
-          </button>
-        </div>
+        <.tab_strip
+          id={"#{@id}-tabs"}
+          tabs={@tabs}
+          tab={@tab}
+          tab_event={@tab_event}
+          fit={@fit}
+          button_id="pb-rail-"
+        />
       </div>
 
       {render_slot(@inner_block)}
@@ -404,6 +409,89 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       title={@rail_title}
     />
     """
+  end
+
+  attr(:id, :string, required: true)
+  attr(:tabs, :list, required: true, doc: "`%{key, label, icon}`, as `rail/1` takes them")
+  attr(:tab, :string, required: true, doc: "the key of the open tab")
+  attr(:tab_event, :string, required: true, doc: "pushed with `tab` when a tab is pressed")
+  attr(:fit, :atom, values: [:labels, :icons], default: :labels)
+  attr(:button_id, :string, required: true, doc: "the start of each tab's id, its key after it")
+
+  @doc """
+  A strip of tabs in a grey pill, the open one white: the right rail's, and a kind's left panel's.
+  With `fit` `:labels` each tab shows its icon and its label at their own width, the spare room
+  shared out; with `:icons` each shows its icon alone and names itself in its title (a tab without
+  an icon keeps its label). A `count` on a tab draws a small badge, such as the problems on Checks.
+  """
+  def tab_strip(assigns) do
+    ~H"""
+    <div
+      id={@id}
+      role="tablist"
+      data-fit={@fit}
+      class="flex min-w-0 flex-1 gap-0.5 overflow-hidden rounded-[10px] bg-[#f2f1ec] p-[3px]"
+    >
+      <button
+        :for={tab <- @tabs}
+        type="button"
+        role="tab"
+        id={@button_id <> to_string(tab.key)}
+        data-testid={"rail-tab-#{tab.key}"}
+        phx-click={@tab_event}
+        phx-value-tab={tab.key}
+        title={tab.label}
+        aria-selected={to_string(@tab == tab.key)}
+        class={[
+          "relative flex h-[30px] min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[8px] text-[10.5px] font-bold",
+          (@fit == :labels && "min-w-fit flex-1 basis-0 px-2") || "flex-1 px-1",
+          (@tab == tab.key && "bg-white text-[#4f4bcc] shadow-[0_1px_3px_rgba(30,28,24,.12)]") ||
+            "text-[#6d6a63] hover:text-[#4f4bcc]"
+        ]}
+      >
+        <Panels.icon :if={tab[:icon]} name={tab.icon} size={13} class="flex-none" />
+        <span class={(@fit == :icons && tab[:icon] && "sr-only") || nil}>{tab.label}</span>
+        <span
+          :if={(tab[:count] || 0) > 0}
+          data-testid={"rail-tab-count-#{tab.key}"}
+          class={[
+            "inline-flex h-[15px] min-w-[15px] flex-none items-center justify-center rounded-full bg-[#d64545] px-[4px] font-['Space_Grotesk'] text-[9px] font-bold leading-none text-white",
+            @fit == :icons && "absolute -right-0.5 -top-0.5"
+          ]}
+        >
+          {tab.count}
+        </span>
+      </button>
+    </div>
+    """
+  end
+
+  # THE WIDTH THE LABELS NEED, worked out from their lengths: the strip's own font (10.5px bold) is
+  # about 6.3px a letter; each tab adds its padding, its icon and gap, and its badge. The room is
+  # the rail's width less its padding, the collapse button, the pill's own padding and gaps, and 8px
+  # so a label is never drawn against the pill's edge.
+  @letter 6.3
+  @tab_padding 16
+  @icon_room 19.5
+  @badge_room 21
+  @strip_chrome 28 + 20 + 4 + 6 + 8
+
+  @doc false
+  @spec strip_fit([map()], number()) :: :labels | :icons
+  def strip_fit(tabs, width) do
+    needed =
+      tabs
+      |> Enum.map(&tab_width/1)
+      |> Enum.sum()
+
+    room = width - @strip_chrome - 2 * max(length(tabs) - 1, 0)
+
+    (needed <= room && :labels) || :icons
+  end
+
+  defp tab_width(tab) do
+    String.length(tab.label || "") * @letter + @tab_padding +
+      ((tab[:icon] && @icon_room) || 0) + (((tab[:count] || 0) > 0 && @badge_room) || 0)
   end
 
   attr(:id, :string, required: true)
@@ -456,32 +544,85 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
 
   attr(:items, :list,
     required: true,
-    doc: "`%{key, label, icon}` for each button, `key` a string, such as a kind's views"
+    doc:
+      "`%{key, label, icon}` for each button, `key` a string or an atom, `icon` an icon name, such as a kind's views"
   )
 
-  attr(:value, :string, required: true, doc: "the key of the pressed button")
+  attr(:value, :any, required: true, doc: "the key of the pressed button")
   attr(:event, :string, required: true, doc: "pushed when a button is pressed")
   attr(:param, :string, default: "value", doc: "the name the pressed key is pushed under")
   attr(:marked, :list, default: [], doc: "keys drawn with an amber dot, such as unapplied code")
 
+  attr(:button_id, :string,
+    default: nil,
+    doc: "the start of each button's id; `<id>-` when left out"
+  )
+
+  attr(:labels, :atom,
+    values: [:wide, :never],
+    default: :wide,
+    doc: "`:wide` shows each label beside its icon from 1280px up; `:never` keeps the icons alone"
+  )
+
+  attr(:rest, :global)
+
   @doc """
   A row of icon buttons of which one is pressed (`aria-pressed`): a kind's view switch and the
   page editor's device switcher. Each button has its label as its title, and shows it beside the
-  icon on a wide screen.
+  icon on a wide screen. A key in `marked` carries an amber dot, such as a view with work not
+  applied yet.
   """
   def segment(assigns) do
-    ~H""
+    ~H"""
+    <div
+      id={@id}
+      role="group"
+      class="flex flex-none items-center gap-0.5 rounded-[10px] bg-[#f2f1ec] p-[3px]"
+      {@rest}
+    >
+      <button
+        :for={item <- @items}
+        type="button"
+        id={(@button_id || "#{@id}-") <> to_string(item.key)}
+        phx-click={@event}
+        {%{"phx-value-#{@param}" => item.key}}
+        title={item.label}
+        aria-label={item.label}
+        aria-pressed={to_string(to_string(@value) == to_string(item.key))}
+        class={[
+          "relative inline-flex h-[30px] min-w-[34px] items-center justify-center gap-1.5 rounded-lg text-[12px] font-semibold max-[1060px]:min-w-[30px]",
+          (@labels == :wide && "px-2 min-[1280px]:px-2.5") || "px-0",
+          (to_string(@value) == to_string(item.key) &&
+             "bg-white text-[#4f4bcc] shadow-[0_1px_3px_rgba(20,18,26,.12)]") ||
+            "text-[#6d6a63] hover:text-[#4f4bcc]"
+        ]}
+      >
+        <Panels.icon name={segment_icon(item.icon)} size={15} class="flex-none" />
+        <span :if={@labels == :wide} class="hidden min-[1280px]:inline">{item.label}</span>
+        <span
+          :if={to_string(item.key) in Enum.map(@marked, &to_string/1)}
+          data-testid={"segment-marked-#{item.key}"}
+          class="absolute right-1 top-1 size-[6px] rounded-full bg-[#cf8a24]"
+        />
+      </button>
+    </div>
+    """
   end
+
+  defp segment_icon(icon) when is_atom(icon), do: icon
+  defp segment_icon(icon), do: Panels.known_icon(icon) || :box
 
   attr(:id, :string, default: "pb-stage")
   attr(:label, :string, required: true, doc: "the button's words, such as \"Publish v3\"")
   attr(:event, :string, default: "stage_publish", doc: "pushed when the button is pressed")
   attr(:pill, :string, default: nil, doc: "the version pill's words; no pill when `nil`")
   attr(:pill_event, :string, default: "open_sheet", doc: "pushed when the pill is pressed")
+  attr(:pill_value, :map, default: %{}, doc: "the map pushed with `pill_event`")
 
   attr(:items, :list,
     default: [],
-    doc: "the menu's items: `%{key, label, event, value}`, `value` the map pushed with `event`"
+    doc:
+      "the menu's items: `%{key, label, event, value}`, `value` the map pushed with `event`; a `description` and an `icon` are drawn too"
   )
 
   attr(:problems, :integer, default: 0, doc: "the errors that stop a publish")
@@ -493,10 +634,312 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
 
   @doc """
   The top bar's main button that publishes, its menu and the version pill beside it: the page
-  editor's and an editor kind's (`MishkaCmsCore.Builder.Kind.Info.stage?/1`).
+  editor's look (a violet split button, the menu under its caret) for an editor kind
+  (`MishkaCmsCore.Builder.Kind.Info.stage?/1`). With `problems` the button carries their count
+  and says on hover that they stop a publish; with a `refusal` it is dulled and says why.
   """
   def stage(assigns) do
-    ~H""
+    assigns = assign(assigns, :menu, "##{assigns.id}-menu")
+
+    ~H"""
+    <div class="flex flex-none items-center gap-2">
+      <button
+        :if={@pill}
+        type="button"
+        id={"#{@id}-pill"}
+        phx-click={JS.push(@pill_event, value: @pill_value)}
+        title={gettext("Drafts and versions")}
+        class="inline-flex h-[26px] max-w-[200px] flex-none items-center gap-1 rounded-full border border-[#dcdbf5] bg-[#f2f1fc] px-2.5 font-['Space_Grotesk'] text-[11px] font-bold text-[#4f4bcc] hover:bg-[#e9e7fa] max-[1180px]:hidden"
+      >
+        <span class="truncate">{@pill}</span>
+      </button>
+      <div id={@id} class="relative flex flex-none" phx-click-away={Panels.menu_close(@menu)}>
+        <button
+          type="button"
+          id={"#{@id}-main"}
+          phx-click={@event}
+          disabled={@refusal != nil}
+          title={@refusal || stage_title(@problems)}
+          class={[
+            "inline-flex h-[30px] items-center gap-[7px] border-0 bg-[linear-gradient(140deg,#6d69e6,#4f4bcc)] px-[13px] text-[12px] font-bold text-white shadow-[0_4px_12px_rgba(79,75,204,.28)] disabled:opacity-50 disabled:shadow-none max-[1000px]:px-2.5",
+            (@items != [] && "rounded-l-[9px]") || "rounded-[9px]"
+          ]}
+        >
+          <Panels.icon name={:rocket} size={14} />
+          <span class="max-[820px]:hidden">{@label}</span>
+          <span
+            :if={@problems > 0}
+            id={"#{@id}-problems"}
+            class="inline-flex h-[15px] min-w-[15px] items-center justify-center rounded-full bg-white px-[4px] font-['Space_Grotesk'] text-[9px] font-bold leading-none text-[#d64545]"
+          >
+            {@problems}
+          </span>
+        </button>
+        <button
+          :if={@items != []}
+          type="button"
+          id={"#{@id}-caret"}
+          phx-click={Panels.menu_toggle(@menu)}
+          title={gettext("More ways")}
+          aria-haspopup="menu"
+          class="grid h-[30px] w-7 place-items-center rounded-r-[9px] border-0 border-l border-l-white/[.28] bg-[linear-gradient(140deg,#6d69e6,#4f4bcc)] text-white shadow-[0_4px_12px_rgba(79,75,204,.28)]"
+        >
+          <Panels.icon name={:chevron} size={13} class="rotate-90" />
+        </button>
+        <div
+          :if={@items != []}
+          id={"#{@id}-menu"}
+          role="menu"
+          phx-window-keydown={Panels.menu_close(@menu)}
+          phx-key="escape"
+          class="absolute right-0 top-[38px] z-[70] hidden w-64 rounded-xl border border-[#ecebe6] bg-white p-[5px] shadow-[0_16px_44px_rgba(20,18,26,.2)]"
+        >
+          <button
+            :for={item <- @items}
+            type="button"
+            role="menuitem"
+            id={"#{@id}-#{item.key}"}
+            disabled={item[:disabled] == true}
+            phx-click={Panels.menu_close(@menu) |> JS.push(item.event, value: item[:value] || %{})}
+            class="flex w-full items-start gap-[9px] rounded-[9px] px-2.5 py-[9px] text-left hover:bg-[#f6f5f2] disabled:opacity-50"
+          >
+            <span class="grid size-[26px] flex-none place-items-center rounded-[8px] bg-[#f2f1ec] text-[#6d6a63]">
+              <Panels.icon name={item[:icon] || :chevron} size={13} />
+            </span>
+            <span class="min-w-0 flex-1">
+              <span class="block font-['Space_Grotesk'] text-[12px] font-bold text-[#1b1a18]">
+                {item.label}
+              </span>
+              <span
+                :if={item[:description]}
+                class="mt-0.5 block text-[10.5px] font-medium leading-[1.45] text-[#6d6a63]"
+              >
+                {item.description}
+              </span>
+            </span>
+          </button>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  defp stage_title(0), do: nil
+
+  defp stage_title(count),
+    do:
+      ngettext(
+        "Fix 1 thing first: it stops a publish",
+        "Fix %{count} things first: they stop a publish",
+        count
+      )
+
+  attr(:id, :string, default: "pb-problems-dot")
+
+  attr(:count, :integer,
+    required: true,
+    doc: "how many problems stop a publish; none draws nothing"
+  )
+
+  attr(:click, :any, required: true, doc: "the event or `Phoenix.LiveView.JS` a press runs")
+
+  @doc """
+  The red dot beside the saved state, with the count of what would stop a publish; a press shows
+  them. The page editor's and an editor kind's.
+  """
+  def problems_dot(assigns) do
+    ~H"""
+    <button
+      :if={@count > 0}
+      type="button"
+      id={@id}
+      phx-click={@click}
+      title={
+        ngettext(
+          "1 problem stops a publish — show it",
+          "%{count} problems stop a publish — show them",
+          @count
+        )
+      }
+      class="inline-flex h-[14px] min-w-[14px] flex-none items-center justify-center rounded-full bg-[#d64545] px-[3px] font-['Space_Grotesk'] text-[9px] font-bold leading-none text-white hover:bg-[#b93a3a]"
+    >
+      {@count}
+    </button>
+    """
+  end
+
+  attr(:undo, :string,
+    default: nil,
+    doc: "the change Undo takes back, in words; dulled when `nil`"
+  )
+
+  attr(:redo, :string,
+    default: nil,
+    doc: "the change Redo makes again, in words; dulled when `nil`"
+  )
+
+  @doc """
+  The Undo and Redo icon buttons, pushing `undo` and `redo`. Each names on hover the change it
+  steps over, and is dulled when there is none.
+  """
+  def history_buttons(assigns) do
+    ~H"""
+    <div id="pb-history-buttons" class="flex flex-none items-center gap-1">
+      <button
+        type="button"
+        id="pb-undo-button"
+        phx-click="undo"
+        disabled={is_nil(@undo)}
+        title={(@undo && gettext("Undo: %{change}", change: @undo)) || gettext("Nothing to undo")}
+        aria-label={gettext("Undo")}
+        class="grid size-[30px] place-items-center rounded-[9px] border border-[#ecebe6] bg-white text-[#3a382f] hover:bg-[#f7f6f3] disabled:cursor-not-allowed disabled:text-[#c3c0b8] disabled:hover:bg-white"
+      >
+        <Panels.icon name={:undo} size={14} />
+      </button>
+      <button
+        type="button"
+        id="pb-redo-button"
+        phx-click="redo"
+        disabled={is_nil(@redo)}
+        title={(@redo && gettext("Redo: %{change}", change: @redo)) || gettext("Nothing to redo")}
+        aria-label={gettext("Redo")}
+        class="grid size-[30px] place-items-center rounded-[9px] border border-[#ecebe6] bg-white text-[#3a382f] hover:bg-[#f7f6f3] disabled:cursor-not-allowed disabled:text-[#c3c0b8] disabled:hover:bg-white"
+      >
+        <Panels.icon name={:redo} size={14} />
+      </button>
+    </div>
+    """
+  end
+
+  attr(:id, :string, default: "pb-more")
+
+  attr(:align, :atom,
+    values: [:left, :right],
+    default: :right,
+    doc: "the menu's edge under the button"
+  )
+
+  attr(:items, :list,
+    default: [],
+    doc:
+      "`%{event, value, icon, label}` for each item, with an optional `id`, `badge`, `hint` and `description`; `:divider` draws a line"
+  )
+
+  slot(:inner_block, doc: "drawn above the items, such as the page editor's own entries")
+
+  @doc """
+  The ••• button of the top bar and its menu. The menu is the browser's to open and close
+  (`MishkaCmsBuilderWeb.Live.Panels.menu_toggle/1`); each item closes it and pushes its event.
+  """
+  def more_menu(assigns) do
+    assigns = assign(assigns, :menu, "##{assigns.id}-menu")
+
+    ~H"""
+    <div data-role="pb-more" class="relative flex-none" phx-click-away={Panels.menu_close(@menu)}>
+      <button
+        id={"#{@id}-btn"}
+        type="button"
+        phx-click={Panels.menu_toggle(@menu)}
+        title={gettext("More")}
+        aria-haspopup="menu"
+        class="grid size-8 place-items-center rounded-[9px] border border-[#ecebe6] bg-white text-[#5c5a54] hover:bg-[#f2f1fc] hover:text-[#4f4bcc]"
+      >
+        <Panels.icon name={:more} size={16} />
+      </button>
+      <%!-- Taller than a short screen, so it scrolls within the height below the 56px header
+            (`h-14`) instead of cutting off its last entries. --%>
+      <div
+        id={"#{@id}-menu"}
+        role="menu"
+        phx-window-keydown={Panels.menu_close(@menu)}
+        phx-key="escape"
+        class={[
+          "absolute top-[38px] z-[70] hidden max-h-[calc(100vh-56px)] w-[236px] overflow-y-auto rounded-[13px] border border-[#ecebe6] bg-white p-1.5 shadow-[0_18px_46px_rgba(20,18,26,.22)]",
+          (@align == :left && "left-0") || "right-0"
+        ]}
+      >
+        {render_slot(@inner_block)}
+        <%= for item <- @items do %>
+          <span :if={item == :divider} class="mx-1.5 my-1 block h-px bg-[#f0efea]" />
+          <.more_item :if={item != :divider} menu={@menu} {item} />
+        <% end %>
+      </div>
+    </div>
+    """
+  end
+
+  attr(:id, :string, default: nil)
+  attr(:menu, :string, default: "#pb-more-menu", doc: "the menu the item closes when pressed")
+  attr(:event, :string, required: true)
+  attr(:value, :map, default: %{})
+  attr(:icon, :atom, required: true)
+  attr(:label, :string, required: true)
+  attr(:badge, :string, default: nil)
+  attr(:disabled, :boolean, default: false)
+
+  attr(:hint, :string,
+    default: nil,
+    doc: "a small state note before the badge — an undo position"
+  )
+
+  attr(:description, :string,
+    default: nil,
+    doc: "a sentence UNDER the label saying what the item does"
+  )
+
+  attr(:accent, :boolean, default: false, doc: "a violet glyph — the palette's own entry")
+  attr(:state_badge, :boolean, default: false, doc: "the badge reports state, not a shortcut")
+
+  @doc """
+  One item of the ••• menu: its icon, its label with a sentence under it, and a state note or a
+  shortcut at its end. Pressing it closes the menu and pushes `event` with `value`.
+
+  A description goes under the thing it describes, so the titles are read first and the rest only
+  when one of them is the answer. `hint` stays on the title's line: a state note the size of a
+  badge, such as the undo position "3/12". A state badge is violet because it says what the
+  editor is doing; a shortcut badge is grey because it says what to press.
+  """
+  def more_item(assigns) do
+    ~H"""
+    <button
+      id={@id}
+      type="button"
+      role="menuitem"
+      disabled={@disabled}
+      phx-click={Panels.menu_close(@menu) |> JS.push(@event, value: @value)}
+      class="flex w-full items-start gap-2.5 rounded-[9px] p-[9px] text-left hover:bg-[#f6f5f2] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+    >
+      <Panels.icon
+        name={@icon}
+        size={15}
+        class={"mt-[1px] flex-none " <> ((@accent && "text-[#4f4bcc]") || "text-[#6d6a63]")}
+      />
+      <span class="min-w-0 flex-1">
+        <span class="block text-[12px] font-semibold text-[#1b1a18]">{@label}</span>
+        <span
+          :if={@description}
+          class="mt-0.5 block text-[10.5px] font-medium leading-[1.45] text-[#6d6a63]"
+        >
+          {@description}
+        </span>
+      </span>
+      <span
+        :if={@hint}
+        class="mt-[2px] font-['Space_Grotesk'] text-[9.5px] font-medium text-[#a8a5a0]"
+      >
+        {@hint}
+      </span>
+      <span
+        :if={@badge}
+        class={[
+          "mt-[1px] flex-none rounded-[5px] px-1.5 py-0.5 font-['Space_Grotesk'] text-[9.5px] font-bold",
+          (@state_badge && "bg-[#f2f1fc] text-[#4f4bcc]") || "bg-[#f2f1ec] text-[#6d6a63]"
+        ]}
+      >
+        {@badge}
+      </span>
+    </button>
+    """
   end
 
   attr(:commands, :list, required: true, doc: "the `builder:commands` registry, permitted")
@@ -532,6 +975,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
               id="pb-command-input"
               type="text"
               name="value"
+              phx-mounted={JS.focus()}
               value={@command_query}
               phx-debounce="80"
               placeholder={gettext("Jump to a page, or run a command…")}
@@ -557,7 +1001,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
               :for={command <- matching_commands(@commands, @command_query)}
               type="button"
               id={"pb-cmd-#{command.key}"}
-              phx-click={command.key}
+              phx-click={command_click(command)}
               class="flex w-full items-center gap-[11px] rounded-[10px] px-2.5 py-[9px] text-left hover:bg-[#f6f5f2]"
             >
               <span class="grid size-[26px] flex-none place-items-center rounded-[8px] bg-[#f4f3ee] text-[#6d6a63]">
@@ -666,6 +1110,14 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
 
   defp goto_icon(%{icon: icon}) when is_binary(icon), do: Map.get(@goto_icons, icon, :chevron)
   defp goto_icon(_target), do: :chevron
+
+  # A command is pushed as its key, which the editor answers by that name; one whose `config`
+  # names an `event` is pushed as that event with its `value`, and closes the palette after it, so
+  # it does what the button it stands for does.
+  defp command_click(%{config: %{event: event} = config}) when is_binary(event),
+    do: event |> JS.push(value: config[:value] || %{}) |> JS.push("toggle_command")
+
+  defp command_click(%{key: key}), do: key
 
   defp matching_commands(commands, ""), do: commands
 
