@@ -7,8 +7,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   What the builder page draws for an editor kind (`MishkaCmsBuilderWeb.Live.KindHost`), built from
   the same `MishkaCmsBuilderWeb.Live.Shell` parts as the page editor: the top bar with the back
   link, crumbs, title, saved state, views, the kind's top bar buttons and everyone with the record
-  open; the toolbar over the canvas; the canvas type's drawing of the document; the right rail;
-  the ⌘K palette; and a kind's window or drawer.
+  open; the toolbar over the canvas, with the kind's hint at its end when its document's `load/1`
+  answers one (`hint: "Drag a group by its title."`, a sentence on how to use the canvas); the
+  canvas type's drawing of the document; the right rail; the ⌘K palette; and a kind's window or
+  drawer.
 
   The rail draws a tab by its descriptor's `render`: a LiveComponent module, handed `session`,
   `kind`, `id`, `current_user` (who acts, for the tab's own reads and writes) and `overlay` (the
@@ -26,7 +28,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   alias MishkaCmsBuilderWeb.Live.Shell
   alias MishkaCmsCore.Builder.Descriptor
   alias MishkaCmsCore.Builder.Kind.Info
-  alias MishkaCmsCore.Layouts
+  alias MishkaCmsCore.CoreComponents
   alias MishkaCmsCore.Localized
 
   @narrow_only "hidden max-[900px]:flex"
@@ -56,7 +58,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       )
 
     ~H"""
-    <Layouts.flash_group flash={@flash} />
+    <.notices flash={@flash} />
     <div
       id="pb-root"
       phx-hook="PbShortcuts"
@@ -158,7 +160,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         />
         <main id="pb-kind-center" class="flex min-w-0 flex-1 flex-col">
           <div
-            :if={@kind_host.toolbar != [] and @session.view == :canvas}
+            :if={
+              (@kind_host.toolbar != [] or is_binary(@kind_host.loaded[:hint])) and
+                @session.view == :canvas
+            }
             id="pb-kind-toolbar"
             class="flex flex-none items-center gap-2 overflow-x-auto border-b border-[#e6e4de] bg-white px-3.5 py-[9px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
@@ -169,6 +174,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               overlay={@overlay}
               id={"pb-kind-tool-#{action.key}"}
             />
+            <span
+              :if={is_binary(@kind_host.loaded[:hint])}
+              id="pb-kind-toolbar-hint"
+              class="ml-auto min-w-0 truncate pl-3 text-[11.5px] font-medium text-[#6f6d68] max-[1060px]:hidden"
+            >
+              {@kind_host.loaded[:hint]}
+            </span>
           </div>
           <.drawn
             :if={@session.view in [:canvas, :outline]}
@@ -275,6 +287,59 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         current_user={@current_user}
         overlay={@overlay}
       />
+    </div>
+    """
+  end
+
+  @notices [
+    success: %{icon: "hero-check-circle", colour: "[background:#16a34a]", after: 5000},
+    info: %{icon: "hero-information-circle", colour: "[background:#2563eb]", after: 5000},
+    warning: %{icon: "hero-exclamation-triangle", colour: "[background:#b45309]", after: nil},
+    error: %{icon: "hero-x-circle", colour: "[background:#dc2626]", after: nil}
+  ]
+
+  attr(:flash, :map, required: true)
+
+  @doc """
+  The page's notices, in the corner, as the core's flash group draws them
+  (`MishkaCmsCore.Layouts.flash_group/1`, the same ids and the same `FlashAutoDismiss` hook), with
+  the editor's own times, the ones of the core's toasts (`MishkaGervaz.Toast`): a confirmation or
+  an info leaves after 5 seconds, and a warning or an error, such as a refused connection, stays
+  until it is pressed, so it can be read while the hand is still on the canvas. They sit under
+  the top bar (56 px), so they never cover its Versions button or who has the record open.
+  """
+  def notices(assigns) do
+    assigns = assign(assigns, :notices, @notices)
+
+    ~H"""
+    <div
+      id="mishka-flash"
+      class="pointer-events-none fixed end-4 top-[68px] z-[9999] flex flex-col items-end gap-2"
+    >
+      <div
+        :for={{kind, notice} <- @notices}
+        :if={message = Phoenix.Flash.get(@flash, kind)}
+        id={"flash-#{kind}"}
+        phx-hook="FlashAutoDismiss"
+        data-kind={kind}
+        data-dismiss-after={notice.after}
+        phx-click={JS.push("lv:clear-flash", value: %{key: kind}) |> JS.hide(to: "#flash-#{kind}")}
+        role={if kind in [:warning, :error], do: "alert", else: "status"}
+        aria-live={if kind in [:warning, :error], do: "assertive", else: "polite"}
+        title={notice.after == nil && gettext("Press to close")}
+        class={[
+          "pointer-events-auto flex max-w-[32rem] cursor-pointer items-start gap-2 rounded-lg px-4 py-3 font-[system-ui,sans-serif] text-white [box-shadow:0_4px_12px_rgba(0,0,0,0.15)]",
+          notice.colour
+        ]}
+      >
+        <CoreComponents.icon name={notice.icon} class="mt-0.5 size-5 shrink-0" />
+        <span>{message}</span>
+        <CoreComponents.icon
+          :if={notice.after == nil}
+          name="hero-x-mark"
+          class="mt-0.5 size-4 shrink-0 opacity-70"
+        />
+      </div>
     </div>
     """
   end

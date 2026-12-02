@@ -32,11 +32,11 @@ function markup(zoom = 100) {
               data-points="370,100 400,100 400,300 430,300" data-from-side="right"
               data-to-side="left" d="M370 100 H400 V300 H430"></path>
           </svg>
-          <section id="work" data-card data-id="work" data-x="100" data-y="40"
+          <section id="work" data-card data-id="work" data-end="work" data-x="100" data-y="40"
             style="left:100px; top:40px; width:262px; height:120px">
             <button id="grip" data-grip>Work</button>
           </section>
-          <section id="done" data-card data-id="done" data-x="430" data-y="260"
+          <section id="done" data-card data-id="done" data-end="done" data-x="430" data-y="260"
             style="left:430px; top:260px; width:262px; height:120px">
             <button data-grip>Done</button>
           </section>
@@ -554,6 +554,50 @@ describe("PbGraph drags a line out of a port", () => {
   });
 });
 
+// The markup of a kind whose edges join nodes: the cards are no ends, each one's node is, with
+// the stage box it was drawn at, and the port sits on the node.
+function withNodePort() {
+  const el = markup();
+  for (const id of ["work", "done"]) delete $(id).dataset.end;
+  const nodes = [
+    ["fetch", "work", 110, 80],
+    ["mail", "done", 440, 300],
+  ];
+  for (const [id, card, x, y] of nodes) {
+    const node = document.createElement("button");
+    node.id = id;
+    Object.assign(node.dataset, { end: id, x: `${x}`, y: `${y}`, endW: "242", endH: "40" });
+    $(card).appendChild(node);
+  }
+  const port = document.createElement("span");
+  port.id = "port";
+  Object.assign(port.dataset, { port: "right", portOf: "fetch", portY: "20" });
+  $("work").appendChild(port);
+  return el;
+}
+
+describe("PbGraph drags a line between nodes, for a kind whose edges join nodes", () => {
+  it("starts at the node's port, lights the nodes, and joins the node it is let go on", async () => {
+    const { pushed } = mount(withNodePort(), (event) =>
+      event === "graph_connect_start" ? { targets: ["mail"] } : { ok: true },
+    );
+
+    $("port").dispatchEvent(pointer("pointerdown", 352, 100));
+    expect(connects(pushed)).toEqual([["graph_connect_start", { from: "fetch" }]]);
+    await settled();
+    expect($("mail").dataset.connect).toBe("target");
+    expect($("done").dataset.connect).toBe(undefined);
+
+    window.dispatchEvent(pointer("pointermove", 500, 320));
+    const line = document.querySelector("[data-connect-line]");
+    expect(line.getAttribute("d").startsWith("M352 100")).toBe(true);
+    expect($("mail").dataset.connectOver).toBe("true");
+
+    window.dispatchEvent(pointer("pointerup", 500, 320));
+    expect(connects(pushed).at(-1)).toEqual(["graph_connect", { from: "fetch", to: "mail" }]);
+  });
+});
+
 // The markup with p1 chosen, a handle on each of its ends, as `GraphCanvas` draws them.
 function withHandles() {
   const el = markup();
@@ -587,6 +631,23 @@ describe("PbGraph carries an arrow's end to another card", () => {
     expect(pushed).toEqual([["graph_reconnect", { id: "p1", end: "from", to: "done" }]]);
     expect($("pipe").style.opacity).toBe("");
     expect(document.querySelector("[data-connect-line]")).toBe(null);
+  });
+
+  it("takes a press on a port that lies over a chosen arrow's end as a press on that end", () => {
+    const el = withHandles();
+    const port = document.createElement("span");
+    port.id = "port-under";
+    Object.assign(port.dataset, { port: "left", portOf: "done" });
+    $("done").appendChild(port);
+    const { pushed } = mount(el);
+
+    $("port-under").dispatchEvent(pointer("pointerdown", 434, 296));
+    expect($("pipe").style.opacity).toBe("0.25");
+    expect(connects(pushed)).toEqual([]);
+
+    window.dispatchEvent(pointer("pointermove", 150, 60));
+    window.dispatchEvent(pointer("pointerup", 150, 60));
+    expect(pushed).toEqual([["graph_reconnect", { id: "p1", end: "to", to: "work" }]]);
   });
 
   it("leaves the arrow as it was when let go on the bare stage or on the card it ends at", () => {
@@ -762,6 +823,23 @@ describe("PbGraph puts a container inside another, and takes it out", () => {
     expect(sent(pushed, "graph_place")).toEqual([]);
   });
 
+  it("lights no container the server says it may not go into", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { pushed } = mount(markup(), (event) =>
+      event === "graph_nest_targets" ? { targets: [] } : { ok: true },
+    );
+
+    $("grip").dispatchEvent(pointer("pointerdown", 110, 50));
+    window.dispatchEvent(pointer("pointermove", 500, 300));
+    expect(sent(pushed, "graph_nest_targets")).toEqual([["graph_nest_targets", { id: "work" }]]);
+    for (let i = 0; i < 3; i++) await Promise.resolve();
+    vi.advanceTimersByTime(500);
+    expect($("done").dataset.nestTarget).toBe(undefined);
+
+    window.dispatchEvent(pointer("pointerup", 500, 300));
+    expect(sent(pushed, "graph_nest")).toEqual([]);
+  });
+
   it("places as usual when it only passes over another container", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { pushed } = mount(markup());
@@ -877,6 +955,101 @@ describe("PbGraph chooses several containers and moves them as one", () => {
 const key = (name, extra = {}) =>
   new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...extra });
 
+describe("PbGraph grows the stage under a drag, within bounds", () => {
+  it("grows it to hold the card, never more than 1600 px past the server's size", () => {
+    const { hook } = mount(markup());
+
+    hook.grow({ cards: ["work"], dx: 1000, dy: 0 });
+    expect($("stage").style.width).toBe("1522px");
+
+    hook.grow({ cards: ["work"], dx: 50000, dy: 50000 });
+    expect($("stage").style.width).toBe("2800px");
+    expect($("stage").style.height).toBe("2400px");
+  });
+});
+
+describe("PbGraph keeps the room a drag scrolled into", () => {
+  it("keeps the stage as large as what is in view when a drag ends, and after a patch", () => {
+    const { hook } = mount(markup());
+    const viewport = $("viewport");
+    viewport.scrollLeft = 1500;
+    viewport.scrollTop = 900;
+
+    hook.shrink();
+    expect($("stage").style.width).toBe("1200px");
+    expect(Number.parseInt($("stage").style.minWidth, 10)).toBeGreaterThanOrEqual(1500);
+    expect(Number.parseInt($("stage").style.minHeight, 10)).toBeGreaterThanOrEqual(900);
+
+    $("stage").style.minWidth = "";
+    hook.updated();
+    expect(Number.parseInt($("stage").style.minWidth, 10)).toBeGreaterThanOrEqual(1500);
+  });
+});
+
+describe("PbGraph says why a move did nothing", () => {
+  const withNote = (el) => {
+    const note = document.createElement("p");
+    note.id = "note";
+    note.dataset.graphNote = "";
+    el.prepend(note);
+    el.dataset.noteWatching = "You are only watching.";
+    el.dataset.noteOffline = "Not saved: offline.";
+    return el;
+  };
+
+  it("says the page only watches when a card is pressed there", () => {
+    const el = withNote(markup());
+    el.dataset.editable = "false";
+    const { pushed } = mount(el);
+
+    $("grip").dispatchEvent(pointer("pointerdown", 120, 50));
+
+    expect($("note").textContent).toBe("You are only watching.");
+    expect($("note").dataset.shown).toBe("true");
+    expect(pushed).toEqual([]);
+  });
+
+  it("says the move was not saved when the server never answers the release", async () => {
+    const pushed = [];
+    const el = withNote(markup());
+    const hook = Object.create(hooks.PbGraph);
+    hook.el = el;
+    hook.pushEvent = (event, payload) => {
+      pushed.push([event, payload]);
+      return event === "graph_place" ? Promise.reject(new Error("offline")) : new Promise(() => {});
+    };
+    hook.handleEvent = () => {};
+    hook.mounted();
+    live.push(hook);
+
+    $("grip").dispatchEvent(pointer("pointerdown", 120, 50));
+    window.dispatchEvent(pointer("pointermove", 220, 150));
+    window.dispatchEvent(pointer("pointerup", 220, 150));
+    await settled();
+
+    expect($("work").style.transform).toBe("");
+    expect($("note").textContent).toBe("Not saved: offline.");
+  });
+});
+
+describe("PbGraph selects no page text while a hand gesture runs", () => {
+  it("refuses the browser's text selection during a pan, and allows it at rest", () => {
+    mount(markup());
+    const select = () => {
+      const event = new Event("selectstart", { bubbles: true, cancelable: true });
+      $("work").dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    expect(select()).toBe(false);
+    $("stage").dispatchEvent(pointer("pointerdown", 900, 700));
+    window.dispatchEvent(pointer("pointermove", 850, 650));
+    expect(select()).toBe(true);
+    window.dispatchEvent(pointer("pointerup", 850, 650));
+    expect(select()).toBe(false);
+  });
+});
+
 describe("PbGraph moves the chosen container with the arrow keys", () => {
   it("moves it 8 px a press, 40 px with Shift, and places it once the keys rest", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -898,6 +1071,24 @@ describe("PbGraph moves the chosen container with the arrow keys", () => {
 
     vi.advanceTimersByTime(300);
     expect(sent(pushed, "graph_place")).toEqual([["graph_place", { id: "work", x: 116, y: 80 }]]);
+  });
+
+  it("moves the card just pressed, before the server has marked it chosen", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { hook } = mount(markup());
+    $("done").dataset.selected = "true";
+
+    $("grip").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    document.body.dispatchEvent(key("ArrowRight"));
+
+    expect($("work").style.transform).toMatch(/^translate\(8px/);
+    expect($("done").style.transform).toBe("");
+
+    vi.advanceTimersByTime(1000);
+    delete $("done").dataset.selected;
+    $("work").dataset.selected = "true";
+    hook.updated();
+    expect(hook.pressed).toBe(null);
   });
 
   it("leaves the keys alone while typing, with nothing chosen, or for a viewer", () => {

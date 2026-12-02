@@ -64,6 +64,23 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
     assert flashes(view) =~ "The step is called Fetch now."
   end
 
+  test "an error stays until it is dismissed, an info leaves after five seconds, and choosing keeps both",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    send(view.pid, {:kind_flash, :error, "That line was refused."})
+    send(view.pid, {:kind_flash, :info, "The step is called Fetch now."})
+
+    assert view |> has_element?("#flash-error[phx-click]")
+    refute view |> has_element?("#flash-error[data-dismiss-after]")
+    assert view |> has_element?("#flash-info[data-dismiss-after='5000']")
+
+    view |> element("#pb-graph-node-fetch") |> render_click()
+
+    assert flashes(view) =~ "That line was refused."
+    assert flashes(view) =~ "The step is called Fetch now."
+  end
+
   test "a kind's window closes itself once its work is done", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
     view |> element("#pb-kind-top-open") |> render_click()

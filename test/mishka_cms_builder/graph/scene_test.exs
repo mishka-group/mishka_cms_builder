@@ -152,6 +152,30 @@ defmodule MishkaCmsBuilder.Graph.SceneTest do
       assert Graph.get(graph, "a").y == 8
     end
 
+    test "a dragged card's lines leave their other ends on the slots they have at rest" do
+      {:ok, graph} =
+        Graph.builder(%{
+          containers: [
+            %{id: "a", x: 8, y: 8},
+            %{id: "b", x: 500, y: 8},
+            %{id: "c", x: 500, y: 400}
+          ],
+          edges: [%{id: "ab", from: "a", to: "b"}, %{id: "ac", from: "a", to: "c"}]
+        })
+
+      scene = Scene.build(graph)
+      routes = Scene.around(scene, graph, %{"c" => {520, 420}})
+
+      moved = %{
+        graph
+        | containers:
+            Enum.map(graph.containers, &if(&1.id == "c", do: %{&1 | x: 520, y: 420}, else: &1))
+      }
+
+      assert Map.keys(routes) == ["ac"]
+      assert hd(routes["ac"].points) == hd(Scene.build(moved).routes["ac"].points)
+    end
+
     test "keeps a trial place inside the stage and says what it routed" do
       id = telemetry([:mishka_cms, :builder, :graph, :drag])
       graph = graph()

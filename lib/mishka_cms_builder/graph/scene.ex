@@ -119,7 +119,9 @@ defmodule MishkaCmsBuilder.Graph.Scene do
   @doc """
   The lines of the edges joined to the containers in `moved` (`%{id => {x, y}}`, each a container
   on the stage at the place it is being dragged to), to their nodes and to the containers inside
-  them, by edge id. The document and `scene` are left as they are.
+  them, by edge id. The document and `scene` are left as they are. The other edges at those
+  lines' far ends are routed with them, so every end keeps the slot it has at rest
+  (`MishkaCmsBuilder.Graph.Route.Slots`) and a line does not hop when the card is let go.
   """
   @spec around(t(), Graph.t(), %{String.t() => {integer(), integer()}}, keyword()) ::
           %{String.t() => Route.t()}
@@ -131,12 +133,17 @@ defmodule MishkaCmsBuilder.Graph.Scene do
     boxes = Map.merge(scene.boxes, Map.take(there, Map.keys(carried)))
 
     edges =
-      Enum.filter(
-        graph.edges,
-        &(is_map_key(carried, &1.from) or is_map_key(carried, &1.to))
-      )
+      Enum.filter(graph.edges, &(is_map_key(carried, &1.from) or is_map_key(carried, &1.to)))
 
-    routes = router(opts).routes(%{boxes: boxes, edges: edges, obstacles: top(graph)}, opts)
+    ends = MapSet.new(edges, & &1.from) |> MapSet.union(MapSet.new(edges, & &1.to))
+
+    near =
+      Enum.filter(graph.edges, &(MapSet.member?(ends, &1.from) or MapSet.member?(ends, &1.to)))
+
+    routes =
+      %{boxes: boxes, edges: near, obstacles: top(graph)}
+      |> router(opts).routes(opts)
+      |> Map.take(Enum.map(edges, & &1.id))
 
     :telemetry.execute([:mishka_cms, :builder, :graph, :drag], %{edges: map_size(routes)}, %{
       ids: Map.keys(moved)

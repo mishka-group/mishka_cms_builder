@@ -109,14 +109,27 @@ const TRAVEL = 3;
 const ASK_EVERY = 50;
 const ZOOM_REST = 150;
 const EDGE_ZONE = 40;
-const EDGE_SPEED = 18;
+const EDGE_SPEED = 12;
 const ROOM = 160;
+
+// How far past the size the server drew a drag may grow the stage, in stage px: the viewport's
+// own scrolling stops there, so a card held at the edge does not run off for ever.
+const GROW_MAX = 1600;
 const CONNECT_SNAP = 24;
 const NEST_HOLD = 400;
 // How far a guide line reaches past the two cards it lines up, so it shows between and beyond them.
 const GUIDE_REACH = 24;
 const NUDGE_REST = 500;
 const NUDGE = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+// How long the canvas's note on a move that did nothing stays.
+const NOTE_FOR = 5000;
+
+// How long a pressed card stands for the chosen one while the server has not marked it.
+const PRESSED_FOR = 3000;
+
+// How near, in screen px, a press must be to a chosen arrow's end to carry it.
+const HANDLE_REACH = 14;
+
 // What a press on the stage lands on that is not the bare stage, so it does not pan.
 const FOREGROUND =
   "[data-card], [data-port], [data-edge-end], [data-label-for], [data-edge-hit], button, a, input, textarea, select";
@@ -152,6 +165,11 @@ const PbGraph = {
     this.onDeleteKey = (event) => this.deleteChosen(event);
     this.onNudgeKey = (event) => this.nudge(event);
     this.onDragStart = (event) => this.dragStart(event);
+    // While a hand gesture runs the browser selects no page text under it.
+    this.onSelectStart = (event) => {
+      if (this.drag || this.pan || this.marquee || this.connecting || this.piece)
+        event.preventDefault();
+    };
     this.onScroll = () => {
       this.paintFrame();
       if (this.drag?.moved && !this.drag.pending) this.dragTo(this.drag);
@@ -180,6 +198,7 @@ const PbGraph = {
     window.addEventListener("keydown", this.onNudgeKey);
     this.el.addEventListener("click", this.onClickCapture, true);
     document.addEventListener("dragstart", this.onDragStart);
+    document.addEventListener("selectstart", this.onSelectStart);
     document.addEventListener("pointerdown", this.onDocDown);
     this.el.addEventListener("click", this.onMiniClick);
     this.el.addEventListener("wheel", this.onWheel, { passive: false });
@@ -195,6 +214,7 @@ const PbGraph = {
   // A patch redraws the cards and lines as the server holds them; a drag going on, or one waiting
   // for its answer, is drawn again over it.
   updated() {
+    this.caughtUp();
     this.viewport()?.removeEventListener("scroll", this.onScroll);
     this.viewport()?.addEventListener("scroll", this.onScroll);
     this.keepZoom();
@@ -215,6 +235,7 @@ const PbGraph = {
     this.endMarquee();
     this.el.removeEventListener("click", this.onClickCapture, true);
     document.removeEventListener("dragstart", this.onDragStart);
+    document.removeEventListener("selectstart", this.onSelectStart);
     document.removeEventListener("pointerdown", this.onDocDown);
     this.endPiece();
     this.el.removeEventListener("click", this.onMiniClick);
@@ -231,7 +252,8 @@ const PbGraph = {
 
   // THE CARD FOLLOWS, ITS LINES STRETCH, THE SERVER ROUTES THEM AS IT GOES AND PLACES IT ONCE.
   down(event) {
-    const handle = event.target.closest && event.target.closest("[data-edge-end]");
+    const handle =
+      (event.target.closest && event.target.closest("[data-edge-end]")) || this.endNear(event);
     if (handle && this.el.dataset.editable === "true") return this.reconnectDown(event, handle);
     const port = event.target.closest && event.target.closest("[data-port]");
     if (port && this.el.dataset.editable === "true") return this.connectDown(event, port);
@@ -240,8 +262,11 @@ const PbGraph = {
     if (this.background(event) && event.shiftKey && this.el.dataset.editable === "true")
       return this.marqueeDown(event);
     if (this.background(event)) return this.panDown(event);
+    const pressed = event.target.closest && event.target.closest("[data-grip]");
+    if (pressed && event.button === 0 && this.el.dataset.editable !== "true")
+      return this.note(this.el.dataset.noteWatching);
     if (event.button !== 0 || this.el.dataset.editable !== "true" || this.drag?.pending) return;
-    const grip = event.target.closest && event.target.closest("[data-grip]");
+    const grip = pressed;
     const card = grip && grip.closest("[data-card]");
     if (!card || !this.el.contains(card)) return;
 
@@ -256,6 +281,22 @@ const PbGraph = {
     window.addEventListener("pointerup", this.onUp);
     window.addEventListener("pointercancel", this.onCancel);
     window.addEventListener("keydown", this.onKey);
+  },
+
+  // A chosen arrow's end handle within HANDLE_REACH screen px of the press, whatever lies over it:
+  // a card's port sits on the same point, and the end must win, or a press meant to carry the end
+  // draws a new line instead.
+  endNear(event) {
+    const handles = this.el.querySelectorAll("[data-edge-end]");
+    if (handles.length === 0) return null;
+    const at = this.stagePoint(event.clientX, event.clientY);
+    const reach = HANDLE_REACH / this.zoom();
+    for (const handle of handles) {
+      const dx = Number(handle.getAttribute("cx")) - at.x;
+      const dy = Number(handle.getAttribute("cy")) - at.y;
+      if (Math.hypot(dx, dy) <= reach) return handle;
+    }
+    return null;
   },
 
   // A drag of the containers `ids` by the card `card`'s title, pressed at `clientX`, `clientY`:
@@ -401,13 +442,27 @@ const PbGraph = {
     drag.hover = over;
     drag.nest = null;
     if (!over || over === drag.parent) return;
+    this.askNestable(drag);
 
     drag.nestTimer = setTimeout(() => {
       if (this.drag !== drag || drag.pending || drag.hover !== over) return;
+      if (drag.nestable && !drag.nestable.has(over)) return;
       drag.nest = over;
       const card = this.card(over);
       if (card) card.dataset.nestTarget = "true";
     }, NEST_HOLD);
+  },
+
+  // Which containers the dragged one may go into, asked of the server once a drag: until it
+  // answers any is lit; after, only those, so a refused drop is never offered.
+  askNestable(drag) {
+    if (drag.askedNest) return;
+    drag.askedNest = true;
+    Promise.resolve(this.pushEvent("graph_nest_targets", { id: drag.id }))
+      .then((reply) => {
+        if (Array.isArray(reply?.targets)) drag.nestable = new Set(reply.targets);
+      })
+      .catch(() => {});
   },
 
   // Where the guides and the grid the kind names put the dragged card moved by `dx`, `dy`.
@@ -496,13 +551,26 @@ const PbGraph = {
     const stage = this.stage();
     if (!viewport || !stage) return;
     const zoom = this.zoom();
-    stage.style.minWidth = `${Math.ceil(viewport.clientWidth / zoom)}px`;
-    stage.style.minHeight = `${Math.ceil(viewport.clientHeight / zoom)}px`;
+    const keep = this.keep || { w: 0, h: 0 };
+    stage.style.minWidth = `${Math.max(Math.ceil(viewport.clientWidth / zoom), keep.w)}px`;
+    stage.style.minHeight = `${Math.max(Math.ceil(viewport.clientHeight / zoom), keep.h)}px`;
   },
 
+  // After a drag the stage goes back to the size the server drew, but never smaller than what is
+  // in view: a stage that grew under a card and was scrolled keeps that room, so the browser does
+  // not clamp the scroll and the card stays under the pointer.
   shrink() {
     const stage = this.stage();
     if (!stage) return;
+    const viewport = this.viewport();
+    if (viewport) {
+      const zoom = this.zoom();
+      this.keep = {
+        w: Math.ceil((viewport.scrollLeft + viewport.clientWidth) / zoom),
+        h: Math.ceil((viewport.scrollTop + viewport.clientHeight) / zoom),
+      };
+      this.fill();
+    }
     stage.style.width = `${stage.dataset.w}px`;
     stage.style.height = `${stage.dataset.h}px`;
     stage.querySelector("svg")?.setAttribute("width", stage.dataset.w);
@@ -515,6 +583,7 @@ const PbGraph = {
     let w = Number(stage.dataset.w) || 0;
     let h = Number(stage.dataset.h) || 0;
 
+    const most = { w: w + GROW_MAX, h: h + GROW_MAX };
     for (const id of drag.cards) {
       const card = this.card(id);
       if (!card) continue;
@@ -522,6 +591,8 @@ const PbGraph = {
       w = Math.max(w, box.x + drag.dx + box.w + ROOM);
       h = Math.max(h, box.y + drag.dy + box.h + ROOM);
     }
+    w = Math.min(w, most.w);
+    h = Math.min(h, most.h);
 
     stage.style.width = `${w}px`;
     stage.style.height = `${h}px`;
@@ -636,7 +707,20 @@ const PbGraph = {
 
     Promise.resolve(this.pushEvent(...this.landing(drag, at)))
       .then((reply) => (reply?.ok === false ? this.putBack(drag) : this.finish(drag)))
-      .catch(() => this.putBack(drag));
+      .catch(() => {
+        this.putBack(drag);
+        this.note(this.el.dataset.noteOffline);
+      });
+  },
+
+  // A short line over the canvas saying why a move did nothing, gone after NOTE_FOR ms.
+  note(text) {
+    const note = this.el.querySelector("[data-graph-note]");
+    if (!note || !text) return;
+    note.textContent = text;
+    note.dataset.shown = "true";
+    clearTimeout(this.noteTimer);
+    this.noteTimer = setTimeout(() => delete note.dataset.shown, NOTE_FOR);
   },
 
   // What the release asks the server: into the container held over, out of its parent onto the
@@ -659,8 +743,8 @@ const PbGraph = {
       return;
     if (this.drag && (!this.drag.nudging || this.drag.pending)) return;
 
-    const selected = this.el.querySelector("[data-card][data-selected]");
-    const ids = (this.chosen.size > 0 ? [...this.chosen] : [selected?.dataset.id]).filter(
+    const selected = this.pressed?.id ?? this.el.querySelector("[data-card][data-selected]")?.dataset.id;
+    const ids = (this.chosen.size > 0 ? [...this.chosen] : [selected]).filter(
       (id) => id && this.card(id) && !this.card(id).dataset.parent,
     );
     if (ids.length === 0) return;
@@ -712,7 +796,17 @@ const PbGraph = {
     } else if (card || this.background(event)) {
       this.chosen.clear();
       this.paintChosen();
+      this.pressed = card ? { id: card.dataset.id, at: Date.now() } : null;
     }
+  },
+
+  // The card pressed last is the chosen one for the arrow keys until the server marks it so (or
+  // PRESSED_FOR ms pass without that): a key pressed in between moves it, not the one before.
+  caughtUp() {
+    if (!this.pressed) return;
+    const selected = this.el.querySelector("[data-card][data-selected]")?.dataset.id;
+    if (selected === this.pressed.id || Date.now() - this.pressed.at > PRESSED_FOR)
+      this.pressed = null;
   },
 
   paintChosen() {
@@ -900,7 +994,7 @@ const PbGraph = {
       side,
       start: fixed,
       client: [event.clientX, event.clientY],
-      targets: new Set(Object.keys(this.cardBoxes())),
+      targets: new Set(Object.keys(this.endBoxes())),
       over: null,
       moved: false,
       path,
@@ -919,7 +1013,7 @@ const PbGraph = {
   // server says which, the line snaps to a lit card within CONNECT_SNAP px, and a release on a card
   // pushes `graph_connect` once; a release on the bare stage makes nothing.
   connectDown(event, port) {
-    const card = port.closest("[data-card]");
+    const card = this.end(port.dataset.portOf);
     if (event.button !== 0 || !card) return;
     event.preventDefault();
     event.stopPropagation();
@@ -930,7 +1024,7 @@ const PbGraph = {
     const connect = {
       from,
       side: port.dataset.port,
-      start: portPoint(this.box(card), port.dataset.port, Number(port.dataset.portY) || null),
+      start: portPoint(this.endBox(card), port.dataset.port, Number(port.dataset.portY) || null),
       client: [event.clientX, event.clientY],
       targets: null,
       over: null,
@@ -967,9 +1061,9 @@ const PbGraph = {
   lit(connect, targets) {
     if (this.connecting !== connect) return;
     connect.targets = new Set(targets);
-    this.el.querySelectorAll("[data-card]").forEach((card) => {
-      if (card.dataset.id === connect.from && !connect.targets.has(connect.from)) return;
-      card.dataset.connect = connect.targets.has(card.dataset.id) ? "target" : "dull";
+    this.el.querySelectorAll("[data-end]").forEach((card) => {
+      if (card.dataset.end === connect.from && !connect.targets.has(connect.from)) return;
+      card.dataset.connect = connect.targets.has(card.dataset.end) ? "target" : "dull";
     });
     this.connectTo(connect);
   },
@@ -986,7 +1080,7 @@ const PbGraph = {
   // The line from the port to the pointer, or to the side of the lit card it snapped to.
   connectTo(connect) {
     const at = this.stagePoint(...connect.client);
-    const boxes = this.cardBoxes();
+    const boxes = this.endBoxes();
     const over = connect.targets
       ? nearestCard({ at, boxes, ids: connect.targets, near: CONNECT_SNAP })
       : null;
@@ -1000,9 +1094,34 @@ const PbGraph = {
 
   markOver(connect, over) {
     if (connect.over === over) return;
-    if (connect.over) delete this.card(connect.over)?.dataset.connectOver;
+    if (connect.over) delete this.end(connect.over)?.dataset.connectOver;
     connect.over = over;
-    if (over) this.card(over).dataset.connectOver = "true";
+    if (over) this.end(over).dataset.connectOver = "true";
+  },
+
+  // WHAT A LINE JOINS: the cards, or the nodes when the kind's edges join nodes (`data-end`). A
+  // node's box is the stage box the server drew it at (`data-x`, `data-y`, `data-end-w`,
+  // `data-end-h`); a card's is its own.
+  end(id) {
+    return this.el.querySelector(`[data-end="${CSS.escape(id)}"]`);
+  },
+
+  endBox(el) {
+    if (!el.dataset.endW) return this.box(el);
+    return {
+      x: Number(el.dataset.x),
+      y: Number(el.dataset.y),
+      w: Number(el.dataset.endW),
+      h: Number(el.dataset.endH),
+    };
+  },
+
+  endBoxes() {
+    const boxes = {};
+    this.el.querySelectorAll("[data-end]").forEach((el) => {
+      boxes[el.dataset.end] = this.endBox(el);
+    });
+    return boxes;
   },
 
   // Every card's box, by id.
@@ -1021,7 +1140,7 @@ const PbGraph = {
     this.connectTo(connect);
 
     const at = this.stagePoint(event.clientX, event.clientY);
-    const to = connect.over || cardAt({ at, boxes: this.cardBoxes() });
+    const to = connect.over || cardAt({ at, boxes: this.endBoxes() });
     this.endConnect();
     if (!connect.moved || !to) return;
 
