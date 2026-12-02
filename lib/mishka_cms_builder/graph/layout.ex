@@ -14,8 +14,9 @@ defmodule MishkaCmsBuilder.Graph.Layout do
 
   `tidy/2` lays a graph out in columns: each container goes one column right of the furthest
   container that leads into it (the longest path), and an edge that closes a loop is left out of
-  that ranking, so a loop back to an earlier container does not push it right. Containers of one
-  column stack downwards in the graph's own order.
+  that ranking, so a loop back to an earlier container does not push it right. Each column is
+  ordered to cut crossings and each container sits level with what feeds it
+  (`MishkaCmsBuilder.Graph.Layout.Order`); see `tidy/2`.
 
   Nothing is ever put left of or above the stage's 8 px edge: `clamp/2` is what a drag and a
   `place` op go through.
@@ -42,6 +43,7 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   """
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Container
+  alias MishkaCmsBuilder.Graph.Layout.Order
   alias MishkaCmsBuilder.Graph.Layout.Place
   alias MishkaCmsBuilder.Graph.Node
   alias MishkaCmsBuilder.Graph.Op
@@ -401,106 +403,79 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   def clamp(x, y) when is_integer(x) and is_integer(y), do: {max(x, @edge), max(y, @edge)}
 
   @doc """
-  The graph with every container placed in columns by the longest path that leads into it, a
-  loop left out of the ranking. Nodes and edges are untouched.
+  The graph with every container on the stage put in its place for Tidy up. Nodes and edges are
+  untouched, and the result does not depend on where the containers were.
+
+  With `direction: :right` (the default) the containers joined by edges go in columns, left to
+  right by rank (`MishkaCmsBuilder.Graph.Layout.Order`), each column ordered to cut crossings,
+  each container level with the mean of the containers that lead into it where the column has
+  room, #{@gap_x} px between two columns. With `direction: :down` ranks are rows, top to bottom.
   """
   @spec tidy(Graph.t(), keyword()) :: Graph.t()
   def tidy(%Graph{containers: containers} = graph, opts \\ []) do
-    width = Keyword.get(opts, :width, @width)
-    ranks = ranks(graph)
+    boxes = boxes(graph, opts)
+    links = Order.links(graph)
+    joined = graph |> Graph.top() |> Enum.map(& &1.id)
 
-    placed =
+    ranks = Order.ranks(joined, links)
+    columns = Order.columns(joined, ranks, links)
+    axis = axis(Keyword.get(opts, :direction, :right))
+    gaps = Enum.map(columns, fn _column -> axis.gap end)
+
+    places = level(columns, boxes, Order.forward(joined, links), gaps, axis)
+
+    %{
       graph
-      |> Graph.top()
-      |> Enum.group_by(&Map.fetch!(ranks, &1.id))
-      |> Enum.flat_map(fn {column, members} -> stacked(graph, column, members, width, opts) end)
-      |> Map.new()
-
-    %{graph | containers: Enum.map(containers, &Map.get(placed, &1.id, &1))}
+      | containers:
+          Enum.map(containers, fn container ->
+            case Map.fetch(places, container.id) do
+              {:ok, {x, y}} -> %{container | x: x, y: y}
+              :error -> container
+            end
+          end)
+    }
   end
 
-  defp stacked(graph, column, members, width, opts) do
-    x = @edge + column * (width + @gap_x)
+  defp axis(:down),
+    do: %{main: :y, cross: :x, main_size: :h, cross_size: :w, gap: @gap_y, apart: @gap_x}
 
-    {placed, _y} =
-      Enum.map_reduce(members, @edge, fn container, y ->
-        %{h: h} = size(graph, container, opts)
-        {{container.id, %{container | x: x, y: y}}, y + h + @gap_y}
+  defp axis(_right),
+    do: %{main: :x, cross: :y, main_size: :w, cross_size: :h, gap: @gap_x, apart: @gap_y}
+
+  # Each rank at its place along the main axis, each container in it at the mean cross place of
+  # the containers leading into it, or the next free place in its rank.
+  defp level(columns, boxes, forward, gaps, axis) do
+    sources = Enum.group_by(forward, &elem(&1, 1), &elem(&1, 0))
+
+    {places, _main} =
+      columns
+      |> Enum.zip(gaps ++ [0])
+      |> Enum.reduce({%{}, @edge}, fn {column, gap}, {places, main} ->
+        {placed, _cursor} =
+          Enum.map_reduce(column, @edge, fn id, cursor ->
+            box = Map.fetch!(boxes, id)
+            fed = sources |> Map.get(id, []) |> Enum.flat_map(&List.wrap(places[&1]))
+
+            wanted =
+              case fed do
+                [] -> cursor
+                fed -> round(Enum.sum(Enum.map(fed, &cross(&1, axis))) / length(fed))
+              end
+
+            at = max(wanted, cursor)
+            {{id, point(main, at, axis)}, at + Map.fetch!(box, axis.cross_size) + axis.apart}
+          end)
+
+        size = column |> Enum.map(&Map.fetch!(boxes[&1], axis.main_size)) |> Enum.max(fn -> 0 end)
+        {Map.merge(places, Map.new(placed)), main + size + gap}
       end)
 
-    placed
+    places
   end
 
-  # Edges between nodes count as edges between their containers. A depth-first walk in the graph's
-  # own order finds the edges that close a loop; the rest is a DAG ranked by its longest path.
-  defp ranks(%Graph{containers: containers} = graph) do
-    ids = Enum.map(containers, & &1.id)
-    links = links(graph)
-    forward = links -- back_links(ids, links)
+  defp cross({x, _y}, %{cross: :x}), do: x
+  defp cross({_x, y}, _axis), do: y
 
-    Enum.reduce(topological(ids, forward), Map.new(ids, &{&1, 0}), fn id, ranks ->
-      for {^id, to} <- forward, reduce: ranks do
-        acc -> Map.update!(acc, to, &max(&1, Map.fetch!(acc, id) + 1))
-      end
-    end)
-  end
-
-  defp links(graph) do
-    home = Map.new(graph.nodes, &{&1.id, &1.container})
-    boxes = MapSet.new(graph.containers, & &1.id)
-
-    graph.edges
-    |> Enum.map(fn edge ->
-      {Map.get(home, edge.from, edge.from), Map.get(home, edge.to, edge.to)}
-    end)
-    |> Enum.filter(fn {from, to} ->
-      from != to and MapSet.member?(boxes, from) and MapSet.member?(boxes, to)
-    end)
-    |> Enum.uniq()
-  end
-
-  defp back_links(ids, links) do
-    {back, _seen} =
-      Enum.reduce(ids, {[], %{}}, fn id, {back, seen} -> visit(id, links, %{}, back, seen) end)
-
-    back
-  end
-
-  defp visit(id, _links, _path, back, seen) when is_map_key(seen, id), do: {back, seen}
-
-  defp visit(id, links, path, back, seen),
-    do: follow(id, links, Map.put(path, id, true), back, Map.put(seen, id, true))
-
-  defp follow(id, links, path, back, seen) do
-    for {^id, to} <- links, reduce: {back, seen} do
-      {back, seen} -> onward(id, to, links, path, back, seen)
-    end
-  end
-
-  defp onward(id, to, _links, path, back, seen) when is_map_key(path, to),
-    do: {[{id, to} | back], seen}
-
-  defp onward(_id, to, links, path, back, seen), do: visit(to, links, path, back, seen)
-
-  defp topological(ids, links) do
-    indegree =
-      Enum.reduce(links, Map.new(ids, &{&1, 0}), fn {_from, to}, acc ->
-        Map.update!(acc, to, &(&1 + 1))
-      end)
-
-    sorted(Enum.filter(ids, &(indegree[&1] == 0)), links, indegree, [])
-  end
-
-  defp sorted([], _links, _indegree, done), do: Enum.reverse(done)
-
-  defp sorted([id | rest], links, indegree, done) do
-    {ready, indegree} =
-      for {^id, to} <- links, reduce: {[], indegree} do
-        {ready, acc} ->
-          acc = Map.update!(acc, to, &(&1 - 1))
-          {if(acc[to] == 0, do: ready ++ [to], else: ready), acc}
-      end
-
-    sorted(rest ++ ready, links, indegree, [id | done])
-  end
+  defp point(main, cross, %{main: :x}), do: {main, cross}
+  defp point(main, cross, _axis), do: {cross, main}
 end

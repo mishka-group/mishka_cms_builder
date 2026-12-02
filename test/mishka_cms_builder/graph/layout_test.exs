@@ -11,6 +11,7 @@ defmodule MishkaCmsBuilder.Graph.LayoutTest do
 
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Layout
+  alias MishkaCmsBuilder.Graph.Layout.Order
   alias MishkaCmsBuilder.Graph.Layout.Place
   alias MishkaCmsBuilder.Graph.Op
 
@@ -67,6 +68,73 @@ defmodule MishkaCmsBuilder.Graph.LayoutTest do
       %{h: h} = Layout.size(tidy, Graph.get(tidy, "a"))
 
       assert at(tidy, "b").y >= at(tidy, "a").y + h
+    end
+  end
+
+  describe "tidy/2 orders and levels" do
+    @fixtures [
+      {~w(start work check done),
+       [{"start", "work"}, {"work", "check"}, {"work", "done"}, {"check", "work"}]},
+      {~w(a b c d), [{"a", "d"}, {"b", "c"}]},
+      {~w(a b c x y z), [{"a", "z"}, {"b", "y"}, {"c", "x"}]},
+      {~w(s m n t), [{"s", "n"}, {"s", "m"}, {"m", "t"}, {"n", "t"}]},
+      {~w(a b c d e f g),
+       [{"a", "b"}, {"a", "c"}, {"b", "g"}, {"c", "d"}, {"c", "e"}, {"e", "f"}, {"d", "f"}]}
+    ]
+
+    defp crossings(graph, order) do
+      ids = Enum.map(graph.containers, & &1.id)
+      links = Order.links(graph)
+      ranks = Order.ranks(ids, links)
+      Order.crossings(order.(ids, ranks), links, ranks)
+    end
+
+    defp as_given(ids, ranks) do
+      for rank <- 0..Enum.max(Map.values(ranks)), do: Enum.filter(ids, &(ranks[&1] == rank))
+    end
+
+    defp as_drawn(tidy) do
+      fn ids, ranks ->
+        for rank <- 0..Enum.max(Map.values(ranks)),
+            do: ids |> Enum.filter(&(ranks[&1] == rank)) |> Enum.sort_by(&at(tidy, &1).y)
+      end
+    end
+
+    test "no two cards overlap, and a second tidy changes nothing" do
+      for {ids, edges} <- @fixtures do
+        tidy = Layout.tidy(graph(ids, edges))
+
+        refute overlapping?(tidy)
+        assert Layout.tidy(tidy) == tidy
+      end
+    end
+
+    test "each column crosses its arrows no more than the graph's own order does" do
+      for {ids, edges} <- @fixtures do
+        graph = graph(ids, edges)
+        tidy = Layout.tidy(graph)
+
+        assert crossings(tidy, as_drawn(tidy)) <= crossings(graph, &as_given/2)
+      end
+
+      for {ids, edges} <- Enum.slice(@fixtures, 1..2) do
+        tidy = Layout.tidy(graph(ids, edges))
+        assert crossings(tidy, as_drawn(tidy)) == 0
+      end
+    end
+
+    test "a card sits level with the card that feeds it when its column has room" do
+      tidy = Layout.tidy(graph(~w(a b c x), [{"a", "b"}, {"b", "c"}, {"x", "c"}]))
+
+      assert at(tidy, "b").y == at(tidy, "a").y
+      assert at(tidy, "c").y >= at(tidy, "b").y
+    end
+
+    test "direction :down puts the ranks in rows, top to bottom" do
+      tidy = Layout.tidy(graph(~w(a b c), [{"a", "b"}, {"b", "c"}]), direction: :down)
+
+      assert [8, 8, 8] == Enum.map(~w(a b c), &at(tidy, &1).x)
+      assert at(tidy, "a").y < at(tidy, "b").y and at(tidy, "b").y < at(tidy, "c").y
     end
   end
 
