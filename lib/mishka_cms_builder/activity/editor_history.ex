@@ -38,6 +38,11 @@ defmodule MishkaCmsBuilder.Activity.EditorHistory do
   `page_builder_events` with the query's own clause builders, and `entry_from_row/1` reads back the
   rows it produced, which carry `source = 'editor'`.
 
+  It narrows itself for one record's story (`scoped?/0`, `MishkaCmsCore.Activity.Query.scope_clause/2`):
+  a document's page reads only that document's changes by `source_id`, and an entry's drawer finds it
+  by its moment, both through the `(source_id, inserted_at)` index of `page_builder_events`. A change
+  has no address, so a read for an address reads none of it.
+
   See `MishkaCmsCore.Activity.Behaviours.Source` for the live feed's half.
   """
 
@@ -88,9 +93,12 @@ defmodule MishkaCmsBuilder.Activity.EditorHistory do
   # Skipped for the two severities it cannot reach — every row is somebody making a change, which is
   # information rather than a warning — so a `warn` read does not scan the table to return nothing.
   @impl MishkaCmsCore.Activity.Behaviours.UnionSource
+  def scoped?, do: true
+
+  @impl MishkaCmsCore.Activity.Behaviours.UnionSource
   def union_branch(%{severity: severity}) when severity in ["warn", "error"], do: nil
 
-  def union_branch(%{site_id: site_id, severity: severity, shown: shown}) do
+  def union_branch(%{site_id: site_id, severity: severity, shown: shown} = read) do
     # SAID IN THE FEED'S OWN WORDS. The editor files a change under content, style or publish, and
     # the feed has one shared vocabulary every source reports in — widening it for one source would
     # change how the others render. A publish is a publish; everything else is an update to the
@@ -120,7 +128,7 @@ defmodule MishkaCmsBuilder.Activity.EditorHistory do
             inserted_at AS inserted_at,
             jsonb_build_object('label', label, 'target', target) AS payload
        FROM page_builder_events
-      WHERE TRUE#{Query.version_site_clause(site_id, false)}#{Query.content_severity_clause(severity, action_expr)}#{Query.resource_clause(resource_expr)}#{Query.shown_clause(resource_expr, shown)}#{Query.search_clause(["label", "target"])}
+      WHERE TRUE#{Query.version_site_clause(site_id, false)}#{Query.content_severity_clause(severity, action_expr)}#{Query.resource_clause(resource_expr)}#{Query.shown_clause(resource_expr, shown)}#{Query.search_clause(["label", "target"])}#{Query.scope_clause(read, record: "source_id", at: "inserted_at")}
       ORDER BY inserted_at DESC
       LIMIT $1)\
     """
