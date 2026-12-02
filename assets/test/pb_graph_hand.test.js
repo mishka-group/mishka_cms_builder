@@ -633,6 +633,23 @@ describe("PbGraph carries an arrow's end to another card", () => {
     expect(document.querySelector("[data-connect-line]")).toBe(null);
   });
 
+  it("takes a press on a port that lies over a chosen arrow's end as a press on that end", () => {
+    const el = withHandles();
+    const port = document.createElement("span");
+    port.id = "port-under";
+    Object.assign(port.dataset, { port: "left", portOf: "done" });
+    $("done").appendChild(port);
+    const { pushed } = mount(el);
+
+    $("port-under").dispatchEvent(pointer("pointerdown", 434, 296));
+    expect($("pipe").style.opacity).toBe("0.25");
+    expect(connects(pushed)).toEqual([]);
+
+    window.dispatchEvent(pointer("pointermove", 150, 60));
+    window.dispatchEvent(pointer("pointerup", 150, 60));
+    expect(pushed).toEqual([["graph_reconnect", { id: "p1", end: "to", to: "work" }]]);
+  });
+
   it("leaves the arrow as it was when let go on the bare stage or on the card it ends at", () => {
     const { pushed } = mount(withHandles());
 

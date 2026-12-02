@@ -117,6 +117,9 @@ const NEST_HOLD = 400;
 const GUIDE_REACH = 24;
 const NUDGE_REST = 500;
 const NUDGE = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+// How near, in screen px, a press must be to a chosen arrow's end to carry it.
+const HANDLE_REACH = 14;
+
 // What a press on the stage lands on that is not the bare stage, so it does not pan.
 const FOREGROUND =
   "[data-card], [data-port], [data-edge-end], [data-label-for], [data-edge-hit], button, a, input, textarea, select";
@@ -231,7 +234,8 @@ const PbGraph = {
 
   // THE CARD FOLLOWS, ITS LINES STRETCH, THE SERVER ROUTES THEM AS IT GOES AND PLACES IT ONCE.
   down(event) {
-    const handle = event.target.closest && event.target.closest("[data-edge-end]");
+    const handle =
+      (event.target.closest && event.target.closest("[data-edge-end]")) || this.endNear(event);
     if (handle && this.el.dataset.editable === "true") return this.reconnectDown(event, handle);
     const port = event.target.closest && event.target.closest("[data-port]");
     if (port && this.el.dataset.editable === "true") return this.connectDown(event, port);
@@ -256,6 +260,22 @@ const PbGraph = {
     window.addEventListener("pointerup", this.onUp);
     window.addEventListener("pointercancel", this.onCancel);
     window.addEventListener("keydown", this.onKey);
+  },
+
+  // A chosen arrow's end handle within HANDLE_REACH screen px of the press, whatever lies over it:
+  // a card's port sits on the same point, and the end must win, or a press meant to carry the end
+  // draws a new line instead.
+  endNear(event) {
+    const handles = this.el.querySelectorAll("[data-edge-end]");
+    if (handles.length === 0) return null;
+    const at = this.stagePoint(event.clientX, event.clientY);
+    const reach = HANDLE_REACH / this.zoom();
+    for (const handle of handles) {
+      const dx = Number(handle.getAttribute("cx")) - at.x;
+      const dy = Number(handle.getAttribute("cy")) - at.y;
+      if (Math.hypot(dx, dy) <= reach) return handle;
+    }
+    return null;
   },
 
   // A drag of the containers `ids` by the card `card`'s title, pressed at `clientX`, `clientY`:

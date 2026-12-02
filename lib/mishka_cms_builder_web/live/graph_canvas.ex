@@ -463,6 +463,19 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             />
             <circle
               :for={{edge, side, {x, y}} <- @edge_ends}
+              id={"pb-graph-edge-end-hit-#{edge.id}-#{side}"}
+              data-edge-end={side}
+              data-edge-of={edge.id}
+              cx={x}
+              cy={y}
+              r="14"
+              fill="transparent"
+              pointer-events="all"
+              class="cursor-grab"
+              style="touch-action:none"
+            />
+            <circle
+              :for={{edge, side, {x, y}} <- @edge_ends}
               id={"pb-graph-edge-end-#{edge.id}-#{side}"}
               data-testid="graph-edge-end"
               data-edge-end={side}
