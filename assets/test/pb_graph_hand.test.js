@@ -938,6 +938,19 @@ describe("PbGraph chooses several containers and moves them as one", () => {
 const key = (name, extra = {}) =>
   new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...extra });
 
+describe("PbGraph grows the stage under a drag, within bounds", () => {
+  it("grows it to hold the card, never more than 1600 px past the server's size", () => {
+    const { hook } = mount(markup());
+
+    hook.grow({ cards: ["work"], dx: 1000, dy: 0 });
+    expect($("stage").style.width).toBe("1522px");
+
+    hook.grow({ cards: ["work"], dx: 50000, dy: 50000 });
+    expect($("stage").style.width).toBe("2800px");
+    expect($("stage").style.height).toBe("2400px");
+  });
+});
+
 describe("PbGraph keeps the room a drag scrolled into", () => {
   it("keeps the stage as large as what is in view when a drag ends, and after a patch", () => {
     const { hook } = mount(markup());

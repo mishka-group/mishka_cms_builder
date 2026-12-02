@@ -109,8 +109,12 @@ const TRAVEL = 3;
 const ASK_EVERY = 50;
 const ZOOM_REST = 150;
 const EDGE_ZONE = 40;
-const EDGE_SPEED = 18;
+const EDGE_SPEED = 12;
 const ROOM = 160;
+
+// How far past the size the server drew a drag may grow the stage, in stage px: the viewport's
+// own scrolling stops there, so a card held at the edge does not run off for ever.
+const GROW_MAX = 1600;
 const CONNECT_SNAP = 24;
 const NEST_HOLD = 400;
 // How far a guide line reaches past the two cards it lines up, so it shows between and beyond them.
@@ -559,6 +563,7 @@ const PbGraph = {
     let w = Number(stage.dataset.w) || 0;
     let h = Number(stage.dataset.h) || 0;
 
+    const most = { w: w + GROW_MAX, h: h + GROW_MAX };
     for (const id of drag.cards) {
       const card = this.card(id);
       if (!card) continue;
@@ -566,6 +571,8 @@ const PbGraph = {
       w = Math.max(w, box.x + drag.dx + box.w + ROOM);
       h = Math.max(h, box.y + drag.dy + box.h + ROOM);
     }
+    w = Math.min(w, most.w);
+    h = Math.min(h, most.h);
 
     stage.style.width = `${w}px`;
     stage.style.height = `${h}px`;
