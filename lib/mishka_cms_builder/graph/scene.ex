@@ -101,14 +101,14 @@ defmodule MishkaCmsBuilder.Graph.Scene do
     carried = carried(trial, Map.keys(moved))
 
     boxes =
-      Enum.reduce(carried, scene.boxes, fn id, boxes ->
+      Enum.reduce(Map.keys(carried), scene.boxes, fn id, boxes ->
         Map.put(boxes, id, Layout.box(trial, Graph.get(trial, id), opts))
       end)
 
     edges =
       Enum.filter(
         graph.edges,
-        &(MapSet.member?(carried, &1.from) or MapSet.member?(carried, &1.to))
+        &(is_map_key(carried, &1.from) or is_map_key(carried, &1.to))
       )
 
     routes = router(opts).routes(%{boxes: boxes, edges: edges}, opts)
@@ -128,25 +128,32 @@ defmodule MishkaCmsBuilder.Graph.Scene do
 
   defp at(container, _moved), do: container
 
-  # The ids a drag of `ids` carries: those containers, every container inside them, and the nodes
-  # of all of them.
+  # The ids a drag of `ids` carries, as `%{id => true}`: those containers, every container inside
+  # them, and the nodes of all of them.
   defp carried(graph, ids) do
-    containers = inside(graph, ids, MapSet.new())
+    containers = inside(graph, ids, %{})
 
-    graph.nodes
-    |> Enum.filter(&MapSet.member?(containers, &1.container))
-    |> Enum.reduce(containers, &MapSet.put(&2, &1.id))
+    for node <- graph.nodes,
+        is_map_key(containers, node.container),
+        into: containers,
+        do: {node.id, true}
   end
 
   defp inside(_graph, [], seen), do: seen
 
+  defp inside(graph, [id | rest], seen) when is_map_key(seen, id), do: inside(graph, rest, seen)
+
   defp inside(graph, [id | rest], seen) do
-    case MapSet.member?(seen, id) or is_nil(Graph.get(graph, id)) do
-      true ->
+    case Graph.get(graph, id) do
+      nil ->
         inside(graph, rest, seen)
 
-      false ->
-        inside(graph, Enum.map(Graph.children(graph, id), & &1.id) ++ rest, MapSet.put(seen, id))
+      _item ->
+        inside(
+          graph,
+          Enum.map(Graph.children(graph, id), & &1.id) ++ rest,
+          Map.put(seen, id, true)
+        )
     end
   end
 
