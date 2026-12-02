@@ -20,7 +20,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   area shrinks and grows with it.
 
   Pressing a container's header or a node pushes `select` with its `type` and `id`; pressing the
-  bare stage pushes `select` with nothing. Dragging the bare stage pans it, and Ctrl or ⌘ with the
+  bare stage pushes `select` with nothing. Every edge has a wide, unseen line over its drawn one,
+  so pressing anywhere along it chooses it, with a label or without; Delete then removes it. Dragging the bare stage pans it, and Ctrl or ⌘ with the
   wheel, a trackpad's pinch or two fingers zoom about the pointer; `PbGraph` draws the zoom at once
   and pushes `graph_zoom` when it rests. A dragged container snaps to guides against the other cards, and to
   a grid, as the kind's `snap` says. A kind draws its own node, container body and edge label
@@ -264,6 +265,21 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               stroke-width={if selected?(@selection, :edge, edge.id), do: 3, else: 1.75}
               stroke-dasharray={if edge.tone == :loop, do: "5 4"}
               marker-end={"url(#pb-graph-arrow-#{edge.tone})"}
+            />
+            <path
+              :for={{edge, route} <- @routes}
+              id={"pb-graph-edge-hit-#{edge.id}"}
+              data-testid="graph-edge-hit"
+              data-edge-hit={edge.id}
+              d={route.d}
+              fill="none"
+              stroke="transparent"
+              stroke-width="12"
+              pointer-events="stroke"
+              class="cursor-pointer"
+              phx-click="select"
+              phx-value-type="edge"
+              phx-value-id={edge.id}
             />
           </svg>
 

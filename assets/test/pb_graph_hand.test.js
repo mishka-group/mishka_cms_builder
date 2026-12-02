@@ -379,3 +379,38 @@ describe("PbGraph snaps a dragged card to guides", () => {
     expect(document.querySelectorAll("[data-graph-guide]").length).toBe(0);
   });
 });
+
+describe("PbGraph keeps an edge's wide line on its drawn one", () => {
+  it("moves the line a press chooses the edge by with the drawn line, and puts it back", () => {
+    markup();
+    const hit = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    hit.id = "hit";
+    hit.dataset.edgeHit = "p1";
+    hit.setAttribute("d", $("pipe").getAttribute("d"));
+    $("svg").appendChild(hit);
+    mount(document.getElementById("pb-graph"));
+
+    $("grip").dispatchEvent(pointer("pointerdown", 0, 0));
+    window.dispatchEvent(pointer("pointermove", 50, 30));
+    expect($("hit").getAttribute("d")).toBe($("pipe").getAttribute("d"));
+    expect($("hit").getAttribute("d")).not.toBe("M370 100 H400 V300 H430");
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect($("hit").getAttribute("d")).toBe("M370 100 H400 V300 H430");
+  });
+
+  it("does not pan from an edge's wide line, which chooses the edge", () => {
+    markup();
+    const hit = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    hit.id = "hit";
+    hit.dataset.edgeHit = "p1";
+    $("svg").appendChild(hit);
+    const { hook } = mount(document.getElementById("pb-graph"));
+
+    $("hit").dispatchEvent(pointer("pointerdown", 300, 200));
+    window.dispatchEvent(pointer("pointermove", 200, 200));
+
+    expect(hook.pan).toBeFalsy();
+    expect($("viewport").scrollLeft).toBe(0);
+  });
+});

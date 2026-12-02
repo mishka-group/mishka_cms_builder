@@ -166,6 +166,24 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
     assert view |> has_element?("#pb-graph-container-work")
   end
 
+  test "an arrow with no label is chosen by pressing its line, and Delete removes it",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    refute view |> has_element?("#pb-graph-edge-label-p1")
+
+    view |> element("#pb-graph-edge-hit-p1") |> render_click()
+    assert view |> has_element?("#pb-graph-edge-p1[stroke-width='3']")
+    assert view |> has_element?("#pb-graph-edge-p2[stroke-width='1.75']")
+
+    render_hook(view, "shortcut", %{"key" => "delete"})
+    refute view |> has_element?("#pb-graph-edge-p1")
+    refute view |> has_element?("#pb-graph-edge-hit-p1")
+    refute Enum.any?(graph().edges, &(&1.id == "p1"))
+
+    render_hook(view, "shortcut", %{"key" => "undo"})
+    assert view |> has_element?("#pb-graph-edge-hit-p1")
+  end
+
   test "the code view shows the graph as data", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path <> "?view=code")
 

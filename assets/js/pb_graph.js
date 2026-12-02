@@ -262,6 +262,11 @@ const PbGraph = {
     return lines;
   },
 
+  // The wide, unseen line a press chooses an edge by.
+  hit(id) {
+    return this.el.querySelector(`path[data-edge-hit="${CSS.escape(id)}"]`);
+  },
+
   label(id) {
     return this.el.querySelector(`[data-label-for="${CSS.escape(id)}"]`);
   },
@@ -432,6 +437,7 @@ const PbGraph = {
       const rest = [drag.dx - line.base.at[0], drag.dy - line.base.at[1]];
       const points = stretch({ ...line, points: line.base.points, dx: rest[0], dy: rest[1] });
       path.setAttribute("d", pathOf(points));
+      this.hit(line.id)?.setAttribute("d", path.getAttribute("d"));
 
       const label = this.label(line.id);
       const [lx, ly] =
@@ -540,6 +546,7 @@ const PbGraph = {
 
     for (const line of drag.lines) {
       this.el.querySelector(`path[data-edge="${CSS.escape(line.id)}"]`)?.setAttribute("d", line.d);
+      this.hit(line.id)?.setAttribute("d", line.d);
       const label = this.label(line.id);
       if (label && line.label) [label.style.left, label.style.top] = line.label;
     }
