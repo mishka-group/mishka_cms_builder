@@ -479,4 +479,35 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       assert held(view, :left_tab) == "layers"
     end
   end
+
+  describe "a watcher" do
+    setup do
+      register!(MishkaCmsBuilder.Test.HeldKind.Plugin, "builder:kinds")
+
+      Phoenix.PubSub.subscribe(
+        MishkaCmsCore.PubSub,
+        MishkaCmsBuilder.Hold.topic("test.held", "demo")
+      )
+
+      :ok
+    end
+
+    test "cannot go back in the history, publish or preview", %{conn: conn, site: site} do
+      path = "/admin/dashboard/runtime/builder/test.held/demo"
+      {:ok, first, _html} = live(conn, path)
+      assert_receive {:builder_hold, %{reason: :claimed}}
+      edit(first, "fetch", "Held")
+
+      other = narrow_conn(site, ["admin:dashboard:runtime:page"])
+      {:ok, second, _html} = live(other, path)
+      assert has_element?(second, "#pb-kind-watching")
+
+      render_hook(second, "history_go", %{"index" => "0"})
+      assert flashes(second) =~ "You are watching."
+      assert label(first, "fetch") == "Held"
+
+      render_hook(second, "open_sheet", %{"tab" => "history"})
+      refute has_element?(second, "#pb-kind-sheet-go-0")
+    end
+  end
 end
