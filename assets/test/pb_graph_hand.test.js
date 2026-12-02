@@ -547,3 +547,54 @@ describe("PbGraph drags a line out of a port", () => {
     expect(connects(pushed)).toEqual([["graph_connect_start", { from: "work" }]]);
   });
 });
+
+// The markup with p1 chosen, a handle on each of its ends, as `GraphCanvas` draws them.
+function withHandles() {
+  const el = markup();
+  for (const [end, [x, y]] of [
+    ["from", [370, 100]],
+    ["to", [430, 300]],
+  ]) {
+    const handle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    handle.id = `end-${end}`;
+    handle.dataset.edgeEnd = end;
+    handle.dataset.edgeOf = "p1";
+    handle.setAttribute("cx", x);
+    handle.setAttribute("cy", y);
+    $("svg").appendChild(handle);
+  }
+  return el;
+}
+
+describe("PbGraph carries an arrow's end to another card", () => {
+  it("draws the arrow from its other end to the pointer and pushes graph_reconnect on a card", () => {
+    const { pushed } = mount(withHandles());
+
+    $("end-from").dispatchEvent(pointer("pointerdown", 370, 100));
+    expect($("pipe").style.opacity).toBe("0.25");
+    window.dispatchEvent(pointer("pointermove", 500, 320));
+    expect(
+      document.querySelector("[data-connect-line]").getAttribute("d").startsWith("M430 300"),
+    ).toBe(true);
+
+    window.dispatchEvent(pointer("pointerup", 500, 320));
+    expect(pushed).toEqual([["graph_reconnect", { id: "p1", end: "from", to: "done" }]]);
+    expect($("pipe").style.opacity).toBe("");
+    expect(document.querySelector("[data-connect-line]")).toBe(null);
+  });
+
+  it("leaves the arrow as it was when let go on the bare stage or on the card it ends at", () => {
+    const { pushed } = mount(withHandles());
+
+    $("end-to").dispatchEvent(pointer("pointerdown", 430, 300));
+    window.dispatchEvent(pointer("pointermove", 900, 700));
+    window.dispatchEvent(pointer("pointerup", 900, 700));
+
+    $("end-to").dispatchEvent(pointer("pointerdown", 430, 300));
+    window.dispatchEvent(pointer("pointermove", 500, 320));
+    window.dispatchEvent(pointer("pointerup", 500, 320));
+
+    expect(pushed).toEqual([]);
+    expect($("pipe").style.opacity).toBe("");
+  });
+});

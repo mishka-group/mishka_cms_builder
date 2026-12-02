@@ -131,6 +131,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     * `graph_connect` — the line let go on the card `to`: the edge the kind's `new_edge/4` makes
       (a plain `%{from, to}` when it has none, never one from a card to itself), its ops, the
       window it opens with `%{from, to}`, or its refusal;
+    * `graph_reconnect` — the `end` (`"from"` or `"to"`) of the edge `id` carried to the card
+      `to`: one `:set_edge`, through the kind's `check/3` like any change;
     * `remove` — Delete on what is selected.
   """
   @impl MishkaCmsBuilderWeb.Canvas
@@ -182,6 +184,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       {:error, sentence} -> {:error, sentence}
     end
   end
+
+  def event("graph_reconnect", %{"id" => id, "end" => side, "to" => to}, _session, _scene, _ctx)
+      when side in ["from", "to"] and is_binary(to),
+      do: {:apply, %{kind: :set_edge, id: id, item: %{side => to}}}
 
   def event(_event, _params, _session, _scene, _ctx), do: :unhandled
 
@@ -289,6 +295,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         minimap?: Info.graph_minimap!(assigns.kind),
         tones: Map.new(Info.graph_edge_colours!(assigns.kind)),
         snap: Info.graph_snap!(assigns.kind),
+        edge_ends: edge_ends(assigns.editable?, session.selection, scene, session.document),
         connect?:
           assigns.editable? and Info.graph_connect!(assigns.kind) and
             Info.graph_edges_join!(assigns.kind) == :containers,
@@ -378,6 +385,22 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               phx-click="select"
               phx-value-type="edge"
               phx-value-id={edge.id}
+            />
+            <circle
+              :for={{edge, side, {x, y}} <- @edge_ends}
+              id={"pb-graph-edge-end-#{edge.id}-#{side}"}
+              data-testid="graph-edge-end"
+              data-edge-end={side}
+              data-edge-of={edge.id}
+              cx={x}
+              cy={y}
+              r="6"
+              fill="#fff"
+              stroke="#4f4bcc"
+              stroke-width="2"
+              pointer-events="all"
+              class="cursor-grab"
+              style="touch-action:none"
             />
           </svg>
 
@@ -669,6 +692,17 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   end
 
   defp points(points), do: Enum.map_join(points, " ", fn {x, y} -> "#{x},#{y}" end)
+
+  # The two ends of the chosen edge, each a handle an editor carries to another card.
+  defp edge_ends(true, {:edge, id}, scene, graph) do
+    case {Enum.find(graph.edges, &(&1.id == id)), scene.routes[id]} do
+      {nil, _route} -> []
+      {_edge, nil} -> []
+      {edge, route} -> [{edge, "from", hd(route.points)}, {edge, "to", List.last(route.points)}]
+    end
+  end
+
+  defp edge_ends(_editable?, _selection, _scene, _graph), do: []
 
   # Where a side port sits below a card's top: on the header line, or at the middle (`nil`).
   defp port_y(:header), do: div(Layout.metrics().header, 2)

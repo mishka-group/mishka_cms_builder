@@ -33,6 +33,10 @@
 //     and dulls the rest, draws the line to the pointer, snaps it to a lit card within 24 px, and on
 //     release over a card pushes `graph_connect` once; the server makes the edge, or says why not.
 //     Let go on the bare stage, or Escape, and the line goes away with nothing made.
+//   * A chosen arrow shows a handle on each end. Pressing one carries that end: the arrow is drawn
+//     from its other end to the pointer, snaps to a card within 24 px, and on release over another
+//     card the hook pushes `graph_reconnect` once (`id`, `end`, `to`); let go anywhere else, or
+//     Escape, and it stays as it was.
 //   * A library entry or a node is dragged with the browser's own drag and drop, and dropped on a
 //     container: `graph_drop` with the entry, or `graph_move` with the node.
 //   * "Fit" asks for the zoom at which the whole stage fits the viewport: only the browser knows the
@@ -94,7 +98,7 @@ const ROOM = 160;
 const CONNECT_SNAP = 24;
 // What a press on the stage lands on that is not the bare stage, so it does not pan.
 const FOREGROUND =
-  "[data-card], [data-port], [data-label-for], [data-edge-hit], button, a, input, textarea, select";
+  "[data-card], [data-port], [data-edge-end], [data-label-for], [data-edge-hit], button, a, input, textarea, select";
 const ENTRY = "application/x-pb-graph-entry";
 const NODE = "application/x-pb-graph-node";
 
@@ -187,6 +191,8 @@ const PbGraph = {
 
   // THE CARD FOLLOWS, ITS LINES STRETCH, THE SERVER ROUTES THEM AS IT GOES AND PLACES IT ONCE.
   down(event) {
+    const handle = event.target.closest && event.target.closest("[data-edge-end]");
+    if (handle && this.el.dataset.editable === "true") return this.reconnectDown(event, handle);
     const port = event.target.closest && event.target.closest("[data-port]");
     if (port && this.el.dataset.editable === "true") return this.connectDown(event, port);
     if (this.background(event)) return this.panDown(event);
@@ -653,6 +659,45 @@ const PbGraph = {
     this.over = null;
   },
 
+  // AN ARROW'S END, CARRIED TO ANOTHER CARD: a chosen arrow shows a handle on each end; the line is
+  // drawn from its other end to the pointer, snaps to a card within CONNECT_SNAP px, and a release
+  // on another card pushes `graph_reconnect` once. Let go anywhere else, or Escape, and it goes back.
+  reconnectDown(event, handle) {
+    if (event.button !== 0) return;
+    const path = this.el.querySelector(`path[data-edge="${CSS.escape(handle.dataset.edgeOf)}"]`);
+    if (!path) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.cancel();
+    this.endConnect();
+
+    const points = readPoints(path.dataset.points);
+    const end = handle.dataset.edgeEnd;
+    const fixed = end === "to" ? points[0] : points[points.length - 1];
+    const side = end === "to" ? path.dataset.fromSide : path.dataset.toSide;
+    const connect = {
+      edge: handle.dataset.edgeOf,
+      end,
+      from: end === "to" ? path.dataset.from : path.dataset.to,
+      now: end === "to" ? path.dataset.to : path.dataset.from,
+      side,
+      start: fixed,
+      client: [event.clientX, event.clientY],
+      targets: new Set(Object.keys(this.cardBoxes())),
+      over: null,
+      moved: false,
+      path,
+      line: this.connectLine(),
+    };
+    path.style.opacity = "0.25";
+    this.connecting = connect;
+
+    window.addEventListener("pointermove", this.onConnectMove);
+    window.addEventListener("pointerup", this.onConnectUp);
+    window.addEventListener("pointercancel", this.onConnectCancel);
+    window.addEventListener("keydown", this.onConnectKey);
+  },
+
   // A LINE DRAGGED FROM A PORT TO A CARD: the cards the kind would take are lit as soon as the
   // server says which, the line snaps to a lit card within CONNECT_SNAP px, and a release on a card
   // pushes `graph_connect` once; a release on the bare stage makes nothing.
@@ -764,7 +809,9 @@ const PbGraph = {
     if (!connect.moved || !to) return;
 
     this.swallow();
-    this.pushEvent("graph_connect", { from: connect.from, to });
+    if (!connect.edge) this.pushEvent("graph_connect", { from: connect.from, to });
+    else if (to !== connect.now)
+      this.pushEvent("graph_reconnect", { id: connect.edge, end: connect.end, to });
   },
 
   endConnect() {
@@ -772,6 +819,7 @@ const PbGraph = {
     if (!connect) return;
     this.connecting = null;
     connect.line?.remove();
+    if (connect.path) connect.path.style.opacity = "";
     this.el.querySelectorAll("[data-connect], [data-connect-over]").forEach((card) => {
       delete card.dataset.connect;
       delete card.dataset.connectOver;

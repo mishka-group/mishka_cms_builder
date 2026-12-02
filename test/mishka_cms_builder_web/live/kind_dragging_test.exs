@@ -207,4 +207,24 @@ defmodule MishkaCmsBuilderWeb.Live.KindDraggingTest do
       assert session().document == before.document
     end
   end
+
+  test "a chosen arrow shows a handle on each end, and its end carried to another card moves it",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    refute view |> has_element?("[data-edge-end]")
+
+    view |> element("#pb-graph-edge-hit-p3") |> render_click()
+    assert view |> has_element?("#pb-graph-edge-end-p3-from[data-edge-end=from]")
+    assert view |> has_element?("#pb-graph-edge-end-p3-to[data-edge-end=to]")
+    before = length(session().past)
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_reconnect", %{"id" => "p3", "end" => "to", "to" => "start"})
+
+    assert_reply(view, %{ok: true})
+    assert %{from: "work", to: "start"} = Graph.get(session().document, "p3")
+    assert length(session().past) == before + 1
+    assert view |> has_element?("#pb-graph-edge-p3[data-to=start]")
+  end
 end
