@@ -92,10 +92,8 @@ defmodule MishkaCmsBuilder.Graph.SceneTest do
       for item <- graph.containers ++ Enum.reject(graph.nodes, &(&1.id == "loose")),
           do: assert(scene.boxes[item.id] == Layout.box(graph, item))
 
-      for id <- ~w(ab n1n2 in) do
-        %{from: from, to: to} = Graph.get(graph, id)
-        assert scene.routes[id] == Route.path(scene.boxes[from], scene.boxes[to])
-      end
+      placed = Enum.reject(graph.edges, &(&1.id == "lost"))
+      assert scene.routes == Route.routes(%{boxes: scene.boxes, edges: placed})
 
       assert scene.unplaced == ["lost"]
       assert scene.bounds == Layout.bounds(graph)
@@ -105,12 +103,21 @@ defmodule MishkaCmsBuilder.Graph.SceneTest do
 
     test "draws every line through the points it gives, each leg straight" do
       for {_id, %{points: points, d: d}} <- Scene.build(graph()).routes do
-        assert d == Route.d(points)
+        assert d == Route.d(points, 6)
 
         points
         |> Enum.chunk_every(2, 1, :discard)
         |> Enum.each(fn [from, to] -> assert leg(from, to) in [:across, :down] end)
       end
+    end
+
+    test "an edge it cannot draw is a warning pinned to that edge" do
+      graph = graph()
+
+      assert [%{edge: "lost", level: :warning, message: message}] =
+               graph |> Scene.build() |> Scene.problems(graph)
+
+      assert message =~ ~r/\w/
     end
 
     test "lets a kind's own router draw the lines" do
@@ -153,7 +160,10 @@ defmodule MishkaCmsBuilder.Graph.SceneTest do
       routes = Scene.around(scene, graph, %{"b" => {-50, -50}})
       at_edge = %{scene.boxes["b"] | x: 8, y: 8}
 
-      assert routes["ab"] == Route.path(scene.boxes["a"], at_edge)
+      carried = Enum.filter(graph.edges, &(&1.id in ~w(ab n1n2 in)))
+      there = Route.routes(%{boxes: %{scene.boxes | "b" => at_edge}, edges: carried})
+
+      assert routes["ab"] == there["ab"]
       assert_receive {^id, %{edges: 3}, %{ids: ["b"]}}
     end
   end

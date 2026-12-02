@@ -1,0 +1,371 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilder.Graph.RouteTest do
+  @moduledoc """
+  The builder's router: an arrow leaves and enters by the sides that face each other, from ports
+  on the header line, and every leg is straight.
+  """
+  use ExUnit.Case, async: true
+  use ExUnitProperties
+
+  alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Op
+  alias MishkaCmsBuilder.Graph.Route
+  alias MishkaCmsBuilder.Graph.Route.Search
+  alias MishkaCmsBuilder.Graph.Scene
+
+  @moduletag :unit
+
+  @box %{x: 400, y: 400, w: 262, h: 140}
+
+  defp straight?(points) do
+    points
+    |> Enum.chunk_every(2, 1, :discard)
+    |> Enum.all?(fn [{x1, y1}, {x2, y2}] -> x1 == x2 or y1 == y2 end)
+  end
+
+  # The leg from `port` to `next` runs straight out of `side`, at least the 16 px stub long.
+  defp leaves?({x, y}, {nx, ny}, :right), do: ny == y and nx - x >= 16
+  defp leaves?({x, y}, {nx, ny}, :left), do: ny == y and x - nx >= 16
+  defp leaves?({x, y}, {nx, ny}, :bottom), do: nx == x and ny - y >= 16
+  defp leaves?({x, y}, {nx, ny}, :top), do: nx == x and y - ny >= 16
+
+  defp ys(route), do: MapSet.new(route.points, &elem(&1, 1))
+
+  defp on_side?({x, y}, box, :left), do: x == box.x and y in box.y..(box.y + box.h)
+  defp on_side?({x, y}, box, :right), do: x == box.x + box.w and y in box.y..(box.y + box.h)
+  defp on_side?({x, y}, box, :top), do: y == box.y and x in box.x..(box.x + box.w)
+  defp on_side?({x, y}, box, :bottom), do: y == box.y + box.h and x in box.x..(box.x + box.w)
+
+  describe "the sides that face each other" do
+    @around [
+      {{1, 0}, {:right, :left}},
+      {{-1, 0}, {:left, :right}},
+      {{0, 1}, {:bottom, :top}},
+      {{0, -1}, {:top, :bottom}},
+      {{1, 1}, {:right, :left}},
+      {{-1, 1}, {:left, :right}},
+      {{1, -1}, {:right, :left}},
+      {{-1, -1}, {:left, :right}}
+    ]
+
+    test "a target in each of the eight places is entered on the side that faces the source" do
+      for {{dx, dy}, {out, into}} <- @around do
+        to = %{@box | x: @box.x + dx * 380, y: @box.y + dy * 260}
+        route = Route.path(@box, to)
+
+        assert {route.from_side, route.to_side} == {out, into}, "target at #{dx}, #{dy}"
+        assert on_side?(hd(route.points), @box, out)
+        assert on_side?(List.last(route.points), to, into)
+        assert straight?(route.points)
+      end
+    end
+
+    test "a box too close to turn between, or the box itself, takes the outer lane" do
+      near = Route.path(@box, %{@box | x: @box.x + 20, y: @box.y + 30})
+      self = Route.path(@box, @box)
+
+      for route <- [near, self] do
+        assert route.shape == :loop and route.from_side == route.to_side
+        assert straight?(route.points)
+      end
+
+      assert hd(self.points) != List.last(self.points)
+    end
+
+    test "a kind that allows only some sides gets only those" do
+      to = %{@box | y: @box.y + 300}
+      route = Route.path(@box, to, ports: [sides: [:left, :right]])
+
+      assert route.from_side in [:left, :right] and route.to_side in [:left, :right]
+    end
+  end
+
+  describe "ports" do
+    test "a side port sits on the header line, or at the middle with anchor :middle" do
+      to = %{@box | x: 900}
+
+      assert {_x, 422} = hd(Route.path(@box, to).points)
+      assert {_x, 470} = hd(Route.path(@box, to, ports: [anchor: :middle]).points)
+      assert {531, _y} = hd(Route.path(@box, %{@box | y: 900}).points)
+    end
+
+    test "a step added to a group moves none of its side ports" do
+      {:ok, graph} =
+        Graph.builder(%{
+          containers: [%{id: "a", x: 8, y: 8}, %{id: "b", x: 400, y: 200}],
+          nodes: [%{id: "n1", container: "a"}],
+          edges: [%{id: "ab", from: "a", to: "b"}, %{id: "ba", from: "b", to: "a"}]
+        })
+
+      {:ok, op} = Op.build(%{kind: :add_node, container: "a", item: %{label: "One more"}})
+      {:ok, grown, _id} = Op.apply_to(op, graph)
+
+      before = Scene.build(graph).routes
+      later = Scene.build(grown).routes
+
+      assert hd(before["ab"].points) == hd(later["ab"].points)
+      assert List.last(before["ba"].points) == List.last(later["ba"].points)
+    end
+  end
+
+  describe "slots" do
+    test "two edges out of one side leave at their own points, in the order of their targets" do
+      boxes = %{
+        "a" => %{x: 8, y: 200, w: 262, h: 140},
+        "up" => %{x: 500, y: 8, w: 262, h: 92},
+        "down" => %{x: 500, y: 400, w: 262, h: 92}
+      }
+
+      edges = [%{id: "to-down", from: "a", to: "down"}, %{id: "to-up", from: "a", to: "up"}]
+      routes = Route.routes(%{boxes: boxes, edges: edges})
+      {_x, up_y} = hd(routes["to-up"].points)
+      {_x, down_y} = hd(routes["to-down"].points)
+
+      assert routes["to-up"].from_side == :right and routes["to-down"].from_side == :right
+      assert up_y < down_y
+    end
+
+    test "two edges each way between the same boxes run side by side, not on one line" do
+      boxes = %{"a" => %{x: 8, y: 8, w: 262, h: 140}, "b" => %{x: 500, y: 8, w: 262, h: 140}}
+      edges = [%{id: "go", from: "a", to: "b"}, %{id: "back", from: "b", to: "a"}]
+      routes = Route.routes(%{boxes: boxes, edges: edges})
+
+      {_x, go_y} = hd(routes["go"].points)
+      {_x, back_y} = List.last(routes["back"].points)
+
+      assert go_y != back_y
+      assert MapSet.disjoint?(ys(routes["go"]), ys(routes["back"]))
+    end
+  end
+
+  describe "stubs and corners" do
+    property "every line is straight legs, out of and into its ports by at least a stub" do
+      check all(
+              x <- StreamData.integer(8..900),
+              y <- StreamData.integer(8..900),
+              h <- StreamData.integer(92..300),
+              to_h <- StreamData.integer(92..300)
+            ) do
+        to = %{x: x, y: y, w: 262, h: to_h}
+        from = %{@box | h: h}
+        route = Route.path(from, to)
+
+        assert straight?(route.points)
+        assert length(route.points) >= 2
+
+        [first, second | _rest] = route.points
+        [last, before | _rest] = Enum.reverse(route.points)
+
+        assert leaves?(first, second, route.from_side)
+        assert leaves?(last, before, route.to_side)
+      end
+    end
+
+    test "corners are rounded in d, and the points keep the square corners" do
+      route = Route.path(@box, %{@box | x: 900, y: 700})
+
+      assert route.d =~ "Q"
+      assert Route.d(route.points, 0) =~ ~r/^M\d+ \d+( [HV]\d+)+$/
+      assert straight?(route.points)
+    end
+  end
+
+  describe "round the cards" do
+    defp cuts_any?(route, boxes) do
+      route.points
+      |> Enum.chunk_every(2, 1, :discard)
+      |> Enum.any?(fn [a, b] -> Enum.any?(boxes, &Search.cuts?(a, b, Search.rect(&1))) end)
+    end
+
+    test "an arrow past the next card in a row goes round it, not through it" do
+      boxes = %{
+        "a" => %{x: 8, y: 8, w: 262, h: 140},
+        "b" => %{x: 366, y: 8, w: 262, h: 140},
+        "c" => %{x: 724, y: 8, w: 262, h: 140}
+      }
+
+      edges =
+        for {f, t} <- [{"a", "b"}, {"b", "c"}, {"a", "c"}], do: %{id: f <> t, from: f, to: t}
+
+      routes = Route.routes(%{boxes: boxes, edges: edges})
+
+      refute cuts_any?(routes["ac"], [boxes["b"]])
+      assert straight?(routes["ac"].points)
+    end
+
+    test "a loop back to an earlier card in the row goes round the cards between" do
+      boxes = %{
+        "work" => %{x: 366, y: 8, w: 262, h: 148},
+        "check" => %{x: 724, y: 8, w: 262, h: 148},
+        "start" => %{x: 8, y: 8, w: 262, h: 92},
+        "done" => %{x: 724, y: 196, w: 262, h: 96}
+      }
+
+      edges = [
+        %{id: "p1", from: "start", to: "work"},
+        %{id: "p2", from: "work", to: "check"},
+        %{id: "p3", from: "work", to: "done"},
+        %{id: "p4", from: "check", to: "start"}
+      ]
+
+      routes = Route.routes(%{boxes: boxes, edges: edges})
+
+      refute cuts_any?(routes["p4"], [boxes["work"], boxes["done"]])
+      refute cuts_any?(routes["p3"], [boxes["check"]])
+    end
+
+    test "many arrows out of one column to cards far behind others keep off every card" do
+      column = for i <- 0..5, into: %{}, do: {"c#{i}", %{x: 8, y: 8 + i * 180, w: 262, h: 140}}
+      middle = for i <- 0..5, into: %{}, do: {"m#{i}", %{x: 366, y: 8 + i * 180, w: 262, h: 140}}
+      far = for i <- 0..5, into: %{}, do: {"f#{i}", %{x: 1082, y: 8 + i * 180, w: 262, h: 140}}
+      boxes = column |> Map.merge(middle) |> Map.merge(far)
+
+      edges = for i <- 0..5, do: %{id: "e#{i}", from: "c#{i}", to: "f#{5 - i}"}
+      routes = Route.routes(%{boxes: boxes, edges: edges})
+
+      for %{id: id, from: from, to: to} <- edges do
+        others = boxes |> Map.drop([from, to]) |> Map.values()
+        refute cuts_any?(routes[id], others), "#{id} cuts a card"
+      end
+    end
+
+    property "no arrow runs through a card that is not one of its ends" do
+      check all(
+              spots <-
+                StreamData.uniq_list_of(
+                  StreamData.tuple({StreamData.integer(0..3), StreamData.integer(0..3)}),
+                  min_length: 3,
+                  max_length: 7
+                ),
+              pairs <-
+                StreamData.list_of(
+                  StreamData.tuple({StreamData.integer(0..6), StreamData.integer(0..6)}),
+                  min_length: 1,
+                  max_length: 8
+                )
+            ) do
+        boxes =
+          for {{col, row}, i} <- Enum.with_index(spots),
+              into: %{},
+              do: {"b#{i}", %{x: 8 + col * 400, y: 8 + row * 260, w: 262, h: 140}}
+
+        n = map_size(boxes)
+
+        edges =
+          for {{f, t}, i} <- Enum.with_index(pairs),
+              f < n,
+              t < n,
+              f != t,
+              do: %{id: "e#{i}", from: "b#{f}", to: "b#{t}"}
+
+        routes = Route.routes(%{boxes: boxes, edges: edges})
+
+        for %{id: id, from: from, to: to} <- edges do
+          others = boxes |> Map.drop([from, to]) |> Map.values()
+          refute cuts_any?(routes[id], others), "#{id} #{from}->#{to} cuts a card"
+          assert straight?(routes[id].points)
+        end
+      end
+    end
+  end
+
+  describe "lanes" do
+    defp middle_legs(route) do
+      legs = Enum.chunk_every(route.points, 2, 1, :discard)
+      legs |> Enum.drop(1) |> Enum.drop(-1)
+    end
+
+    defp shared?([{ax1, ay1}, {ax2, ay2}], [{bx1, by1}, {bx2, by2}]) do
+      cond do
+        ax1 == ax2 and bx1 == bx2 and ax1 == bx1 ->
+          min(max(ay1, ay2), max(by1, by2)) > max(min(ay1, ay2), min(by1, by2))
+
+        ay1 == ay2 and by1 == by2 and ay1 == by1 ->
+          min(max(ax1, ax2), max(bx1, bx2)) > max(min(ax1, ax2), min(bx1, bx2))
+
+        true ->
+          false
+      end
+    end
+
+    test "arrows that turn in one channel run in lanes, not on top of each other" do
+      boxes = %{
+        "a" => %{x: 8, y: 8, w: 262, h: 140},
+        "b" => %{x: 8, y: 300, w: 262, h: 140},
+        "c" => %{x: 600, y: 150, w: 262, h: 140},
+        "d" => %{x: 600, y: 500, w: 262, h: 140}
+      }
+
+      edges = [
+        %{id: "ac", from: "a", to: "c"},
+        %{id: "ad", from: "a", to: "d"},
+        %{id: "bc", from: "b", to: "c"},
+        %{id: "bd", from: "b", to: "d"}
+      ]
+
+      routes = Route.routes(%{boxes: boxes, edges: edges})
+
+      for {id, one} <- routes, {other, two} <- routes, id < other do
+        for leg <- middle_legs(one),
+            leg2 <- middle_legs(two),
+            do: refute(shared?(leg, leg2), "#{id} and #{other} share a leg")
+      end
+
+      for {_id, route} <- routes, do: assert(straight?(route.points))
+    end
+  end
+
+  describe "labels" do
+    defp pill({x, y}, text) do
+      w = String.length(text) * 7 + 22
+      {x - div(w, 2), y - 11, x + div(w, 2), y + 11}
+    end
+
+    defp on_line?({x, y}, points) do
+      points
+      |> Enum.chunk_every(2, 1, :discard)
+      |> Enum.any?(fn [{x1, y1}, {x2, y2}] ->
+        x in min(x1, x2)..max(x1, x2) and y in min(y1, y2)..max(y1, y2)
+      end)
+    end
+
+    defp overlap?({l1, t1, r1, b1}, {l2, t2, r2, b2}),
+      do: l1 < r2 and l2 < r1 and t1 < b2 and t2 < b1
+
+    test "a label sits on its line, off every card and every other label, given room" do
+      boxes = %{
+        "start" => %{x: 8, y: 8, w: 262, h: 92},
+        "work" => %{x: 366, y: 8, w: 262, h: 148},
+        "check" => %{x: 900, y: 8, w: 262, h: 148},
+        "done" => %{x: 900, y: 196, w: 262, h: 96}
+      }
+
+      edges = [
+        %{id: "p1", from: "start", to: "work", label: nil},
+        %{id: "p2", from: "work", to: "check", label: "saved"},
+        %{id: "p3", from: "work", to: "done", label: "failed"},
+        %{id: "p4", from: "check", to: "work", label: "retry · 3×"}
+      ]
+
+      routes = Route.routes(%{boxes: boxes, edges: edges})
+      labelled = for %{id: id, label: text} <- edges, text, do: {id, pill(routes[id].label, text)}
+
+      for {id, pill} <- labelled do
+        for {name, box} <- boxes, do: refute(overlap?(pill, Search.rect(box)), "#{id} on #{name}")
+
+        for {other, pill2} <- labelled,
+            other != id,
+            do: refute(overlap?(pill, pill2), "#{id} on #{other}")
+
+        assert on_line?(routes[id].label, routes[id].points)
+      end
+    end
+  end
+
+  test "the SVG d draws the points, one H or V per leg" do
+    assert Route.d([{8, 8}, {40, 8}, {40, 90}]) == "M8 8 H40 V90"
+  end
+end
