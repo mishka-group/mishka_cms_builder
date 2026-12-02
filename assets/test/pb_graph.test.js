@@ -198,6 +198,60 @@ describe("PbGraph's container drag", () => {
     expect(places(pushed)).toEqual([]);
   });
 
+  it("asks the server for the lines as it goes, one at a time, and draws its answer", async () => {
+    const route = {
+      d: "M500 160 H520 V300 H430",
+      points: [
+        [500, 160],
+        [520, 160],
+        [520, 300],
+        [430, 300],
+      ],
+      label: [520, 230],
+    };
+
+    const { pushed } = mount(markup(), (event, payload) =>
+      event === "graph_drag" ? { routes: { p1: route }, seq: payload.seq } : { ok: true },
+    );
+
+    document.getElementById("grip").dispatchEvent(pointer("pointerdown", 0, 0));
+    window.dispatchEvent(pointer("pointermove", 130, 60));
+    window.dispatchEvent(pointer("pointermove", 131, 60));
+
+    expect(pushed).toEqual([["graph_drag", { ids: ["work"], dx: 130, dy: 60, seq: 1 }]]);
+
+    await settled();
+    expect(d("pipe")).toBe("M501 160 H520 V300 H430");
+    expect(document.getElementById("label").style.left).toBe("520px");
+
+    window.dispatchEvent(pointer("pointermove", 140, 60));
+    expect(d("pipe")).toBe("M510 160 H520 V300 H430");
+  });
+
+  it("drops an answer older than one already drawn", () => {
+    const { hook } = mount(markup());
+    document.getElementById("grip").dispatchEvent(pointer("pointerdown", 0, 0));
+    window.dispatchEvent(pointer("pointermove", 100, 0));
+
+    const drag = hook.drag;
+
+    const line = (x) => ({
+      d: "",
+      points: [
+        [x, 100],
+        [600, 100],
+        [600, 300],
+        [430, 300],
+      ],
+      label: [600, 200],
+    });
+
+    hook.routed(drag, { routes: { p1: line(470) }, seq: 2 }, [100, 0]);
+    hook.routed(drag, { routes: { p1: line(999) }, seq: 1 }, [100, 0]);
+
+    expect(d("pipe")).toBe("M470 100 H600 V300 H430");
+  });
+
   it("pushes once on release and draws the card where it landed", () => {
     const { pushed } = mount(markup(50));
     const card = document.getElementById("card");

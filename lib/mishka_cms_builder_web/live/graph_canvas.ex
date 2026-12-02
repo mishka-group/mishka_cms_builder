@@ -37,6 +37,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   alias MishkaCmsBuilder.Document
   alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Container
   alias MishkaCmsBuilder.Graph.Layout
   alias MishkaCmsBuilder.Graph.Scene
   alias MishkaCmsCore.Builder.Kind.Info
@@ -111,11 +112,30 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   @doc """
   The events `PbGraph` pushes:
 
+    * `graph_drag` — containers `ids` being dragged by `dx`, `dy` stage pixels: answers the hook
+      with the lines of their edges there (`MishkaCmsBuilder.Graph.Scene.around/4`), as
+      `%{routes: %{edge_id => %{d, points, label}}, seq}`, and changes nothing;
     * `graph_place` — a container let go at `x`, `y`;
     * `graph_move` — a node dropped on a container;
     * `remove` — Delete on what is selected.
   """
   @impl MishkaCmsBuilderWeb.Canvas
+  def event("graph_drag", %{"ids" => ids, "dx" => dx, "dy" => dy} = params, session, scene)
+      when is_list(ids) and is_number(dx) and is_number(dy) do
+    graph = session.document
+
+    moved =
+      for id <- ids,
+          %Container{parent: nil, x: x, y: y} <- [Graph.get(graph, id)],
+          into: %{},
+          do: {id, {x + dx, y + dy}}
+
+    routes = Scene.around(scene, graph, moved, Scene.options(session.kind))
+
+    {:reply,
+     %{routes: Map.new(routes, fn {id, route} -> {id, drawn(route)} end), seq: params["seq"]}}
+  end
+
   def event("graph_place", %{"id" => id, "x" => x, "y" => y}, _session, _scene)
       when is_integer(x) and is_integer(y),
       do: {:apply, %{kind: :place, id: id, x: x, y: y}}
@@ -127,6 +147,14 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     do: {:apply, %{kind: remove(type), id: id}}
 
   def event(_event, _params, _session, _scene), do: :unhandled
+
+  # A line as the hook reads it: points and the label as `[x, y]` pairs.
+  defp drawn(route),
+    do: %{
+      d: route.d,
+      points: Enum.map(route.points, &Tuple.to_list/1),
+      label: Tuple.to_list(route.label)
+    }
 
   defp remove(:node), do: :remove_node
   defp remove(:container), do: :remove_container

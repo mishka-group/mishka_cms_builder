@@ -10,7 +10,9 @@
 //     inside it, follows the pointer with a CSS `transform`, and every line joined to them is
 //     STRETCHED each move: the end on the card moves with it, and the corner next to it keeps its
 //     first leg straight (`stretch`), from the line's `data-points` and the side it leaves or enters
-//     by. On release the hook pushes `graph_place`
+//     by. At most every 50 ms, one at a time, the hook asks the server for the real lines there
+//     (`graph_drag`, which changes nothing); an answer older than the last one drawn is dropped,
+//     and the stretch goes on from the newest answer. On release the hook pushes `graph_place`
 //     ONCE with where the card landed, in stage pixels (the pointer's travel divided by the CSS
 //     zoom), and the server draws it there and routes its lines again. A press that did not
 //     travel is a click, and is left to `phx-click`.
@@ -106,6 +108,7 @@ export function readPoints(text) {
 }
 
 const TRAVEL = 3;
+const ASK_EVERY = 50;
 const ENTRY = "application/x-pb-graph-entry";
 const NODE = "application/x-pb-graph-node";
 
@@ -160,10 +163,11 @@ const PbGraph = {
     document.removeEventListener("dragend", this.onDragEnd);
     this.el.removeEventListener("click", this.onMiniClick);
     this.unlisten();
+    if (this.drag?.timer) clearTimeout(this.drag.timer);
     this.drag = null;
   },
 
-  // THE CARD FOLLOWS, ITS LINES STRETCH, THE SERVER PLACES IT ONCE.
+  // THE CARD FOLLOWS, ITS LINES STRETCH, THE SERVER ROUTES THEM AS IT GOES AND PLACES IT ONCE.
   down(event) {
     if (event.button !== 0 || this.el.dataset.editable !== "true" || this.drag) return;
     const grip = event.target.closest && event.target.closest("[data-grip]");
@@ -190,6 +194,12 @@ const PbGraph = {
       dx: 0,
       dy: 0,
       lines: this.lines(ends),
+      seq: 0,
+      applied: 0,
+      asking: false,
+      askedAt: 0,
+      asked: [0, 0],
+      timer: null,
     };
 
     window.addEventListener("pointermove", this.onMove);
@@ -250,9 +260,11 @@ const PbGraph = {
     drag.dy = Math.round(dy / drag.zoom);
 
     this.paint();
+    this.ask();
   },
 
-  // The drag drawn where it is: every carried card moved, every joined line stretched.
+  // The drag drawn where it is: every carried card moved, every joined line stretched from the
+  // newest line the server answered.
   paint() {
     const drag = this.drag;
     for (const id of drag.cards) {
@@ -279,11 +291,57 @@ const PbGraph = {
     }
   },
 
+  // Asks the server for the lines where the card is now: one question at a time, at most every
+  // ASK_EVERY ms, and only when the card moved since the last one.
+  ask() {
+    const drag = this.drag;
+    if (!drag || drag.asking || drag.lines.length === 0) return;
+    if (drag.asked[0] === drag.dx && drag.asked[1] === drag.dy) return;
+
+    const wait = drag.askedAt + ASK_EVERY - Date.now();
+    if (wait > 0) {
+      drag.timer ||= setTimeout(() => {
+        drag.timer = null;
+        if (this.drag === drag) this.ask();
+      }, wait);
+      return;
+    }
+
+    const at = [drag.dx, drag.dy];
+    const seq = ++drag.seq;
+    drag.asking = true;
+    drag.askedAt = Date.now();
+    drag.asked = at;
+
+    Promise.resolve(this.pushEvent("graph_drag", { ids: [drag.id], dx: at[0], dy: at[1], seq }))
+      .then((reply) => this.routed(drag, reply, at))
+      .catch(() => {})
+      .finally(() => {
+        drag.asking = false;
+        if (this.drag === drag) this.ask();
+      });
+  },
+
+  // The server's lines for the card at `at`: the base the stretch goes on from. An answer older
+  // than one already drawn, or for a drag that ended, is dropped.
+  routed(drag, reply, at) {
+    if (this.drag !== drag || !reply?.routes || !(reply.seq > drag.applied)) return;
+    drag.applied = reply.seq;
+
+    for (const line of drag.lines) {
+      const route = reply.routes[line.id];
+      if (route) line.base = { points: route.points, at, label: route.label };
+    }
+    this.paint();
+  },
+
   up(event) {
     const drag = this.drag;
     this.drag = null;
     this.unlisten();
-    if (!drag || !drag.moved) return;
+    if (!drag) return;
+    if (drag.timer) clearTimeout(drag.timer);
+    if (!drag.moved) return;
 
     const at = landed({
       x: drag.x,

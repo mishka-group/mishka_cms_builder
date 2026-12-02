@@ -4,7 +4,8 @@
 
 defmodule MishkaCmsBuilderWeb.Live.KindDraggingTest do
   @moduledoc """
-  A container dragged on the graph canvas, on `MishkaCmsBuilder.Dev.GraphDemo`: on release
+  A container dragged on the graph canvas, on `MishkaCmsBuilder.Dev.GraphDemo`: while it moves,
+  `graph_drag` answers the hook with its lines there and changes nothing; on release
   `graph_place` answers whether the server took the move, so the hook can put the card back.
   """
   use MishkaCmsBuilder.LiveCase
@@ -12,6 +13,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindDraggingTest do
   alias MishkaCmsBuilder.Dev.GraphDemo
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Scene
 
   @path "/admin/dashboard/runtime/builder/builder.graph_demo/drag"
 
@@ -46,6 +48,49 @@ defmodule MishkaCmsBuilderWeb.Live.KindDraggingTest do
 
     {:ok, session} = DocumentSession.fetch(token)
     session
+  end
+
+  defp d(view, edge) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("#pb-graph-edge-#{edge}")
+    |> LazyHTML.attribute("d")
+    |> hd()
+  end
+
+  test "a drag is answered with the lines of the card's edges there, and changes nothing",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    before = session()
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drag", %{"ids" => ["work"], "dx" => 40, "dy" => 300, "seq" => 7})
+
+    graph = before.document
+    work = Graph.get(graph, "work")
+
+    moved = %{
+      graph
+      | containers:
+          Enum.map(
+            graph.containers,
+            &if(&1.id == "work", do: %{&1 | x: work.x + 40, y: work.y + 300}, else: &1)
+          )
+    }
+
+    there = Scene.build(moved, Scene.options(GraphDemo))
+
+    assert_reply(view, %{seq: 7, routes: routes})
+    assert routes |> Map.keys() |> Enum.sort() == ~w(p1 p2 p3 p4)
+    assert routes["p1"].d == there.routes["p1"].d
+    assert routes["p1"].points == Enum.map(there.routes["p1"].points, &Tuple.to_list/1)
+
+    after_drag = session()
+    assert after_drag.document == before.document
+    assert after_drag.past == before.past
+    assert d(view, "p1") == Scene.build(graph, Scene.options(GraphDemo)).routes["p1"].d
   end
 
   test "a place the server takes is answered ok", %{conn: conn} do

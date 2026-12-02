@@ -121,4 +121,36 @@ defmodule MishkaCmsBuilder.Graph.SceneTest do
       assert_receive {^id, %{duration: _, edges: 4, unplaced: 1}, _meta}
     end
   end
+
+  describe "around/4" do
+    test "routes the lines of a dragged card, its nodes and the cards inside it, at the trial place" do
+      graph = graph()
+      scene = Scene.build(graph)
+
+      routes = Scene.around(scene, graph, %{"a" => {8, 300}})
+
+      moved = %{
+        graph
+        | containers: Enum.map(graph.containers, &if(&1.id == "a", do: %{&1 | y: 300}, else: &1))
+      }
+
+      there = Scene.build(moved)
+
+      assert Map.keys(routes) |> Enum.sort() == ~w(ab in n1n2)
+      for {id, route} <- routes, do: assert(route == there.routes[id])
+      assert Graph.get(graph, "a").y == 8
+    end
+
+    test "keeps a trial place inside the stage and says what it routed" do
+      id = telemetry([:mishka_cms, :builder, :graph, :drag])
+      graph = graph()
+
+      scene = Scene.build(graph)
+      routes = Scene.around(scene, graph, %{"b" => {-50, -50}})
+      at_edge = %{scene.boxes["b"] | x: 8, y: 8}
+
+      assert routes["ab"] == Route.path(scene.boxes["a"], at_edge)
+      assert_receive {^id, %{edges: 3}, %{ids: ["b"]}}
+    end
+  end
 end

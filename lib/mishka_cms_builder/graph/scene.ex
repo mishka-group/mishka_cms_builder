@@ -9,17 +9,21 @@ defmodule MishkaCmsBuilder.Graph.Scene do
   are drawn in, and the edges that could not be drawn.
 
   `MishkaCmsBuilderWeb.Live.KindHost` builds it with `build/2` when the document changes, not on
-  every render, and hands it to the canvas and to the canvas's events.
+  every render, and hands it to the canvas and to the canvas's events. `around/4` answers a drag:
+  the lines of the edges joined to the dragged containers, with those containers at a trial place,
+  routed by the same router, without touching the document.
 
   `options/1` reads what a kind says about its canvas (the `graph` section of
   `MishkaCmsCore.Builder.Kind`): its container width, its `router` (`MishkaCmsBuilder.Graph.Route`
   when it names none), its `layout` (`MishkaCmsBuilder.Graph.Layout` when it names none), its
-  `ports`, `edge` numbers and `direction`. `build/2` takes those options.
+  `ports`, `edge` numbers and `direction`. Both `build/2` and `around/4` take those options.
 
   ## Telemetry
 
     * `[:mishka_cms, :builder, :graph, :scene, :start | :stop]` — a span around `build/2`. `:stop`
       measures `duration`, `edges` (how many edges the graph has) and `unplaced`.
+    * `[:mishka_cms, :builder, :graph, :drag]` — one `around/4`. Measurement `%{edges: n}`, the
+      edges routed again; metadata `%{ids: moved_ids}`.
   """
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Container
@@ -83,6 +87,67 @@ defmodule MishkaCmsBuilder.Graph.Scene do
 
       {scene, %{edges: length(graph.edges), unplaced: length(unplaced)}, %{}}
     end)
+  end
+
+  @doc """
+  The lines of the edges joined to the containers in `moved` (`%{id => {x, y}}`, each a container
+  on the stage at the place it is being dragged to), to their nodes and to the containers inside
+  them, by edge id. The document and `scene` are left as they are.
+  """
+  @spec around(t(), Graph.t(), %{String.t() => {integer(), integer()}}, keyword()) ::
+          %{String.t() => Route.t()}
+  def around(%__MODULE__{} = scene, %Graph{} = graph, moved, opts \\ []) when is_map(moved) do
+    trial = %{graph | containers: Enum.map(graph.containers, &at(&1, moved))}
+    carried = carried(trial, Map.keys(moved))
+
+    boxes =
+      Enum.reduce(carried, scene.boxes, fn id, boxes ->
+        Map.put(boxes, id, Layout.box(trial, Graph.get(trial, id), opts))
+      end)
+
+    edges =
+      Enum.filter(
+        graph.edges,
+        &(MapSet.member?(carried, &1.from) or MapSet.member?(carried, &1.to))
+      )
+
+    routes = router(opts).routes(%{boxes: boxes, edges: edges}, opts)
+
+    :telemetry.execute([:mishka_cms, :builder, :graph, :drag], %{edges: map_size(routes)}, %{
+      ids: Map.keys(moved)
+    })
+
+    routes
+  end
+
+  defp at(%Container{id: id, parent: nil} = container, moved) when is_map_key(moved, id) do
+    {x, y} = Map.fetch!(moved, id)
+    {x, y} = Layout.clamp(round(x), round(y))
+    %{container | x: x, y: y}
+  end
+
+  defp at(container, _moved), do: container
+
+  # The ids a drag of `ids` carries: those containers, every container inside them, and the nodes
+  # of all of them.
+  defp carried(graph, ids) do
+    containers = inside(graph, ids, MapSet.new())
+
+    graph.nodes
+    |> Enum.filter(&MapSet.member?(containers, &1.container))
+    |> Enum.reduce(containers, &MapSet.put(&2, &1.id))
+  end
+
+  defp inside(_graph, [], seen), do: seen
+
+  defp inside(graph, [id | rest], seen) do
+    case MapSet.member?(seen, id) or is_nil(Graph.get(graph, id)) do
+      true ->
+        inside(graph, rest, seen)
+
+      false ->
+        inside(graph, Enum.map(Graph.children(graph, id), & &1.id) ++ rest, MapSet.put(seen, id))
+    end
   end
 
   defp router(opts), do: Keyword.get(opts, :router, Route)
