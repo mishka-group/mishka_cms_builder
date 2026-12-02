@@ -435,7 +435,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
   sentence, its line (`nil` when it has none) and the part it names, in line order, those with no
   line last. A malformed one is kept as a sentence so nothing is lost.
   """
-  @spec findings([map()]) :: [map()]
+  @spec findings([map() | String.t()]) :: [map()]
   def findings(found) when is_list(found) do
     found
     |> Enum.map(&finding/1)
