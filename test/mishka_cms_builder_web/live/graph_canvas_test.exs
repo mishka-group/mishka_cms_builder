@@ -1,0 +1,334 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
+  @moduledoc """
+  The graph canvas's second pass, on `MishkaCmsBuilder.Dev.GraphDemo`: a step put on an arrow
+  (its "+", a tile or a step dropped on it), quick add on the bare canvas and after a card, the
+  right-press menu and the clipboard, the Layers tree's rows and its drops and renames, and the
+  run's walked arrows. Each change is one undo step.
+  """
+  use MishkaCmsBuilder.LiveCase
+
+  alias MishkaCmsBuilder.Dev.GraphDemo
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilderWeb.Live.GraphCanvas
+  alias MishkaCmsBuilderWeb.Live.KindTree
+
+  @path "/admin/dashboard/runtime/builder/builder.graph_demo/demo"
+
+  setup do
+    plugin = GraphDemo.Kinds
+
+    {:ok, _} =
+      Event.write(%{
+        name: plugin,
+        event: "builder:kinds",
+        extension: :mishka_installer,
+        status: :started
+      })
+
+    :ok = EventHandler.do_compile("builder:kinds", :start, false)
+    on_exit(fn -> Event.unregister(:name, plugin, false) end)
+
+    on_exit(fn ->
+      for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
+          match?({:ok, _session}, DocumentSession.fetch(token)),
+          do: DocumentSession.close(token)
+    end)
+
+    :ok
+  end
+
+  defp session do
+    [token] =
+      for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
+          match?({:ok, %DocumentSession{}}, DocumentSession.fetch(token)),
+          do: token
+
+    {:ok, session} = DocumentSession.fetch(token)
+    session
+  end
+
+  defp graph, do: session().document
+
+  defp hook(view, event, params), do: view |> element("#pb-graph") |> render_hook(event, params)
+
+  defp undo(view), do: render_hook(view, "shortcut", %{"key" => "undo"})
+
+  describe "a step put on an arrow" do
+    test "the arrow's \"+\" is drawn with it, for an editor only", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      assert has_element?(view, "[data-edge-plus=p1][role=button][tabindex='0']")
+    end
+
+    test "a pick from its quick add goes between the two cards: the arrow keeps its id, one undo step",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      before = graph()
+
+      hook(view, "graph_insert", %{"edge" => "p2", "entry" => "steps:delay"})
+
+      after_insert = graph()
+      p2 = Enum.find(after_insert.edges, &(&1.id == "p2"))
+      assert p2.from == "work" and p2.tone == :ok and p2.label == "saved"
+      new = Graph.get(after_insert, p2.to)
+      assert [%{type: "delay"}] = Graph.nodes_of(after_insert, new.id)
+      assert Enum.any?(after_insert.edges, &(&1.from == new.id and &1.to == "check"))
+      assert {:node, _id} = session().selection
+
+      undo(view)
+      assert graph().edges == before.edges
+      assert length(graph().containers) == length(before.containers)
+    end
+
+    test "a step dragged out of a card onto an arrow leaves its group and goes between",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      hook(view, "graph_splice", %{"edge" => "p1", "node" => "log"})
+
+      graph = graph()
+      p1 = Enum.find(graph.edges, &(&1.id == "p1"))
+      assert Graph.get(graph, "log").container == p1.to
+      assert Enum.any?(graph.edges, &(&1.from == p1.to and &1.to == "work"))
+      refute Enum.any?(Graph.nodes_of(graph, "check"), &(&1.id == "log"))
+
+      undo(view)
+      assert Graph.get(graph(), "log").container == "check"
+    end
+
+    test "an arrow that left is answered with a sentence and nothing changes", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      before = graph()
+
+      hook(view, "graph_insert", %{"edge" => "gone", "entry" => "steps:log"})
+
+      assert graph() == before
+      assert render(view) =~ "That line is no longer on the canvas."
+    end
+  end
+
+  describe "quick add" do
+    test "the entries are the library's, as the editor may see them", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      hook(view, "graph_quick_entries", %{})
+      assert_reply(view, %{entries: entries})
+
+      assert Enum.map(entries, & &1.key) ==
+               ~w(steps:http steps:record steps:email steps:log steps:delay)
+    end
+
+    test "a pick on the bare canvas is a new group there, one undo step", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      groups = length(graph().containers)
+
+      hook(view, "graph_quick_add", %{"entry" => "steps:email", "x" => 1200, "y" => 900})
+
+      new = Enum.find(graph().containers, &(&1.x == 1200 and &1.y == 900))
+      assert [%{type: "email"}] = Graph.nodes_of(graph(), new.id)
+
+      undo(view)
+      assert length(graph().containers) == groups
+    end
+
+    test "a pick after a card is a new group joined from it by a plain arrow", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      hook(view, "graph_add_after", %{"container" => "done", "entry" => "steps:log"})
+
+      graph = graph()
+      edge = Enum.find(graph.edges, &(&1.from == "done"))
+      assert edge.tone == :plain
+      assert [%{type: "log"}] = Graph.nodes_of(graph, edge.to)
+      assert has_element?(view, "[data-port-plus=done]")
+    end
+  end
+
+  describe "the right-press menu and the clipboard" do
+    test "the menu of a card, an arrow and the canvas", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      items = fn type ->
+        view |> element("#pb-graph") |> render_hook("graph_ctx_menu", %{"type" => type})
+        assert_reply(view, %{items: items})
+        Enum.map(items, & &1.key)
+      end
+
+      assert items.("container") == ~w(rename duplicate copy cut paste code remove)
+      assert items.("edge") == ~w(insert condition remove)
+      assert items.("canvas") == ~w(paste add_container tidy fit)
+    end
+
+    test "a group copied with its steps and pasted gets new ids, keeps its inner arrows only",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      hook(view, "graph_copy", %{"ids" => ["work", "check"]})
+      assert_reply(view, %{clip: clip})
+      assert Enum.map(clip.containers, & &1.id) == ["work", "check"]
+      assert clip.edges |> Enum.map(& &1.id) |> Enum.sort() == ["p2", "p4"]
+
+      clip = clip |> Jason.encode!() |> Jason.decode!()
+      before = graph()
+      hook(view, "graph_paste", %{"clip" => clip, "x" => 1500, "y" => 1200})
+
+      graph = graph()
+      new = graph.containers -- before.containers
+      assert length(new) == 2
+      assert Enum.all?(new, &(&1.id not in ["work", "check"]))
+      assert Enum.any?(new, &(&1.x == 1500 and &1.y == 1200))
+      assert length(graph.nodes) == length(before.nodes) + 4
+      added = graph.edges -- before.edges
+      ids = MapSet.new(new, & &1.id)
+      assert length(added) == 2
+      assert Enum.all?(added, &(MapSet.member?(ids, &1.from) and MapSet.member?(ids, &1.to)))
+
+      undo(view)
+      assert graph() == before
+    end
+
+    test "a step cut and pasted into another group moves there", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      hook(view, "graph_copy", %{"ids" => ["mail"]})
+      assert_reply(view, %{clip: clip})
+      hook(view, "graph_remove", %{"ids" => ["mail"]})
+      refute Graph.get(graph(), "mail")
+
+      clip = clip |> Jason.encode!() |> Jason.decode!()
+      hook(view, "graph_paste", %{"clip" => clip, "into" => "done"})
+
+      assert [_end, %{id: "mail", type: "email", label: "Email the buyer"}] =
+               Graph.nodes_of(graph(), "done")
+    end
+
+    test "a duplicate lands beside its source, one undo step", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      done = Graph.get(graph(), "done")
+
+      hook(view, "graph_duplicate", %{"ids" => ["done"]})
+
+      copy = Enum.find(graph().containers, &(&1.label == "Done copy"))
+      assert {copy.x, copy.y} == {done.x + 24, done.y + 24}
+      refute Enum.any?(graph().edges, &(&1.to == copy.id or &1.from == copy.id))
+
+      undo(view)
+      refute Enum.find(graph().containers, &(&1.label == "Done copy"))
+    end
+
+    test "the menu's own items: rename, remove, add a group at the point", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      render_hook(view, "ctx", %{
+        "action" => "rename",
+        "type" => "container",
+        "id" => "done",
+        "value" => "All done"
+      })
+
+      assert Graph.get(graph(), "done").label == "All done"
+
+      render_hook(view, "ctx", %{"action" => "remove", "type" => "edge", "id" => "p3"})
+      refute Graph.get(graph(), "p3")
+
+      render_hook(view, "ctx", %{"action" => "add_container", "x" => 1400, "y" => 300})
+      assert Enum.any?(graph().containers, &(&1.x == 1400 and &1.y == 300))
+    end
+  end
+
+  describe "the Layers tree" do
+    test "its rows are the groups in order, their steps and their arrows' targets" do
+      graph =
+        elem(GraphDemo.Document.load(%{id: "demo"}), 1).document |> Graph.builder() |> elem(1)
+
+      rows = GraphCanvas.tree(GraphCanvas.scene(graph, GraphDemo))
+
+      assert [
+               {:container, "start", 0},
+               {:node, "trigger", 1},
+               {:edge, "p1", 1},
+               {:container, "work", 0},
+               {:node, "fetch", 1},
+               {:node, "save", 1},
+               {:edge, "p2", 1},
+               {:edge, "p3", 1} | _rest
+             ] = Enum.map(rows, &{&1.type, &1.id, &1.depth})
+
+      assert %{label: "→ Check · saved"} = Enum.find(rows, &(&1.id == "p2"))
+    end
+
+    test "a filter keeps the matching rows and the groups they sit in; a fold hides a group's rows" do
+      graph =
+        elem(GraphDemo.Document.load(%{id: "demo"}), 1).document |> Graph.builder() |> elem(1)
+
+      rows = GraphCanvas.tree(GraphCanvas.scene(graph, GraphDemo))
+
+      shown = fn assigns ->
+        html = render_component(&KindTree.tree/1, Map.put(assigns, :rows, rows))
+
+        html
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-tree-row]")
+        |> LazyHTML.attribute("data-tree-row")
+      end
+
+      assert shown.(%{filter: "email"}) == ["check", "mail"]
+      refute "trigger" in shown.(%{collapsed: ["start"]})
+      assert "start" in shown.(%{collapsed: ["start"]})
+    end
+
+    test "a step dropped into another group is one move; a rename is one rename", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      render_hook(view, "tree_drop", %{
+        "type" => "node",
+        "id" => "save",
+        "parent" => "done",
+        "index" => 0
+      })
+
+      assert [%{id: "save"}, %{id: "end"}] = Graph.nodes_of(graph(), "done")
+
+      render_hook(view, "tree_rename", %{"type" => "node", "id" => "save", "value" => " Keep it "})
+
+      assert Graph.get(graph(), "save").label == "Keep it"
+
+      undo(view)
+      undo(view)
+      assert Graph.get(graph(), "save").container == "work"
+    end
+
+    test "a group dropped onto another goes inside it", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      render_hook(view, "tree_drop", %{"type" => "container", "id" => "done", "parent" => "check"})
+
+      assert Graph.get(graph(), "done").parent == "check"
+    end
+  end
+
+  test "a run's overlay marks the arrows it walked and dulls the rest", %{conn: conn} do
+    {:ok, _view, _html} = live(conn, @path)
+
+    html =
+      render_component(&GraphCanvas.canvas/1,
+        session: session(),
+        kind: GraphDemo,
+        overlay: %{walked: %{"p1" => true}}
+      )
+
+    assert html =~ ~s(data-edge="p1")
+    walked = html |> LazyHTML.from_fragment() |> LazyHTML.query("path[data-edge][data-walked]")
+
+    assert walked
+           |> Enum.map(
+             &{LazyHTML.attribute(&1, "data-edge"), LazyHTML.attribute(&1, "data-walked")}
+           )
+           |> Map.new(fn {[id], [state]} -> {id, state} end) ==
+             %{"p1" => "yes", "p2" => "no", "p3" => "no", "p4" => "no"}
+  end
+end

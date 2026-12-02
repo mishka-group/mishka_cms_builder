@@ -60,7 +60,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
   alias MishkaCmsBuilderWeb.Live.KindFrameTest.Plugin
   alias MishkaCmsBuilderWeb.Live.KindParts
   alias MishkaCmsBuilderWeb.Live.KindSheet
-  alias MishkaCmsBuilderWeb.Live.KindTree
   alias MishkaCmsBuilderWeb.Live.Shell
   alias MishkaCmsCore.Builder.Descriptor
 
@@ -170,8 +169,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
               {"toggle_code", %{}},
               {"tree_filter", %{"value" => "work"}},
               {"tree_toggle", %{"id" => "work"}},
-              {"tree_select", %{"type" => "container", "id" => "work"}},
-              {"ctx", %{"action" => "duplicate", "type" => "container", "id" => "work"}}
+              {"tree_select", %{"type" => "container", "id" => "work"}}
             ] ++
               for(
                 event <- ~w(history_go draft_save_as snapshot_look snapshot_use snapshot_leave
@@ -198,7 +196,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
              event: "set_view"
            }},
           {&Shell.stage/1, %{label: "Publish v3", pill: "v3 draft · v2 live"}},
-          {&KindTree.tree/1, %{rows: []}},
           {&KindSheet.sheet/1, %{tabs: [], ctx: %{}, kind: @kind}},
           {&KindCode.editor/1, %{text: "{}", language: "json"}},
           {&KindCode.drawer/1, %{}}
