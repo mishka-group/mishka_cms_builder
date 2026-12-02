@@ -16,6 +16,7 @@ defmodule MishkaCmsBuilder.Graph.Op do
   | `:add_node` | `item` | adds a node to `container` (none in a graph without containers), at `index` among its nodes or last |
   | `:move_node` | `id`, `container` | moves a node to `index` among another (or its own) container's nodes |
   | `:place` | `id`, `x`, `y` | puts a container's top left corner at `x`, `y`, never past the stage's 8 px edge |
+  | `:nest` | `id` | puts a container inside `container`, or back on the stage when `container` is empty; never inside itself or one of its own |
   | `:rename` | `id`, `label` | renames a container, a node or an edge |
   | `:set_data` | `id`, `path` | puts `value` at `path` in an item's `data`; `nil` takes the key out |
   | `:remove_node` | `id` | removes a node and the edges that join it |
@@ -43,6 +44,7 @@ defmodule MishkaCmsBuilder.Graph.Op do
     :add_node,
     :move_node,
     :place,
+    :nest,
     :rename,
     :set_data,
     :remove_node,
@@ -58,6 +60,7 @@ defmodule MishkaCmsBuilder.Graph.Op do
     add_node: [],
     move_node: [:id, :container],
     place: [:id, :x, :y],
+    nest: [:id],
     rename: [:id, :label],
     set_data: [:id, :path],
     remove_node: [:id],
@@ -74,7 +77,7 @@ defmodule MishkaCmsBuilder.Graph.Op do
     field(:kind, atom(),
       enforce: true,
       derives:
-        "validate(enum=Atom[add_container::add_node::move_node::place::rename::set_data::remove_node::remove_container::add_edge::set_edge::remove_edge::replace])"
+        "validate(enum=Atom[add_container::add_node::move_node::place::nest::rename::set_data::remove_node::remove_container::add_edge::set_edge::remove_edge::replace])"
     )
 
     field(:id, String.t(), derives: "sanitize(trim) validate(string, not_empty, max_len=80)")
@@ -215,6 +218,15 @@ defmodule MishkaCmsBuilder.Graph.Op do
     end
   end
 
+  def apply_to(%{kind: :nest} = op, graph) do
+    into = if op.container in [nil, ""], do: nil, else: op.container
+
+    with {:ok, _container} <- fetch(graph.containers, op.id),
+         :ok <- nestable(graph, op.id, into) do
+      {:ok, %{graph | containers: changed(graph.containers, op.id, &%{&1 | parent: into})}}
+    end
+  end
+
   def apply_to(%{kind: :rename} = op, graph) do
     with {:ok, collection} <- holding(graph, op.id) do
       {:ok,
@@ -316,6 +328,31 @@ defmodule MishkaCmsBuilder.Graph.Op do
 
   defp gone, do: gettext("That is no longer on the canvas.")
 
+  defp nestable(_graph, _id, nil), do: :ok
+  defp nestable(_graph, id, id), do: {:error, gettext("A container cannot sit inside itself.")}
+
+  defp nestable(graph, id, into) do
+    case Graph.get(graph, into) do
+      %Container{} = container ->
+        case inside?(graph, container, id) do
+          true -> {:error, gettext("A container cannot sit inside one of its own.")}
+          false -> :ok
+        end
+
+      _other ->
+        {:error, gone()}
+    end
+  end
+
+  # Whether `container` sits, at any depth, inside the container `id`.
+  defp inside?(_graph, %Container{parent: nil}, _id), do: false
+  defp inside?(_graph, %Container{parent: id}, id), do: true
+
+  defp inside?(graph, %Container{parent: parent}, id),
+    do: inside?(graph, Graph.get(graph, parent), id)
+
+  defp inside?(_graph, _gone, _id), do: false
+
   defp holding(graph, id) do
     Enum.find_value([:containers, :nodes, :edges], {:error, gone()}, fn collection ->
       Enum.any?(Map.fetch!(graph, collection), &(&1.id == id)) && {:ok, collection}
@@ -387,6 +424,11 @@ defmodule MishkaCmsBuilder.Graph.Op do
   def label(%{kind: :add_node}), do: gettext("Added a node")
   def label(%{kind: :move_node}), do: gettext("Moved a node")
   def label(%{kind: :place}), do: gettext("Moved a container")
+
+  def label(%{kind: :nest, container: into}) when into in [nil, ""],
+    do: gettext("Took a container out")
+
+  def label(%{kind: :nest}), do: gettext("Put a container inside another")
   def label(%{kind: :rename, label: label}), do: gettext("Renamed to %{label}", label: label)
 
   def label(%{kind: :set_data, path: path}),

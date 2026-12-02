@@ -6,9 +6,11 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   @moduledoc """
   Where things sit on a graph canvas, worked out on the server so the edges can be drawn there too.
 
-  A container's size follows from its node count alone: a header, one fixed row per node and a drop
-  box under them (`size/3`). So the server knows every container's box, and so every port, without
-  measuring the page.
+  A container's size follows from what it holds alone: a header, one fixed row per node, the
+  containers inside it, and a drop box under them (`size/3`). So the server knows every container's
+  box, and so every port, without measuring the page. A container inside another is drawn in its
+  parent's box, under the parent's nodes, narrower by the inset on each side; only the containers
+  on the stage are placed by `x` and `y`, and only they are tidied.
 
   `tidy/2` lays a graph out in columns: each container goes one column right of the furthest
   container that leads into it (the longest path), and an edge that closes a loop is left out of
@@ -41,11 +43,37 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   @spec edge() :: pos_integer()
   def edge, do: @edge
 
-  @doc "A container's width and height: its header, one row per node and its drop box."
+  @doc """
+  A container's width and height: its header, one row per node, the containers inside it, and its
+  drop box.
+  """
   @spec size(Graph.t(), Container.t(), keyword()) :: %{w: pos_integer(), h: pos_integer()}
-  def size(%Graph{} = graph, %Container{id: id}, opts \\ []) do
+  def size(%Graph{} = graph, %Container{id: id} = container, opts \\ []) do
     rows = length(Graph.nodes_of(graph, id))
-    %{w: Keyword.get(opts, :width, @width), h: @header + rows * @row + @drop}
+
+    %{
+      w: Keyword.get(opts, :width, @width) - 2 * @inset * depth(graph, container),
+      h: @header + rows * @row + inner_height(graph, id, opts) + @drop
+    }
+  end
+
+  @doc "The height the containers inside container `id` take in it, each with a gap under it."
+  @spec inner_height(Graph.t(), String.t(), keyword()) :: non_neg_integer()
+  def inner_height(%Graph{} = graph, id, opts \\ []) do
+    graph
+    |> Graph.children(id)
+    |> Enum.map(&(size(graph, &1, opts).h + @row_gap))
+    |> Enum.sum()
+  end
+
+  # How many containers a container sits inside.
+  defp depth(_graph, %Container{parent: nil}), do: 0
+
+  defp depth(graph, %Container{parent: parent}) do
+    case Graph.get(graph, parent) do
+      %Container{} = outer -> 1 + depth(graph, outer)
+      _gone -> 0
+    end
   end
 
   @doc """
@@ -64,17 +92,34 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   @spec box(Graph.t(), Container.t() | Node.t(), keyword()) :: box() | nil
   def box(graph, item, opts \\ [])
 
-  def box(%Graph{} = graph, %Container{} = container, opts),
+  def box(%Graph{} = graph, %Container{parent: nil} = container, opts),
     do: Map.merge(%{x: container.x, y: container.y}, size(graph, container, opts))
 
+  def box(%Graph{} = graph, %Container{id: id, parent: parent} = container, opts) do
+    outer = box(graph, Graph.get(graph, parent), opts)
+    rows = length(Graph.nodes_of(graph, parent))
+
+    above =
+      graph
+      |> Graph.children(parent)
+      |> Enum.take_while(&(&1.id != id))
+      |> Enum.map(&(size(graph, &1, opts).h + @row_gap))
+      |> Enum.sum()
+
+    Map.merge(
+      %{x: outer.x + @inset, y: outer.y + @header + rows * @row + above},
+      size(graph, container, opts)
+    )
+  end
+
   def box(%Graph{} = graph, %Node{id: id, container: home}, opts) when is_binary(home) do
-    container = Graph.get(graph, home)
+    container = box(graph, Graph.get(graph, home), opts)
     index = graph |> Graph.nodes_of(home) |> Enum.find_index(&(&1.id == id))
 
     %{
       x: container.x + @inset,
       y: container.y + @header + index * @row,
-      w: Keyword.get(opts, :width, @width) - 2 * @inset,
+      w: container.w - 2 * @inset,
       h: @row - @row_gap
     }
   end
@@ -87,7 +132,8 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   """
   @spec bounds(Graph.t(), keyword()) :: %{w: non_neg_integer(), h: non_neg_integer()}
   def bounds(%Graph{} = graph, opts \\ []) do
-    graph.containers
+    graph
+    |> Graph.top()
     |> Enum.map(&box(graph, &1, opts))
     |> Enum.reduce(%{w: @edge, h: @edge}, fn box, acc ->
       %{w: max(acc.w, box.x + box.w + @edge), h: max(acc.h, box.y + box.h + @edge)}
@@ -108,12 +154,13 @@ defmodule MishkaCmsBuilder.Graph.Layout do
     ranks = ranks(graph)
 
     placed =
-      containers
+      graph
+      |> Graph.top()
       |> Enum.group_by(&Map.fetch!(ranks, &1.id))
       |> Enum.flat_map(fn {column, members} -> stacked(graph, column, members, width, opts) end)
       |> Map.new()
 
-    %{graph | containers: Enum.map(containers, &Map.fetch!(placed, &1.id))}
+    %{graph | containers: Enum.map(containers, &Map.get(placed, &1.id, &1))}
   end
 
   defp stacked(graph, column, members, width, opts) do

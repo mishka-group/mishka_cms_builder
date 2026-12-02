@@ -153,4 +153,56 @@ defmodule MishkaCmsBuilder.Graph.LayoutTest do
       assert route.label == {335, 78}
     end
   end
+
+  describe "a container inside a container" do
+    defp nested do
+      {:ok, graph} =
+        Graph.builder(%{
+          containers: [%{id: "a", x: 40, y: 40}, %{id: "b", x: 900, y: 900}, %{id: "c"}],
+          nodes: [%{id: "n1", container: "a"}, %{id: "n2", container: "b"}]
+        })
+
+      {:ok, op} = Op.build(%{kind: "nest", id: "b", container: "a"})
+      {:ok, graph} = Op.apply_to(op, graph)
+      graph
+    end
+
+    test "nest puts it inside, and nest with no container takes it out" do
+      graph = nested()
+      assert Graph.get(graph, "b").parent == "a"
+      assert Enum.map(Graph.children(graph, "a"), & &1.id) == ["b"]
+
+      {:ok, op} = Op.build(%{kind: "nest", id: "b"})
+      {:ok, out} = Op.apply_to(op, graph)
+      assert Graph.get(out, "b").parent == nil
+    end
+
+    test "a container never sits inside itself or inside one of its own" do
+      graph = nested()
+
+      for {id, into} <- [{"a", "a"}, {"a", "b"}, {"b", "nope"}] do
+        {:ok, op} = Op.build(%{kind: "nest", id: id, container: into})
+        assert {:error, message} = Op.apply_to(op, graph)
+        assert is_binary(message)
+      end
+    end
+
+    test "it is drawn in its parent's box, under the parent's nodes, and the parent grows by it" do
+      graph = nested()
+      parent = Layout.box(graph, Graph.get(graph, "a"))
+      child = Layout.box(graph, Graph.get(graph, "b"))
+      %{header: header, row: row, inset: inset} = Layout.metrics()
+
+      assert child.x == parent.x + inset
+      assert child.y == parent.y + header + row
+      assert child.w == parent.w - 2 * inset
+      assert parent.y + parent.h >= child.y + child.h
+      assert Layout.box(graph, Graph.get(graph, "n2")).y > child.y
+    end
+
+    test "tidy places only the containers at the top" do
+      graph = Layout.tidy(nested())
+      assert Map.take(Graph.get(graph, "b"), [:x, :y]) == %{x: 900, y: 900}
+    end
+  end
 end

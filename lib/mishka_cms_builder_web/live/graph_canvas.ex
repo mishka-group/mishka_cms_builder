@@ -10,7 +10,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   `canvas/1` is a dotted stage in the admin document (no iframe: a graph needs neither the site's
   CSS nor a viewport). Containers sit at inline `left`/`top`, sized by
-  `MishkaCmsBuilder.Graph.Layout`; every edge is one path of a single `<svg>`, routed on the server
+  `MishkaCmsBuilder.Graph.Layout`; a container inside another is drawn in the room its parent keeps
+  for it under its nodes, and is moved with its parent, not on its own; every edge is one path of a single `<svg>`, routed on the server
   by `MishkaCmsBuilder.Graph.Route`. The stage is scaled with CSS `zoom` through
   `--pb-graph-zoom`, so the scroll area shrinks and grows with it.
 
@@ -144,6 +145,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         metrics: Layout.metrics(),
         boxes:
           Map.new(session.document.containers, &{&1.id, Layout.box(session.document, &1, opts)}),
+        inner:
+          Map.new(
+            session.document.containers,
+            &{&1.id, Layout.inner_height(session.document, &1.id, opts)}
+          ),
+        drawn: outer_first(session.document),
         routes: routes(session.document, opts),
         node_component: assigns.kind |> Info.graph_node_component() |> set(),
         container_component: assigns.kind |> Info.graph_container_component() |> set(),
@@ -245,13 +252,14 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
           </button>
 
           <section
-            :for={container <- @graph.containers}
+            :for={container <- @drawn}
             id={"pb-graph-container-#{container.id}"}
             data-testid="graph-container"
             data-card
             data-id={container.id}
-            data-x={container.x}
-            data-y={container.y}
+            data-parent={container.parent}
+            data-x={@boxes[container.id].x}
+            data-y={@boxes[container.id].y}
             phx-click={@picked && "graph_place_picked"}
             phx-value-container={container.id}
             class={[
@@ -259,18 +267,18 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               (selected?(@selection, :container, container.id) &&
                  "border-[#4f4bcc] ring-2 ring-[#4f4bcc]/30") || "border-[#e6e4de]"
             ]}
-            style={"left:#{container.x}px; top:#{container.y}px; width:#{@width}px; height:#{@boxes[container.id].h}px"}
+            style={"left:#{@boxes[container.id].x}px; top:#{@boxes[container.id].y}px; width:#{@boxes[container.id].w}px; height:#{@boxes[container.id].h}px"}
           >
             <button
               type="button"
               id={"pb-graph-container-head-#{container.id}"}
-              data-grip
+              data-grip={is_nil(container.parent)}
               phx-click={!@picked && "select"}
               phx-value-type="container"
               phx-value-id={container.id}
               class={[
                 "flex flex-none items-center gap-2 px-3 text-left",
-                @editable? && "cursor-grab active:cursor-grabbing"
+                @editable? && is_nil(container.parent) && "cursor-grab active:cursor-grabbing"
               ]}
               style={"height:#{@metrics.header}px"}
             >
@@ -329,6 +337,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             </button>
 
             <div
+              :if={@inner[container.id] > 0}
+              data-graph-inner
+              class="flex-none"
+              style={"height:#{@inner[container.id]}px"}
+            />
+            <div
               class="mx-[10px] mb-[10px] grid flex-1 place-items-center rounded-[10px] border border-dashed border-[#dedbd3] text-[11px] text-[#9a978f]"
               title={container.note}
             >
@@ -375,7 +389,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         style={"height:#{max(round((@bounds.h + 160) * @scale), 40)}px"}
       >
         <span
-          :for={container <- @graph.containers}
+          :for={container <- Graph.top(@graph)}
           data-testid="graph-minimap-box"
           class={[
             "absolute rounded-[3px]",
@@ -508,6 +522,31 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   # The colour of an edge's tone, from the kind's `edge_colours`.
   defp tone(tones, tone), do: Map.get(tones, tone, tones.plain)
+
+  # A container inside another is drawn after it, so it sits over the space its parent keeps for it.
+  defp outer_first(graph) do
+    {drawn, _seen} =
+      Enum.flat_map_reduce(Graph.top(graph), MapSet.new(), &with_inner(graph, &1, &2))
+
+    drawn
+  end
+
+  defp with_inner(graph, container, seen) do
+    case MapSet.member?(seen, container.id) do
+      true ->
+        {[], seen}
+
+      false ->
+        {inner, seen} =
+          Enum.flat_map_reduce(
+            Graph.children(graph, container.id),
+            MapSet.put(seen, container.id),
+            &with_inner(graph, &1, &2)
+          )
+
+        {[container | inner], seen}
+    end
+  end
 
   defp selected?({type, id}, type, id), do: true
   defp selected?(_selection, _type, _id), do: false

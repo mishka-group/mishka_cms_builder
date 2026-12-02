@@ -5,8 +5,9 @@
 defmodule MishkaCmsBuilder.Graph.Container do
   @moduledoc """
   A box on a graph canvas that holds nodes: a workflow's group. `x` and `y` are where its top left
-  corner sits on the stage, in stage pixels. `data` is the kind's own map, which the builder never
-  reads inside.
+  corner sits on the stage, in stage pixels. `parent` is the container it sits inside, drawn under
+  the parent's nodes (`MishkaCmsBuilder.Graph.Layout`), or `nil` for one placed on the stage.
+  `data` is the kind's own map, which the builder never reads inside.
   """
   use GuardedStruct
 
@@ -21,6 +22,7 @@ defmodule MishkaCmsBuilder.Graph.Container do
     field(:note, String.t(), derives: "validate(string, max_len=2000)")
     field(:x, integer(), default: 8, derives: "validate(integer)")
     field(:y, integer(), default: 8, derives: "validate(integer)")
+    field(:parent, String.t(), derives: "validate(string, max_len=80)")
     dynamic_field(:data)
   end
 end
@@ -178,6 +180,24 @@ defmodule MishkaCmsBuilder.Graph do
           )
       ),
       for(
+        container <- containers,
+        parent = field_of(container, :parent),
+        not is_nil(parent) and not MapSet.member?(boxes, parent),
+        do:
+          problem(
+            :containers,
+            gettext("%{id} sits in %{parent}, which is not there.",
+              id: id_of(container),
+              parent: parent
+            )
+          )
+      ),
+      for(
+        container <- containers,
+        circle?(container, Map.new(containers, &{id_of(&1), field_of(&1, :parent)})),
+        do: problem(:containers, gettext("%{id} sits inside itself.", id: id_of(container)))
+      ),
+      for(
         edge <- edges,
         side <- [:from, :to],
         not MapSet.member?(ends, field_of(edge, side)),
@@ -194,6 +214,19 @@ defmodule MishkaCmsBuilder.Graph do
   end
 
   defp problem(field, message), do: %{field: field, action: :graph, message: message}
+
+  # Following a container's parents comes back to it.
+  defp circle?(container, parents),
+    do: circle?(parents[id_of(container)], parents, MapSet.new([id_of(container)]))
+
+  defp circle?(nil, _parents, _seen), do: false
+
+  defp circle?(id, parents, seen) do
+    case MapSet.member?(seen, id) do
+      true -> true
+      false -> circle?(parents[id], parents, MapSet.put(seen, id))
+    end
+  end
 
   defp id_of(item), do: field_of(item, :id)
   defp field_of(item, key), do: Map.get(item, key) || Map.get(item, Atom.to_string(key))
@@ -224,6 +257,15 @@ defmodule MishkaCmsBuilder.Graph do
   @doc "The nodes of container `id`, in their order."
   @spec nodes_of(t(), String.t()) :: [Node.t()]
   def nodes_of(%__MODULE__{nodes: nodes}, id), do: Enum.filter(nodes, &(&1.container == id))
+
+  @doc "The containers that sit inside container `id`, in their order."
+  @spec children(t(), String.t()) :: [Container.t()]
+  def children(%__MODULE__{containers: containers}, id),
+    do: Enum.filter(containers, &(&1.parent == id))
+
+  @doc "The containers placed on the stage: those inside no other."
+  @spec top(t()) :: [Container.t()]
+  def top(%__MODULE__{containers: containers}), do: Enum.filter(containers, &is_nil(&1.parent))
 
   @doc "The edges that leave the container or node `id`."
   @spec edges_from(t(), String.t()) :: [Edge.t()]
