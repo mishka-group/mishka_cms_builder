@@ -46,6 +46,24 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   canvas, to the node component, to every rail tab and window and to a `{module, function}` button
   label.
 
+  ## The sheet, the tree, the code drawer and the right-press menu
+
+  `open_sheet` `{tab}` and `close_sheet` open and close the History sheet (`@sheet`, the open
+  tab's key or `nil`; its tabs are `kind_host.sheet_tabs`, `KindParts.sheet_tabs/2`).
+  `toggle_code` opens and closes the code drawer under the canvas (`@code_drawer?`).
+  `tree_select` `{type, id}` chooses a part from the Layers tab as a press on the canvas does;
+  `tree_filter` `{value}` and `tree_toggle` `{id}` keep the tab's filter and folded rows in
+  `@tree`. `tree_rename` and `tree_drop`, like every `graph_*` event, go to the canvas
+  (`MishkaCmsBuilderWeb.Canvas.event/5`). `ctx` `{action, type, id}` runs a right-press menu item
+  (`kind_host.context_actions`, `KindParts.context_actions/2`): a plugin's `run` is called with
+  `%{target, document, ctx}` and its answer made, `{:ops, ops, label}` as one undo step; a
+  builder's own item goes to the canvas as a `ctx` event.
+
+  `history_go`, `draft_save_as`, `snapshot_look`, `snapshot_use`, `snapshot_leave`,
+  `stage_publish`, `preview_toggle`, `code_apply`, `code_discard` and `part_code_apply` are
+  named and answered with nothing changed until the editor builds them; `@looking` (the snapshot
+  drawn read-only) and `@preview` (the preview under way) are `nil` until then.
+
   ## Toasts
 
   A kind's rail tab, window or form runs in the builder page's process but cannot reach its flash:
@@ -79,6 +97,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   alias MishkaCmsCore.Builder.Kind.Info
 
   @selectable ~w(node container edge)
+
+  # The workflow editor's second pass names these events now; the tracks that build them give
+  # each its handler here, and until then each is answered with nothing changed.
+  @later ~w(history_go draft_save_as snapshot_look snapshot_use snapshot_leave stage_publish
+            preview_toggle code_apply code_discard part_code_apply)
 
   # How long the page waits, on its way out, for the last change to be written.
   @keep_patience 2_000
@@ -202,6 +225,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       toolbar: KindParts.toolbar(kind, actor),
       topbar: KindParts.topbar(kind),
       palette: KindParts.palette(kind, ctx(actor, %{"id" => session.resource_id}, nil)),
+      views: KindParts.views(kind, actor),
+      sheet_tabs: KindParts.sheet_tabs(kind, actor),
+      context_actions: KindParts.context_actions(kind, actor),
       goto: Shell.goto_targets(actor)
     })
     |> assign(:page_title, loaded.title)
@@ -224,6 +250,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> assign(:overlay, %{shown?: true})
     |> assign(:palette_tab, nil)
     |> assign(:palette_query, "")
+    |> assign(:sheet, nil)
+    |> assign(:tree, %{filter: "", collapsed: []})
+    |> assign(:code_drawer?, false)
+    |> assign(:looking, nil)
+    |> assign(:preview, nil)
     |> put_session(session)
     |> attach_hook(:kind_host, :handle_params, &handle_params/3)
     |> attach_hook(:kind_host, :handle_event, &handle_event/3)
@@ -560,6 +591,34 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_event("graph_fit", _params, socket), do: {:halt, press(socket, %{run: :fit})}
 
+  def handle_event("open_sheet", %{"tab" => tab}, socket),
+    do: {:halt, assign(socket, :sheet, tab)}
+
+  def handle_event("close_sheet", _params, socket), do: {:halt, assign(socket, :sheet, nil)}
+
+  def handle_event("toggle_code", _params, socket),
+    do: {:halt, update(socket, :code_drawer?, &(not &1))}
+
+  def handle_event("tree_select", %{"type" => type, "id" => id}, socket)
+      when type in @selectable,
+      do: select(socket, {String.to_existing_atom(type), id})
+
+  def handle_event("tree_filter", %{"value" => value}, socket),
+    do: {:halt, update(socket, :tree, &%{&1 | filter: value})}
+
+  def handle_event("tree_toggle", %{"id" => id}, socket),
+    do: {:halt, update(socket, :tree, &%{&1 | collapsed: toggled(&1.collapsed, id)})}
+
+  def handle_event("ctx", %{"action" => action} = params, socket) do
+    case Enum.find(socket.assigns.kind_host.context_actions, &(&1.key == action)) do
+      %{run: {module, function}} -> {:halt, context_run(socket, module, function, params)}
+      %{} -> canvas_event(socket, "ctx", params)
+      nil -> {:halt, socket}
+    end
+  end
+
+  def handle_event(event, _params, socket) when event in @later, do: {:halt, socket}
+
   def handle_event(event, params, socket) do
     case Enum.find(socket.assigns.kind_host.commands, &(&1.key == event)) do
       %{run: {module, function}} ->
@@ -587,6 +646,40 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       outcome ->
         {made?, next} = made(socket, outcome)
         {:halt, %{ok: made?}, next}
+    end
+  end
+
+  # A plugin's context action, called with what was pressed: `{type, id}`, or `nil` on the bare
+  # canvas, the document as plain maps and the kind's ctx.
+  defp context_run(socket, module, function, params) do
+    session = socket.assigns.session
+
+    answer =
+      apply(module, function, [
+        %{
+          target: target(params),
+          document: plain(session),
+          ctx: session_ctx(socket, session)
+        }
+      ])
+
+    outcome(socket, context_outcome(answer))
+  end
+
+  defp target(%{"type" => type, "id" => id}) when type in @selectable,
+    do: {String.to_existing_atom(type), id}
+
+  defp target(_params), do: nil
+
+  defp context_outcome({:ops, ops, label}) when is_list(ops), do: {:apply_all, ops, label}
+  defp context_outcome({:window, module}), do: {:window, module}
+  defp context_outcome({:error, reason}), do: {:error, reason}
+  defp context_outcome(_ok), do: :none
+
+  defp toggled(ids, id) do
+    case id in ids do
+      true -> List.delete(ids, id)
+      false -> [id | ids]
     end
   end
 

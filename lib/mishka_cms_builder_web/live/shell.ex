@@ -452,6 +452,53 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
     """
   end
 
+  attr(:id, :string, required: true)
+
+  attr(:items, :list,
+    required: true,
+    doc: "`%{key, label, icon}` for each button, `key` a string, such as a kind's views"
+  )
+
+  attr(:value, :string, required: true, doc: "the key of the pressed button")
+  attr(:event, :string, required: true, doc: "pushed when a button is pressed")
+  attr(:param, :string, default: "value", doc: "the name the pressed key is pushed under")
+  attr(:marked, :list, default: [], doc: "keys drawn with an amber dot, such as unapplied code")
+
+  @doc """
+  A row of icon buttons of which one is pressed (`aria-pressed`): a kind's view switch and the
+  page editor's device switcher. Each button has its label as its title, and shows it beside the
+  icon on a wide screen.
+  """
+  def segment(assigns) do
+    ~H""
+  end
+
+  attr(:id, :string, default: "pb-stage")
+  attr(:label, :string, required: true, doc: "the button's words, such as \"Publish v3\"")
+  attr(:event, :string, default: "stage_publish", doc: "pushed when the button is pressed")
+  attr(:pill, :string, default: nil, doc: "the version pill's words; no pill when `nil`")
+  attr(:pill_event, :string, default: "open_sheet", doc: "pushed when the pill is pressed")
+
+  attr(:items, :list,
+    default: [],
+    doc: "the menu's items: `%{key, label, event, value}`, `value` the map pushed with `event`"
+  )
+
+  attr(:problems, :integer, default: 0, doc: "the errors that stop a publish")
+
+  attr(:refusal, :string,
+    default: nil,
+    doc: "why this page may not publish, such as \"Only the editor publishes\"; dulls the button"
+  )
+
+  @doc """
+  The top bar's main button that publishes, its menu and the version pill beside it: the page
+  editor's and an editor kind's (`MishkaCmsCore.Builder.Kind.Info.stage?/1`).
+  """
+  def stage(assigns) do
+    ~H""
+  end
+
   attr(:commands, :list, required: true, doc: "the `builder:commands` registry, permitted")
   attr(:goto, :list, required: true, doc: "the admin pages to jump to, from the sidebar menu")
   attr(:command_query, :string, default: "")

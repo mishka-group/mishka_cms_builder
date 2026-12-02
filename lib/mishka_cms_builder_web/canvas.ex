@@ -63,6 +63,10 @@ defmodule MishkaCmsBuilderWeb.Canvas do
       nothing else changes;
     * `{:error, sentence}`, said in a flash, or `:none`.
 
+  `tree/1` answers the rows of the left panel's Layers tab (`MishkaCmsBuilderWeb.Live.KindTree`)
+  from the scene, in the order they are drawn, each a `t:tree_row/0`. A canvas without it has no
+  Layers tab, whatever the kind's `palette tree` says.
+
   An event a hook pushed always gets an answer: `{:reply, map}` gives `map`, and every other
   outcome gives `%{ok: true}` when it was made and `%{ok: false}` when it was not (refused by the
   funnel, by a plugin or the kind's `check/3`, said as an error, or this page is only watching).
@@ -81,6 +85,24 @@ defmodule MishkaCmsBuilderWeb.Canvas do
           | {:reply, map()}
           | {:error, String.t()}
           | :none
+
+  @typedoc """
+  One row of the Layers tab: the part's `id` and `type` (`:container`, `:node`, or `:edge` for a
+  container's "→ target" line), its `label` and `icon`, its `depth` and `parent` (`nil` at the
+  top), whether it has `children?`, the `dots` drawn beside it (problem and run states, such as
+  `:error` or `:running`) and the `targets` a container's edges lead to (`[%{edge, label}]`).
+  """
+  @type tree_row :: %{
+          required(:id) => String.t(),
+          required(:type) => :container | :node | :edge,
+          required(:label) => String.t(),
+          required(:icon) => String.t() | nil,
+          required(:depth) => non_neg_integer(),
+          required(:parent) => String.t() | nil,
+          required(:children?) => boolean(),
+          required(:dots) => [atom()],
+          required(:targets) => [%{edge: String.t(), label: String.t()}]
+        }
 
   alias MishkaCmsCore.Builder.Descriptor
   alias MishkaCmsCore.Builder.Events
@@ -112,7 +134,10 @@ defmodule MishkaCmsBuilderWeb.Canvas do
               ctx :: map()
             ) :: outcome() | :unhandled
 
-  @optional_callbacks canvas: 1, outline: 1, scene: 2, run: 2, event: 5
+  @doc "The rows of the Layers tab, worked out from the scene."
+  @callback tree(scene :: term()) :: [tree_row()]
+
+  @optional_callbacks canvas: 1, outline: 1, scene: 2, run: 2, event: 5, tree: 1
 
   @doc "The builder's own canvas types, what `builder:canvases` starts from."
   @spec seed() :: [Descriptor.t()]

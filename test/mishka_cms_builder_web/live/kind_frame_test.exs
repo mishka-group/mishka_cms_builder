@@ -1,0 +1,210 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilderWeb.Live.KindFrameTest.Plugin do
+  @moduledoc false
+  use MishkaInstaller.Event.Hook, event: "builder:views"
+
+  alias MishkaCmsCore.Builder.Descriptor
+
+  @impl MishkaInstaller.Event.Hook
+  def call(%{views: views} = payload), do: {:reply, %{payload | views: views ++ [entry(:view)]}}
+
+  def call(%{tabs: [%{kind: :sheet_tab} | _rest] = tabs} = payload),
+    do: {:reply, %{payload | tabs: tabs ++ [entry(:sheet_tab)]}}
+
+  def call(%{actions: [%{kind: :context_action} | _rest] = actions} = payload),
+    do: {:reply, %{payload | actions: actions ++ [entry(:context_action)]}}
+
+  def call(payload), do: {:reply, payload}
+
+  @doc "The entry it adds to the graph demo kind's editor alone."
+  def entry(kind) do
+    {:ok, entry} =
+      Descriptor.builder(%{
+        key: "probe-#{kind}",
+        kind: kind,
+        label: "Probe",
+        priority: 900,
+        run: {__MODULE__, :run},
+        config: %{on: [:node]},
+        editors: ["builder.graph_demo"]
+      })
+
+    entry
+  end
+
+  @doc "The context action's run: tells the waiting test what it was pressed on."
+  def run(%{target: {:node, "refused"}}), do: {:error, "The probe refuses this one."}
+
+  def run(%{target: target, ctx: ctx}) do
+    if pid = Process.whereis(__MODULE__), do: send(pid, {__MODULE__, target, ctx.id})
+    :ok
+  end
+end
+
+defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
+  @moduledoc """
+  The frame the workflow editor's second pass builds on: an editor kind's views, History sheet
+  tabs and right-press menu come from the builder's own seed and the `builder:views`,
+  `builder:sheet:tabs` and `builder:context:actions` registries; a third extension's entry shows
+  in the kind it names and not in the page editor; the events the tracks build answer before
+  they are built, and a plugin's context action is called with what was pressed.
+  """
+  use MishkaCmsBuilder.LiveCase
+
+  alias MishkaCmsBuilder.Dev.GraphDemo
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilderWeb.Live.KindCode
+  alias MishkaCmsBuilderWeb.Live.KindFrameTest.Plugin
+  alias MishkaCmsBuilderWeb.Live.KindParts
+  alias MishkaCmsBuilderWeb.Live.KindSheet
+  alias MishkaCmsBuilderWeb.Live.KindTree
+  alias MishkaCmsBuilderWeb.Live.Shell
+  alias MishkaCmsCore.Builder.Descriptor
+
+  @builder "/admin/dashboard/runtime/builder/builder.graph_demo/demo"
+  @kind GraphDemo
+
+  defp register!(plugin, event) do
+    {:ok, _} =
+      Event.write(%{name: plugin, event: event, extension: :mishka_installer, status: :started})
+
+    :ok = EventHandler.do_compile(event, :start, false)
+    on_exit(fn -> Event.unregister(:name, plugin, false) end)
+  end
+
+  setup do
+    register!(GraphDemo.Kinds, "builder:kinds")
+
+    on_exit(fn ->
+      for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
+          match?({:ok, _session}, DocumentSession.fetch(token)),
+          do: DocumentSession.close(token)
+    end)
+
+    :ok
+  end
+
+  describe "the seeds" do
+    test "the views are the kind's own, the sheet opens on History, the menu has the builder's items" do
+      assert Enum.map(KindParts.views(@kind, nil), & &1.key) == ~w(canvas outline code)
+      assert Enum.all?(KindParts.views(@kind, nil), &(&1.icon && is_nil(&1.render)))
+      assert [%{key: "history", render: nil}] = KindParts.sheet_tabs(@kind, nil)
+
+      actions = KindParts.context_actions(@kind, nil)
+      on = fn where -> for a <- actions, KindParts.on?(a, where), do: a.key end
+
+      assert on.(:node) == ~w(rename duplicate copy cut paste code remove)
+      assert on.(:edge) == ~w(insert condition remove)
+      assert on.(:canvas) == ~w(paste add_container tidy fit)
+    end
+  end
+
+  describe "a third extension's entries" do
+    setup do
+      for event <- ~w(builder:views builder:sheet:tabs builder:context:actions),
+          do: register!(Plugin, event)
+
+      :ok
+    end
+
+    test "show in the kind they name, after the builder's own" do
+      assert List.last(KindParts.views(@kind, nil)).key == "probe-view"
+      assert List.last(KindParts.sheet_tabs(@kind, nil)).key == "probe-sheet_tab"
+
+      probe = List.last(KindParts.context_actions(@kind, nil))
+      assert probe.key == "probe-context_action"
+      assert KindParts.on?(probe, :node)
+      refute KindParts.on?(probe, :edge)
+    end
+
+    test "and not in the page editor" do
+      seed = [Plugin.entry(:view) |> Map.merge(%{key: "canvas", editors: ["page"]})]
+
+      assert :views
+             |> MishkaCmsCore.Builder.Events.collect(seed)
+             |> Descriptor.for_editor("page")
+             |> Enum.map(& &1.key) == ["canvas"]
+    end
+
+    test "a context action's run is called with what was pressed, and its refusal is said",
+         %{conn: conn} do
+      Process.register(self(), Plugin)
+      {:ok, view, _html} = live(conn, @builder)
+
+      render_hook(view, "ctx", %{
+        "action" => "probe-context_action",
+        "type" => "node",
+        "id" => "n1"
+      })
+
+      assert_receive {Plugin, {:node, "n1"}, "demo"}
+
+      html =
+        render_hook(view, "ctx", %{
+          "action" => "probe-context_action",
+          "type" => "node",
+          "id" => "refused"
+        })
+
+      assert html =~ "The probe refuses this one."
+    end
+  end
+
+  describe "the events the second pass builds" do
+    defp document do
+      [token] = MishkaCmsBuilder.States.EditorSessionState.tokens()
+      {:ok, session} = DocumentSession.fetch(token)
+      session.document
+    end
+
+    test "are answered, and change nothing until they are built", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @builder)
+      before = document()
+
+      for {event, params} <-
+            [
+              {"open_sheet", %{"tab" => "history"}},
+              {"close_sheet", %{}},
+              {"toggle_code", %{}},
+              {"tree_filter", %{"value" => "work"}},
+              {"tree_toggle", %{"id" => "work"}},
+              {"tree_select", %{"type" => "container", "id" => "work"}},
+              {"ctx", %{"action" => "duplicate", "type" => "container", "id" => "work"}}
+            ] ++
+              for(
+                event <- ~w(history_go draft_save_as snapshot_look snapshot_use snapshot_leave
+                          stage_publish preview_toggle code_apply code_discard part_code_apply
+                          graph_insert graph_splice graph_add_after graph_quick_add graph_copy
+                          graph_paste graph_duplicate tree_rename tree_drop),
+                do: {event, %{}}
+              ) do
+        assert is_binary(render_hook(view, event, params)), event
+      end
+
+      assert render(view) =~ "pb-root"
+      assert document() == before
+    end
+  end
+
+  test "the stub parts take their final attributes and draw nothing yet" do
+    for {component, assigns} <- [
+          {&Shell.segment/1,
+           %{
+             id: "s",
+             items: [%{key: "canvas", label: "Canvas", icon: "grid"}],
+             value: "canvas",
+             event: "set_view"
+           }},
+          {&Shell.stage/1, %{label: "Publish v3", pill: "v3 draft · v2 live"}},
+          {&KindTree.tree/1, %{rows: []}},
+          {&KindSheet.sheet/1, %{tabs: [], ctx: %{}, kind: @kind}},
+          {&KindCode.editor/1, %{text: "{}", language: "json"}},
+          {&KindCode.drawer/1, %{}}
+        ] do
+      assert render_component(component, assigns) == ""
+    end
+  end
+end

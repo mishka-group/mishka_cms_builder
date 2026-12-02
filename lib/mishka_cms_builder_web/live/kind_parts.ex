@@ -23,6 +23,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   | canvas toolbar | `builder:canvas:toolbar` | the kind's `toolbar` actions |
   | checks | `builder:audit:checks` | the document's `problems/2` |
   | library | `builder:components` | the entries of the kind's `palette` tabs |
+  | view switch | `builder:views` | the kind's `editor views` |
+  | History sheet | `builder:sheet:tabs` | History |
+  | right-press menu | `builder:context:actions` | the builder's own items, below |
 
   The top bar's buttons are the kind's `topbar` section alone: no registry collects them.
   """
@@ -136,6 +139,90 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   defp shown?(%{shown: {module, function}}, ctx), do: apply(module, function, [ctx]) == true
   defp shown?(_tab, _ctx), do: true
 
+  @doc """
+  The views of `kind` that `actor` may see: the kind's `editor views` (`canvas`, `outline`,
+  `code`, drawn by the builder, so their `render` is `nil`), then a `builder:views` plugin's, whose
+  `render` draws it in place of the canvas. The `key` is the view's name in the address.
+  """
+  @spec views(module(), map() | nil) :: [Descriptor.t()]
+  def views(kind, actor) do
+    key = Info.editor_key!(kind)
+
+    seed =
+      kind
+      |> Info.editor_views!()
+      |> Enum.with_index(1)
+      |> Enum.map(fn {view, index} ->
+        descriptor(key, :view, view, view_name(view), index * 10, icon: view_icon(view))
+      end)
+
+    kept(Events.collect(:views, seed), key, actor)
+  end
+
+  @doc """
+  The tabs of the History sheet of `kind` that `actor` may see: the builder's History (its
+  `render` is `nil`), then what `builder:sheet:tabs` plugins add, such as a kind's named drafts
+  and versions.
+  """
+  @spec sheet_tabs(module(), map() | nil) :: [Descriptor.t()]
+  def sheet_tabs(kind, actor) do
+    key = Info.editor_key!(kind)
+    history = descriptor(key, :sheet_tab, :history, gettext_noop("History"), 10, icon: "history")
+
+    kept(Events.collect(:sheet_tabs, [history]), key, actor)
+  end
+
+  @doc """
+  The items of the menu a right press opens in `kind`, that `actor` may see; `on?/2` says
+  where each one shows (on a `:node`, a `:container`, an `:edge` or the `:canvas`). The
+  builder's own items have no `run`: the canvas answers them as a `ctx` event
+  (`MishkaCmsBuilderWeb.Canvas.event/5`). A `builder:context:actions` plugin's item carries its
+  `run`, which the host calls (`MishkaCmsCore.Builder.Descriptor`).
+
+  | Where | The builder's own items, by `key` |
+  |---|---|
+  | a card or a node | `rename`, `duplicate`, `copy`, `cut`, `paste`, `code`, `remove` |
+  | an edge | `insert`, `condition`, `remove` |
+  | the canvas | `paste`, `add_container`, `tidy`, `fit` |
+  """
+  @spec context_actions(module(), map() | nil) :: [Descriptor.t()]
+  def context_actions(kind, actor) do
+    key = Info.editor_key!(kind)
+
+    kept(Events.collect(:context_actions, context_seed(key)), key, actor)
+  end
+
+  @doc """
+  Whether a context action shows on `on`: what its `config.on` names, or everywhere when it
+  names nothing.
+  """
+  @spec on?(Descriptor.t() | map(), :node | :container | :edge | :canvas) :: boolean()
+  def on?(%{config: %{on: on}}, where) when is_list(on), do: where in on
+  def on?(_action, _where), do: true
+
+  @cards [:node, :container]
+
+  defp context_seed(key) do
+    [
+      {:rename, gettext_noop("Rename"), "pen", @cards},
+      {:duplicate, gettext_noop("Duplicate"), "copy", @cards},
+      {:copy, gettext_noop("Copy"), "copy", @cards},
+      {:cut, gettext_noop("Cut"), "move", @cards},
+      {:paste, gettext_noop("Paste"), "paperclip", @cards ++ [:canvas]},
+      {:code, gettext_noop("Code"), "code", @cards},
+      {:insert, gettext_noop("Add a step here"), "plus", [:edge]},
+      {:condition, gettext_noop("Edit the condition"), "edit", [:edge]},
+      {:add_container, gettext_noop("Add a group"), "plus", [:canvas]},
+      {:tidy, gettext_noop("Tidy up"), "grid", [:canvas]},
+      {:fit, gettext_noop("Fit"), "frames", [:canvas]},
+      {:remove, gettext_noop("Remove"), "trash", @cards ++ [:edge]}
+    ]
+    |> Enum.with_index(1)
+    |> Enum.map(fn {{name, label, icon, on}, index} ->
+      descriptor(key, :context_action, name, label, index * 10, icon: icon, config: %{on: on})
+    end)
+  end
+
   @doc "The buttons over the canvas of `kind` that `actor` may see, the kind's own first."
   @spec toolbar(module(), map() | nil) :: [Descriptor.t()]
   def toolbar(kind, actor) do
@@ -211,6 +298,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
 
     built
   end
+
+  defp view_name(:canvas), do: gettext_noop("Canvas")
+  defp view_name(:outline), do: gettext_noop("Outline")
+  defp view_name(:code), do: gettext_noop("Code")
+
+  defp view_icon(:canvas), do: "grid"
+  defp view_icon(:outline), do: "list"
+  defp view_icon(:code), do: "code"
 
   defp view_label(:canvas), do: gettext_noop("Canvas view")
   defp view_label(:outline), do: gettext_noop("Outline view")
