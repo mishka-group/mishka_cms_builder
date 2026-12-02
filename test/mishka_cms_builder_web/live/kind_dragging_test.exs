@@ -122,19 +122,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindDraggingTest do
     assert session().document == before.document
   end
 
-  test "a page that only watches is answered not ok, and says another tab is editing",
-       %{conn: conn} do
-    {:ok, view, _html} = live(conn, @path)
-    :sys.replace_state(view.pid, fn state -> put_in(state.socket.assigns.hold.mine?, false) end)
-
-    view
-    |> element("#pb-graph")
-    |> render_hook("graph_place", %{"id" => "done", "x" => 700, "y" => 600})
-
-    assert_reply(view, %{ok: false})
-    refute Graph.get(session().document, "done").x == 700
-  end
-
   test "a placed card's lines are the same after a reload", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
 

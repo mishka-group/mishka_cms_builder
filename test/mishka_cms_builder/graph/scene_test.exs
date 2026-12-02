@@ -23,21 +23,21 @@ defmodule MishkaCmsBuilder.Graph.SceneTest do
       do: for(edge <- edges, route = route(edge, input, opts), into: %{}, do: {edge.id, route})
 
     def route(%{from: from, to: to}, %{boxes: boxes}, _opts) do
-      with %{^from => a, ^to => b} <- boxes do
-        points = [{a.x, a.y}, {b.x, b.y}]
-
-        %{
-          points: points,
-          d: Route.d(points),
-          from_side: :top,
-          to_side: :top,
-          shape: :straight,
-          label: {a.x, a.y}
-        }
-      else
+      case boxes do
+        %{^from => a, ^to => b} -> straight([{a.x, a.y}, {b.x, b.y}])
         _unplaced -> nil
       end
     end
+
+    defp straight(points),
+      do: %{
+        points: points,
+        d: Route.d(points),
+        from_side: :top,
+        to_side: :top,
+        shape: :straight,
+        label: hd(points)
+      }
   end
 
   defp graph do
@@ -64,6 +64,10 @@ defmodule MishkaCmsBuilder.Graph.SceneTest do
 
     graph
   end
+
+  defp leg({_x, y}, {_to_x, y}), do: :across
+  defp leg({x, _y}, {x, _to_y}), do: :down
+  defp leg(_from, _to), do: :slanted
 
   defp telemetry(event) do
     test = self()
@@ -105,7 +109,7 @@ defmodule MishkaCmsBuilder.Graph.SceneTest do
 
         points
         |> Enum.chunk_every(2, 1, :discard)
-        |> Enum.each(fn [{x1, y1}, {x2, y2}] -> assert x1 == x2 or y1 == y2 end)
+        |> Enum.each(fn [from, to] -> assert leg(from, to) in [:across, :down] end)
       end
     end
 

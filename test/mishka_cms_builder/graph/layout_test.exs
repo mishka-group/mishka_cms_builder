@@ -183,7 +183,7 @@ defmodule MishkaCmsBuilder.Graph.LayoutTest do
       for {id, into} <- [{"a", "a"}, {"a", "b"}, {"b", "nope"}] do
         {:ok, op} = Op.build(%{kind: "nest", id: id, container: into})
         assert {:error, message} = Op.apply_to(op, graph)
-        assert is_binary(message)
+        assert message =~ ~r/\w/
       end
     end
 
