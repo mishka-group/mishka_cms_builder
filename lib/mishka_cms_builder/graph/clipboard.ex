@@ -1,0 +1,275 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilder.Graph.Clipboard do
+  @moduledoc """
+  Copy, cut, paste and duplicate on the graph canvas, inside one document.
+
+  `copy/2` takes the parts of a graph a set of ids names: each container with every container
+  inside it and all their nodes, each lone node, and the edges whose two ends are both among
+  them. The copy is plain data (the shape `MishkaCmsBuilder.Graph.dump/1` gives), so the canvas's
+  hook keeps it in the page and hands it back to paste.
+
+  `paste/3` turns a copy into the op params that add it again, as one undo step. A part whose id
+  is still on the canvas (a copy) gets a new id and "copy" after its name; one whose id is free
+  again (a cut) comes back as it was:
+
+    * the containers on the stage land with the top left corner of their box at `:at`, or `:shift`
+      px down and right of where they were copied from (a duplicate);
+    * a copy of nodes alone goes into the container `:into` names, or into a new container at
+      `:at`;
+    * every copied node is handed to `:fresh` first (the kind's `new_node/3` with `copy_of`, when
+      it answers one) for its new id and name; without one it gets a new id and "copy" after it.
+      `:fresh` may refuse a copy with `{:error, sentence}` (a part a workflow allows once), and the
+      paste is refused with that sentence;
+    * an edge whose two ends came along is made again between the new ones; an edge to a part that
+      was not copied is not.
+
+  The ops go through the kind's `check/3` like any other change, so a part the kind allows only
+  once (a workflow's trigger) is refused with the kind's sentence.
+  """
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Op
+
+  @typedoc "A copy: the containers, nodes and edges taken, as plain maps."
+  @type clip :: %{containers: [map()], nodes: [map()], edges: [map()]}
+
+  @doc "The parts `ids` names, with what they hold and the edges among them."
+  @spec copy(Graph.t(), [String.t()]) :: clip()
+  def copy(%Graph{} = graph, ids) when is_list(ids) do
+    wanted = MapSet.new(ids)
+    containers = graph.containers |> Enum.filter(&MapSet.member?(wanted, &1.id)) |> inner(graph)
+    held = MapSet.new(containers, & &1.id)
+
+    nodes =
+      Enum.filter(
+        graph.nodes,
+        &(MapSet.member?(held, &1.container) or MapSet.member?(wanted, &1.id))
+      )
+
+    ends = MapSet.union(held, MapSet.new(nodes, & &1.id))
+
+    edges =
+      Enum.filter(graph.edges, &(MapSet.member?(ends, &1.from) and MapSet.member?(ends, &1.to)))
+
+    %Graph{containers: containers, nodes: nodes, edges: edges}
+    |> Graph.dump()
+    |> Map.take([:containers, :nodes, :edges])
+  end
+
+  # The containers and every one inside them, parents first.
+  defp inner(taken, graph) do
+    kids = Enum.group_by(graph.containers, & &1.parent)
+    walk(taken, kids, MapSet.new(), [])
+  end
+
+  defp walk([], _kids, _seen, acc), do: Enum.reverse(acc)
+
+  defp walk([container | rest], kids, seen, acc) do
+    case MapSet.member?(seen, container.id) do
+      true ->
+        walk(rest, kids, seen, acc)
+
+      false ->
+        walk(
+          rest ++ Map.get(kids, container.id, []),
+          kids,
+          MapSet.put(seen, container.id),
+          [container | acc]
+        )
+    end
+  end
+
+  @doc """
+  The op params that add `clip` to `graph` with new ids, and the label of the undo step. `opts`:
+  `:at` (`{x, y}` on the stage), `:shift` (px), `:into` (a container id), `:fresh` (a function
+  from a node map to the node map to add).
+  """
+  @spec paste(Graph.t(), map(), keyword()) :: {:ops, [map()], String.t()} | {:error, String.t()}
+  def paste(%Graph{} = graph, clip, opts \\ []) do
+    clip = plain(clip)
+
+    case {clip.containers, clip.nodes} do
+      {[], []} -> {:error, gettext("There is nothing to paste.")}
+      {[], nodes} -> nodes_only(graph, nodes, clip.edges, opts)
+      {containers, nodes} -> whole(graph, containers, nodes, clip.edges, opts)
+    end
+  end
+
+  defp whole(graph, containers, nodes, edges, opts) do
+    ids = Map.new(containers, &{&1["id"], new_id(graph, &1["id"], "c")})
+    {dx, dy} = shift(containers, ids, opts)
+
+    added =
+      for container <- containers do
+        parent = ids[container["parent"]]
+
+        item =
+          container
+          |> Map.merge(%{"id" => ids[container["id"]], "parent" => parent})
+          |> Map.put("label", named(graph, container))
+          |> moved(parent, dx, dy)
+
+        %{kind: :add_container, item: item}
+      end
+
+    with {:ok, node_ops, node_ids} <- node_ops(graph, nodes, &ids[&1["container"]], opts) do
+      ops = added ++ node_ops ++ edge_ops(graph, edges, Map.merge(ids, node_ids))
+      count = Enum.count(added, &top?/1)
+      {:ops, ops, ngettext("Pasted a group", "Pasted %{count} groups", count)}
+    end
+  end
+
+  defp top?(%{item: item}), do: is_nil(item["parent"])
+
+  defp nodes_only(graph, nodes, edges, opts) do
+    case opts[:into] && Graph.get(graph, opts[:into]) do
+      %Graph.Container{id: into} ->
+        with {:ok, node_ops, node_ids} <- node_ops(graph, nodes, fn _node -> into end, opts) do
+          label = ngettext("Pasted a step", "Pasted %{count} steps", length(node_ops))
+          {:ops, node_ops ++ edge_ops(graph, edges, node_ids), label}
+        end
+
+      _none ->
+        id = Op.new_id("c")
+        {x, y} = Keyword.get(opts, :at, {40, 40})
+
+        container = %{
+          kind: :add_container,
+          item: %{"id" => id, "label" => named(graph, hd(nodes)), "x" => x, "y" => y}
+        }
+
+        with {:ok, node_ops, node_ids} <- node_ops(graph, nodes, fn _node -> id end, opts) do
+          label = ngettext("Pasted a step", "Pasted %{count} steps", length(node_ops))
+          {:ops, [container | node_ops] ++ edge_ops(graph, edges, node_ids), label}
+        end
+    end
+  end
+
+  defp node_ops(graph, nodes, container_of, opts) do
+    fresh = Keyword.get(opts, :fresh, &fresh/1)
+
+    made =
+      Enum.reduce_while(nodes, {[], %{}}, fn node, {ops, ids} ->
+        case copied_node(graph, node, fresh) do
+          {:error, sentence} ->
+            {:halt, {:error, sentence}}
+
+          made ->
+            id = free(graph, made["id"], Map.values(ids))
+            op = %{kind: :add_node, container: container_of.(node), item: Map.put(made, "id", id)}
+            {:cont, {[op | ops], Map.put(ids, node["id"], id)}}
+        end
+      end)
+
+    case made do
+      {:error, sentence} -> {:error, sentence}
+      {ops, ids} -> {:ok, Enum.reverse(ops), ids}
+    end
+  end
+
+  # A node as it is pasted: as it was when its id is free again (a cut), else what `fresh` makes
+  # of it, or the sentence `fresh` refuses the copy with.
+  defp copied_node(graph, node, fresh) do
+    plain = Map.delete(node, "container")
+
+    case Graph.get(graph, node["id"]) do
+      nil -> plain
+      _taken -> with %{} = made <- fresh.(plain), do: plain_map(made)
+    end
+  end
+
+  # The id a pasted node takes: the one it was given, unless the canvas or another node of the
+  # same paste already has it (a kind's `new_node/3` answers each copy alone, so two copies of one
+  # type can be handed one id), then that id with the first free number after it.
+  defp free(_graph, nil, _used), do: Op.new_id("n")
+
+  defp free(graph, id, used) do
+    taken? = &(Graph.get(graph, &1) != nil or &1 in used)
+
+    case taken?.(id) do
+      false ->
+        id
+
+      true ->
+        2
+        |> Stream.iterate(&(&1 + 1))
+        |> Stream.map(&"#{id}_#{&1}")
+        |> Enum.find(&(not taken?.(&1)))
+    end
+  end
+
+  @doc "The builder's own new node for a copy: a new id and \"copy\" after its name."
+  @spec fresh(map()) :: map()
+  def fresh(node), do: node |> Map.delete("id") |> Map.put("label", copied(node["label"]))
+
+  defp edge_ops(graph, edges, ids) do
+    for edge <- edges,
+        from = ids[edge["from"]],
+        to = ids[edge["to"]] do
+      item =
+        Map.merge(edge, %{"id" => new_id(graph, edge["id"], "e"), "from" => from, "to" => to})
+
+      %{kind: :add_edge, item: item}
+    end
+  end
+
+  # How far the containers on the stage move: their box's corner to `:at`, or by `:shift`.
+  defp shift(containers, ids, opts) do
+    tops = Enum.filter(containers, &is_nil(ids[&1["parent"]]))
+
+    case opts[:at] do
+      {x, y} ->
+        {x - Enum.min(Enum.map(tops, &(&1["x"] || 8))),
+         y - Enum.min(Enum.map(tops, &(&1["y"] || 8)))}
+
+      nil ->
+        by = Keyword.get(opts, :shift, 24)
+        {by, by}
+    end
+  end
+
+  defp moved(item, nil, dx, dy),
+    do: Map.merge(item, %{"x" => (item["x"] || 8) + dx, "y" => (item["y"] || 8) + dy})
+
+  defp moved(item, _parent, _dx, _dy), do: item
+
+  # A part's id when it is free on the canvas again (a cut), a new one when it is taken (a copy).
+  defp new_id(graph, id, prefix) do
+    case is_binary(id) and Graph.get(graph, id) == nil do
+      true -> id
+      false -> Op.new_id(prefix)
+    end
+  end
+
+  defp named(graph, item) do
+    case Graph.get(graph, item["id"]) do
+      nil -> item["label"]
+      _taken -> copied(item["label"])
+    end
+  end
+
+  defp copied(label) when is_binary(label) and label != "",
+    do: gettext("%{label} copy", label: label)
+
+  defp copied(_label), do: gettext("Copy")
+
+  # A copy as the hook sends it back: string keys, each list there.
+  defp plain(clip) do
+    clip = plain_map(clip)
+
+    %{
+      containers: Enum.map(List.wrap(clip["containers"]), &plain_map/1),
+      nodes: Enum.map(List.wrap(clip["nodes"]), &plain_map/1),
+      edges: Enum.map(List.wrap(clip["edges"]), &plain_map/1)
+    }
+  end
+
+  defp plain_map(map) when is_map(map),
+    do: Map.new(map, fn {key, value} -> {to_string(key), value} end)
+
+  defp plain_map(_other), do: %{}
+end
