@@ -1,0 +1,267 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilder.Dev.GraphDemo.Document do
+  @moduledoc """
+  The document of `MishkaCmsBuilder.Dev.GraphDemo`: a small graph with no record behind it, so
+  the graph editor can be opened and tried with no extension that has a graph of its own.
+
+  `load/1` answers the same four-container graph for any id, and `save/2` writes nowhere, so the
+  kind says `persists false`. An id that starts with `many` (`/…/builder.graph_demo/many`) opens
+  the large seed instead (`many/0`): 100 containers, 300 nodes and 150 edges, tidied, the same
+  every time, for the editor's performance walk. An edit lives only in the editing session store
+  (`MishkaCmsBuilder.States.EditorSessionState`, an ETS table): the same admin reopening the
+  same id resumes it, a session untouched for 24 hours is swept, and a restart loses it. `check/3`
+  holds one rule of the kind's own, so a kind's refusal can be seen: a container that still holds
+  nodes is not removed. `entries/1` is its small library, `new_node/3` turns an entry into a node,
+  and `code/2` is the graph as data. Like every kind's callback, each one is handed the document
+  as plain maps, the shape `load/1` answers with `MishkaCmsBuilder.Graph.dump/1`.
+  """
+  @behaviour MishkaCmsCore.Builder.Kind.Document
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Layout
+
+  @impl true
+  def load(%{id: "many" <> _rest} = ctx) do
+    {:ok,
+     %{
+       document: many() |> Layout.tidy() |> Graph.dump(),
+       title: gettext("Graph demo %{id}", id: ctx.id),
+       crumbs: [{gettext("Builder"), "/admin/dashboard"}],
+       back: "/admin/dashboard"
+     }}
+  end
+
+  def load(ctx) do
+    {:ok, graph} =
+      Graph.builder(%{
+        containers: [
+          %{id: "start", label: gettext("Start"), badge: gettext("in order")},
+          %{id: "work", label: gettext("Do the work"), badge: gettext("in order")},
+          %{
+            id: "check",
+            label: gettext("Check"),
+            badge: gettext("together"),
+            note: gettext("Runs both at once.")
+          },
+          %{id: "done", label: gettext("Done"), badge: gettext("in order")}
+        ],
+        nodes: [
+          %{
+            id: "trigger",
+            container: "start",
+            type: "trigger",
+            label: gettext("A form is sent"),
+            line: gettext("Trigger")
+          },
+          %{
+            id: "fetch",
+            container: "work",
+            type: "http",
+            label: gettext("Fetch the order"),
+            line: gettext("HTTP request")
+          },
+          %{
+            id: "save",
+            container: "work",
+            type: "record",
+            label: gettext("Save the order"),
+            line: gettext("Record")
+          },
+          %{
+            id: "mail",
+            container: "check",
+            type: "email",
+            label: gettext("Email the buyer"),
+            line: gettext("Email")
+          },
+          %{
+            id: "log",
+            container: "check",
+            type: "log",
+            label: gettext("Write a log line"),
+            line: gettext("Log")
+          },
+          %{
+            id: "end",
+            container: "done",
+            type: "end",
+            label: gettext("Finish"),
+            line: gettext("End")
+          }
+        ],
+        edges: [
+          %{id: "p1", from: "start", to: "work"},
+          %{id: "p2", from: "work", to: "check", tone: :ok, label: gettext("saved")},
+          %{id: "p3", from: "work", to: "done", tone: :no, label: gettext("failed")},
+          %{
+            id: "p4",
+            from: "check",
+            to: "work",
+            tone: :loop,
+            label: gettext("retry · 3×"),
+            max_visits: 3
+          }
+        ]
+      })
+
+    {:ok,
+     %{
+       document: graph |> Layout.tidy() |> Graph.dump(),
+       title: gettext("Graph demo %{id}", id: ctx.id),
+       crumbs: [{gettext("Builder"), "/admin/dashboard"}],
+       back: "/admin/dashboard"
+     }}
+  end
+
+  @doc """
+  The large seed: 100 containers, 300 nodes (three in each) and 150 edges, each from a container
+  to one up to twelve places on, a third of them labelled. Built the same every time.
+  """
+  @spec many() :: Graph.t()
+  def many do
+    containers =
+      for i <- 1..100, do: %{id: "g#{i}", label: "Group #{i}", badge: gettext("in order")}
+
+    nodes =
+      for i <- 1..300,
+          do: %{
+            id: "s#{i}",
+            container: "g#{rem(i - 1, 100) + 1}",
+            type: "log",
+            label: "Step #{i}",
+            line: gettext("Log")
+          }
+
+    edges =
+      1..400
+      |> Enum.map(fn i ->
+        from = rem(i * 7, 100) + 1
+        {i, from, rem(from + rem(i * 13, 12), 100) + 1}
+      end)
+      |> Enum.uniq_by(fn {_i, from, to} -> {from, to} end)
+      |> Enum.take(150)
+      |> Enum.map(fn {i, from, to} ->
+        %{id: "p#{i}", from: "g#{from}", to: "g#{to}", label: rem(i, 3) == 0 && "pipe #{i}"}
+      end)
+      |> Enum.map(fn
+        %{label: false} = edge -> Map.delete(edge, :label)
+        edge -> edge
+      end)
+
+    {:ok, graph} = Graph.builder(%{containers: containers, nodes: nodes, edges: edges})
+    graph
+  end
+
+  @impl true
+  def save(_document, _ctx), do: {:ok, %{saved_at: DateTime.utc_now(), problems: []}}
+
+  @impl true
+  def check(%{kind: :remove_container, id: id}, %{nodes: nodes}, _ctx) do
+    case Enum.any?(nodes, &(&1.container == id)) do
+      false -> :ok
+      true -> {:error, gettext("Move or remove its nodes first.")}
+    end
+  end
+
+  def check(_op, _graph, _ctx), do: :ok
+
+  @doc """
+  What the demo finds wrong: a Wait step has no time set (pinned to it), and a group with no step
+  in it does nothing.
+  """
+  @impl true
+  def problems(%{nodes: nodes, containers: containers}, _ctx) do
+    waits =
+      for %{type: "delay", id: id} <- nodes,
+          do: %{message: gettext("Set how long this step waits."), level: :warning, node: id}
+
+    held = MapSet.new(nodes, & &1.container)
+
+    empty =
+      for %{id: id, label: label} <- containers,
+          not MapSet.member?(held, id),
+          do: %{message: gettext("%{group} has no step.", group: label || id), level: :error}
+
+    waits ++ empty
+  end
+
+  @impl true
+  def new_node(entry, _graph, _ctx),
+    do: {:ok, %{type: entry.type, label: entry.label, line: entry[:line] || entry.label}}
+
+  @impl true
+  def code(document, _ctx), do: inspect(document, pretty: true, limit: :infinity)
+
+  @doc "The demo's library: a few kinds of step, in two groups."
+  @spec entries(map()) :: [map()]
+  def entries(_ctx) do
+    [
+      %{
+        type: "http",
+        label: gettext("HTTP request"),
+        icon: "bolt",
+        line: gettext("HTTP request")
+      },
+      %{type: "record", label: gettext("Save a record"), icon: "draft", line: gettext("Record")},
+      %{type: "email", label: gettext("Send an email"), icon: "comment", line: gettext("Email")},
+      %{type: "log", label: gettext("Write a log line"), icon: "list", line: gettext("Log")},
+      %{type: "delay", label: gettext("Wait"), icon: "history", line: gettext("Delay")}
+    ]
+  end
+end
+
+defmodule MishkaCmsBuilder.Dev.GraphDemo do
+  @moduledoc """
+  A `:graph` editor kind for development and tests: what the builder's graph editor draws before
+  any extension brings a graph of its own. Its document is `MishkaCmsBuilder.Dev.GraphDemo.Document`.
+
+  It is never listed by itself. `MishkaCmsBuilder.Dev.GraphDemo.Kinds` adds it on `builder:kinds`,
+  and the builder's application supervises that plugin only while `on?/0` is true: the
+  `MISHKA_BUILDER_GRAPH_DEMO` environment variable is `"true"` when the host starts. It opens at
+  the builder's own address, `/admin/dashboard/runtime/builder/builder.graph_demo/<any id>`, for an
+  admin who may edit pages. A test registers the plugin itself.
+  """
+  use MishkaCmsCore.Builder.Kind
+
+  editor do
+    key "builder.graph_demo"
+    label "Graph demo"
+    canvas(:graph)
+    persists(false)
+    views([:canvas, :outline, :code])
+    permissions(["admin:dashboard:runtime:page", "admin:dashboard:builder:graph_demo"])
+    document(MishkaCmsBuilder.Dev.GraphDemo.Document)
+  end
+
+  graph do
+    zoom(min: 60, max: 130, step: 10)
+  end
+
+  palette do
+    tab(:steps, label: "Steps", entries: {MishkaCmsBuilder.Dev.GraphDemo.Document, :entries})
+  end
+
+  toolbar do
+    action :add_group, label: "+ Group", run: {:op, :add_container}
+    action :tidy, label: "Tidy up", run: :tidy
+    action :fit, label: "Fit", run: :fit
+  end
+
+  @doc "Whether the demo is switched on for this run."
+  @spec on?() :: boolean()
+  def on?, do: System.get_env("MISHKA_BUILDER_GRAPH_DEMO") == "true"
+end
+
+defmodule MishkaCmsBuilder.Dev.GraphDemo.Kinds do
+  @moduledoc "Adds `MishkaCmsBuilder.Dev.GraphDemo` on `builder:kinds`."
+  use MishkaInstaller.Event.Hook, event: "builder:kinds"
+
+  @impl true
+  def call(%{kinds: kinds} = payload),
+    do: {:reply, %{payload | kinds: kinds ++ [MishkaCmsBuilder.Dev.GraphDemo]}}
+end

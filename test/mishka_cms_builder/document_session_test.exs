@@ -1,0 +1,246 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilder.DocumentSessionTest do
+  @moduledoc """
+  The document session, on a graph kind: one funnel for every change, undo and redo through the
+  history store, selection, and the page editor's store, topic and plugin seams.
+  """
+  use MishkaCmsCore.DataCase, async: false
+
+  alias MishkaCmsBuilder.Dev.GraphDemo
+  alias MishkaCmsBuilder.EditorSession
+  alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.States.EditorHistoryState
+  alias MishkaCmsBuilder.Test.Plugins.BuilderGraphLanding
+  alias MishkaCmsBuilder.Test.Plugins.BuilderGraphProbe
+  alias MishkaCmsBuilder.Test.Plugins.BuilderGraphVeto
+  alias MishkaInstaller.Event.{Event, EventHandler}
+
+  @moduletag :unit
+
+  setup do
+    for {plugin, event} <- [
+          {BuilderGraphLanding, "builder:node:before_rename"},
+          {BuilderGraphProbe, "builder:node:after_rename"},
+          {BuilderGraphVeto, "builder:node:before_remove_node"}
+        ] do
+      {:ok, _} =
+        Event.write(%{name: plugin, event: event, extension: :mishka_installer, status: :started})
+
+      :ok = EventHandler.do_compile(event, :start, false)
+      on_exit(fn -> Event.unregister(:name, plugin, false) end)
+    end
+
+    {:ok, %{document: graph}} = GraphDemo.Document.load(%{id: "demo"})
+
+    {:ok, extra} =
+      Graph.builder(%{graph | nodes: graph.nodes ++ [%{id: "keep", container: "done"}]})
+
+    {:ok, session} =
+      DocumentSession.open(%{
+        kind: GraphDemo,
+        document_module: MishkaCmsBuilder.Document.Graph,
+        resource_id: "demo",
+        actor_id: "actor-1",
+        document: extra
+      })
+
+    on_exit(fn -> DocumentSession.close(session.token) end)
+    %{session: session, token: session.token}
+  end
+
+  defp document(token) do
+    {:ok, session} = DocumentSession.fetch(token)
+    session.document
+  end
+
+  describe "open/1" do
+    test "stores a session under the kind's key, on the page editor's store", %{token: token} do
+      assert {:ok, %DocumentSession{section: "builder.graph_demo", view: :canvas, revision: 0}} =
+               DocumentSession.fetch(token)
+
+      assert {:ok, %{token: ^token}} =
+               DocumentSession.resume("builder.graph_demo", "demo", "actor-1")
+
+      assert DocumentSession.resume("builder.graph_demo", "demo", "someone-else") == :error
+      assert DocumentSession.fetch(EditorSession.generate_token()) == :error
+    end
+
+    test "refuses a document that does not hold together" do
+      assert {:error, _errors} =
+               DocumentSession.build(%{
+                 kind: GraphDemo,
+                 document_module: MishkaCmsBuilder.Document.Graph,
+                 document: %{nodes: [%{id: "n", container: "x"}]}
+               })
+    end
+  end
+
+  describe "apply_op/3" do
+    test "changes the graph, selects what it made, announces it and can be undone", %{
+      token: token
+    } do
+      :ok = DocumentSession.subscribe(token)
+
+      assert {:ok, session} =
+               DocumentSession.apply_op(token, %{
+                 "kind" => "add_node",
+                 "container" => "work",
+                 "item" => %{"id" => "new", "label" => "New"}
+               })
+
+      assert session.selection == {:node, "new"}
+      assert session.revision == 1 and session.dirty?
+      assert [%{label: "Added a node"}] = session.past
+      assert_received {:builder_session, ^token, {:op_applied, :add_node}}
+
+      assert {:ok, undone} = DocumentSession.undo(token)
+      assert Graph.get(undone.document, "new") == nil
+      assert undone.selection == nil
+
+      assert {:ok, redone} = DocumentSession.redo(token)
+      assert %Graph.Node{label: "New"} = Graph.get(redone.document, "new")
+    end
+
+    test "a refused op changes nothing and announces nothing", %{token: token} do
+      :ok = DocumentSession.subscribe(token)
+      {:ok, before} = DocumentSession.fetch(token)
+
+      for params <- [
+            %{"kind" => "explode"},
+            %{"kind" => "move_node", "id" => "ghost", "container" => "work"},
+            %{"kind" => "add_edge", "item" => %{"from" => "work", "to" => "nothing"}},
+            %{"kind" => "remove_container", "id" => "work"}
+          ] do
+        assert {:error, _reason} = DocumentSession.apply_op(token, params)
+      end
+
+      assert DocumentSession.fetch(token) == {:ok, before}
+      assert EditorHistoryState.count(token) == 0
+      refute_received {:builder_session, ^token, _message}
+    end
+
+    test "the kind's own check refuses with its sentence", %{token: token} do
+      assert {:error, "Move or remove its nodes first."} =
+               DocumentSession.apply_op(token, %{kind: :remove_container, id: "work"})
+
+      assert {:ok, _session} = DocumentSession.apply_op(token, %{kind: :remove_node, id: "end"})
+    end
+
+    test "a before_ plugin vetoes, and the graph keeps the node", %{token: token} do
+      assert {:error, "This node is kept by a plugin."} =
+               DocumentSession.apply_op(token, %{kind: :remove_node, id: "keep"})
+
+      assert %Graph.Node{} = Graph.get(document(token), "keep")
+    end
+
+    test "is announced to after_ plugins with the kind's key", %{token: token} do
+      {:ok, _session} =
+        DocumentSession.apply_op(token, %{kind: :rename, id: "fetch", label: "Get"})
+
+      assert_received {BuilderGraphProbe,
+                       %{
+                         token: ^token,
+                         section: "builder.graph_demo",
+                         kind: :rename,
+                         node_id: "fetch"
+                       }}
+    end
+
+    test "two writers do not lose an edit", %{token: token} do
+      BuilderGraphLanding.land(fn ->
+        {:ok, _} = DocumentSession.apply_op(token, %{kind: :place, id: "done", x: 900, y: 400})
+      end)
+
+      {:ok, _session} =
+        DocumentSession.apply_op(token, %{kind: :rename, id: "fetch", label: "Get"})
+
+      assert_received {BuilderGraphLanding, :asked}
+      assert_received {BuilderGraphLanding, :asked}, "the rename was not tried again"
+
+      graph = document(token)
+      assert Graph.get(graph, "fetch").label == "Get"
+      assert %{x: 900, y: 400} = Graph.get(graph, "done")
+
+      assert {:ok, %{past: [%{kind: :rename}, %{kind: :place}]}} = DocumentSession.fetch(token)
+    end
+
+    test "is measured, refused or applied", %{token: token} do
+      ref =
+        :telemetry_test.attach_event_handlers(self(), [
+          [:mishka_cms, :document_session, :apply, :stop]
+        ])
+
+      on_exit(fn -> :telemetry.detach(ref) end)
+
+      DocumentSession.apply_op(token, %{kind: :rename, id: "ghost", label: "x"})
+      DocumentSession.apply_op(token, %{kind: :rename, id: "fetch", label: "Get"})
+
+      assert_received {[:mishka_cms, :document_session, :apply, :stop], ^ref, _measures,
+                       %{section: "builder.graph_demo", op: :rename, outcome: :refused}}
+
+      assert_received {[:mishka_cms, :document_session, :apply, :stop], ^ref, _measures,
+                       %{section: "builder.graph_demo", op: :rename, outcome: :applied}}
+    end
+  end
+
+  describe "apply_ops/4" do
+    test "is one undo step, and one refusal refuses the run", %{token: token} do
+      assert {:ok, session} =
+               DocumentSession.apply_ops(
+                 token,
+                 [
+                   %{kind: :add_container, item: %{id: "more"}},
+                   %{kind: :add_node, container: "more", item: %{id: "inner"}}
+                 ],
+                 "Added a group with a step"
+               )
+
+      assert [%{label: "Added a group with a step"}] = session.past
+      assert session.selection == {:node, "inner"}
+
+      assert {:error, _reason} =
+               DocumentSession.apply_ops(
+                 token,
+                 [%{kind: :rename, id: "fetch", label: "x"}, %{kind: :remove_node, id: "keep"}],
+                 "Two"
+               )
+
+      assert Graph.get(document(token), "fetch").label != "x"
+
+      {:ok, undone} = DocumentSession.undo(token)
+      assert Graph.get(undone.document, "more") == nil
+      assert Graph.get(undone.document, "inner") == nil
+    end
+  end
+
+  describe "select/3, set_view/2 and set_zoom/2" do
+    test "select only what is there, as what it is", %{token: token} do
+      assert {:ok, %{selection: {:container, "work"}}} =
+               DocumentSession.select(token, {:container, "work"})
+
+      assert {:ok, %{selection: {:node, "fetch"}}} =
+               DocumentSession.select(token, {:node, "fetch"})
+
+      assert {:ok, %{selection: nil}} = DocumentSession.select(token, {:node, "work"})
+      assert {:ok, %{selection: nil}} = DocumentSession.select(token, {:edge, "ghost"})
+    end
+
+    test "a removed selection is dropped", %{token: token} do
+      {:ok, _session} = DocumentSession.select(token, {:node, "end"})
+
+      assert {:ok, %{selection: nil}} =
+               DocumentSession.apply_op(token, %{kind: :remove_node, id: "end"})
+    end
+
+    test "a view the kind lacks and a zoom past its range are kept inside", %{token: token} do
+      assert {:ok, %{view: :outline}} = DocumentSession.set_view(token, "outline")
+      assert {:ok, %{view: :canvas}} = DocumentSession.set_view(token, "timeline")
+      assert {:ok, %{zoom: 130}} = DocumentSession.set_zoom(token, 400)
+      assert {:ok, %{zoom: 60}} = DocumentSession.set_zoom(token, 10)
+    end
+  end
+end

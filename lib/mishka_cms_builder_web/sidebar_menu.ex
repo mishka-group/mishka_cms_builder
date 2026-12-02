@@ -17,12 +17,20 @@ defmodule MishkaCmsBuilderWeb.SidebarMenu do
   editor's own settings, so the two lists cannot drift. Neither page names an `extension:`: that
   would make the editor a switch each site can turn off, and it is not one.
 
+  The builder page also opens every editor kind (`MishkaCmsCore.Builder.Kind`), so its declaration
+  adds each kind's permissions, read on `builder:kinds` when the menu is collected: an admin who may
+  open only a workflow editor reaches the page, and the page then asks the kind
+  (`MishkaCmsCore.Builder.Kind.allowed?/2`). A kind that lists no permission opens for every admin,
+  so it adds `{:under, "admin:dashboard"}`.
+
   The core names none of this, so a host without the editor has no builder pages at all.
   """
 
   use MishkaInstaller.Event.Hook, event: "sidebar:menus", initial: %{priority: 50}
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsCore.Builder.Kind
+  alias MishkaCmsCore.Builder.Kind.Info
   alias MishkaCmsCore.Sidebar
   alias MishkaCmsCore.Sidebar.Item
 
@@ -61,5 +69,22 @@ defmodule MishkaCmsBuilderWeb.SidebarMenu do
   def permissions(key), do: Sidebar.permissions(@items, key)
 
   @impl true
-  def call(%{items: items} = data), do: {:reply, %{data | items: items ++ @items}}
+  def call(%{items: items} = data) do
+    kinds = kind_permissions()
+    {:reply, %{data | items: items ++ Enum.map(@items, &with_kinds(&1, kinds))}}
+  end
+
+  defp with_kinds(%Item{key: "cms_builder"} = item, kinds),
+    do: %{item | permissions: Enum.uniq(item.permissions ++ kinds)}
+
+  defp with_kinds(item, _kinds), do: item
+
+  defp kind_permissions do
+    Enum.flat_map(Kind.all(), fn kind ->
+      case Info.editor_permissions!(kind) do
+        [] -> [{:under, "admin:dashboard"}]
+        permissions -> permissions
+      end
+    end)
+  end
 end

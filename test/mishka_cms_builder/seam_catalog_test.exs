@@ -23,13 +23,13 @@ defmodule MishkaCmsBuilder.SeamCatalogTest do
 
   @editor_registries ~w(components blocks elements inspector_sections rails studio_tabs
                         canvas_toolbar commands audit_checks page_starters conditions
-                        mention_sources)a
+                        mention_sources canvases)a
 
   @editor_named ~w(history_query before_draft_save after_draft_save before_comment after_comment
                    before_code_apply before_token_set before_class_save before_element_css
                    after_element_css before_ask containment examples preset_choices
                    toolbar_invoked form_customized form_created component_notes
-                   attr_choices)a
+                   attr_choices hold_changed)a
 
   defp source, do: "lib/**/*.ex" |> Path.wildcard() |> Enum.map_join("\n", &File.read!/1)
 

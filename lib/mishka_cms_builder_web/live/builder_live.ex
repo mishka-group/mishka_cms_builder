@@ -26,6 +26,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   entries. The rails, the inspector's sections, the command palette and the canvas toolbar are all
   collected the same way a plugin's contribution would be, so the seam is exercised on every mount
   rather than being a promise.
+
+  ## Editor kinds
+
+  The same page opens an editor kind (`MishkaCmsCore.Builder.Kind`) when its address names one
+  instead of a page section. `MishkaCmsBuilderWeb.Live.KindHost` does that work in its own module:
+  `mount/3`, `render/1` and `terminate/2` hand a kind's socket to it, and it attaches its own
+  `handle_params`, `handle_event` and `handle_info` hooks, so nothing below sees a kind.
   """
   use MishkaCmsCore.ExtensionLiveView
 
@@ -99,7 +106,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   alias MishkaCmsBuilder.Tree.Shadow
   alias MishkaCmsCore.Runtime.Authoring.Tree.Serializer
   alias MishkaCmsCore.Sidebar
+  alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsBuilderWeb.Live.Panels
+  alias MishkaCmsBuilderWeb.Live.Shell
 
   @devices [
     {:frames, gettext_noop("All breakpoints"), gettext_noop("side by side")},
@@ -134,12 +143,20 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # still applies, which is where the fonts, Tailwind and the theme script come from; the two things
   # the app layout contributed that this page still needs — flashes and the dark-mode filter — are
   # in `render/1` instead.
+  #
+  # AN ADDRESS THAT NAMES NO PAGE SECTION NAMES AN EDITOR KIND, and `KindHost` opens it: either the
+  # `:section` is a kind's key (`/runtime/builder/automation.workflow/<id>`), or another extension
+  # routed here with the kind's key as the action. The page sections go on exactly as before.
   @impl true
+  def mount(params, _session, %{assigns: %{live_action: action}} = socket)
+      when action not in [nil, :edit, :new],
+      do: KindHost.mount(Atom.to_string(action), params, socket)
+
   def mount(params, _session, socket) do
     section = Section.normalize(params["section"])
 
     case Section.known?(section) do
-      false -> {:ok, redirect(socket, to: "/admin/dashboard")}
+      false -> KindHost.mount(params["section"], params, socket)
       true -> mount_allowed(socket, section, params)
     end
   end
@@ -166,6 +183,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   defp permitted(entries, socket),
     do: Descriptor.permitted(entries, socket.assigns[:current_user])
+
+  # A REGISTRY ENTRY NAMES THE EDITORS IT SHOWS IN (`Descriptor.for_editor/2`): one written for an
+  # editor kind stays out of the page editor, and every page entry, which names none, stays in.
+  defp permitted(entries, socket, section),
+    do: entries |> Descriptor.for_editor(Section.normalize(section)) |> permitted(socket)
 
   # A DEAD LINK IS NOT AN EMPTY EDITOR. `load_record/3` answers nil for "no id was asked for", which
   # is the create flow, and for "the id in the URL could not be read" — a deleted row, a malformed
@@ -1206,18 +1228,24 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     |> assign_new(:mob_panel, fn -> :canvas end)
     # A PLUGIN'S ENTRY NAMES WHO MAY SEE IT (`MishkaCmsCore.Builder.Descriptor.permitted/2`), and an
     # entry the reader may not see is not drawn, so its events never fire either.
-    |> assign_new(:rails, fn -> permitted(Events.collect(:rails, Panels.core_rails()), socket) end)
+    |> assign_new(:rails, fn ->
+      permitted(Events.collect(:rails, Panels.core_rails()), socket, section(socket))
+    end)
     |> assign_new(:inspector_sections, fn ->
-      permitted(Events.collect(:inspector_sections, Panels.core_inspector_sections()), socket)
+      permitted(
+        Events.collect(:inspector_sections, Panels.core_inspector_sections()),
+        socket,
+        section(socket)
+      )
     end)
     |> assign_new(:commands, fn ->
-      permitted(Events.collect(:commands, Panels.core_commands()), socket)
+      permitted(Events.collect(:commands, Panels.core_commands()), socket, section(socket))
     end)
     # NO `:toolbar` HERE. The element toolbar is drawn inside the frame, by `CanvasLive`, which
     # collects `builder:canvas:toolbar` with the seed it renders. Collecting it again out here draws
     # nothing and fires every plugin a second time, with a seed that disagrees with the one on
     # screen — which is what it used to do.
-    |> assign_new(:goto, fn -> goto_targets(socket.assigns[:current_user]) end)
+    |> assign_new(:goto, fn -> Shell.goto_targets(socket.assigns[:current_user]) end)
     # A MASTER has no `site_id` of their own, which is exactly what lets them install for every
     # site. A tenant is scoped by the same field, so the two questions share one answer.
     |> assign_new(:registry_master?, fn -> master?(socket.assigns[:current_user]) end)
@@ -1270,17 +1298,6 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # The palette's "Go to" group is the admin's real menu, already permission-filtered by
   # `MishkaCmsCore.Sidebar.menu/1` — so it can never offer a page this user would be refused, and it
   # picks up whatever an extension registered on `sidebar:menus` without knowing those routes here.
-  defp goto_targets(actor) do
-    %{main: main, footer: footer} = Sidebar.menu(actor)
-
-    (main ++ footer)
-    |> Enum.flat_map(fn
-      %{items: items} -> items
-      item -> [item]
-    end)
-    |> Enum.map(&%{key: &1.key, label: &1.label, path: &1.path, icon: &1.icon})
-  end
-
   # The mobile bar names a panel, not a tab, so the panel it opens has to be showing the right one.
   defp assign_panel_tab(socket, panel) when panel in [:components, :inspector],
     do: assign(socket, :left_tab, panel)
@@ -2108,8 +2125,16 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
     components
     |> Enum.map(&palette_entry(&1, extensions))
-    |> then(&PaletteEntry.file_by_category(Events.collect(:components, &1)))
+    |> then(&PaletteEntry.file_by_category(page_entries(Events.collect(:components, &1))))
   end
+
+  # AN ENTRY AN EXTENSION WROTE FOR AN EDITOR KIND'S LIBRARY names that kind in `editors`, and stays
+  # out of the page palette; every page entry, which names none, stays in.
+  defp page_entries(entries),
+    do:
+      Enum.filter(entries, fn entry ->
+        Enum.any?(Section.names(), &Descriptor.for_editor?(entry, &1))
+      end)
 
   # EACH INSTALLED EXTENSION'S OWN KIT, by the name its components carry — `mishka_blog` — to the
   # label the extension registers under, `Blog`. An extension's kit is named after its OTP app, the
@@ -3079,6 +3104,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   end
 
   @impl true
+  def terminate(reason, %{assigns: %{kind_host: %{}}} = socket),
+    do: KindHost.terminate(reason, socket)
+
   def terminate(_reason, socket) do
     case socket.assigns[:editor] do
       nil ->
@@ -8311,6 +8339,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   def frame_widths, do: @frame_widths
 
   @impl true
+  def render(%{kind_host: %{}} = assigns), do: KindHost.render(assigns)
+
   def render(%{recover: %{}} = assigns) do
     ~H"""
     <Layouts.flash_group flash={@flash} />
@@ -8474,7 +8504,12 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
         />
       </div>
 
-      <Panels.command_palette :if={@command_open} {assigns} />
+      <Shell.command_palette
+        :if={@command_open}
+        commands={@commands}
+        goto={@goto}
+        command_query={@command_query}
+      />
       <Panels.reload_modal :if={@reload_confirm} />
       <Panels.problems_modal
         :if={@problems != []}

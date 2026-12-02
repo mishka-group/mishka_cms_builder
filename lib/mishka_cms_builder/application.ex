@@ -24,7 +24,9 @@ defmodule MishkaCmsBuilder.Application do
     # After the session table: its sweep reads it.
     MishkaCmsBuilder.States.EditorHistoryState,
     MishkaCmsBuilder.States.CardPreviewState,
-    MishkaCmsBuilder.Presence
+    MishkaCmsBuilder.Presence,
+    # Who holds a `:single` editor kind's record.
+    MishkaCmsBuilder.Hold
   ]
 
   # `CardPreviewInvalidator` redraws the palette's card previews when a site's components recompile
@@ -57,9 +59,17 @@ defmodule MishkaCmsBuilder.Application do
   @spec plugins() :: [module()]
   def plugins, do: @plugins
 
+  # `MishkaCmsBuilder.Dev.GraphDemo` is added on `builder:kinds` only while the demo is on.
+  defp demo(true), do: [MishkaCmsBuilder.Dev.GraphDemo.Kinds]
+  defp demo(false), do: []
+
   @impl true
   def start(_type, _args) do
     opts = [strategy: :one_for_one, name: MishkaCmsBuilder.Supervisor]
-    Supervisor.start_link(@children ++ @plugins, opts)
+
+    Supervisor.start_link(
+      @children ++ @plugins ++ demo(MishkaCmsBuilder.Dev.GraphDemo.on?()),
+      opts
+    )
   end
 end

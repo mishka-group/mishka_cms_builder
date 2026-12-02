@@ -8,7 +8,8 @@ defmodule MishkaCmsBuilderWeb.Live.UserDeleteLiveTest do
 
   The table's Delete used to answer with the database's own words — a raw constraint error naming
   `page_builder_events_author_id_fkey` — because the editor's history held the account's id. The row
-  goes now and what it made stays; see `MishkaCmsCore.Accounts.UserDestroyTest` for the rows.
+  goes now and what it made stays; see `MishkaCmsCore.Accounts.UserDestroyTest` for the rows. The
+  Delete asks first, in the admin question window (gervaz's `confirm title:`), and the answer runs it.
   """
   use MishkaCmsCore.ConnCase, async: false
 
@@ -84,10 +85,13 @@ defmodule MishkaCmsBuilderWeb.Live.UserDeleteLiveTest do
 
       render_async(view)
 
-      delete = ~s(button[phx-click="delete"][phx-value-id="#{ctx.worker.id}"])
+      delete =
+        ~s(button[phx-click="ask"][phx-value-ask="delete"][phx-value-record="#{ctx.worker.id}"])
+
       assert has_element?(view, delete), "the row has no Delete"
 
       view |> element(delete) |> render_click()
+      view |> element("[data-role=gervaz-question] form") |> render_submit()
       render_async(view)
 
       refute has_element?(view, "#flash-error"), "the delete was answered with an error"

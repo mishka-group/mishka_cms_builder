@@ -33,6 +33,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   alias MishkaCmsBuilder.PaletteEntry
   alias MishkaCmsBuilder.ShownWhen
   alias Phoenix.LiveView.JS
+  alias MishkaCmsBuilderWeb.Live.Shell
   alias MishkaCmsCore.Localized
   alias MishkaCmsBuilder.AiBackend
   alias MishkaCmsBuilder.Blocks
@@ -67,7 +68,6 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   alias MishkaCmsCore.Runtime.Authoring.Tree.Node
   alias MishkaCmsBuilder.Demo
   alias MishkaCmsCore.Runtime.States.AssetsState
-  alias MishkaCmsBuilder.Presence
   alias MishkaCmsCore.Runtime.Authoring.Tree.Serializer
   alias MishkaCmsBuilder.Tokens
   alias MishkaCmsCore.Runtime.Authoring.Interactions
@@ -675,7 +675,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     assigns = assign(assigns, :shareable_draft?, shareable_draft?(assigns[:draft]))
 
     ~H"""
-    <header class="flex h-14 flex-none items-center gap-3.5 border-b border-[#e6e4de] bg-white px-4 max-[1060px]:gap-2 max-[1060px]:px-2.5">
+    <Shell.top_bar>
       <span
         id="pb-leave-guard"
         phx-hook="PbLeaveGuard"
@@ -684,14 +684,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         class="hidden"
       />
       <div data-role="pb-identity" class="flex min-w-0 flex-1 items-center gap-2.5">
-        <.link
-          id="pb-back"
-          {@back_link}
-          class="grid size-[30px] flex-none place-items-center rounded-[9px] bg-[#f2f1ec] text-[#5c5a54] hover:text-[#4f4bcc]"
-          title={gettext("Back")}
-        >
-          <.icon name={:chevron} size={15} class="rotate-180" />
-        </.link>
+        <Shell.back_link link={@back_link} />
         <div class="min-w-0">
           <div class="flex min-w-0 items-center gap-1.5">
             <div class="truncate text-[13.5px] font-bold leading-tight text-[#17161a]">
@@ -716,13 +709,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             </span>
           </div>
           <div class="mt-0.5 flex items-center gap-1.5">
-            <span
-              title={status_label(assigns)}
-              class={[
-                "size-[5px] flex-none rounded-full",
-                (@dirty? && "bg-[#cf8a24]") || "bg-[#1f9d6b]"
-              ]}
-            />
+            <Shell.saved_state dirty?={@dirty?} title={status_label(assigns)} />
             <%!-- WHAT PUBLISH WOULD REFUSE, BEFORE IT IS PRESSED. Red, with the count, beside the
                   saved dot; it opens the list of them by element. Counted by the same function the
                   publish gate refuses with, so the two cannot disagree. --%>
@@ -819,48 +806,12 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           class="absolute left-0 top-[38px] z-[70] hidden max-h-[calc(100vh-56px)] w-[236px] overflow-y-auto rounded-[13px] border border-[#ecebe6] bg-white p-1.5 shadow-[0_18px_46px_rgba(20,18,26,.22)]"
         >
           <%!-- Stepped in the browser by `PbZoom`, which tells the server through `zoom_set`. --%>
-          <div
-            id="pb-zoom"
-            phx-hook="PbZoom"
-            data-zoom="single"
-            data-single-zoom={@zoom}
-            data-min={zoom_min(:single)}
-            data-max={zoom_max(:single)}
-            data-event="zoom_set"
-            class="flex items-center gap-1.5 px-2 py-2"
-          >
-            <span class="flex-1 text-[10.5px] font-bold uppercase tracking-[0.08em] text-[#6d6a63]">
-              {gettext("Zoom")}
-            </span>
-            <button
-              type="button"
-              id="pb-zoom-out"
-              data-zoom-step="-10"
-              title={gettext("Zoom out")}
-              disabled={@zoom <= zoom_min(:single)}
-              class="grid size-[26px] place-items-center rounded-[7px] border border-[#ecebe6] bg-white text-[#5c5a54] hover:bg-[#f7f6f3] disabled:cursor-not-allowed disabled:text-[#c3c0b8]"
-            >
-              <.icon name={:minus} size={13} />
-            </button>
-            <button
-              type="button"
-              id="pb-zoom-reset"
-              data-zoom-reset="100"
-              class="h-[26px] min-w-12 rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] font-['Space_Grotesk'] text-[11px] font-bold text-[#3a382f] hover:bg-[#f2f1ec]"
-            >
-              <span data-zoom-label="single">{@zoom}%</span>
-            </button>
-            <button
-              type="button"
-              id="pb-zoom-in"
-              data-zoom-step="10"
-              title={gettext("Zoom in")}
-              disabled={@zoom >= zoom_max(:single)}
-              class="grid size-[26px] place-items-center rounded-[7px] border border-[#ecebe6] bg-white text-[#5c5a54] hover:bg-[#f7f6f3] disabled:cursor-not-allowed disabled:text-[#c3c0b8]"
-            >
-              <.icon name={:plus} size={13} />
-            </button>
-          </div>
+          <Shell.zoom_control
+            zoom={@zoom}
+            min={zoom_min(:single)}
+            max={zoom_max(:single)}
+            event="zoom_set"
+          />
           <span class="mx-1.5 my-1 block h-px bg-[#f0efea]" />
           <.more_item
             :if={@drafts_enabled?}
@@ -1239,6 +1190,10 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             type="button"
             phx-click={menu_toggle("#pb-stage-ways")}
             title={autosave_title(@draft)}
+            phx-hook="PbLocalTime"
+            data-attr="title"
+            data-at={draft_saved_at(@draft) && DateTime.to_iso8601(draft_saved_at(@draft))}
+            data-utc={draft_saved_at(@draft) && Localized.time(draft_saved_at(@draft), :Hm)}
             class={[
               "grid h-8 w-7 place-items-center rounded-r-[9px]",
               ((@stage == :published or @stage != @applied_stage) &&
@@ -1359,46 +1314,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             EACH CHIP IS SOMEBODY, NAMED. Two masters both read "M", so letters alone said how many
             people were here and not who: each person wears their own colour — the one their notes'
             discs wear — no two chips in the stack share one, and each is named for a screen reader and
-            on hover (`avatars/2`). --%>
-      <div
-        data-role="pb-avatars"
-        id="pb-avatars"
-        role="group"
-        aria-label={avatars_title(@editors)}
-        title={avatars_title(@editors)}
-        class="ml-1 flex flex-none items-center max-[1180px]:hidden"
-      >
-        <span
-          :for={chip <- avatars(@current_user, @editors)}
-          role="img"
-          aria-label={chip.name}
-          title={chip.name}
-          class={[
-            "grid size-[26px] place-items-center rounded-full border-2 border-white font-['Space_Grotesk'] text-[10px] font-bold [&:not(:first-child)]:-ml-2",
-            chip.tone
-          ]}
-        >
-          {chip.initials}
-        </span>
-      </div>
-      <%!-- NARROWER THAN THE STACK HAS ROOM FOR, the bar still says somebody else is here. Below
-            1180px the stack goes, with the invitation beside it, and a colleague editing the same page
-            — the one case where an edit can overwrite theirs — would vanish from the screen. One chip
-            counts everybody, you included, and names them on hover; editing alone, there is nothing to
-            say and it is not drawn. At a phone's width (560px and under) the bar is already wider
-            than the screen and its right end is cut off, so the chip would only push more of it out of
-            sight; it stays out. --%>
-      <span
-        :if={@editors != []}
-        id="pb-editors-count"
-        data-role="pb-editors-count"
-        role="img"
-        aria-label={avatars_title(@editors) <> ": " <> editor_names(@current_user, @editors)}
-        title={editor_names(@current_user, @editors)}
-        class="hidden h-[26px] flex-none items-center gap-1 rounded-full bg-[#f2f1fc] px-2 font-['Space_Grotesk'] text-[11px] font-bold text-[#4f4bcc] max-[1180px]:flex max-[560px]:hidden"
-      >
-        <.icon name={:people} size={13} class="flex-none" />{length(@editors) + 1}
-      </span>
+            on hover (`MishkaCmsBuilderWeb.Live.Shell.avatars/1`). --%>
+      <Shell.avatars current_user={@current_user} editors={@editors} />
       <%!-- THE WAY A SECOND PERSON GETS INTO THIS SESSION. The avatars count who is here; this
             hands out the address that brings someone else in (`BuilderLive.share_url/1`). Opening
             the same page without it starts a session of its own, and the two editors never see each
@@ -1455,7 +1372,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           </div>
         </div>
       </div>
-    </header>
+    </Shell.top_bar>
     """
   end
 
@@ -1723,75 +1640,27 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           of nodes before the canvas never changes — when they did, every sibling after them shifted
           position, LiveView rebuilt the centre column, and the canvas iframe was re-created and
           reloaded on every collapse. `display:contents` keeps the flex layout exactly as it was. --%>
-    <div class="contents">
-      <button
-        :if={@left_hidden}
-        type="button"
-        phx-click="toggle_left"
-        id="pb-left-rail"
-        title={gettext("Show components panel")}
-        class="flex w-[34px] flex-none flex-col items-center gap-3 border-r border-[#e6e4de] bg-white py-3 hover:bg-[#faf9f6] max-[900px]:hidden"
-      >
-        <.icon name={:chevron} size={15} class="text-[#4f4bcc]" />
-        <span class="text-[10px] font-bold uppercase tracking-[0.13em] text-[#6d6a63] [writing-mode:vertical-rl]">
-          {gettext("Components")}
-        </span>
-      </button>
-
-      <aside
-        :if={!@left_hidden}
-        data-role="pb-left"
-        id="pb-left"
-        style={"width:var(--pb-left-w, #{@left_w}px)"}
-        class={[
-          "flex flex-none flex-col border-r border-[#e6e4de] bg-white",
-          mobile_visibility(@mob_panel, [:components, :inspector])
-        ]}
-      >
-        <div class="flex flex-none items-center gap-1 px-3.5 pt-3">
-          <div
-            data-role="pb-lefttabs"
-            class="flex min-w-0 flex-1 gap-0.5 rounded-[10px] bg-[#f2f1ec] p-[3px]"
-          >
-            <%!-- The label carries `truncate`, not the button. `truncate` on a flex CONTAINER does
-                  nothing: the bare text is an anonymous flex item that refuses to shrink past its
-                  own width, so the row overflowed and `justify-center` split the overflow evenly —
-                  clipping the FIRST tab's glyph against the panel edge. Shrinking the label instead
-                  keeps every glyph whole at any width the drag handle can reach. --%>
-            <button
-              :for={
-                {key, label, icon} <- [
-                  {:components, gettext("Components"), :grid},
-                  {:blocks, gettext("Blocks"), :card},
-                  {:inspector, gettext("Inspector"), :sliders}
-                ]
-              }
-              type="button"
-              id={"pb-lefttab-#{key}"}
-              phx-click="set_left_tab"
-              phx-value-tab={key}
-              title={label}
-              class={[
-                "flex h-[30px] min-w-0 flex-1 items-center justify-center gap-1 overflow-hidden rounded-[8px] px-1 text-[10.5px] font-bold",
-                (@left_tab == key && "bg-white text-[#4f4bcc] shadow-[0_1px_3px_rgba(30,28,24,.12)]") ||
-                  "text-[#6d6a63]"
-              ]}
-            >
-              <.icon name={icon} size={12} class="flex-none" />
-              <span class="min-w-0 truncate">{label}</span>
-            </button>
-          </div>
-          <button
-            type="button"
-            phx-click="toggle_left"
-            title={gettext("Collapse panel")}
-            class="grid h-[30px] w-5 flex-none place-items-center text-[#a8a5a0] hover:text-[#4f4bcc]"
-          >
-            <.icon name={:chevron} size={13} class="rotate-180" />
-          </button>
-        </div>
-
-        <%!-- Explicit assigns, not `{assigns}`: a function component handed the whole map re-renders
+    <Shell.side_panel
+      id="pb-left"
+      panel="left"
+      hidden={@left_hidden}
+      width={@left_w}
+      var={grip_var(:left)}
+      min={grip_min(:left)}
+      max={grip_max(:left)}
+      tabs={[
+        {:components, gettext("Components"), :grid},
+        {:blocks, gettext("Blocks"), :card},
+        {:inspector, gettext("Inspector"), :sliders}
+      ]}
+      tab={@left_tab}
+      tab_event="set_left_tab"
+      toggle_event="toggle_left"
+      rail_label={gettext("Components")}
+      rail_title={gettext("Show components panel")}
+      class={mobile_visibility(@mob_panel, [:components, :inspector])}
+    >
+      <%!-- Explicit assigns, not `{assigns}`: a function component handed the whole map re-renders
             whenever ANY assign changes, and this one draws 167 cards. Selecting an element used to
             redraw every one of them.
 
@@ -1801,72 +1670,59 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             either way: keeping it costs nothing at open and makes every later switch free. The other
             two stay conditional, because they are NOT in the first render and mounting them for a
             tab nobody opened would be the same waste in the other direction. --%>
-        <.palette
-          hidden={@left_tab != :components}
-          components={@editor.components}
-          site_name={@editor.site_name}
-          site_id={@editor.site_id}
-          component_presets={@component_presets}
-          picked={@picked}
-          palette_query={@palette_query}
-          palette_cat={@palette_cat}
-          palette={@palette}
-          block_library={@block_library}
-          element_library={@element_library}
-        />
-        <.blocks
-          :if={@left_tab == :blocks}
-          picked_block={@editor.picked}
-          block_cat={@block_cat}
-          block_query={@block_query}
-          block_library={@block_library}
-          element_library={@element_library}
-        />
-        <.inspector
-          :if={@left_tab == :inspector}
-          editor={@editor}
-          selected_node={@selected_node}
-          attr_form={@attr_form}
-          typed={@typed}
-          breakpoint={@breakpoint}
-          pseudo={@pseudo}
-          focus_attr={@focus_attr}
-          group_folds={@group_folds}
-          style_tokens={@style_tokens}
-          icon_picker={@icon_picker}
-          icon_query={@icon_query}
-          icon_library={@icon_library}
-          icon_variant={@icon_variant}
-          choice_picker={@choice_picker}
-          element_css={@element_css}
-          element_css_error={@element_css_error}
-          element_css_advice={@element_css_advice}
-          js_hooks={@js_hooks}
-          fragments={@fragments}
-          rename_origin={@rename_origin}
-          retagged={@retagged}
-          code_allowed?={@code_allowed?}
-          section={@section}
-          record={@record}
-          aim_target={@aim_target}
-          act_action={@act_action}
-          current_user={@current_user}
-          device={@device}
-        />
-      </aside>
-
-      <div
-        :if={!@left_hidden}
-        data-role="pb-grip"
-        id="pb-grip-left"
-        phx-hook="PbGrip"
-        data-panel="left"
-        data-min={grip_min(:left)}
-        data-max={grip_max(:left)}
-        data-var={grip_var(:left)}
-        class="w-1.5 flex-none cursor-col-resize bg-transparent hover:bg-[#e4e2f7] max-[900px]:hidden"
+      <.palette
+        hidden={@left_tab != :components}
+        components={@editor.components}
+        site_name={@editor.site_name}
+        site_id={@editor.site_id}
+        component_presets={@component_presets}
+        picked={@picked}
+        palette_query={@palette_query}
+        palette_cat={@palette_cat}
+        palette={@palette}
+        block_library={@block_library}
+        element_library={@element_library}
       />
-    </div>
+      <.blocks
+        :if={@left_tab == :blocks}
+        picked_block={@editor.picked}
+        block_cat={@block_cat}
+        block_query={@block_query}
+        block_library={@block_library}
+        element_library={@element_library}
+      />
+      <.inspector
+        :if={@left_tab == :inspector}
+        editor={@editor}
+        selected_node={@selected_node}
+        attr_form={@attr_form}
+        typed={@typed}
+        breakpoint={@breakpoint}
+        pseudo={@pseudo}
+        focus_attr={@focus_attr}
+        group_folds={@group_folds}
+        style_tokens={@style_tokens}
+        icon_picker={@icon_picker}
+        icon_query={@icon_query}
+        icon_library={@icon_library}
+        icon_variant={@icon_variant}
+        choice_picker={@choice_picker}
+        element_css={@element_css}
+        element_css_error={@element_css_error}
+        element_css_advice={@element_css_advice}
+        js_hooks={@js_hooks}
+        fragments={@fragments}
+        rename_origin={@rename_origin}
+        retagged={@retagged}
+        code_allowed?={@code_allowed?}
+        section={@section}
+        record={@record}
+        aim_target={@aim_target}
+        act_action={@act_action}
+        current_user={@current_user}
+        device={@device}
+      />
+    </Shell.side_panel>
     """
   end
 
@@ -9875,58 +9731,22 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
 
   def right_panel(assigns) do
     ~H"""
-    <div
-      :if={!@right_hidden}
-      data-role="pb-grip"
-      id="pb-grip-right"
-      phx-hook="PbGrip"
-      data-panel="right"
-      data-min={grip_min(:right)}
-      data-max={grip_max(:right)}
-      data-var={grip_var(:right)}
-      class="w-1.5 flex-none cursor-col-resize hover:bg-[#e4e2f7] max-[900px]:hidden"
-    />
-
-    <aside
-      :if={!@right_hidden}
-      data-role="pb-right"
+    <Shell.rail
       id="pb-right"
-      style={"width:var(--pb-right-w, #{@right_w}px)"}
-      class={[
-        "flex flex-none flex-col border-l border-[#e6e4de] bg-white",
-        mobile_visibility(@mob_panel, [:layers, :assistant, :audit])
-      ]}
+      panel="right"
+      hidden={@right_hidden}
+      width={@right_w}
+      var={grip_var(:right)}
+      min={grip_min(:right)}
+      max={grip_max(:right)}
+      tabs={rail_tabs(@rails)}
+      tab={to_string(@right_tab)}
+      tab_event="set_right_tab"
+      toggle_event="toggle_right"
+      rail_label={gettext("Layers")}
+      rail_title={gettext("Show layers panel")}
+      class={mobile_visibility(@mob_panel, [:layers, :assistant, :audit])}
     >
-      <%!-- Mirrored from the left panel: the collapse chevron sits on the outside edge, so both
-            panels fold away from the canvas rather than toward it. --%>
-      <div class="flex flex-none items-center gap-1 px-3.5 pt-3">
-        <button
-          type="button"
-          phx-click="toggle_right"
-          title={gettext("Collapse panel")}
-          class="grid h-[30px] w-5 flex-none place-items-center text-[#a8a5a0] hover:text-[#4f4bcc]"
-        >
-          <.icon name={:chevron} size={13} />
-        </button>
-        <div class="flex min-w-0 flex-1 gap-0.5 rounded-[10px] bg-[#f2f1ec] p-[3px]">
-          <button
-            :for={rail <- @rails}
-            type="button"
-            id={"pb-rail-#{rail.key}"}
-            phx-click="set_right_tab"
-            phx-value-tab={rail.key}
-            title={translate(rail.label)}
-            class={[
-              "flex h-[30px] min-w-0 flex-1 items-center justify-center gap-1.5 truncate rounded-[8px] px-1 text-[10.5px] font-bold",
-              (to_string(@right_tab) == rail.key &&
-                 "bg-white text-[#4f4bcc] shadow-[0_1px_3px_rgba(30,28,24,.12)]") || "text-[#6d6a63]"
-            ]}
-          >
-            <.icon name={rail_icon(rail)} size={13} class="flex-none" />{translate(rail.label)}
-          </button>
-        </div>
-      </div>
-
       <.layers
         :if={@right_tab == :layers}
         editor={@editor}
@@ -9954,23 +9774,12 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       <%= for rail <- contributed_rails(@rails, @right_tab) do %>
         {Descriptor.render(rail, assigns)}
       <% end %>
-    </aside>
-
-    <button
-      :if={@right_hidden}
-      type="button"
-      phx-click="toggle_right"
-      id="pb-right-rail"
-      title={gettext("Show layers panel")}
-      class="flex w-[34px] flex-none flex-col items-center gap-3 border-l border-[#e6e4de] bg-white py-3 hover:bg-[#faf9f6] max-[900px]:hidden"
-    >
-      <.icon name={:chevron} size={15} class="rotate-180 text-[#4f4bcc]" />
-      <span class="text-[10px] font-bold uppercase tracking-[0.13em] text-[#6d6a63] [writing-mode:vertical-rl]">
-        {gettext("Layers")}
-      </span>
-    </button>
+    </Shell.rail>
     """
   end
+
+  defp rail_tabs(rails),
+    do: Enum.map(rails, &%{key: &1.key, label: translate(&1.label), icon: rail_icon(&1)})
 
   attr(:editor, :any, required: true)
   attr(:tree, :any, required: true)
@@ -11465,150 +11274,6 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   defp severity_icon(:warning), do: :minus
   defp severity_icon(:note), do: :code
   defp severity_icon(_ok), do: :check
-
-  @doc "⌘K — actions first, then the admin routes to jump to."
-  def command_palette(assigns) do
-    ~H"""
-    <div
-      id="pb-command"
-      class="fixed inset-0 z-[95] flex items-start justify-center bg-[#17161a]/[.44] px-5 pt-[11vh]"
-      phx-mounted={modal_in("#pb-command > div")}
-      phx-remove={modal_out("#pb-command > div")}
-    >
-      <%!-- `phx-click-away` belongs on the PANEL, not on the backdrop. On a full-screen backdrop no
-            click is ever "away" from it, so the overlay never closed — which is why clicking outside
-            the Studio did nothing. --%>
-      <div
-        phx-click-away="toggle_command"
-        class="flex max-h-[70vh] w-full max-w-[560px] flex-col overflow-hidden rounded-[16px] bg-white shadow-[0_30px_80px_rgba(20,18,26,.42)]"
-      >
-        <div class="flex items-center gap-2.5 border-b border-[#f0efea] px-4 py-3">
-          <.icon name={:search} size={17} class="text-[#a8a5a0]" />
-          <%!-- A form for the same reason as the palette's search: see `palette/1`. --%>
-          <form
-            id="pb-command-form"
-            phx-change="command_query"
-            phx-submit="command_query"
-            class="relative flex-1"
-          >
-            <input
-              id="pb-command-input"
-              type="text"
-              name="value"
-              value={@command_query}
-              phx-debounce="80"
-              placeholder={gettext("Jump to a page, or run a command…")}
-              autocomplete="off"
-              class="peer w-full pr-[26px] text-[13.5px] font-medium text-[#17161a] outline-none"
-            />
-            <.clear_field field="pb-command-input" event="command_query" params={%{"value" => ""}} />
-          </form>
-          <span class="rounded-[5px] bg-[#f2f1ec] px-1.5 py-0.5 font-['Space_Grotesk'] text-[9.5px] font-bold text-[#6d6a63]">
-            ESC
-          </span>
-        </div>
-        <div class="min-h-0 flex-1 overflow-y-auto p-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <div :if={matching_commands(@commands, @command_query) != []} class="mb-1.5">
-            <h3 class="px-2.5 pb-1.5 pt-2 text-[9.5px] font-bold uppercase tracking-[0.11em] text-[#6d6a63]">
-              {gettext("Actions")}
-            </h3>
-            <button
-              :for={command <- matching_commands(@commands, @command_query)}
-              type="button"
-              id={"pb-cmd-#{command.key}"}
-              phx-click={command.key}
-              class="flex w-full items-center gap-[11px] rounded-[10px] px-2.5 py-[9px] text-left hover:bg-[#f6f5f2]"
-            >
-              <span class="grid size-[26px] flex-none place-items-center rounded-[8px] bg-[#f4f3ee] text-[#6d6a63]">
-                <.icon name={icon_name(command.icon)} size={14} />
-              </span>
-              <span class="min-w-0 flex-1">
-                <span class="block truncate text-[12.5px] font-semibold text-[#1b1a18]">
-                  {translate(command.label)}
-                </span>
-                <span
-                  :if={command.description}
-                  class="mt-px block truncate text-[10.5px] font-medium text-[#6d6a63]"
-                >
-                  {translate(command.description)}
-                </span>
-              </span>
-              <span
-                :if={command.shortcut}
-                class="flex-none rounded-[5px] bg-[#f2f1ec] px-1.5 py-0.5 font-['Space_Grotesk'] text-[9.5px] font-bold text-[#6d6a63]"
-              >
-                {command.shortcut}
-              </span>
-            </button>
-          </div>
-
-          <%!-- "Go to" is the real admin menu, permission-filtered by `MishkaCmsCore.Sidebar.menu/1`,
-                so the palette can never offer someone a page they would be refused. --%>
-          <div :if={matching_targets(@goto, @command_query) != []}>
-            <h3 class="px-2.5 pb-1.5 pt-2 text-[9.5px] font-bold uppercase tracking-[0.11em] text-[#6d6a63]">
-              {gettext("Go to")}
-            </h3>
-            <.link
-              :for={target <- matching_targets(@goto, @command_query)}
-              href={target.path}
-              id={"pb-goto-#{target.key}"}
-              class="flex w-full items-center gap-[11px] rounded-[10px] px-2.5 py-[9px] text-left hover:bg-[#f6f5f2]"
-            >
-              <span class="grid size-[26px] flex-none place-items-center rounded-[8px] bg-[#f2f1fc] text-[#4f4bcc]">
-                <.icon name={goto_icon(target)} size={14} />
-              </span>
-              <span class="min-w-0 flex-1">
-                <span class="block truncate text-[12.5px] font-semibold text-[#1b1a18]">
-                  {translate(target.label)}
-                </span>
-                <span class="mt-px block truncate font-['Space_Grotesk'] text-[10.5px] font-medium text-[#6d6a63]">
-                  {target.path}
-                </span>
-              </span>
-            </.link>
-          </div>
-
-          <p
-            :if={
-              matching_commands(@commands, @command_query) == [] &&
-                matching_targets(@goto, @command_query) == []
-            }
-            class="px-2.5 py-10 text-center text-[12.5px] font-medium text-[#6d6a63]"
-          >
-            {gettext("No matches.")}
-          </p>
-        </div>
-      </div>
-    </div>
-    """
-  end
-
-  # The sidebar names its icons as heroicons; this panel draws its own inline set. Only the menu's
-  # own names are translated, and anything else falls through to the chevron — a wrong glyph reads as
-  # a different destination, which is worse than a neutral one.
-  @goto_icons %{
-    "hero-home" => :page,
-    "hero-map-pin" => :nav,
-    "hero-rectangle-group" => :grid,
-    "hero-squares-2x2" => :grid,
-    "hero-document-text" => :draft,
-    "hero-exclamation-triangle" => :shield,
-    "hero-photo" => :image,
-    "hero-paint-brush" => :sparkle,
-    "hero-code-bracket" => :code,
-    "hero-users" => :key,
-    "hero-user" => :key,
-    "hero-shield-check" => :shield,
-    "hero-bell" => :comment,
-    "hero-cog-6-tooth" => :sliders,
-    "hero-book-open" => :list,
-    "hero-folder" => :gallery,
-    "hero-clock" => :history,
-    "hero-bolt" => :bolt
-  }
-
-  defp goto_icon(%{icon: icon}) when is_binary(icon), do: Map.get(@goto_icons, icon, :chevron)
-  defp goto_icon(_target), do: :chevron
 
   @doc """
   The page's real source, in a window big enough to work in.
@@ -15773,39 +15438,6 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   defp only(%{accepts: :images}), do: %{type: :images}
   defp only(_anything), do: %{}
 
-  # A stable colour per author, from the prototype's own three. Deterministic rather than random so
-  # the same person keeps the same dot between renders and between sessions.
-  @avatar_colours ~w(#5b57d6 #1f9d6b #c07a2a #b5495f #2f7fb5)
-
-  @doc """
-  A stable colour for a name, for the Review thread's avatar discs.
-
-  Public because `MishkaCmsBuilderWeb.Templates.ReviewComments` draws the same discs — one answer, so
-  the same person is the same colour in the sheet and anywhere else that shows them.
-  """
-  @spec avatar_tint(String.t() | nil) :: String.t()
-  def avatar_tint(author), do: avatar_colour(author)
-
-  @doc """
-  The same disc colour as a whole Tailwind class, for a surface that paints it without a `style`.
-
-  A class assembled around `avatar_tint/1` would be source text no Tailwind build can match, so the
-  five colours are written out one clause each and the hash still chooses between them.
-  """
-  @spec avatar_tint_class(String.t() | nil) :: String.t()
-  def avatar_tint_class(author), do: author |> avatar_colour() |> avatar_colour_class()
-
-  defp avatar_colour(author) when is_binary(author),
-    do: Enum.at(@avatar_colours, :erlang.phash2(author, length(@avatar_colours)))
-
-  defp avatar_colour(_author), do: hd(@avatar_colours)
-
-  defp avatar_colour_class("#1f9d6b"), do: "[background:#1f9d6b]"
-  defp avatar_colour_class("#c07a2a"), do: "[background:#c07a2a]"
-  defp avatar_colour_class("#b5495f"), do: "[background:#b5495f]"
-  defp avatar_colour_class("#2f7fb5"), do: "[background:#2f7fb5]"
-  defp avatar_colour_class(_violet), do: "[background:#5b57d6]"
-
   # THE REVIEW SHEET IS TWO GERVAZ COMPONENTS.
   #
   # It used to be hand-rolled markup over a list on the editing session — notes in ETS, swept after a
@@ -15884,7 +15516,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           >
             <span class={[
               "grid size-[20px] flex-none place-items-center rounded-full text-[9px] font-bold text-white",
-              avatar_tint_class(person.handle)
+              Shell.avatar_tint_class(person.handle)
             ]}>
               {String.upcase(String.first(person.handle))}
             </span>
@@ -16272,74 +15904,6 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     ]
   end
 
-  # You, then up to two others, then a "+N" for the rest — the prototype's stack, with real people in
-  # it, each a map of the letters, the class that paints the disc and the name the chip is read as.
-  #
-  # A PERSON'S COLOUR IS THEIR NOTES' COLOUR: `avatar_colour/1` of the name a note's byline shows,
-  # which is what `MishkaCmsBuilderWeb.Templates.ReviewComments` hashes. Five colours for any number
-  # of people means two can land on one, so a colour already in the stack passes to the next free
-  # one — the stack is where two discs side by side have to differ, and it never holds more than
-  # three people.
-  defp avatars(user, editors) do
-    me = Presence.name(user, user)
-
-    people =
-      [{Presence.initials(user), me, gettext("%{name} (you)", name: me)}] ++
-        Enum.map(Enum.take(editors, 2), &{&1.initials, &1.name, &1.name})
-
-    {chips, _taken} =
-      Enum.map_reduce(people, MapSet.new(), fn {initials, name, label}, taken ->
-        colour = free_colour(avatar_colour(name), taken)
-
-        {%{initials: initials, name: label, tone: avatar_colour_class(colour) <> " text-white"},
-         MapSet.put(taken, colour)}
-      end)
-
-    chips ++ overflow(Enum.drop(editors, 2))
-  end
-
-  defp free_colour(colour, taken) do
-    case MapSet.member?(taken, colour) do
-      false ->
-        colour
-
-      true ->
-        start = Enum.find_index(@avatar_colours, &(&1 == colour))
-
-        Enum.find(rotate(@avatar_colours, start), colour, &(not MapSet.member?(taken, &1)))
-    end
-  end
-
-  defp rotate(list, at), do: Enum.drop(list, at) ++ Enum.take(list, at)
-
-  defp overflow([]), do: []
-
-  defp overflow(rest),
-    do: [
-      %{
-        initials: "+#{length(rest)}",
-        name: Enum.map_join(rest, ", ", & &1.name),
-        tone: "bg-[#f2f1ec] text-[#6d6a63]"
-      }
-    ]
-
-  # Everybody in the session by name, you first — what the narrow bar's count chip is read as.
-  defp editor_names(user, editors) do
-    me = Presence.name(user, user)
-
-    Enum.join([gettext("%{name} (you)", name: me) | Enum.map(editors, & &1.name)], ", ")
-  end
-
-  defp avatars_title([]), do: gettext("Only you are editing this")
-
-  defp avatars_title(editors),
-    do:
-      ngettext(
-        "You and %{count} other editing this",
-        "You and %{count} others editing this",
-        length(editors)
-      )
-
   # Selecting a stage in the menu does not apply it, so the button says which it is: while the two
   # agree it names the stage, and while they differ it names the action it will take.
   defp stage_button_label(stage, stage), do: stage_label(stage)
@@ -16384,7 +15948,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         "The Code Editor has changes you have not applied, and leaving loses them. Press Cancel to go back and press Apply, or OK to leave without them."
       )
 
-  # The dot is the draft light, so its tooltip is what the last write did.
+  # The dot is the draft light, so its tooltip is what the last write did. The server writes the
+  # time in UTC; `PbLocalTime` puts it in the admin's own time zone (`data-at`, `data-utc`).
+  defp draft_saved_at(%{updated_at: %DateTime{} = at}), do: at
+  defp draft_saved_at(_draft), do: nil
+
   defp autosave_title(%{updated_at: %DateTime{} = at}),
     do:
       gettext("Saving as you work — kept %{time} · click to change status",
@@ -17534,27 +17102,6 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       String.contains?(String.downcase(entry.description || ""), needle)
   end
 
-  defp matching_commands(commands, ""), do: commands
-
-  defp matching_commands(commands, query) do
-    needle = String.downcase(query)
-
-    Enum.filter(commands, fn command ->
-      contains?(translate(Descriptor.label(command)), needle) ||
-        contains?(translate(command.description), needle)
-    end)
-  end
-
-  defp matching_targets(targets, ""), do: targets
-
-  defp matching_targets(targets, query) do
-    needle = String.downcase(query)
-    Enum.filter(targets, &(contains?(translate(&1.label), needle) || contains?(&1.path, needle)))
-  end
-
-  defp contains?(nil, _needle), do: false
-  defp contains?(text, needle), do: String.contains?(String.downcase(text), needle)
-
   defp translate(text) when is_binary(text), do: Gettext.gettext(MishkaCmsCore.Gettext, text)
   defp translate(other), do: other
 
@@ -17707,6 +17254,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           seo_findings(record) ++
           component_findings(nodes, editor) ++ Demo.audit_findings()
       )
+      |> Descriptor.for_editor(MishkaCmsCore.Runtime.Authoring.Section.normalize(editor.section))
 
     issues ++
       passing_checks(

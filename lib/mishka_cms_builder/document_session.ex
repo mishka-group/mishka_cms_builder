@@ -1,0 +1,650 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilder.DocumentSession do
+  @moduledoc """
+  One open editing session of an editor kind (`MishkaCmsCore.Builder.Kind`): the working document,
+  what is selected, the view and zoom, and the undo history.
+
+  It knows nothing of the document's shape. Its `document_module` (a `MishkaCmsBuilder.Document`,
+  the one the kind's canvas type edits, such as `MishkaCmsBuilder.Document.Graph`) casts the
+  document, builds and makes each change, names it for the history and says what an id selects.
+
+  It is `MishkaCmsBuilder.EditorSession`'s twin for every kind and lives on the same machinery:
+  the row is in `MishkaCmsBuilder.States.EditorSessionState`, every change is one compare-and-swap
+  there, it is announced on the same `builder:session:<token>` topic
+  (`MishkaCmsBuilder.EditorSession.topic/1`) that `MishkaCmsBuilder.Presence` rides on, and undo
+  walks `MishkaCmsBuilder.States.EditorHistoryState` through
+  `MishkaCmsBuilder.EditorSession.Journal.Stack` with the document module. The page editor's
+  session is untouched; the two meet on the store and nowhere else.
+
+  `section` is the kind's key, so a session is found again (`resume/3`) and announced to plugins
+  under it.
+
+  ## One funnel
+
+  `apply_op/3` is the only way a document changes:
+
+    1. the document module's `op/1` refuses a malformed op;
+    2. `builder:node:before_<kind>` (`MishkaCmsCore.Builder.Events.before_node/3`) lets a plugin
+       rewrite or refuse it, with `meta.section` the kind's key;
+    3. the kind's own `check/3` refuses what the kind does not allow, so a rewritten op is checked
+       as it will be applied;
+    4. its `apply_op/2` changes the document or refuses with a sentence;
+    5. the change is put on the undo stack, stored, announced as `{:op_applied, kind}`, and
+       `builder:node:after_<kind>` is announced once it is stored.
+
+  On a graph (`MishkaCmsBuilder.Graph`) the change carries the room its kind's layout makes after
+  it (`MishkaCmsBuilder.Graph.Layout.settled/3` with `MishkaCmsBuilder.Graph.Scene.options/1`): a
+  group let go on another settles beside it, a group that grew pushes the ones under it down, a new
+  label widens its gap, in the same undo step and through the same funnel, whether the change came
+  from the canvas or from a kind's own form.
+
+  A refused op stores nothing and announces nothing. `apply_ops/4` folds a run of ops over one
+  document and keeps one undo step for all of them, refusing the whole run at its first refusal.
+
+  A kind keeps no durable editor history: undo and redo are the journal alone.
+
+  ## Telemetry
+
+    * `[:mishka_cms, :document_session, :apply, :start | :stop | :exception]` — a span around
+      `apply_op/3` and `apply_ops/4`. Metadata `%{section, op}` (`op` the op's kind, `:run` for a
+      run); `:stop` adds `outcome: :applied | :refused` and `reason` when refused.
+    * `[:mishka_cms, :document_session, :stepped]` — an undo or redo that moved the document. Measurement
+      `%{count: 1}`, metadata `%{section, direction}`.
+  """
+  use GuardedStruct
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaCmsCore.Builder.Events
+  alias MishkaCmsCore.Builder.Kind.Info
+  alias MishkaCmsBuilder.EditorSession
+  alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Layout
+  alias MishkaCmsBuilder.Graph.Scene
+  alias MishkaCmsBuilder.EditorSession.Journal.Stack
+  alias MishkaCmsBuilder.States.EditorHistoryState
+  alias MishkaCmsBuilder.States.EditorSessionState
+
+  guardedstruct do
+    field(:token, String.t(), enforce: true, derives: "validate(string, regex=^[a-z0-9]{32}$)")
+    field(:section, String.t(), enforce: true, derives: "validate(string, not_empty)")
+    field(:kind, atom(), enforce: true, derives: "validate(atom)")
+    field(:document_module, atom(), enforce: true, derives: "validate(atom)")
+    field(:resource_id, String.t())
+    field(:status, any())
+    field(:site_id, String.t())
+    field(:site_name, String.t())
+    field(:actor_id, String.t())
+    field(:document, any())
+    field(:selection, any())
+    field(:view, atom(), default: :canvas)
+    field(:zoom, integer(), default: 100)
+    field(:overlay, map(), default: %{})
+    field(:overlay?, boolean(), default: true)
+    field(:past, list(), default: [])
+    field(:future, list(), default: [])
+    field(:revision, integer(), default: 0)
+    field(:last_entry, any())
+    field(:step_run, any())
+    field(:pending, any(), default: %{})
+    field(:dirty?, boolean(), default: false)
+    field(:saved_at, any())
+    field(:problems, list(), default: [])
+    field(:holder, String.t())
+    field(:opened_at, any())
+    field(:meta, map(), default: %{})
+  end
+
+  @typedoc "What is selected: `{type, id}` as the document module's `selection/2` names it, or `nil`."
+  @type selection :: {atom(), String.t()} | nil
+
+  @doc "Subscribes the calling process to a session's updates, on the page editor's topic."
+  @spec subscribe(String.t()) :: :ok | {:error, term()}
+  def subscribe(token), do: EditorSession.subscribe(token)
+
+  @doc """
+  A session over `attrs.document`, cast by `attrs.document_module`, WITHOUT storing it: the static
+  render of the editor uses this, and only the connected mount calls `open/1`, for the reason
+  `MishkaCmsBuilder.EditorSession.build/1` gives.
+
+  `attrs` carries `:kind` (the kind module), `:document_module` (a `MishkaCmsBuilder.Document`),
+  `:resource_id`, `:site_id`, `:site_name`, `:actor_id`, and optionally `:token`, `:view` and
+  `:meta`. The view is the kind's first one unless `:view` names another of its views.
+  """
+  @spec build(map()) :: {:ok, t()} | {:error, term()}
+  def build(%{kind: kind, document_module: module} = attrs) when is_atom(kind) do
+    with {:ok, document} <- module.cast(attrs[:document]) do
+      builder(%{
+        token: attrs[:token] || EditorSession.generate_token(),
+        section: Info.editor_key!(kind),
+        kind: kind,
+        document_module: module,
+        resource_id: attrs[:resource_id],
+        site_id: attrs[:site_id],
+        site_name: attrs[:site_name],
+        actor_id: attrs[:actor_id],
+        document: document,
+        view: view(kind, attrs[:view]),
+        zoom: 100,
+        meta: attrs[:meta] || %{},
+        opened_at: DateTime.utc_now()
+      })
+    end
+  end
+
+  @doc "The views `kind` offers; `view` when it is one of them, the first one otherwise."
+  @spec view(module(), atom() | String.t() | nil) :: atom()
+  def view(kind, view) do
+    views = Info.editor_views!(kind)
+    Enum.find(views, hd(views), &(Atom.to_string(&1) == to_string(view)))
+  end
+
+  @doc "Opens a session and stores it."
+  @spec open(map()) :: {:ok, t()} | {:error, term()}
+  def open(attrs) do
+    with {:ok, session} <- build(attrs) do
+      {:ok, EditorSessionState.put(session.token, session)}
+    end
+  end
+
+  @doc """
+  The session `actor_id` already has open on this kind's record, the newest one, so a reload goes
+  on where it was instead of starting over from the saved record.
+  """
+  @spec resume(String.t(), String.t(), String.t() | nil) :: {:ok, t()} | :error
+  def resume(section, resource_id, actor_id) do
+    case EditorSessionState.find(section, resource_id, actor_id) do
+      {:ok, %__MODULE__{} = session} -> {:ok, session}
+      _none -> :error
+    end
+  end
+
+  @doc "Fetches an open session."
+  @spec fetch(String.t()) :: {:ok, t()} | :error
+  def fetch(token) do
+    case EditorSessionState.get(token) do
+      {:ok, %__MODULE__{} = session} -> {:ok, session}
+      _none -> :error
+    end
+  end
+
+  @doc "Closes a session and drops its state and its history."
+  @spec close(String.t()) :: :ok
+  def close(token) do
+    EditorHistoryState.delete_all(token)
+    EditorSessionState.delete(token)
+  end
+
+  @doc """
+  The one way the document changes; see "One funnel" above. `params` is raw event input.
+
+  `opts` may give `:actor` and `:params` for the kind's `check/3` context.
+
+  Returns `{:ok, session}` with the change stored, or `{:error, reason}` with nothing stored:
+  what the document module's `op/1` refused, or a sentence from a plugin, the kind or the document.
+  """
+  @spec apply_op(String.t(), map(), keyword()) :: {:ok, t()} | {:error, term()}
+  def apply_op(token, params, opts \\ []) do
+    step = make_ref()
+
+    measured(token, :op, params, fn ->
+      commit(token, &one_op(&1, params, opts, step), steps: [step])
+    end)
+  end
+
+  defp one_op(session, params, opts, step) do
+    with {:ok, op} <- funnel(session, params, session.document, opts),
+         {:ok, changed, focus} <- run(session, op, session.document) do
+      document = settled(session, [params], changed, opts)
+
+      next =
+        session
+        |> record(document, entry(op, document, session, step))
+        |> focus_on(focus)
+
+      {:store, next, {:op_applied, op.kind}, &announce_node(&1, op)}
+    end
+  end
+
+  @doc """
+  Applies a run of ops as one change: one write, one broadcast, one undo step named `label`.
+
+  Each op sees the document the ops before it left. The first one refused refuses the whole run,
+  and nothing is stored.
+  """
+  @spec apply_ops(String.t(), [map()], String.t(), keyword()) :: {:ok, t()} | {:error, term()}
+  def apply_ops(token, params_list, label, opts \\ []) when is_list(params_list) do
+    step = make_ref()
+
+    measured(token, :run, nil, fn ->
+      commit(token, &run_ops(&1, params_list, label, opts, step), steps: [step])
+    end)
+  end
+
+  defp run_ops(session, params_list, label, opts, step) do
+    with {:ok, document, focus} <- fold(session, params_list, opts) do
+      next =
+        session
+        |> record(document, run_entry(label, step))
+        |> focus_on(focus)
+
+      {:store, next, {:op_applied, :run}}
+    end
+  end
+
+  defp fold(session, params_list, opts) do
+    session
+    |> room(params_list)
+    |> Enum.reduce_while({:ok, session.document, nil}, fn params, {:ok, document, focus} ->
+      with {:ok, op} <- funnel(session, params, document, opts),
+           {:ok, next, landed} <- run(session, op, document) do
+        {:cont, {:ok, next, landed || focus}}
+      else
+        refused -> {:halt, refused}
+      end
+    end)
+  end
+
+  # A graph's change with the `place` ops its kind's layout makes room with after it
+  # (`MishkaCmsBuilder.Graph.Layout.settled/3`): a group let go on another settles beside it, a
+  # group that grew pushes the ones under it down, a new label widens its gap. Any other document
+  # is changed as it is.
+  defp room(%{document: %Graph{} = graph, kind: kind}, params_list),
+    do: Layout.settled(graph, params_list, Scene.options(kind))
+
+  defp room(_session, params_list), do: params_list
+
+  # The document one op left, with the room its kind's layout makes after it, through the funnel
+  # like any change; a place the funnel refuses leaves the op's own document.
+  defp settled(session, params_list, document, opts) do
+    extra = session |> room(params_list) |> Enum.drop(length(params_list))
+
+    tried =
+      Enum.reduce_while(extra, {:ok, document}, fn params, {:ok, acc} ->
+        with {:ok, op} <- funnel(session, params, acc, opts),
+             {:ok, next, _landed} <- run(session, op, acc) do
+          {:cont, {:ok, next}}
+        else
+          _refused -> {:halt, :refused}
+        end
+      end)
+
+    case tried do
+      {:ok, next} -> next
+      :refused -> document
+    end
+  end
+
+  defp funnel(session, params, document, opts) do
+    with {:ok, built} <- session.document_module.op(params),
+         {:ok, op} <- Events.before_node(built.kind, built, node_meta(session)) do
+      checked(session, op, document, opts)
+    end
+  end
+
+  defp checked(session, op, document, opts) do
+    case session.kind
+         |> Info.editor_document!()
+         |> apply(:check, [op, session.document_module.dump(document), ctx(session, opts)]) do
+      :ok -> {:ok, op}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp ctx(session, opts) do
+    %{
+      actor: opts[:actor],
+      site_id: session.site_id,
+      id: session.resource_id,
+      params: opts[:params] || %{},
+      token: session.token
+    }
+  end
+
+  defp run(session, op, document) do
+    case session.document_module.apply_op(op, document) do
+      {:ok, next} -> {:ok, next, nil}
+      {:ok, next, focus} -> {:ok, next, focus}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp node_meta(session) do
+    %{
+      token: session.token,
+      section: session.section,
+      resource_id: session.resource_id,
+      site_id: session.site_id,
+      actor_id: session.actor_id
+    }
+  end
+
+  defp announce_node(session, op) do
+    Events.after_node(op.kind, %{
+      token: session.token,
+      section: session.section,
+      resource_id: session.resource_id,
+      site_id: session.site_id,
+      actor_id: session.actor_id,
+      kind: op.kind,
+      node_id: op.id
+    })
+
+    {:ok, session}
+  end
+
+  defp entry(op, document, %{document_module: module} = session, ref) do
+    %{label: label, field: field} = module.entry(op)
+
+    %{
+      id: Ecto.UUID.generate(),
+      label: label,
+      kind: op.kind,
+      node_id: op.id,
+      field: field,
+      target: module.label(document, op.id) || module.label(session.document, op.id),
+      ref: ref,
+      at: DateTime.utc_now(),
+      monotonic: System.monotonic_time(:millisecond)
+    }
+  end
+
+  defp run_entry(label, ref) do
+    %{
+      id: Ecto.UUID.generate(),
+      label: label,
+      kind: :run,
+      node_id: nil,
+      field: nil,
+      target: nil,
+      ref: ref,
+      at: DateTime.utc_now(),
+      monotonic: System.monotonic_time(:millisecond)
+    }
+  end
+
+  # A change that leaves the document as it was is not an edit, for the reason
+  # `MishkaCmsBuilder.EditorSession.Journal.record/4` gives.
+  defp record(%{document: document} = session, document, _entry), do: session
+
+  defp record(session, document, entry) do
+    %{
+      session
+      | document: document,
+        revision: session.revision + 1,
+        past: Stack.push(session, session.document, entry, document, session.document_module),
+        future: [],
+        last_entry: entry,
+        dirty?: true
+    }
+  end
+
+  defp focus_on(session, nil),
+    do: %{session | selection: valid(session, session.document, session.selection)}
+
+  defp focus_on(session, id),
+    do: %{session | selection: session.document_module.selection(session.document, id)}
+
+  defp valid(session, document, {_type, id} = selection) when is_binary(id) do
+    case session.document_module.selection(document, id) do
+      ^selection -> selection
+      _other -> nil
+    end
+  end
+
+  defp valid(_session, _document, _selection), do: nil
+
+  @doc "Steps one change back. Nothing to undo leaves the session as it is."
+  @spec undo(String.t()) :: {:ok, t()} | {:error, term()}
+  def undo(token), do: step(token, :undo)
+
+  @doc "Steps one change forward."
+  @spec redo(String.t()) :: {:ok, t()} | {:error, term()}
+  def redo(token), do: step(token, :redo)
+
+  defp step(token, direction) do
+    kept = make_ref()
+
+    commit(
+      token,
+      fn session ->
+        {from, to} = stacks(session, direction)
+
+        case {from, from != [] && entry_document(session, hd(from))} do
+          {[], _none} ->
+            {:ok, session}
+
+          {[_entry | rest], :error} ->
+            {:store, Map.put(session, stack(direction, :from), rest), {:history, direction}}
+
+          {[entry | rest], {:ok, document}} ->
+            moved = %{
+              entry
+              | ref:
+                  EditorHistoryState.put(
+                    token,
+                    kept,
+                    session.document,
+                    document,
+                    session.document_module
+                  )
+            }
+
+            next =
+              session
+              |> Map.merge(%{
+                stack(direction, :from) => rest,
+                stack(direction, :to) => [moved | to]
+              })
+              |> Map.merge(%{
+                document: document,
+                revision: session.revision + 1,
+                selection: valid(session, document, session.selection),
+                last_entry: nil,
+                dirty?: true
+              })
+
+            {:store, next, {:history, direction}, &stepped(&1, direction)}
+        end
+      end,
+      steps: [kept]
+    )
+  end
+
+  defp stacks(session, :undo), do: {session.past, session.future}
+  defp stacks(session, :redo), do: {session.future, session.past}
+
+  defp stack(:undo, :from), do: :past
+  defp stack(:undo, :to), do: :future
+  defp stack(:redo, :from), do: :future
+  defp stack(:redo, :to), do: :past
+
+  defp stepped(session, direction) do
+    :telemetry.execute([:mishka_cms, :document_session, :stepped], %{count: 1}, %{
+      section: session.section,
+      direction: direction
+    })
+
+    {:ok, session}
+  end
+
+  @doc """
+  The document a history entry would restore, or `:error` when that step is gone.
+  """
+  @spec entry_document(t(), map()) :: {:ok, term()} | :error
+  def entry_document(%__MODULE__{token: token, document: document} = session, %{ref: ref}) do
+    case EditorHistoryState.fetch(token, ref) do
+      {:ok, {:document, kept}} ->
+        {:ok, kept}
+
+      {:ok, {:patch, _patch}} ->
+        Stack.walk_back(token, document, Stack.steps_to(session, ref), session.document_module)
+
+      :error ->
+        :error
+    end
+  end
+
+  @doc """
+  Selects a node, a container or an edge (`{:node, id}`…), or nothing with `nil`. A selection
+  naming something that is not in the document selects nothing. `origin` says where it came from
+  (`:canvas`, `:outline`, `:address`) and is announced with it.
+  """
+  @spec select(String.t(), selection(), atom()) :: {:ok, t()} | {:error, term()}
+  def select(token, selection, origin \\ :canvas)
+
+  def select(token, nil, origin),
+    do: commit(token, &{:store, %{&1 | selection: nil}, {:selection, nil, origin}})
+
+  def select(token, {type, id}, origin) when is_atom(type) and is_binary(id) do
+    commit(token, fn session ->
+      selection = valid(session, session.document, {type, id})
+      {:store, %{session | selection: selection}, {:selection, selection, origin}}
+    end)
+  end
+
+  @doc """
+  Records a save: when it was saved and the problems the saved document has, as the kind's
+  `save/2` answered them (`opts[:saved]`). The session stays dirty when it changed after the
+  revision the save carried (`opts[:as_of]`), so a change made while the save ran is saved next.
+  Announced as `{:saved, :each_change}`. `MishkaCmsBuilder.EditorSession.Keeper` calls it.
+  """
+  @spec mark_saved(String.t(), keyword()) :: {:ok, t()} | {:error, term()}
+  def mark_saved(token, opts) do
+    saved = Keyword.get(opts, :saved, %{})
+
+    commit(token, fn session ->
+      next = %{
+        session
+        | dirty?: session.revision != Keyword.get(opts, :as_of, session.revision),
+          saved_at: Map.get(saved, :saved_at, DateTime.utc_now()),
+          problems: Map.get(saved, :problems, [])
+      }
+
+      {:store, next, {:saved, :each_change}}
+    end)
+  end
+
+  @doc """
+  Puts `document` in place as it is, with no step to undo: a watcher of a `:single` kind follows
+  the holder's document this way, and takes over from it. The history starts again from here, and
+  the selection is kept when it still names something. Announced as `{:adopted, :document}`.
+  """
+  @spec adopt(String.t(), term()) :: {:ok, t()} | {:error, term()}
+  def adopt(token, document) do
+    commit(token, fn
+      %{document: ^document} = session ->
+        {:ok, session}
+
+      session ->
+        next = %{
+          session
+          | document: document,
+            revision: session.revision + 1,
+            past: [],
+            future: [],
+            last_entry: nil,
+            dirty?: false,
+            selection: valid(session, document, session.selection)
+        }
+
+        {:store, next, {:adopted, :document}}
+    end)
+  end
+
+  @doc "Switches the view (`:canvas`, `:outline`, `:code`) to one the kind offers."
+  @spec set_view(String.t(), atom() | String.t()) :: {:ok, t()} | {:error, term()}
+  def set_view(token, view) do
+    commit(token, fn session ->
+      view = view(session.kind, view)
+      {:store, %{session | view: view}, {:view, view}}
+    end)
+  end
+
+  @doc "Sets the zoom, in percent, inside the kind's `zoom` range."
+  @spec set_zoom(String.t(), integer()) :: {:ok, t()} | {:error, term()}
+  def set_zoom(token, percent) when is_integer(percent) do
+    commit(token, fn session ->
+      range = Info.graph_zoom!(session.kind)
+      zoom = percent |> max(range[:min]) |> min(range[:max])
+      {:store, %{session | zoom: zoom}, {:zoom, zoom}}
+    end)
+  end
+
+  defp measured(token, op, params, change) do
+    meta =
+      case EditorSessionState.get(token) do
+        {:ok, %__MODULE__{} = session} ->
+          %{section: session.section, op: op_kind(session, op, params)}
+
+        _none ->
+          %{section: nil, op: op_kind(nil, op, params)}
+      end
+
+    :telemetry.span([:mishka_cms, :document_session, :apply], meta, fn ->
+      outcome = change.()
+      {outcome, Map.merge(meta, outcome(outcome))}
+    end)
+  end
+
+  defp op_kind(_session, :run, _params), do: :run
+
+  defp op_kind(%{document_module: module}, :op, params) do
+    case module.op(params) do
+      {:ok, %{kind: kind}} -> kind
+      _refused -> :unknown
+    end
+  end
+
+  defp op_kind(nil, :op, _params), do: :unknown
+
+  defp outcome({:ok, _session}), do: %{outcome: :applied}
+  defp outcome({:error, reason}), do: %{outcome: :refused, reason: reason}
+
+  # THE PAGE EDITOR'S COMMIT, for any document: the change is worked out on the session as stored and
+  # landed with a compare-and-swap, announced only once it is stored, and a history row is dropped
+  # only once no stored session points at it. See `MishkaCmsBuilder.EditorSession`.
+  defp commit(token, change, opts \\ []) do
+    token
+    |> EditorSessionState.update(&attempt(&1, change))
+    |> settle(token, Keyword.get(opts, :steps, []))
+  end
+
+  defp attempt(%__MODULE__{} = session, change) do
+    case change.(session) do
+      {:store, next, message} -> {:write, next, {:stored, session, next, message, &{:ok, &1}}}
+      {:store, next, message, then} -> {:write, next, {:stored, session, next, message, then}}
+      reply -> {:skip, {:unchanged, reply}}
+    end
+  end
+
+  defp attempt(_other, _change), do: {:skip, {:unchanged, {:error, :unknown_session}}}
+
+  defp settle({:ok, {:stored, read, stored, message, then}}, token, steps) do
+    forget(token, dropped(read, stored, steps))
+    EditorSession.announce(token, message)
+    then.(stored)
+  end
+
+  defp settle(outcome, token, steps) do
+    forget(token, steps)
+    unstored(outcome)
+  end
+
+  defp unstored({:ok, {:unchanged, reply}}), do: reply
+  defp unstored(:error), do: {:error, :unknown_session}
+  defp unstored({:error, :contended} = contended), do: contended
+
+  defp dropped(read, stored, steps) do
+    held = MapSet.new(Enum.map(stored.past ++ stored.future, & &1.ref))
+
+    (read.past ++ read.future)
+    |> Enum.map(& &1.ref)
+    |> Enum.concat(steps)
+    |> Enum.reject(&MapSet.member?(held, &1))
+  end
+
+  defp forget(token, refs), do: Enum.each(refs, &EditorHistoryState.delete(token, &1))
+end

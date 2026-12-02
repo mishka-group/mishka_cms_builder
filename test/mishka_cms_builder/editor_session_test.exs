@@ -2353,7 +2353,7 @@ defmodule MishkaCmsBuilder.EditorSessionTest do
     # so nothing but the table itself could say they were there.
     defp kept_documents(token) do
       :mishka_builder_history
-      |> :ets.select([{{{token, :"$1"}, {:tree, :_}, :_}, [{:is_reference, :"$1"}], [true]}])
+      |> :ets.select([{{{token, :"$1"}, {:document, :_}, :_}, [{:is_reference, :"$1"}], [true]}])
       |> length()
     end
 

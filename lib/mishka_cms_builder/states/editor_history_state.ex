@@ -14,8 +14,9 @@ defmodule MishkaCmsBuilder.States.EditorHistoryState do
 
   ## Patches, not documents
 
-  Each row is a `MishkaCmsBuilder.Tree.Patch` — the nodes as they were before one
-  step, and nothing else.
+  Each row is a patch — the nodes as they were before one step, and nothing else. The
+  `MishkaCmsBuilder.Document` module the caller passes makes and weighs it; for the page editor
+  that is `MishkaCmsBuilder.Document.Tree`, whose patch is a `MishkaCmsBuilder.Tree.Patch`.
 
   It used to be a whole document per entry. In memory that is nearly free, because fifty versions
   share almost every node, but ETS discards structural sharing: a term written to a table is
@@ -54,9 +55,7 @@ defmodule MishkaCmsBuilder.States.EditorHistoryState do
   require Logger
   require MishkaCmsCore.Runtime.Authoring.Strict
 
-  alias MishkaCmsCore.Runtime.Authoring.Tree
   alias MishkaCmsCore.Runtime.Authoring.Strict
-  alias MishkaCmsBuilder.Tree.Patch
   alias MishkaCmsBuilder.States.EditorSessionState
 
   @table :mishka_builder_history
@@ -86,11 +85,13 @@ defmodule MishkaCmsBuilder.States.EditorHistoryState do
   `MishkaCmsBuilder.States.EditorSessionState.update/2` — and a reference minted here on every
   try left a row behind for each try that lost. Writing under one the caller already holds replaces
   what it remembered instead, so a retry costs nothing and leaves nothing.
+
+  `document` is the `MishkaCmsBuilder.Document` module that builds and weighs the patch.
   """
-  @spec put(String.t(), reference(), Tree.t(), Tree.t()) :: reference()
-  def put(token, ref, %Tree{} = before, %Tree{} = during) when is_reference(ref) do
-    patch = Patch.build(before, during)
-    write(token, ref, {:patch, patch}, Patch.bytes(patch), "EditorHistoryState.put/4")
+  @spec put(String.t(), reference(), term(), term(), module()) :: reference()
+  def put(token, ref, before, during, document) when is_reference(ref) and is_atom(document) do
+    patch = document.patch(before, during)
+    write(token, ref, {:patch, patch}, document.bytes(patch), "EditorHistoryState.put/5")
   end
 
   @doc """
@@ -101,12 +102,12 @@ defmodule MishkaCmsBuilder.States.EditorHistoryState do
   version after it, and those have no version after them, so they keep the document itself.
 
   Rare by construction: one per run of undos, not one per change. The reference is the caller's for
-  the reason `put/4` gives.
+  the reason `put/5` gives.
   """
-  @spec keep(String.t(), reference(), Tree.t()) :: reference()
-  def keep(token, ref, %Tree{} = tree) when is_reference(ref) do
-    bytes = byte_size(:erlang.term_to_binary(tree))
-    write(token, ref, {:tree, tree}, bytes, "EditorHistoryState.keep/3")
+  @spec keep(String.t(), reference(), term()) :: reference()
+  def keep(token, ref, document) when is_reference(ref) do
+    bytes = byte_size(:erlang.term_to_binary(document))
+    write(token, ref, {:document, document}, bytes, "EditorHistoryState.keep/3")
   end
 
   # THE RUNNING TOTAL IS KEPT, NOT COUNTED. The budget is checked on every recorded step, and a
@@ -145,14 +146,14 @@ defmodule MishkaCmsBuilder.States.EditorHistoryState do
   end
 
   @doc """
-  What a reference remembers — `{:patch, patch}` for a step in the stack, `{:tree, tree}` for one
+  What a reference remembers — `{:patch, patch}` for a step in the stack, `{:document, document}` for one
   that stands alone — or `:error`.
 
   `:error` is a real answer rather than a crash: the sweep, a closed session or a step dropped for
   the budget can all take a row away, and an undo that finds nothing should leave the document alone
   rather than take the editor down.
   """
-  @spec fetch(String.t(), reference()) :: {:ok, {:patch, Patch.t()} | {:tree, Tree.t()}} | :error
+  @spec fetch(String.t(), reference()) :: {:ok, {:patch, term()} | {:document, term()}} | :error
   def fetch(token, ref) when is_reference(ref) do
     case :ets.whereis(@table) do
       :undefined ->
@@ -245,6 +246,23 @@ defmodule MishkaCmsBuilder.States.EditorHistoryState do
       _tid ->
         :ets.select_count(@table, [
           {{{:_, :"$1"}, :_, :_}, [{:is_reference, :"$1"}], [true]}
+        ])
+    end
+  end
+
+  @doc """
+  How many steps one session holds right now. Unlike `count/0`, no other session's writes or sweeps
+  can move it.
+  """
+  @spec count(String.t()) :: non_neg_integer()
+  def count(token) do
+    case :ets.whereis(@table) do
+      :undefined ->
+        0
+
+      _tid ->
+        :ets.select_count(@table, [
+          {{{token, :"$1"}, :_, :_}, [{:is_reference, :"$1"}], [true]}
         ])
     end
   end

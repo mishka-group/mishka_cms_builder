@@ -20,6 +20,7 @@ import {
   indicatorBox,
 } from "./pb_drop.js";
 import { mentionAt, withMention } from "./pb_mention.js";
+import PbGraph from "./pb_graph.js";
 import {
   byRecency,
   favourites,
@@ -337,6 +338,48 @@ const PbCopy = {
   destroyed() {
     clearTimeout(this.timer);
     this.el.removeEventListener("click", this.onClick);
+  },
+};
+
+// A moment written in the reader's own clock. The server writes a time in UTC, because it does not
+// know where the admin sits; the browser does. The element names the moment (`datetime` on a
+// `<time>`, or `data-at`) and, when the time sits inside a sentence ("Saved · 21:48"), the words
+// the server wrote for it in `data-utc`; this hook puts the browser's hours and minutes, in the
+// page's language (`<html lang>`), in their place: in the text, or in the attribute `data-attr`
+// names (a `title`). It runs again after every patch, since a patch puts the server's words back.
+export function pbLocalTime(iso, lang) {
+  if (!iso) return null;
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return null;
+
+  return new Intl.DateTimeFormat(lang || undefined, { hour: "2-digit", minute: "2-digit" }).format(at);
+}
+
+// The server's sentence with its UTC time put in the reader's: the whole text when `utc` is not
+// given or not found in it.
+export function pbLocalized(text, utc, local) {
+  if (!local) return text;
+  if (utc && text.includes(utc)) return text.replace(utc, local);
+  return utc ? text : local;
+}
+
+const PbLocalTime = {
+  mounted() {
+    this.write();
+  },
+  updated() {
+    this.write();
+  },
+  write() {
+    const { at, utc, attr } = this.el.dataset;
+    const local = pbLocalTime(this.el.getAttribute("datetime") || at, document.documentElement.lang);
+
+    if (attr) {
+      const text = this.el.getAttribute(attr) || "";
+      this.el.setAttribute(attr, pbLocalized(text, utc, local));
+    } else {
+      this.el.textContent = pbLocalized(this.el.textContent, utc, local);
+    }
   },
 };
 
@@ -3943,6 +3986,7 @@ export default {
   UploadSubmitsItself,
   MentionBox,
   PbCopy,
+  PbLocalTime,
   PbDragScroll,
   PbGrip,
   PbZoom,
@@ -3955,4 +3999,5 @@ export default {
   PbPaletteItem,
   PbPaletteHover,
   PbLayers,
+  PbGraph,
 };

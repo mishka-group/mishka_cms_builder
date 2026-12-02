@@ -15,4 +15,4 @@
 import Hooks from "./hooks.js";
 
 export default Hooks;
-export { PB_KEYS, PB_SHORTCUTS } from "./hooks.js";
+export { PB_KEYS, PB_SHORTCUTS, pbLocalTime, pbLocalized } from "./hooks.js";

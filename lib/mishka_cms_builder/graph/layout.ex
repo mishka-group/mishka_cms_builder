@@ -1,0 +1,612 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilder.Graph.Layout do
+  @moduledoc """
+  Where things sit on a graph canvas, worked out on the server so the edges can be drawn there too.
+
+  A container's size follows from what it holds alone: a header, one fixed row per node, the
+  containers inside it, and a drop box under them (`size/3`). So the server knows every container's
+  box, and so every port, without measuring the page. A container inside another is drawn in its
+  parent's box, under the parent's nodes, narrower by the inset on each side; only the containers
+  on the stage are placed by `x` and `y`, and only they are tidied.
+
+  `tidy/2` lays a graph out in columns: each container goes one column right of the furthest
+  container that leads into it (the longest path), and an edge that closes a loop is left out of
+  that ranking, so a loop back to an earlier container does not push it right. Each column is
+  ordered to cut crossings and each container sits level with what feeds it
+  (`MishkaCmsBuilder.Graph.Layout.Order`); see `tidy/2`.
+
+  Nothing is ever put left of or above the stage's 8 px edge: `clamp/2` is what a drag and a
+  `place` op go through.
+
+  Sizes come in stage pixels; `opts` may give `:width`, the kind's `container_width`.
+
+  ## The layout contract
+
+  A kind names its own layout with the `graph` option `layout`; this module is the builder's, used
+  when it names none. A layout answers three functions, the callbacks below:
+
+    * `tidy(graph, opts)`: the graph with every container on the stage put in its place, for
+      Tidy up;
+    * `land(graph, container, opts)`: `{x, y}` where a new container lands;
+    * `settle(graph, moved, opts)`: the `place` ops (`%{kind: :place, id:, x:, y:}`) that make room
+      after the containers whose ids are in `moved` were placed or grew, made in the same undo
+      step; `[]` when nothing has to move.
+
+  The builder's `land/3` puts a new container right of the chosen one (`opts[:near]`), else under
+  the last one, at the nearest place free of every other (`MishkaCmsBuilder.Graph.Layout.Place`).
+  Its `settle/3` moves a container let go on or right against another to the nearest free place,
+  and pushes the containers under one that grew down, as far as it grew into them. `settled/3`
+  adds those ops to the ops of a change, so they are one undo step with it.
+  """
+  alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Container
+  alias MishkaCmsBuilder.Graph.Layout.Order
+  alias MishkaCmsBuilder.Graph.Layout.Place
+  alias MishkaCmsBuilder.Graph.Node
+  alias MishkaCmsBuilder.Graph.Op
+
+  @edge 8
+  @width 262
+  @header 44
+  @row 52
+  @drop 48
+  @inset 10
+  @row_gap 8
+  @gap_x 96
+  @gap_y 40
+  @settle 16
+  @lane 8
+  @lanes 12
+
+  @typedoc "A box on the stage: its top left corner and its size, in stage pixels."
+  @type box :: %{x: integer(), y: integer(), w: pos_integer(), h: pos_integer()}
+
+  @doc "The graph with every container on the stage put in its place."
+  @callback tidy(Graph.t(), keyword()) :: Graph.t()
+
+  @doc "Where a new container lands, `{x, y}`."
+  @callback land(Graph.t(), map(), keyword()) :: {integer(), integer()}
+
+  @doc "The `place` ops that make room after the containers in `moved` were placed or grew."
+  @callback settle(Graph.t(), [String.t()], keyword()) :: [map()]
+
+  @doc "The stage edge nothing is placed beyond, in pixels."
+  @spec edge() :: pos_integer()
+  def edge, do: @edge
+
+  @doc """
+  A container's width and height: its header, one row per node, the containers inside it, and its
+  drop box.
+  """
+  @spec size(Graph.t(), Container.t(), keyword()) :: %{w: pos_integer(), h: pos_integer()}
+  def size(%Graph{} = graph, %Container{id: id} = container, opts \\ []) do
+    rows = length(Graph.nodes_of(graph, id))
+
+    %{
+      w: Keyword.get(opts, :width, @width) - 2 * @inset * depth(graph, container),
+      h: @header + rows * @row + inner_height(graph, id, opts) + @drop
+    }
+  end
+
+  @doc "The height the containers inside container `id` take in it, each with a gap under it."
+  @spec inner_height(Graph.t(), String.t(), keyword()) :: non_neg_integer()
+  def inner_height(%Graph{} = graph, id, opts \\ []) do
+    graph
+    |> Graph.children(id)
+    |> Enum.map(&(size(graph, &1, opts).h + @row_gap))
+    |> Enum.sum()
+  end
+
+  # How many containers a container sits inside.
+  defp depth(_graph, %Container{parent: nil}), do: 0
+
+  defp depth(graph, %Container{parent: parent}) do
+    case Graph.get(graph, parent) do
+      %Container{} = outer -> 1 + depth(graph, outer)
+      _gone -> 0
+    end
+  end
+
+  @doc """
+  The fixed heights a container is drawn with, in stage pixels: its `header`, each node's `row`
+  (the node card and the `gap` under it), the `drop` box under the rows, and the `inset` of a node
+  card from the container's sides. The canvas draws with these, so a box worked out here is the
+  box on the screen.
+  """
+  @spec metrics() :: %{atom() => pos_integer()}
+  def metrics, do: %{header: @header, row: @row, gap: @row_gap, drop: @drop, inset: @inset}
+
+  @doc """
+  The box of a container on the stage, or of a node in its container's rows. A node in no
+  container has no place of its own and answers `nil`.
+  """
+  @spec box(Graph.t(), Container.t() | Node.t(), keyword()) :: box() | nil
+  def box(graph, item, opts \\ [])
+
+  def box(%Graph{} = graph, %Container{parent: nil} = container, opts),
+    do: Map.merge(%{x: container.x, y: container.y}, size(graph, container, opts))
+
+  def box(%Graph{} = graph, %Container{id: id, parent: parent} = container, opts) do
+    outer = box(graph, Graph.get(graph, parent), opts)
+    rows = length(Graph.nodes_of(graph, parent))
+
+    above =
+      graph
+      |> Graph.children(parent)
+      |> Enum.take_while(&(&1.id != id))
+      |> Enum.map(&(size(graph, &1, opts).h + @row_gap))
+      |> Enum.sum()
+
+    Map.merge(
+      %{x: outer.x + @inset, y: outer.y + @header + rows * @row + above},
+      size(graph, container, opts)
+    )
+  end
+
+  def box(%Graph{} = graph, %Node{id: id, container: home}, opts) when is_binary(home) do
+    container = box(graph, Graph.get(graph, home), opts)
+    index = graph |> Graph.nodes_of(home) |> Enum.find_index(&(&1.id == id))
+
+    %{
+      x: container.x + @inset,
+      y: container.y + @header + index * @row,
+      w: container.w - 2 * @inset,
+      h: @row - @row_gap
+    }
+  end
+
+  def box(_graph, _node, _opts), do: nil
+
+  @doc """
+  The box of every container and of every node in a container, by id, worked out in one pass
+  over the graph: the same boxes `box/3` gives one by one, without walking the graph again for
+  each. A container whose parent is gone, and what it holds, has no box.
+  """
+  @spec boxes(Graph.t(), keyword()) :: %{String.t() => box()}
+  def boxes(%Graph{} = graph, opts \\ []) do
+    index = index(graph)
+    width = Keyword.get(opts, :width, @width)
+
+    {boxes, _heights} =
+      Enum.reduce(Map.get(index.kids, nil, []), {%{}, %{}}, fn container, acc ->
+        put_box(index, container, {container.x, container.y, width}, acc)
+      end)
+
+    boxes
+  end
+
+  @doc """
+  The height the containers inside each container take in it, by the container's id: what
+  `inner_height/3` gives one by one, read from the `boxes/2` of the graph.
+  """
+  @spec inner_heights(Graph.t(), %{String.t() => box()}) :: %{String.t() => non_neg_integer()}
+  def inner_heights(%Graph{} = graph, boxes) do
+    kids = Enum.group_by(graph.containers, & &1.parent)
+
+    Map.new(graph.containers, fn %{id: id} ->
+      inner =
+        kids
+        |> Map.get(id, [])
+        |> Enum.flat_map(&List.wrap(boxes[&1.id]))
+        |> Enum.map(&(&1.h + @row_gap))
+        |> Enum.sum()
+
+      {id, inner}
+    end)
+  end
+
+  defp index(graph),
+    do: %{
+      kids: Enum.group_by(graph.containers, & &1.parent),
+      rows: Enum.group_by(graph.nodes, & &1.container)
+    }
+
+  defp put_box(index, %Container{id: id}, {x, y, w}, {boxes, heights}) do
+    {h, heights} = height(index, id, heights)
+    rows = Map.get(index.rows, id, [])
+
+    boxes =
+      rows
+      |> Enum.with_index()
+      |> Enum.reduce(Map.put(boxes, id, %{x: x, y: y, w: w, h: h}), fn {node, i}, acc ->
+        Map.put(acc, node.id, %{
+          x: x + @inset,
+          y: y + @header + i * @row,
+          w: w - 2 * @inset,
+          h: @row - @row_gap
+        })
+      end)
+
+    first = y + @header + length(rows) * @row
+
+    {acc, _below} =
+      index.kids
+      |> Map.get(id, [])
+      |> Enum.reduce({{boxes, heights}, first}, fn kid, {acc, top} ->
+        {boxes, heights} = put_box(index, kid, {x + @inset, top, w - 2 * @inset}, acc)
+        {{boxes, heights}, top + Map.fetch!(heights, kid.id) + @row_gap}
+      end)
+
+    acc
+  end
+
+  defp height(_index, id, heights) when is_map_key(heights, id), do: {heights[id], heights}
+
+  defp height(index, id, heights) do
+    {inner, heights} =
+      index.kids
+      |> Map.get(id, [])
+      |> Enum.reduce({0, heights}, fn kid, {sum, acc} ->
+        {h, acc} = height(index, kid.id, acc)
+        {sum + h + @row_gap, acc}
+      end)
+
+    h = @header + length(Map.get(index.rows, id, [])) * @row + inner + @drop
+    {h, Map.put(heights, id, h)}
+  end
+
+  @doc """
+  The box every container fits in, from the stage's top left corner: the stage's size. An empty
+  graph is the edge alone. In place of `opts` it takes the graph's `boxes/2`, already worked out.
+  """
+  @spec bounds(Graph.t(), keyword() | %{String.t() => box()}) ::
+          %{w: non_neg_integer(), h: non_neg_integer()}
+  def bounds(graph, opts_or_boxes \\ [])
+
+  def bounds(%Graph{} = graph, boxes) when is_map(boxes) do
+    graph
+    |> Graph.top()
+    |> Enum.flat_map(&List.wrap(boxes[&1.id]))
+    |> Enum.reduce(%{w: @edge, h: @edge}, fn box, acc ->
+      %{w: max(acc.w, box.x + box.w + @edge), h: max(acc.h, box.y + box.h + @edge)}
+    end)
+  end
+
+  def bounds(%Graph{} = graph, opts), do: bounds(graph, boxes(graph, opts))
+
+  @doc """
+  Where a new container lands, `{x, y}`: right of the container `opts[:near]` names when it is
+  on the stage, else under the last container on the stage, else at the stage's top left
+  corner; in each case at the nearest place where it touches no other container
+  (`MishkaCmsBuilder.Graph.Layout.Place.free/4`).
+  """
+  @spec land(Graph.t(), map(), keyword()) :: {integer(), integer()}
+  def land(%Graph{} = graph, _container, opts \\ []) do
+    boxes = boxes(graph, opts)
+    tops = graph |> Graph.top() |> Enum.flat_map(&List.wrap(boxes[&1.id]))
+    size = {Keyword.get(opts, :width, @width), @header + @drop}
+
+    wanted =
+      case {near(graph, boxes, opts[:near]), List.last(tops)} do
+        {%{} = near, _last} -> {near.x + near.w + @gap_x, near.y}
+        {nil, %{} = last} -> {last.x, last.y + last.h + @gap_y}
+        {nil, nil} -> {@edge, @edge}
+      end
+
+    Place.free(wanted, size, tops, gap: @gap_y, edge: @edge)
+  end
+
+  defp near(graph, boxes, id) do
+    case Graph.get(graph, id) do
+      %Container{parent: nil} -> boxes[id]
+      _none -> nil
+    end
+  end
+
+  @doc """
+  The `place` ops that make room after the containers in `moved` changed, in `graph` as it is
+  after the change. `opts[:why]` says what changed:
+
+    * `:placed` (the default) — each was let go where it is: one that comes within #{@settle} px
+      of another container moves to the nearest free place, #{@gap_y} px clear;
+    * `:grew` — each got taller: every container under it whose span meets it is pushed down to
+      #{@gap_y} px under it, and the ones under those in turn;
+    * `:joined` — `moved` are the ids of new edges: when a labelled one joins two containers side
+      by side whose gap cannot hold its label, the right one and every container from it on to
+      the right move right until it can.
+  """
+  @spec settle(Graph.t(), [String.t()], keyword()) :: [map()]
+  def settle(%Graph{} = graph, moved, opts \\ []) do
+    boxes = graph |> boxes(opts) |> Map.take(Enum.map(Graph.top(graph), & &1.id))
+
+    case Keyword.get(opts, :why, :placed) do
+      :joined -> widened(graph, boxes, moved, opts)
+      :grew -> grown(boxes, Enum.filter(moved, &is_map_key(boxes, &1)))
+      _placed -> dropped(boxes, Enum.filter(moved, &is_map_key(boxes, &1)))
+    end
+  end
+
+  # `{x, by}` when boxes `a` and `b` sit side by side with a gap under `need`: the right one's
+  # place and how far it must move; else `nil`.
+  defp short(%{} = a, %{} = b, need) when a != b do
+    {left, right} = if a.x <= b.x, do: {a, b}, else: {b, a}
+    gap = right.x - left.x - left.w
+    level? = left.y < right.y + right.h and right.y < left.y + left.h
+
+    if gap >= 0 and level? and gap < need, do: {right.x, need - gap}
+  end
+
+  defp short(_a, _b, _need), do: nil
+
+  # Every container from the right one of two side-by-side containers a new labelled edge joins
+  # on, moved right until the gap between them holds the label.
+  defp widened(graph, boxes, edge_ids, opts) do
+    parents = Map.new(graph.containers, &{&1.id, &1.parent})
+    home = Map.new(graph.nodes, &{&1.id, &1.container})
+
+    tops = fn id -> boxes[outermost(parents, Map.get(home, id, id))] end
+
+    shifts =
+      for %{id: id} = edge <- graph.edges,
+          id in edge_ids,
+          label = label_text(edge, opts),
+          is_binary(label) and label != "",
+          shift = short(tops.(edge.from), tops.(edge.to), label_width(label) + 64),
+          do: shift
+
+    case shifts do
+      [] ->
+        []
+
+      shifts ->
+        {from_x, by} = Enum.max_by(shifts, &elem(&1, 1))
+
+        for {id, box} <- Enum.sort(boxes),
+            box.x >= from_x,
+            do: %{kind: :place, id: id, x: box.x + by, y: box.y}
+    end
+  end
+
+  defp grown(boxes, moved) do
+    moved
+    |> Enum.reduce(boxes, fn id, acc ->
+      acc
+      |> Place.pushed(id, @gap_y)
+      |> Enum.reduce(acc, fn {pushed, y}, acc -> Map.update!(acc, pushed, &%{&1 | y: y}) end)
+    end)
+    |> Enum.flat_map(fn {id, box} ->
+      if box.y != boxes[id].y, do: [%{kind: :place, id: id, x: box.x, y: box.y}], else: []
+    end)
+    |> Enum.sort_by(& &1.id)
+  end
+
+  defp dropped(boxes, moved) do
+    {ops, _boxes} =
+      Enum.flat_map_reduce(moved, boxes, fn id, acc ->
+        box = Map.fetch!(acc, id)
+        others = acc |> Map.delete(id) |> Map.values()
+
+        case Place.hits({box.x, box.y}, {box.w, box.h}, others, @settle) do
+          [] ->
+            {[], acc}
+
+          _crowded ->
+            {x, y} = Place.free({box.x, box.y}, {box.w, box.h}, others, gap: @gap_y, edge: @edge)
+            {[%{kind: :place, id: id, x: x, y: y}], Map.put(acc, id, %{box | x: x, y: y})}
+        end
+      end)
+
+    ops
+  end
+
+  @doc """
+  `ops` (op params, the way `MishkaCmsBuilder.DocumentSession.apply_ops/4` takes them) with the
+  `place` ops the kind's layout (`opts[:layout]`, this module when unset) answers to make room
+  after them: a container on the stage the ops placed is `settle/3`d as `:placed`, one they
+  made taller as `:grew`, and the edges they added as `:joined`. When an op cannot be tried on `graph`, `ops` come back as they are, for
+  the session to refuse.
+  """
+  @spec settled(Graph.t(), [map()], keyword()) :: [map()]
+  def settled(%Graph{} = graph, ops, opts \\ []) do
+    layout = Keyword.get(opts, :layout, __MODULE__)
+
+    case tried(graph, ops) do
+      {:ok, after_ops} ->
+        before = boxes(graph, opts)
+        later = boxes(after_ops, opts)
+        tops = Enum.map(Graph.top(after_ops), & &1.id)
+
+        placed =
+          for id <- tops,
+              was = before[id],
+              now = later[id],
+              {was.x, was.y} != {now.x, now.y},
+              do: id
+
+        grew = for id <- tops, was = before[id], now = later[id], now.h > was.h, do: id
+        old = MapSet.new(graph.edges, & &1.id)
+        joined = for %{id: id} <- after_ops.edges, not MapSet.member?(old, id), do: id
+
+        made =
+          layout.settle(after_ops, placed, Keyword.put(opts, :why, :placed)) ++
+            layout.settle(after_ops, grew, Keyword.put(opts, :why, :grew))
+
+        widened = layout.settle(after_ops, joined, Keyword.put(opts, :why, :joined))
+
+        ops ++ Enum.uniq_by(made, & &1.id) ++ widened
+
+      :error ->
+        ops
+    end
+  end
+
+  defp tried(graph, ops) do
+    Enum.reduce_while(ops, {:ok, graph}, fn params, {:ok, acc} ->
+      with {:ok, op} <- Op.build(params),
+           {:ok, next} <- applied(Op.apply_to(op, acc)) do
+        {:cont, {:ok, next}}
+      else
+        _refused -> {:halt, :error}
+      end
+    end)
+  end
+
+  defp applied({:ok, graph}), do: {:ok, graph}
+  defp applied({:ok, graph, _id}), do: {:ok, graph}
+  defp applied(refused), do: refused
+
+  @doc """
+  The text an edge's label shows, which the router and the layout make room for: what
+  `opts[:label_text]` (a function of the edge, `MishkaCmsBuilder.Graph.Scene.options/1` sets it
+  from the kind) answers, else the edge's own `label`.
+  """
+  @spec label_text(map(), keyword()) :: String.t() | nil
+  def label_text(edge, opts) do
+    case Keyword.get(opts, :label_text) do
+      text when is_function(text, 1) -> text.(edge)
+      _none -> Map.get(edge, :label)
+    end
+  end
+
+  @doc "The width of a label's pill for `text`, in stage pixels: an estimate from its length."
+  @spec label_width(String.t()) :: pos_integer()
+  def label_width(text), do: String.length(text) * 7 + 22
+
+  @doc "`x` and `y` moved inside the stage: never left of or above the #{@edge} px edge."
+  @spec clamp(integer(), integer()) :: {integer(), integer()}
+  def clamp(x, y) when is_integer(x) and is_integer(y), do: {max(x, @edge), max(y, @edge)}
+
+  @doc """
+  The graph with every container on the stage put in its place for Tidy up. Nodes and edges are
+  untouched, and the result does not depend on where the containers were.
+
+  With `direction: :right` (the default) the containers joined by edges go in columns, left to
+  right by rank (`MishkaCmsBuilder.Graph.Layout.Order`), each column ordered to cut crossings,
+  each container level with the mean of the containers that lead into it where the column has
+  room. The gap after a column is #{@gap_x} px plus #{@lane} px per edge that leaves it there (at
+  most #{@lanes} lanes), and wide enough for the two widest labels there side by side. The containers with no edge
+  go in a row under the rest. With `direction: :down` ranks are rows, top to bottom.
+  """
+  @spec tidy(Graph.t(), keyword()) :: Graph.t()
+  def tidy(%Graph{containers: containers} = graph, opts \\ []) do
+    boxes = boxes(graph, opts)
+    links = Order.links(graph)
+    linked = links |> Enum.flat_map(&Tuple.to_list/1) |> MapSet.new()
+
+    {joined, alone} =
+      graph |> Graph.top() |> Enum.map(& &1.id) |> Enum.split_with(&MapSet.member?(linked, &1))
+
+    ranks = Order.ranks(joined, links)
+    columns = Order.columns(joined, ranks, links)
+    axis = axis(Keyword.get(opts, :direction, :right))
+    gaps = gaps(graph, columns, ranks, links, axis, opts)
+
+    places = level(columns, boxes, Order.forward(joined, links), gaps, axis)
+    places = Map.merge(places, row(alone, boxes, places))
+
+    %{
+      graph
+      | containers:
+          Enum.map(containers, fn container ->
+            case Map.fetch(places, container.id) do
+              {:ok, {x, y}} -> %{container | x: x, y: y}
+              :error -> container
+            end
+          end)
+    }
+  end
+
+  defp axis(:down),
+    do: %{main: :y, cross: :x, main_size: :h, cross_size: :w, gap: @gap_y, apart: @gap_x}
+
+  defp axis(_right),
+    do: %{main: :x, cross: :y, main_size: :w, cross_size: :h, gap: @gap_x, apart: @gap_y}
+
+  # The gap after each rank: the base, a lane per link that leaves the rank into the channel
+  # (where its line turns), room for its labels.
+  defp gaps(graph, columns, ranks, links, axis, opts) do
+    labels = labels(graph, ranks, opts)
+    leaving = Enum.frequencies_by(links, fn {from, to} -> min(ranks[from], ranks[to]) end)
+
+    for rank <- 0..(length(columns) - 1)//1 do
+      through = min(Map.get(leaving, rank, 0), @lanes)
+
+      widest =
+        labels
+        |> Enum.filter(fn {low, _width} -> low == rank end)
+        |> Enum.map(&elem(&1, 1))
+        |> Enum.sort(:desc)
+        |> Enum.take(2)
+        |> Enum.sum()
+
+      room = if axis.main == :x and widest > 0, do: widest + 96, else: 0
+      max(axis.gap + @lane * through, room)
+    end
+  end
+
+  # `{rank the label's channel starts at, width}` of every labelled edge between neighbouring ranks.
+  defp labels(graph, ranks, opts) do
+    parents = Map.new(graph.containers, &{&1.id, &1.parent})
+    home = Map.new(graph.nodes, &{&1.id, &1.container})
+
+    for %{from: from, to: to} = edge <- graph.edges,
+        label = label_text(edge, opts),
+        is_binary(label) and label != "",
+        a = ranks[outermost(parents, Map.get(home, from, from))],
+        b = ranks[outermost(parents, Map.get(home, to, to))],
+        a != nil and b != nil and abs(a - b) == 1,
+        do: {min(a, b), label_width(label)}
+  end
+
+  defp outermost(parents, id) do
+    case parents do
+      %{^id => nil} -> id
+      %{^id => parent} -> outermost(parents, parent)
+      _gone -> nil
+    end
+  end
+
+  # Each rank at its place along the main axis, each container in it at the mean cross place of
+  # the containers leading into it, or the next free place in its rank.
+  defp level(columns, boxes, forward, gaps, axis) do
+    sources = Enum.group_by(forward, &elem(&1, 1), &elem(&1, 0))
+
+    {places, _main} =
+      columns
+      |> Enum.zip(gaps ++ [0])
+      |> Enum.reduce({%{}, @edge}, fn {column, gap}, {places, main} ->
+        {placed, _cursor} =
+          Enum.map_reduce(column, @edge, &level_one(&1, &2, {main, boxes, sources, places}, axis))
+
+        size = column |> Enum.map(&Map.fetch!(boxes[&1], axis.main_size)) |> Enum.max(fn -> 0 end)
+        {Map.merge(places, Map.new(placed)), main + size + gap}
+      end)
+
+    places
+  end
+
+  defp level_one(id, cursor, {main, boxes, sources, places}, axis) do
+    box = Map.fetch!(boxes, id)
+
+    wanted =
+      case sources |> Map.get(id, []) |> Enum.flat_map(&List.wrap(places[&1])) do
+        [] -> cursor
+        fed -> round(Enum.sum(Enum.map(fed, &cross(&1, axis))) / length(fed))
+      end
+
+    at = max(wanted, cursor)
+    {{id, point(main, at, axis)}, at + Map.fetch!(box, axis.cross_size) + axis.apart}
+  end
+
+  defp cross({x, _y}, %{cross: :x}), do: x
+  defp cross({_x, y}, _axis), do: y
+
+  defp point(main, cross, %{main: :x}), do: {main, cross}
+  defp point(main, cross, _axis), do: {cross, main}
+
+  # The containers with no edge, in a row under everything placed.
+  defp row(ids, boxes, places) do
+    bottom =
+      places
+      |> Enum.map(fn {id, {_x, y}} -> y + boxes[id].h + @gap_y end)
+      |> Enum.max(fn -> @edge end)
+
+    {row, _x} =
+      Enum.map_reduce(ids, @edge, fn id, x -> {{id, {x, bottom}}, x + boxes[id].w + @gap_y} end)
+
+    Map.new(row)
+  end
+end

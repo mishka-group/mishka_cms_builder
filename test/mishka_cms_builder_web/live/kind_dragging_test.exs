@@ -1,0 +1,395 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilderWeb.Live.KindDraggingTest do
+  @moduledoc """
+  A container dragged on the graph canvas, on `MishkaCmsBuilder.Dev.GraphDemo`: while it moves,
+  `graph_drag` answers the hook with its lines there and changes nothing; on release
+  `graph_place` answers whether the server took the move, so the hook can put the card back; a
+  placed card's lines are routed again and are the same after a reload.
+  """
+  use MishkaCmsBuilder.LiveCase
+
+  alias MishkaCmsBuilder.Dev.GraphDemo
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Scene
+
+  @path "/admin/dashboard/runtime/builder/builder.graph_demo/drag"
+
+  setup do
+    plugin = GraphDemo.Kinds
+
+    {:ok, _} =
+      Event.write(%{
+        name: plugin,
+        event: "builder:kinds",
+        extension: :mishka_installer,
+        status: :started
+      })
+
+    :ok = EventHandler.do_compile("builder:kinds", :start, false)
+    on_exit(fn -> Event.unregister(:name, plugin, false) end)
+
+    on_exit(fn ->
+      for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
+          match?({:ok, _session}, DocumentSession.fetch(token)),
+          do: DocumentSession.close(token)
+    end)
+
+    :ok
+  end
+
+  defp session do
+    [token] =
+      for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
+          match?({:ok, %DocumentSession{}}, DocumentSession.fetch(token)),
+          do: token
+
+    {:ok, session} = DocumentSession.fetch(token)
+    session
+  end
+
+  defp d(view, edge) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("#pb-graph-edge-#{edge}")
+    |> LazyHTML.attribute("d")
+    |> hd()
+  end
+
+  test "a drag is answered with the lines of the card's edges there, and changes nothing",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    before = session()
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drag", %{"ids" => ["work"], "dx" => 40, "dy" => 300, "seq" => 7})
+
+    graph = before.document
+    work = Graph.get(graph, "work")
+
+    moved = %{
+      graph
+      | containers:
+          Enum.map(
+            graph.containers,
+            &if(&1.id == "work", do: %{&1 | x: work.x + 40, y: work.y + 300}, else: &1)
+          )
+    }
+
+    there = Scene.build(moved, Scene.options(GraphDemo))
+
+    assert_reply(view, %{seq: 7, routes: routes})
+    assert routes |> Map.keys() |> Enum.sort() == ~w(p1 p2 p3 p4)
+    assert routes["p1"].d == there.routes["p1"].d
+    assert routes["p1"].points == Enum.map(there.routes["p1"].points, &Tuple.to_list/1)
+
+    after_drag = session()
+    assert after_drag.document == before.document
+    assert after_drag.past == before.past
+    assert d(view, "p1") == Scene.build(graph, Scene.options(GraphDemo)).routes["p1"].d
+  end
+
+  test "a place the server takes is answered ok, and its lines are routed again", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    before = d(view, "p3")
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_place", %{"id" => "done", "x" => 700, "y" => 600})
+
+    assert_reply(view, %{ok: true})
+    assert view |> has_element?("#pb-graph-container-done[data-x='700'][data-y='600']")
+
+    placed = Scene.build(session().document, Scene.options(GraphDemo))
+    assert d(view, "p3") == placed.routes["p3"].d
+    refute d(view, "p3") == before
+  end
+
+  test "a place the server refuses is answered not ok, and nothing moves", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    before = session()
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_place", %{"id" => "nowhere", "x" => 700, "y" => 600})
+
+    assert_reply(view, %{ok: false})
+    assert session().document == before.document
+  end
+
+  test "a placed card's lines are the same after a reload", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_place", %{"id" => "check", "x" => 640, "y" => 420})
+
+    drawn = for edge <- ~w(p1 p2 p3 p4), into: %{}, do: {edge, d(view, edge)}
+
+    {:ok, again, _html} = live(conn, @path)
+
+    assert again |> has_element?("#pb-graph-container-check[data-x='640'][data-y='420']")
+    for edge <- ~w(p1 p2 p3 p4), do: assert(d(again, edge) == drawn[edge])
+  end
+
+  test "the canvas hands the hook the kind's guide distance and grid", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    assert view |> has_element?("#pb-graph[data-snap-guides='6'][data-snap-grid='0']")
+  end
+
+  describe "a line dragged from a port" do
+    test "every card shows its ports, and a joined side's port shows without a hover",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert view |> has_element?("#pb-graph-port-start-right[data-port-of=start]")
+      assert view |> has_element?("#pb-graph-port-done-top")
+      assert view |> has_element?("#pb-graph-port-start-right.opacity-100")
+    end
+
+    test "the start is answered with the cards the kind takes, and changes nothing",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      before = session()
+
+      view |> element("#pb-graph") |> render_hook("graph_connect_start", %{"from" => "start"})
+
+      assert_reply(view, %{targets: targets})
+      assert Enum.sort(targets) == ~w(check done work)
+      assert session().document == before.document
+      assert session().past == before.past
+    end
+
+    test "a line let go on another card is an edge, chosen, and one undo step", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      before = length(session().past)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_connect", %{"from" => "start", "to" => "done"})
+
+      assert_reply(view, %{ok: true})
+
+      assert [%{id: id}] =
+               Enum.filter(session().document.edges, &(&1.from == "start" and &1.to == "done"))
+
+      assert session().selection == {:edge, id}
+      assert view |> has_element?("#pb-graph-edge-#{id}[stroke-width='3']")
+      assert length(session().past) == before + 1
+
+      render_hook(view, "shortcut", %{"key" => "undo"})
+      refute view |> has_element?("#pb-graph-edge-#{id}")
+    end
+
+    test "a line let go on its own card, or on a card that is not there, makes nothing",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      before = session()
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_connect", %{"from" => "start", "to" => "start"})
+
+      assert_reply(view, %{ok: false})
+      assert render(view) =~ "Drag the line to another card."
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_connect", %{"from" => "start", "to" => "nowhere"})
+
+      assert_reply(view, %{ok: false})
+      assert session().document == before.document
+    end
+  end
+
+  test "a chosen arrow shows a handle on each end, and its end carried to another card moves it",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    refute view |> has_element?("[data-edge-end]")
+
+    view |> element("#pb-graph-edge-hit-p3") |> render_click()
+    assert view |> has_element?("#pb-graph-edge-end-p3-from[data-edge-end=from]")
+    assert view |> has_element?("#pb-graph-edge-end-p3-to[data-edge-end=to]")
+    before = length(session().past)
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_reconnect", %{"id" => "p3", "end" => "to", "to" => "start"})
+
+    assert_reply(view, %{ok: true})
+    assert %{from: "work", to: "start"} = Graph.get(session().document, "p3")
+    assert length(session().past) == before + 1
+    assert view |> has_element?("#pb-graph-edge-p3[data-to=start]")
+  end
+
+  describe "a node or a library entry carried to a place" do
+    test "a node let go between two nodes of another container lands there, one undo step",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      before = length(session().past)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_move", %{"id" => "log", "container" => "work", "index" => 1})
+
+      assert_reply(view, %{ok: true})
+      graph = session().document
+      assert graph |> Graph.nodes_of("work") |> Enum.map(& &1.id) == ~w(fetch log save)
+      refute graph |> Graph.nodes_of("check") |> Enum.any?(&(&1.id == "log"))
+      assert length(session().past) == before + 1
+    end
+
+    test "a node let go above another in its own container comes first", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_move", %{"id" => "save", "container" => "work", "index" => 0})
+
+      assert session().document |> Graph.nodes_of("work") |> Enum.map(& &1.id) == ~w(save fetch)
+    end
+
+    test "the browser's own drag and drop is off the nodes, so the pointer carries them",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert view |> has_element?("#pb-graph-node-fetch[draggable=false]")
+    end
+  end
+
+  describe "a container put inside another by a drag" do
+    test "held over another and let go, it goes inside; dragged out, it comes out where it lands",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      before = length(session().past)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_nest", %{"id" => "done", "container" => "check"})
+
+      assert_reply(view, %{ok: true})
+      assert %{parent: "check"} = Graph.get(session().document, "done")
+      assert view |> has_element?("#pb-graph-container-done[data-parent=check]")
+      assert view |> has_element?("#pb-graph-container-head-done[data-grip]")
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_nest", %{"id" => "done", "container" => "", "x" => 700, "y" => 600})
+
+      assert_reply(view, %{ok: true})
+      assert %{parent: nil, x: 700, y: 600} = Graph.get(session().document, "done")
+      assert length(session().past) == before + 2
+
+      render_hook(view, "shortcut", %{"key" => "undo"})
+      assert %{parent: "check"} = Graph.get(session().document, "done")
+    end
+
+    test "a container the graph refuses to nest is answered not ok, and stays", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_nest", %{"id" => "done", "container" => "done"})
+
+      assert_reply(view, %{ok: false})
+      assert %{parent: nil} = Graph.get(session().document, "done")
+    end
+  end
+
+  describe "several containers chosen together" do
+    test "let go together, they are placed as one undo step", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      before = length(session().past)
+
+      places = [
+        %{"id" => "check", "x" => 900, "y" => 40},
+        %{"id" => "done", "x" => 900, "y" => 400}
+      ]
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_place_many", %{"places" => places})
+
+      assert_reply(view, %{ok: true})
+      assert %{x: 900, y: 40} = Graph.get(session().document, "check")
+      assert %{x: 900, y: 400} = Graph.get(session().document, "done")
+      assert length(session().past) == before + 1
+
+      render_hook(view, "shortcut", %{"key" => "undo"})
+      refute match?(%{x: 900}, Graph.get(session().document, "check"))
+      refute match?(%{x: 900}, Graph.get(session().document, "done"))
+    end
+
+    test "removed together, the kind's refusal of one keeps them all", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_remove_many", %{"ids" => ["check", "done"]})
+
+      assert_reply(view, %{ok: false})
+      assert Graph.get(session().document, "check")
+      assert Graph.get(session().document, "done")
+    end
+
+    test "the chosen container carries data-selected, for the hook's Shift-click", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      view |> element("#pb-graph-container-head-work") |> render_click()
+      assert view |> has_element?("#pb-graph-container-work[data-selected]")
+      refute view |> has_element?("#pb-graph-container-done[data-selected]")
+    end
+  end
+
+  describe "room made after a change, in the same undo step" do
+    test "a group let go on another settles beside it", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      check = Graph.get(session().document, "check")
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_place", %{"id" => "done", "x" => check.x + 20, "y" => check.y + 20})
+
+      assert_reply(view, %{ok: true})
+      scene = Scene.build(session().document, Scene.options(GraphDemo))
+      refute overlap?(scene.boxes["done"], scene.boxes["check"])
+    end
+
+    test "a step a kind's own form adds pushes the group under it down", %{conn: conn} do
+      {:ok, _view, _html} = live(conn, @path)
+      %{token: token, document: graph} = session()
+      done_y = Graph.get(graph, "done").y
+
+      for n <- 1..4 do
+        {:ok, _session} =
+          DocumentSession.apply_op(token, %{
+            "kind" => "add_node",
+            "container" => "check",
+            "item" => %{"type" => "log", "label" => "Log #{n}"}
+          })
+      end
+
+      graph = session().document
+      scene = Scene.build(graph, Scene.options(GraphDemo))
+      check = scene.boxes["check"]
+      done = scene.boxes["done"]
+
+      assert Graph.get(graph, "done").y > done_y
+      assert done.y >= check.y + check.h
+
+      pushed = Graph.get(graph, "done").y
+      {:ok, _session} = DocumentSession.undo(token)
+      assert length(Graph.nodes_of(session().document, "check")) == 5
+      assert Graph.get(session().document, "done").y < pushed
+    end
+  end
+
+  defp overlap?(a, b),
+    do: a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h
+end

@@ -35,7 +35,7 @@ defmodule MishkaCmsBuilderWeb.Templates.ReviewComments do
 
   ## Why the avatar disc is a class
 
-  `Panels.avatar_tint/1` still decides WHICH of the five colours a name gets, but `avatar_class/1`
+  `MishkaCmsBuilderWeb.Live.Shell.avatar_tint/1` still decides WHICH of the five colours a name gets, but `avatar_class/1`
   turns that answer into a whole class rather than a `style` attribute — CSP has no nonce for an
   attribute, so `style-src-attr` can only be closed by there being none. The five are written out one
   clause per colour because Tailwind reads source text: an interpolated class name gets no rule at
@@ -51,6 +51,7 @@ defmodule MishkaCmsBuilderWeb.Templates.ReviewComments do
   alias MishkaCmsBuilder.Comment
   alias MishkaCmsBuilder.Mentions
   alias MishkaCmsBuilderWeb.Live.Panels
+  alias MishkaCmsBuilderWeb.Live.Shell
   alias Phoenix.LiveView.JS
 
   @impl true
@@ -457,7 +458,7 @@ defmodule MishkaCmsBuilderWeb.Templates.ReviewComments do
   defp type_tone(:suggestion), do: "border-[#d7eddf] bg-[#f2faf5] text-[#177a53]"
   defp type_tone(_type), do: "border-[#ecebe6] bg-[#faf9f6] text-[#6d6a63]"
 
-  defp avatar_class(author), do: author |> Panels.avatar_tint() |> tint_class()
+  defp avatar_class(author), do: author |> Shell.avatar_tint() |> tint_class()
 
   defp tint_class("#1f9d6b"), do: "[background:#1f9d6b]"
   defp tint_class("#c07a2a"), do: "[background:#c07a2a]"
