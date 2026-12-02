@@ -472,6 +472,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
           do: assert(render_hook(view, "shortcut", %{"key" => key}) =~ "pb-root")
     end
 
+    test "a view button's own empty value does not hide the view it names", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      render_hook(view, "set_view", %{"value" => "", "view" => "code"})
+      assert session(view).view == :code
+
+      render_hook(view, "set_view", %{"value" => "outline"})
+      assert session(view).view == :outline
+    end
+
     test "set_left_tab is kept in the address", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
 

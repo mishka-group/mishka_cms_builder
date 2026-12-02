@@ -642,9 +642,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_event("select", _params, socket), do: select(socket, nil)
 
-  def handle_event("set_view", %{"value" => view}, socket),
-    do: handle_event("set_view", %{"view" => view}, socket)
-
   def handle_event("set_view", %{"view" => view}, socket) do
     next =
       socket
@@ -653,6 +650,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
     {:halt, next}
   end
+
+  def handle_event("set_view", %{"value" => view}, socket) when view != "",
+    do: handle_event("set_view", %{"view" => view}, socket)
 
   def handle_event("set_rail_tab", %{"tab" => tab}, socket),
     do: {:halt, update(socket, :rail, &%{&1 | tab: tab, hidden?: false})}
