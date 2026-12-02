@@ -9,18 +9,23 @@ defmodule MishkaCmsBuilder.Graph.Route.Search do
   The cards a line must keep clear of are the outermost boxes on the stage, each grown by the
   kind's `edge air` (12 px), except the ones that hold either end of the edge: a line between
   two steps of one group runs inside that group. The edge's own two boxes are kept clear too,
-  ungrown, so a line never runs back through its own card.
+  ungrown, so a line never runs back through its own card. They are filed once per routing pass
+  (`index/2`) and narrowed per edge (`field/4`).
 
-  First the elbow is tried with its turn at other places, just past each card in the way. When
-  every one of those still hits a card, the line is searched for with A* over the sparse grid
-  made by the cards' sides and the two stub ends: its cost is its length plus a fixed price per
-  turn, so it prefers few turns, and the search stops after a fixed number of steps. When it
-  finds nothing the quick elbow is drawn: an edge always has a line.
+  First the elbow is tried with its turn at other places, just past each card in the way. Then a
+  corridor: out of the stub, along a lane just past a card's side, and back. When every one of
+  those still hits a card, the line is searched for with A* over the sparse grid made by the
+  cards' sides and the two stub ends: its cost is its length plus a fixed price per turn, so it
+  prefers few turns, and the search stops after a fixed number of steps. When it finds nothing
+  the quick elbow is drawn: an edge always has a line. Every leg is tested only against the
+  cards in the cells it crosses.
   """
   alias MishkaCmsBuilder.Graph.Route.Sides
 
   @bend 40
-  @steps 6_000
+  @steps 2_500
+  @tries 8
+  @cell 320
   @reach 400
 
   @typedoc "A rectangle as `{left, top, right, bottom}`."
@@ -34,35 +39,42 @@ defmodule MishkaCmsBuilder.Graph.Route.Search do
   def rect(%{x: x, y: y, w: w, h: h}, by \\ 0), do: {x - by, y - by, x + w + by, y + h + by}
 
   @doc """
-  The rectangles the line from `from` to `to` keeps clear of: every box in `outer` (the
-  outermost boxes) that does not hold either end, grown by `air`, and the two ends' own boxes. A
-  rectangle that would swallow a stub end is not grown, so the line can still leave.
+  The cards every line of one routing pass keeps clear of, worked out once: each box in `outer`
+  (the outermost boxes) as a rectangle grown by the kind's `edge air` and as itself, filed by the
+  #{@cell} px cells it covers, so a leg is tested only against the cards near it.
   """
-  @spec obstacles([map()], map(), map(), [point()], keyword()) :: [rect()]
-  def obstacles(outer, from, to, stub_ends, opts) do
+  @spec index([map()], keyword()) :: map()
+  def index(outer, opts \\ []) do
     air = Sides.number(opts, :air)
+    entries = for box <- outer, do: {rect(box, air), rect(box)}
 
-    foreign =
-      for box <- outer, not holds?(box, from), not holds?(box, to) do
-        grown = rect(box, air)
-        if Enum.any?(stub_ends, &inside?(&1, grown)), do: rect(box), else: grown
-      end
+    cells =
+      Enum.reduce(entries, %{}, fn {{left, top, right, bottom}, _plain} = entry, acc ->
+        for cx <- cell(left)..cell(right), cy <- cell(top)..cell(bottom), reduce: acc do
+          acc -> Map.update(acc, {cx, cy}, [entry], &[entry | &1])
+        end
+      end)
 
-    own = for box <- Enum.uniq([from, to]), do: rect(box)
-    foreign ++ own
+    %{cells: cells, entries: entries}
   end
 
-  defp holds?(outer, box),
-    do:
-      outer.x <= box.x and outer.y <= box.y and outer.x + outer.w >= box.x + box.w and
-        outer.y + outer.h >= box.y + box.h
+  @doc """
+  What the line of one edge keeps clear of, from the pass's `index/2`: every card but the ones
+  that hold `from` or `to` (a line between two steps of one group runs inside it), each grown
+  unless that would swallow one of `stub_ends`, and the edge's own two boxes as they are.
+  """
+  @spec field(map(), map(), map(), [point()]) :: map()
+  def field(index, from, to, stub_ends) do
+    holders =
+      for {_grown, {left, top, right, bottom} = plain} <- index.entries,
+          Enum.any?(
+            [from, to],
+            &(left <= &1.x and top <= &1.y and right >= &1.x + &1.w and bottom >= &1.y + &1.h)
+          ),
+          into: MapSet.new(),
+          do: plain
 
-  @doc "Whether no leg of `points` runs through any of `rects`."
-  @spec free?([point()], [rect()]) :: boolean()
-  def free?(points, rects) do
-    points
-    |> Enum.chunk_every(2, 1, :discard)
-    |> Enum.all?(fn [a, b] -> not Enum.any?(rects, &cuts?(a, b, &1)) end)
+    %{index: index, skip: holders, ends: stub_ends, own: Enum.uniq([rect(from), rect(to)])}
   end
 
   @doc "Whether the straight leg from `a` to `b` runs through the inside of `rect`."
@@ -74,44 +86,130 @@ defmodule MishkaCmsBuilder.Graph.Route.Search do
   defp inside?({x, y}, {left, top, right, bottom}),
     do: x > left and x < right and y > top and y < bottom
 
+  # The rectangles of `field` near the box from `low` to `high`, as the line keeps clear of them.
+  defp rects(field, {lx, ly}, {hx, hy}) do
+    nearby =
+      for cx <- cell(lx)..cell(hx)//1,
+          cy <- cell(ly)..cell(hy)//1,
+          entry <- Map.get(field.index.cells, {cx, cy}, []),
+          do: entry
+
+    nearby
+    |> Enum.uniq()
+    |> Enum.flat_map(&kept(&1, field))
+    |> Enum.concat(field.own)
+  end
+
+  defp kept({grown, plain}, field) do
+    cond do
+      MapSet.member?(field.skip, plain) -> []
+      Enum.any?(field.ends, &inside?(&1, grown)) -> [plain]
+      true -> [grown]
+    end
+  end
+
+  defp blocked?({ax, ay} = a, {bx, by} = b, field) do
+    field
+    |> rects({min(ax, bx), min(ay, by)}, {max(ax, bx), max(ay, by)})
+    |> Enum.any?(&cuts?(a, b, &1))
+  end
+
+  defp clear?(points, field) do
+    points
+    |> Enum.chunk_every(2, 1, :discard)
+    |> Enum.all?(fn [a, b] -> not blocked?(a, b, field) end)
+  end
+
+  defp cell(at), do: Integer.floor_div(at, @cell)
+
   @doc """
-  The middle of a line from stub end `start` to stub end `stop` that keeps clear of `rects`:
-  first `elbow` (a function of the place it turns at, `:x` or `:y` by `axis`) at its own `turn`
-  and then just past each card, nearest first; then the A* search. `nil` when nothing is free.
+  The middle of a line from stub end `start` to stub end `stop` that keeps clear of `field`, and
+  how it was found:
+
+    1. `:elbow` — `elbow` (a function of the place it turns at, `:x` or `:y` by `axis`) at its
+       own `turn`, then just past each card near it, nearest first;
+    2. `:corridor` — out of the start's stub, along a free lane just past a card's side, and back
+       into the stop's stub, the shortest first, and last the lanes past every card;
+    3. `:searched` — the A* search (`searched/4`).
+
+  `nil` when nothing is free.
   """
   @spec around(
           point(),
           point(),
           (integer() -> [point()]),
           {atom(), integer()},
-          [rect()],
+          map(),
           {Sides.side(), Sides.side()}
         ) ::
-          {:elbow | :searched, [point()]} | nil
-  def around(start, stop, elbow, {axis, turn}, rects, sides) do
-    candidates =
-      rects
-      |> Enum.flat_map(fn {left, top, right, bottom} ->
-        if axis == :x, do: [left - 1, right + 1], else: [top - 1, bottom + 1]
-      end)
-      |> Enum.sort_by(&abs(&1 - turn))
-      |> Enum.take(12)
+          {:elbow | :corridor | :searched, [point()]} | nil
+  def around({sx, sy} = start, {tx, ty} = stop, elbow, {axis, turn}, field, sides) do
+    case clear?(elbow.(turn), field) do
+      true ->
+        {:elbow, elbow.(turn)}
 
-    case Enum.find([turn | candidates], &free?(elbow.(&1), rects)) do
-      nil -> searched(start, stop, rects, sides)
-      at -> {:elbow, elbow.(at)}
+      false ->
+        near =
+          rects(
+            field,
+            {min(sx, tx) - @reach, min(sy, ty) - @reach},
+            {max(sx, tx) + @reach, max(sy, ty) + @reach}
+          )
+
+        turns =
+          near
+          |> Enum.flat_map(&past(&1, axis))
+          |> Enum.sort_by(&abs(&1 - turn))
+          |> Enum.take(@tries)
+
+        with nil <- Enum.find(turns, &clear?(elbow.(&1), field)),
+             nil <- corridor(start, stop, near, field, sides) do
+          searched(start, stop, field, sides, near)
+        else
+          {:corridor, _points} = found -> found
+          at -> {:elbow, elbow.(at)}
+        end
     end
   end
 
+  defp past({left, _top, right, _bottom}, :x), do: [left - 1, right + 1]
+  defp past({_left, top, _right, bottom}, :y), do: [top - 1, bottom + 1]
+
+  defp corridor({sx, sy} = start, {tx, ty} = stop, near, field, {from_side, _to_side}) do
+    {axis, path} =
+      case from_side in [:left, :right] do
+        true -> {:y, &[start, {sx, &1}, {tx, &1}, stop]}
+        false -> {:x, &[start, {&1, sy}, {&1, ty}, stop]}
+      end
+
+    {a, b} = if axis == :y, do: {sy, ty}, else: {sx, tx}
+    everywhere = Enum.flat_map(field.index.entries, fn {grown, _plain} -> past(grown, axis) end)
+
+    near
+    |> Enum.flat_map(&past(&1, axis))
+    |> Enum.uniq()
+    |> Enum.sort_by(&(abs(&1 - a) + abs(&1 - b)))
+    |> Enum.take(2 * @tries)
+    |> Enum.concat(outside(everywhere))
+    |> Enum.filter(&(&1 >= 0))
+    |> Enum.find_value(fn lane ->
+      points = path.(lane)
+      if clear?(points, field), do: {:corridor, points}
+    end)
+  end
+
+  # The lanes past every card: just before the first and just after the last.
+  defp outside([]), do: []
+  defp outside(lanes), do: [Enum.min(lanes), Enum.max(lanes)]
+
   @doc """
   The A* search alone: the cheapest line from `start`, leaving along `from_side`'s normal, to
-  `stop`, arriving against `to_side`'s normal, over the grid of the rectangles' sides, clear of
-  them. `nil` when none is found within the step bound.
+  `stop`, arriving against `to_side`'s normal, over the grid of the sides of the `near`
+  rectangles, clear of `field`. `nil` when none is found within the step bound.
   """
-  @spec searched(point(), point(), [rect()], {Sides.side(), Sides.side()}) ::
+  @spec searched(point(), point(), map(), {Sides.side(), Sides.side()}, [rect()]) ::
           {:searched, [point()]} | nil
-  def searched({sx, sy} = start, {tx, ty} = stop, rects, {from_side, to_side}) do
-    near = near(rects, start, stop)
+  def searched({sx, sy} = start, {tx, ty} = stop, field, {from_side, to_side}, near) do
     xs = grid([sx, tx], near, 0, 2)
     ys = grid([sy, ty], near, 1, 3)
     leave = Sides.normal(from_side)
@@ -119,14 +217,7 @@ defmodule MishkaCmsBuilder.Graph.Route.Search do
     arrive = {-ax, -ay}
 
     queue = :gb_sets.singleton({distance(start, stop), 0, start, leave, [start]})
-    walk(queue, %{{start, leave} => 0}, {xs, ys}, near, {stop, arrive}, 0)
-  end
-
-  defp near(rects, {sx, sy}, {tx, ty}) do
-    {left, top, right, bottom} =
-      {min(sx, tx) - @reach, min(sy, ty) - @reach, max(sx, tx) + @reach, max(sy, ty) + @reach}
-
-    Enum.filter(rects, fn {l, t, r, b} -> r > left and l < right and b > top and t < bottom end)
+    walk(queue, %{{start, leave} => 0}, {xs, ys}, field, {stop, arrive}, 0)
   end
 
   defp grid(own, rects, low, high) do
@@ -139,9 +230,9 @@ defmodule MishkaCmsBuilder.Graph.Route.Search do
     |> List.to_tuple()
   end
 
-  defp walk(_queue, _best, _grid, _rects, _goal, steps) when steps > @steps, do: nil
+  defp walk(_queue, _best, _grid, _index, _goal, steps) when steps > @steps, do: nil
 
-  defp walk(queue, best, grid, rects, {stop, arrive} = goal, steps) do
+  defp walk(queue, best, grid, index, {stop, arrive} = goal, steps) do
     case :gb_sets.is_empty(queue) do
       true ->
         nil
@@ -156,21 +247,21 @@ defmodule MishkaCmsBuilder.Graph.Route.Search do
           true ->
             next = cost + @bend
             queue = :gb_sets.add({next, next, at, arrive, trail}, queue)
-            walk(queue, Map.put(best, {at, arrive}, next), grid, rects, goal, steps + 1)
+            walk(queue, Map.put(best, {at, arrive}, next), grid, index, goal, steps + 1)
 
           false ->
-            {queue, best} = expand(at, heading, cost, trail, grid, rects, stop, {queue, best})
-            walk(queue, best, grid, rects, goal, steps + 1)
+            {queue, best} = expand(at, heading, cost, trail, grid, index, stop, {queue, best})
+            walk(queue, best, grid, index, goal, steps + 1)
         end
     end
   end
 
-  defp expand(at, heading, cost, trail, grid, rects, stop, acc) do
+  defp expand(at, heading, cost, trail, grid, index, stop, acc) do
     for dir <- [{1, 0}, {-1, 0}, {0, 1}, {0, -1}],
         dir != back(heading),
         next = neighbour(at, dir, grid),
         next != nil,
-        not Enum.any?(rects, &cuts?(at, next, &1)),
+        not blocked?(at, next, index),
         reduce: acc do
       {queue, best} ->
         cost = cost + distance(at, next) + if(dir == heading, do: 0, else: @bend)

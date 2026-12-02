@@ -13,20 +13,25 @@ defmodule MishkaCmsBuilder.Graph.Route.Lanes do
   lie on one line and overlap are spread the kind's `edge lane` (8 px) apart, centred on where
   they were, in the order of where their lines start.
   """
+  alias MishkaCmsBuilder.Graph.Route.Search
   alias MishkaCmsBuilder.Graph.Route.Sides
 
-  @doc "`points` of every line by its id, with the legs that share a channel spread into lanes."
-  @spec spread(%{String.t() => [{integer(), integer()}]}, keyword()) ::
+  @doc """
+  `points` of every line by its id, with the legs that share a channel spread into lanes. A leg
+  whose lane would run through one of `cards` (boxes) takes the lane on the other side, or stays.
+  """
+  @spec spread(%{String.t() => [{integer(), integer()}]}, keyword(), [map()]) ::
           %{String.t() => [{integer(), integer()}]}
-  def spread(lines, opts \\ []) do
+  def spread(lines, opts \\ [], cards \\ []) do
     lane = Sides.number(opts, :lane)
+    rects = Enum.map(cards, &Search.rect/1)
 
     lines
     |> Enum.flat_map(&movable/1)
     |> Enum.group_by(fn leg -> {leg.axis, leg.at} end)
     |> Enum.flat_map(fn {_channel, legs} -> clusters(legs) end)
     |> Enum.filter(fn cluster -> cluster |> Enum.map(& &1.id) |> Enum.uniq() |> length() > 1 end)
-    |> Enum.flat_map(&shifts(&1, lane))
+    |> Enum.flat_map(&shifts(&1, lane, rects))
     |> Enum.reduce(lines, fn {id, index, axis, by}, acc ->
       Map.update!(acc, id, &shift(&1, index, axis, by))
     end)
@@ -86,16 +91,25 @@ defmodule MishkaCmsBuilder.Graph.Route.Lanes do
     |> Enum.map(&Enum.reverse(&1.legs))
   end
 
-  defp shifts(cluster, lane) do
+  defp shifts(cluster, lane, rects) do
     sorted = Enum.sort_by(cluster, &{elem(&1.key, 1), elem(&1.key, 0), &1.id})
     count = length(sorted)
 
     sorted
     |> Enum.with_index()
     |> Enum.map(fn {leg, i} ->
-      {leg.id, leg.index, leg.axis, round((i - (count - 1) / 2) * lane)}
+      by = round((i - (count - 1) / 2) * lane)
+      {leg.id, leg.index, leg.axis, Enum.find([by, -by, 0], &clear?(leg, &1, rects))}
     end)
   end
+
+  defp clear?(_leg, 0, _rects), do: true
+
+  defp clear?(%{axis: :x, at: x, from: from, to: to}, by, rects),
+    do: not Enum.any?(rects, &Search.cuts?({x + by, from}, {x + by, to}, &1))
+
+  defp clear?(%{axis: :y, at: y, from: from, to: to}, by, rects),
+    do: not Enum.any?(rects, &Search.cuts?({from, y + by}, {to, y + by}, &1))
 
   defp shift(points, index, axis, by) do
     points

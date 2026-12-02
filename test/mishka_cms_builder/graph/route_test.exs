@@ -217,6 +217,21 @@ defmodule MishkaCmsBuilder.Graph.RouteTest do
       refute cuts_any?(routes["p3"], [boxes["check"]])
     end
 
+    test "many arrows out of one column to cards far behind others keep off every card" do
+      column = for i <- 0..5, into: %{}, do: {"c#{i}", %{x: 8, y: 8 + i * 180, w: 262, h: 140}}
+      middle = for i <- 0..5, into: %{}, do: {"m#{i}", %{x: 366, y: 8 + i * 180, w: 262, h: 140}}
+      far = for i <- 0..5, into: %{}, do: {"f#{i}", %{x: 1082, y: 8 + i * 180, w: 262, h: 140}}
+      boxes = column |> Map.merge(middle) |> Map.merge(far)
+
+      edges = for i <- 0..5, do: %{id: "e#{i}", from: "c#{i}", to: "f#{5 - i}"}
+      routes = Route.routes(%{boxes: boxes, edges: edges})
+
+      for %{id: id, from: from, to: to} <- edges do
+        others = boxes |> Map.drop([from, to]) |> Map.values()
+        refute cuts_any?(routes[id], others), "#{id} cuts a card"
+      end
+    end
+
     property "no arrow runs through a card that is not one of its ends" do
       check all(
               spots <-

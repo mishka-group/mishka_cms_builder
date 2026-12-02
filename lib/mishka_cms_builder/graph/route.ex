@@ -96,8 +96,9 @@ defmodule MishkaCmsBuilder.Graph.Route do
     ports = Slots.assign(plans, opts)
     outer = outermost(input)
 
-    drawn = Map.new(plans, &{&1.id, draw(&1, Map.fetch!(ports, &1.id), outer, opts)})
-    spread = drawn |> Map.new(fn {id, line} -> {id, line.points} end) |> Lanes.spread(opts)
+    index = Search.index(outer, opts)
+    drawn = Map.new(plans, &{&1.id, draw(&1, Map.fetch!(ports, &1.id), index, opts)})
+    spread = drawn |> Map.new(fn {id, line} -> {id, line.points} end) |> Lanes.spread(opts, outer)
 
     labels =
       plans
@@ -147,7 +148,7 @@ defmodule MishkaCmsBuilder.Graph.Route do
 
     plan = if from == to, do: %{plan | to_id: "from"}, else: plan
 
-    line = draw(plan, Map.fetch!(Slots.assign([plan], opts), ""), [], opts)
+    line = draw(plan, Map.fetch!(Slots.assign([plan], opts), ""), Search.index([], opts), opts)
     finish(line, Label.middle(line.points), opts)
   end
 
@@ -171,7 +172,7 @@ defmodule MishkaCmsBuilder.Graph.Route do
     end
   end
 
-  defp draw(%{sides: {out, into} = sides} = plan, {start, stop}, outer, opts) do
+  defp draw(%{sides: {out, into} = sides} = plan, {start, stop}, index, opts) do
     stub = Sides.number(opts, :stub)
     from_stub = ahead(start, out, stub)
     to_stub = ahead(stop, into, stub)
@@ -183,10 +184,10 @@ defmodule MishkaCmsBuilder.Graph.Route do
         false -> elbow(from_stub, to_stub, sides, boxes, stub)
       end
 
-    rects = Search.obstacles(outer, plan.from, plan.to, [from_stub, to_stub], opts)
+    field = Search.field(index, plan.from, plan.to, [from_stub, to_stub])
 
     {how, middle} =
-      Search.around(from_stub, to_stub, elbow, turn, rects, sides) ||
+      Search.around(from_stub, to_stub, elbow, turn, field, sides) ||
         {:elbow, elbow.(elem(turn, 1))}
 
     points = simplify([start | middle] ++ [stop])
