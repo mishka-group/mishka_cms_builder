@@ -171,3 +171,76 @@ function guide(axis, { at, other }, box, across, size) {
     to: Math.max(box[across] + box[size], other[across] + other[size]),
   };
 }
+
+// The point of a port on a card's `side`: a side port at `portY` below the card's top (its
+// header line) or at the middle of its height when there is none, a top or bottom one at the
+// middle of its width.
+export function portPoint(box, side, portY = null) {
+  const y = portY ?? Math.round(box.h / 2);
+  switch (side) {
+    case "left":
+      return [box.x, box.y + y];
+    case "right":
+      return [box.x + box.w, box.y + y];
+    case "top":
+      return [box.x + Math.round(box.w / 2), box.y];
+    default:
+      return [box.x + Math.round(box.w / 2), box.y + box.h];
+  }
+}
+
+// The middle of the side of `box` that faces `point`.
+export function sideFacing(box, [x, y]) {
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  const dx = (x - cx) / box.w;
+  const dy = (y - cy) / box.h;
+
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    const side = dx < 0 ? "left" : "right";
+    return { side, point: portPoint(box, side) };
+  }
+  const side = dy < 0 ? "top" : "bottom";
+  return { side, point: portPoint(box, side) };
+}
+
+// A line out of a port on `side` at `start` to `end`: straight out of the port, then one bend.
+export function connectPath(start, side, end) {
+  const [x1, y1] = start;
+  const [x2, y2] = end;
+  if (side === "left" || side === "right") {
+    const mx = Math.round((x1 + x2) / 2);
+    return [start, [mx, y1], [mx, y2], end];
+  }
+  const my = Math.round((y1 + y2) / 2);
+  return [start, [x1, my], [x2, my], end];
+}
+
+// The id, among `ids`, of the card whose box grown by `near` holds the stage point `at`: the one
+// whose middle is nearest when several do. `null` when none does.
+export function nearestCard({ at, boxes, ids, near }) {
+  let best = null;
+  for (const id of ids) {
+    const box = boxes[id];
+    if (!box || !within(at, box, near)) continue;
+    const distance = Math.hypot(at.x - (box.x + box.w / 2), at.y - (box.y + box.h / 2));
+    if (!best || distance < best.distance) best = { id, distance };
+  }
+  return best && best.id;
+}
+
+// The id of the innermost card under the stage point `at`, or `null`.
+export function cardAt({ at, boxes }) {
+  let best = null;
+  for (const [id, box] of Object.entries(boxes)) {
+    if (within(at, box, 0) && (!best || box.w * box.h < best.area))
+      best = { id, area: box.w * box.h };
+  }
+  return best && best.id;
+}
+
+function within({ x, y }, box, near) {
+  return (
+    x >= box.x - near && x <= box.x + box.w + near && y >= box.y - near && y <= box.y + box.h + near
+  );
+}

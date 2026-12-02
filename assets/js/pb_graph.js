@@ -28,6 +28,11 @@
 //   * A dragged card snaps to guides: when one of its edges or its centre comes within the kind's
 //     `snap guides` px of another card's, it lands on it and a guide line shows across both; an
 //     axis with no guide snaps to the kind's `snap grid` when it has one. Alt held moves it freely.
+//   * A line is dragged out of a card's port (a dot on its side, shown on hover): the hook asks
+//     the server once which cards the kind would take it to (`graph_connect_start`), lights those
+//     and dulls the rest, draws the line to the pointer, snaps it to a lit card within 24 px, and on
+//     release over a card pushes `graph_connect` once; the server makes the edge, or says why not.
+//     Let go on the bare stage, or Escape, and the line goes away with nothing made.
 //   * A library entry or a node is dragged with the browser's own drag and drop, and dropped on a
 //     container: `graph_drop` with the entry, or `graph_move` with the node.
 //   * "Fit" asks for the zoom at which the whole stage fits the viewport: only the browser knows the
@@ -54,9 +59,19 @@ import {
   zoomIn,
   edgeSpeed,
   snapTo,
+  portPoint,
+  sideFacing,
+  connectPath,
+  nearestCard,
+  cardAt,
 } from "./pb_graph/geometry.js";
 
 export {
+  cardAt,
+  connectPath,
+  nearestCard,
+  portPoint,
+  sideFacing,
   snapTo,
   edgeSpeed,
   fitZoom,
@@ -76,6 +91,7 @@ const ZOOM_REST = 150;
 const EDGE_ZONE = 40;
 const EDGE_SPEED = 18;
 const ROOM = 160;
+const CONNECT_SNAP = 24;
 // What a press on the stage lands on that is not the bare stage, so it does not pan.
 const FOREGROUND =
   "[data-card], [data-port], [data-label-for], [data-edge-hit], button, a, input, textarea, select";
@@ -115,6 +131,10 @@ const PbGraph = {
     this.onWheel = (event) => this.wheel(event);
     this.onPanMove = (event) => this.panMove(event);
     this.onPanUp = (event) => this.panUp(event);
+    this.onConnectMove = (event) => this.connectMove(event);
+    this.onConnectUp = (event) => this.connectUp(event);
+    this.onConnectCancel = () => this.endConnect();
+    this.onConnectKey = (event) => event.key === "Escape" && this.endConnect();
 
     this.el.addEventListener("pointerdown", this.onDown);
     this.el.addEventListener("click", this.onClickCapture, true);
@@ -159,6 +179,7 @@ const PbGraph = {
     if (this.drag?.scrolling) cancelAnimationFrame(this.drag.scrolling);
     this.unlisten();
     this.unlistenPan();
+    this.endConnect();
     clearTimeout(this.zoomTimer);
     if (this.drag?.timer) clearTimeout(this.drag.timer);
     this.drag = null;
@@ -166,6 +187,8 @@ const PbGraph = {
 
   // THE CARD FOLLOWS, ITS LINES STRETCH, THE SERVER ROUTES THEM AS IT GOES AND PLACES IT ONCE.
   down(event) {
+    const port = event.target.closest && event.target.closest("[data-port]");
+    if (port && this.el.dataset.editable === "true") return this.connectDown(event, port);
     if (this.background(event)) return this.panDown(event);
     if (event.button !== 0 || this.el.dataset.editable !== "true" || this.drag?.pending) return;
     const grip = event.target.closest && event.target.closest("[data-grip]");
@@ -374,6 +397,7 @@ const PbGraph = {
 
   // Whether `state` is a drag the pointer still carries.
   following(state) {
+    if (this.connecting === state) return true;
     return this.drag === state && state.moved && !state.pending;
   },
 
@@ -627,6 +651,135 @@ const PbGraph = {
   clearDrop() {
     if (this.over) delete this.over.dataset.dropTarget;
     this.over = null;
+  },
+
+  // A LINE DRAGGED FROM A PORT TO A CARD: the cards the kind would take are lit as soon as the
+  // server says which, the line snaps to a lit card within CONNECT_SNAP px, and a release on a card
+  // pushes `graph_connect` once; a release on the bare stage makes nothing.
+  connectDown(event, port) {
+    const card = port.closest("[data-card]");
+    if (event.button !== 0 || !card) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.cancel();
+    this.endConnect();
+
+    const from = port.dataset.portOf;
+    const connect = {
+      from,
+      side: port.dataset.port,
+      start: portPoint(this.box(card), port.dataset.port, Number(port.dataset.portY) || null),
+      client: [event.clientX, event.clientY],
+      targets: null,
+      over: null,
+      moved: false,
+      line: this.connectLine(),
+    };
+    this.connecting = connect;
+    card.dataset.connect = "from";
+
+    Promise.resolve(this.pushEvent("graph_connect_start", { from }))
+      .then((reply) => this.lit(connect, reply?.targets || []))
+      .catch(() => this.lit(connect, []));
+
+    window.addEventListener("pointermove", this.onConnectMove);
+    window.addEventListener("pointerup", this.onConnectUp);
+    window.addEventListener("pointercancel", this.onConnectCancel);
+    window.addEventListener("keydown", this.onConnectKey);
+  },
+
+  connectLine() {
+    const svg = this.el.querySelector("svg[data-graph-edges]") || this.el.querySelector("svg");
+    if (!svg) return null;
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    line.setAttribute("data-connect-line", "");
+    line.setAttribute("fill", "none");
+    line.setAttribute("stroke", "#4f4bcc");
+    line.setAttribute("stroke-width", "2");
+    line.setAttribute("stroke-dasharray", "6 4");
+    svg.appendChild(line);
+    return line;
+  },
+
+  // The cards the kind takes are lit, the rest dulled.
+  lit(connect, targets) {
+    if (this.connecting !== connect) return;
+    connect.targets = new Set(targets);
+    this.el.querySelectorAll("[data-card]").forEach((card) => {
+      if (card.dataset.id === connect.from && !connect.targets.has(connect.from)) return;
+      card.dataset.connect = connect.targets.has(card.dataset.id) ? "target" : "dull";
+    });
+    this.connectTo(connect);
+  },
+
+  connectMove(event) {
+    const connect = this.connecting;
+    if (!connect) return;
+    connect.client = [event.clientX, event.clientY];
+    connect.moved = true;
+    this.connectTo(connect);
+    this.edgeScroll(connect, () => this.connectTo(connect));
+  },
+
+  // The line from the port to the pointer, or to the side of the lit card it snapped to.
+  connectTo(connect) {
+    const at = this.stagePoint(...connect.client);
+    const boxes = this.cardBoxes();
+    const over = connect.targets
+      ? nearestCard({ at, boxes, ids: connect.targets, near: CONNECT_SNAP })
+      : null;
+    this.markOver(connect, over);
+
+    const end = over
+      ? sideFacing(boxes[over], connect.start).point
+      : [Math.round(at.x), Math.round(at.y)];
+    connect.line?.setAttribute("d", pathOf(connectPath(connect.start, connect.side, end)));
+  },
+
+  markOver(connect, over) {
+    if (connect.over === over) return;
+    if (connect.over) delete this.card(connect.over)?.dataset.connectOver;
+    connect.over = over;
+    if (over) this.card(over).dataset.connectOver = "true";
+  },
+
+  // Every card's box, by id.
+  cardBoxes() {
+    const boxes = {};
+    this.el.querySelectorAll("[data-card]").forEach((card) => {
+      boxes[card.dataset.id] = this.box(card);
+    });
+    return boxes;
+  },
+
+  connectUp(event) {
+    const connect = this.connecting;
+    if (!connect) return;
+    connect.client = [event.clientX, event.clientY];
+    this.connectTo(connect);
+
+    const at = this.stagePoint(event.clientX, event.clientY);
+    const to = connect.over || cardAt({ at, boxes: this.cardBoxes() });
+    this.endConnect();
+    if (!connect.moved || !to) return;
+
+    this.swallow();
+    this.pushEvent("graph_connect", { from: connect.from, to });
+  },
+
+  endConnect() {
+    const connect = this.connecting;
+    if (!connect) return;
+    this.connecting = null;
+    connect.line?.remove();
+    this.el.querySelectorAll("[data-connect], [data-connect-over]").forEach((card) => {
+      delete card.dataset.connect;
+      delete card.dataset.connectOver;
+    });
+    window.removeEventListener("pointermove", this.onConnectMove);
+    window.removeEventListener("pointerup", this.onConnectUp);
+    window.removeEventListener("pointercancel", this.onConnectCancel);
+    window.removeEventListener("keydown", this.onConnectKey);
   },
 
   // THE BARE STAGE PANS, AND ZOOMS ABOUT THE POINTER.
