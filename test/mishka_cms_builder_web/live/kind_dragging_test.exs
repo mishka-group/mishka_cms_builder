@@ -207,4 +207,143 @@ defmodule MishkaCmsBuilderWeb.Live.KindDraggingTest do
       assert session().document == before.document
     end
   end
+
+  test "a chosen arrow shows a handle on each end, and its end carried to another card moves it",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    refute view |> has_element?("[data-edge-end]")
+
+    view |> element("#pb-graph-edge-hit-p3") |> render_click()
+    assert view |> has_element?("#pb-graph-edge-end-p3-from[data-edge-end=from]")
+    assert view |> has_element?("#pb-graph-edge-end-p3-to[data-edge-end=to]")
+    before = length(session().past)
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_reconnect", %{"id" => "p3", "end" => "to", "to" => "start"})
+
+    assert_reply(view, %{ok: true})
+    assert %{from: "work", to: "start"} = Graph.get(session().document, "p3")
+    assert length(session().past) == before + 1
+    assert view |> has_element?("#pb-graph-edge-p3[data-to=start]")
+  end
+
+  describe "a node or a library entry carried to a place" do
+    test "a node let go between two nodes of another container lands there, one undo step",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      before = length(session().past)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_move", %{"id" => "log", "container" => "work", "index" => 1})
+
+      assert_reply(view, %{ok: true})
+      graph = session().document
+      assert graph |> Graph.nodes_of("work") |> Enum.map(& &1.id) == ~w(fetch log save)
+      refute graph |> Graph.nodes_of("check") |> Enum.any?(&(&1.id == "log"))
+      assert length(session().past) == before + 1
+    end
+
+    test "a node let go above another in its own container comes first", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_move", %{"id" => "save", "container" => "work", "index" => 0})
+
+      assert session().document |> Graph.nodes_of("work") |> Enum.map(& &1.id) == ~w(save fetch)
+    end
+
+    test "the browser's own drag and drop is off the nodes, so the pointer carries them",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert view |> has_element?("#pb-graph-node-fetch[draggable=false]")
+    end
+  end
+
+  describe "a container put inside another by a drag" do
+    test "held over another and let go, it goes inside; dragged out, it comes out where it lands",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      before = length(session().past)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_nest", %{"id" => "done", "container" => "check"})
+
+      assert_reply(view, %{ok: true})
+      assert %{parent: "check"} = Graph.get(session().document, "done")
+      assert view |> has_element?("#pb-graph-container-done[data-parent=check]")
+      assert view |> has_element?("#pb-graph-container-head-done[data-grip]")
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_nest", %{"id" => "done", "container" => "", "x" => 700, "y" => 600})
+
+      assert_reply(view, %{ok: true})
+      assert %{parent: nil, x: 700, y: 600} = Graph.get(session().document, "done")
+      assert length(session().past) == before + 2
+
+      render_hook(view, "shortcut", %{"key" => "undo"})
+      assert %{parent: "check"} = Graph.get(session().document, "done")
+    end
+
+    test "a container the graph refuses to nest is answered not ok, and stays", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_nest", %{"id" => "done", "container" => "done"})
+
+      assert_reply(view, %{ok: false})
+      assert %{parent: nil} = Graph.get(session().document, "done")
+    end
+  end
+
+  describe "several containers chosen together" do
+    test "let go together, they are placed as one undo step", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      before = length(session().past)
+
+      places = [
+        %{"id" => "check", "x" => 900, "y" => 40},
+        %{"id" => "done", "x" => 900, "y" => 400}
+      ]
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_place_many", %{"places" => places})
+
+      assert_reply(view, %{ok: true})
+      assert %{x: 900, y: 40} = Graph.get(session().document, "check")
+      assert %{x: 900, y: 400} = Graph.get(session().document, "done")
+      assert length(session().past) == before + 1
+
+      render_hook(view, "shortcut", %{"key" => "undo"})
+      refute match?(%{x: 900}, Graph.get(session().document, "check"))
+      refute match?(%{x: 900}, Graph.get(session().document, "done"))
+    end
+
+    test "removed together, the kind's refusal of one keeps them all", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_remove_many", %{"ids" => ["check", "done"]})
+
+      assert_reply(view, %{ok: false})
+      assert Graph.get(session().document, "check")
+      assert Graph.get(session().document, "done")
+    end
+
+    test "the chosen container carries data-selected, for the hook's Shift-click", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      view |> element("#pb-graph-container-head-work") |> render_click()
+      assert view |> has_element?("#pb-graph-container-work[data-selected]")
+      refute view |> has_element?("#pb-graph-container-done[data-selected]")
+    end
+  end
 end

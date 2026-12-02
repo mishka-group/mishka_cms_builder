@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import hooks from "../js/index.js";
 import { fitZoom, labelAt, landed, pathOf, readPoints, stretch } from "../js/pb_graph.js";
 
@@ -65,6 +65,7 @@ const d = (id) => document.getElementById(id).getAttribute("d");
 const places = (pushed) => pushed.filter(([event]) => event === "graph_place");
 
 afterEach(() => {
+  vi.useRealTimers();
   document.body.innerHTML = "";
 });
 
@@ -199,6 +200,8 @@ describe("PbGraph's container drag", () => {
   });
 
   it("asks the server for the lines as it goes, one at a time, and draws its answer", async () => {
+    // The clock stands still, so the next question waits for its 50 ms however slow the machine is.
+    vi.useFakeTimers({ toFake: ["Date"] });
     const route = {
       d: "M500 160 H520 V300 H430",
       points: [

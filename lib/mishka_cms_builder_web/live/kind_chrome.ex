@@ -379,7 +379,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               aria-pressed={to_string(entry.key == @picked)}
               title={entry.config[:line]}
               class={[
-                "flex w-full min-w-0 items-center gap-2 border text-left font-semibold",
+                "flex w-full min-w-0 touch-pan-y select-none items-center gap-2 border text-left font-semibold",
                 (entry.config[:tile] &&
                    "min-h-[44px] rounded-[11px] px-2 py-1.5 text-[11.5px] leading-[1.25]") ||
                   "rounded-[10px] px-2.5 py-2 text-[12px]",

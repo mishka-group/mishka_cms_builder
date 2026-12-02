@@ -244,3 +244,9 @@ function within({ x, y }, box, near) {
     x >= box.x - near && x <= box.x + box.w + near && y >= box.y - near && y <= box.y + box.h + near
   );
 }
+
+// The index among rows whose middles are at `middles` (top to bottom) that a piece let go at `y`
+// takes: before the first row whose middle is below it.
+export function dropIndex(middles, y) {
+  return middles.filter((middle) => middle < y).length;
+}
