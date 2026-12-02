@@ -169,7 +169,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
 
       hook(view, "graph_copy", %{"ids" => ["work", "check"]})
       assert_reply(view, %{clip: clip, containers: 2, nodes: 4})
-      assert is_binary(clip)
+      assert String.starts_with?(clip, "clip_")
 
       before = graph()
       hook(view, "graph_paste", %{"clip" => clip, "x" => 1500, "y" => 1200})

@@ -178,13 +178,11 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
   defp pasted_node(graph, node, fresh, allowed) do
     plain = Map.delete(node, "container")
 
-    with :ok <- allowed.(node) do
-      case Graph.get(graph, node["id"]) do
-        nil -> plain
-        _taken -> with %{} = made <- fresh.(plain), do: plain_map(made)
-      end
-    end
+    with :ok <- allowed.(node), do: as_pasted(Graph.get(graph, node["id"]), plain, fresh)
   end
+
+  defp as_pasted(nil, plain, _fresh), do: plain
+  defp as_pasted(_taken, plain, fresh), do: with(%{} = made <- fresh.(plain), do: plain_map(made))
 
   # The id a pasted node takes: the one it was given, unless the canvas or another node of the
   # same paste already has it (a kind's `new_node/3` answers each copy alone, so two copies of one
