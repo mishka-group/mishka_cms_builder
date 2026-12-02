@@ -6,7 +6,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindDraggingTest do
   @moduledoc """
   A container dragged on the graph canvas, on `MishkaCmsBuilder.Dev.GraphDemo`: while it moves,
   `graph_drag` answers the hook with its lines there and changes nothing; on release
-  `graph_place` answers whether the server took the move, so the hook can put the card back.
+  `graph_place` answers whether the server took the move, so the hook can put the card back; a
+  placed card's lines are routed again and are the same after a reload.
   """
   use MishkaCmsBuilder.LiveCase
 
@@ -93,8 +94,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindDraggingTest do
     assert d(view, "p1") == Scene.build(graph, Scene.options(GraphDemo)).routes["p1"].d
   end
 
-  test "a place the server takes is answered ok", %{conn: conn} do
+  test "a place the server takes is answered ok, and its lines are routed again", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
+    before = d(view, "p3")
 
     view
     |> element("#pb-graph")
@@ -102,6 +104,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindDraggingTest do
 
     assert_reply(view, %{ok: true})
     assert view |> has_element?("#pb-graph-container-done[data-x='700'][data-y='600']")
+
+    placed = Scene.build(session().document, Scene.options(GraphDemo))
+    assert d(view, "p3") == placed.routes["p3"].d
+    refute d(view, "p3") == before
   end
 
   test "a place the server refuses is answered not ok, and nothing moves", %{conn: conn} do
@@ -127,5 +133,20 @@ defmodule MishkaCmsBuilderWeb.Live.KindDraggingTest do
 
     assert_reply(view, %{ok: false})
     refute Graph.get(session().document, "done").x == 700
+  end
+
+  test "a placed card's lines are the same after a reload", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_place", %{"id" => "check", "x" => 640, "y" => 420})
+
+    drawn = for edge <- ~w(p1 p2 p3 p4), into: %{}, do: {edge, d(view, edge)}
+
+    {:ok, again, _html} = live(conn, @path)
+
+    assert again |> has_element?("#pb-graph-container-check[data-x='640'][data-y='420']")
+    for edge <- ~w(p1 p2 p3 p4), do: assert(d(again, edge) == drawn[edge])
   end
 end
