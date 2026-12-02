@@ -58,7 +58,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   step, `:fit` asks the browser for the zoom that shows the whole stage, `{:op, :add_container}`
   adds an empty container below the rest, and `{:op, kind}` of a remove makes it on what is
   selected. `{:add, node, target}` puts a node a library entry made into the container `target`
-  names, or the selected one, or the first.
+  names, or the selected one, or the first; a `target` dropped by `PbGraph`
+  (`%{"container" => id, "index" => index}`) puts it at that place among the container's nodes.
   """
   @impl MishkaCmsBuilderWeb.Canvas
   def run(:tidy, %{document: graph, kind: kind}) do
@@ -89,6 +90,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   def run({:op, kind}, %{selection: {_type, id}})
       when kind in [:remove_node, :remove_container, :remove_edge],
       do: {:apply, %{kind: kind, id: id}}
+
+  def run({:add, node, %{"container" => container} = at}, _session) when is_binary(container),
+    do: {:apply, %{kind: :add_node, container: container, item: node, index: at["index"]}}
 
   def run({:add, node, target}, %{document: graph, selection: selection}) do
     case target || selected_container(graph, selection) || first_container(graph) do
@@ -124,7 +128,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     * `remove` — Delete on what is selected.
   """
   @impl MishkaCmsBuilderWeb.Canvas
-  def event("graph_drag", %{"ids" => ids, "dx" => dx, "dy" => dy} = params, session, scene)
+  def event("graph_drag", %{"ids" => ids, "dx" => dx, "dy" => dy} = params, session, scene, _ctx)
       when is_list(ids) and is_number(dx) and is_number(dy) do
     graph = session.document
 
@@ -140,17 +144,17 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
      %{routes: Map.new(routes, fn {id, route} -> {id, drawn(route)} end), seq: params["seq"]}}
   end
 
-  def event("graph_place", %{"id" => id, "x" => x, "y" => y}, _session, _scene)
+  def event("graph_place", %{"id" => id, "x" => x, "y" => y}, _session, _scene, _ctx)
       when is_integer(x) and is_integer(y),
       do: {:apply, %{kind: :place, id: id, x: x, y: y}}
 
-  def event("graph_move", %{"id" => id, "container" => container}, _session, _scene),
+  def event("graph_move", %{"id" => id, "container" => container}, _session, _scene, _ctx),
     do: {:apply, %{kind: :move_node, id: id, container: container}}
 
-  def event("remove", _params, %{selection: {type, id}}, _scene),
+  def event("remove", _params, %{selection: {type, id}}, _scene, _ctx),
     do: {:apply, %{kind: remove(type), id: id}}
 
-  def event(_event, _params, _session, _scene), do: :unhandled
+  def event(_event, _params, _session, _scene, _ctx), do: :unhandled
 
   # A line as the hook reads it: points and the label as `[x, y]` pairs.
   defp drawn(route),

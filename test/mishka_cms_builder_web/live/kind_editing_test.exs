@@ -85,6 +85,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
     assert count(view, "[data-testid=kind-entry]") == 1
   end
 
+  test "an entry dropped between two steps lands at that place", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:log", "container" => "work", "index" => 1})
+
+    assert [%{id: "fetch"}, %{type: "log"}, %{id: "save"}] = Graph.nodes_of(graph(), "work")
+  end
+
   test "a container let go by PbGraph is placed there, and Tidy up puts it back in its column",
        %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)

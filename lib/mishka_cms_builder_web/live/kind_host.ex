@@ -538,8 +538,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_event("graph_place_picked", %{"container" => container}, socket),
     do: {:halt, socket |> add(socket.assigns.picked, container) |> assign(:picked, nil)}
 
-  def handle_event("graph_drop", %{"entry" => key, "container" => container}, socket),
-    do: {:halt, add(socket, key, container)}
+  def handle_event("graph_drop", %{"entry" => key} = params, socket),
+    do: {:halt, add(socket, key, Map.delete(params, "entry"))}
 
   def handle_event("add_entry", %{"key" => key}, socket), do: {:halt, add(socket, key, nil)}
 
@@ -562,11 +562,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     end
   end
 
-  # An event the canvas type's own markup or hook pushed (`MishkaCmsBuilderWeb.Canvas.event/4`),
+  # An event the canvas type's own markup or hook pushed (`MishkaCmsBuilderWeb.Canvas.event/5`),
   # answered: the canvas's own reply, or whether its change was made.
   defp canvas_event(%{assigns: %{kind_host: %{canvas: canvas}}} = socket, event, params) do
-    case function_exported?(canvas, :event, 4) &&
-           canvas.event(event, params, socket.assigns.session, socket.assigns.scene) do
+    %{session: session, scene: scene} = socket.assigns
+
+    case function_exported?(canvas, :event, 5) &&
+           canvas.event(event, params, session, scene, session_ctx(socket, session)) do
       outcome when outcome in [false, :unhandled] ->
         {:halt, socket}
 
@@ -673,6 +675,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       )
 
   defp made(socket, {:push, event, payload}), do: {true, push_event(socket, event, payload)}
+
+  defp made(socket, {:window, module}), do: made(socket, {:window, module, %{}})
+
+  defp made(socket, {:window, module, params}),
+    do: {true, assign(socket, :window, %{module: module, as: :window, params: params})}
+
   defp made(socket, {:error, reason}), do: {false, put_flash(socket, :error, refused(reason))}
   defp made(socket, :none), do: {true, socket}
 

@@ -14,7 +14,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   `kind`, `id`, `current_user` (who acts, for the tab's own reads and writes) and `overlay` (the
   live state the kind draws over its document, `MishkaCmsBuilderWeb.Live.KindHost`), or a
   `{module, function}` component handed the same assigns
-  (`MishkaCmsCore.Builder.Descriptor.render/2`). A kind's window or drawer is handed the same. `checks` is the builder's own: the document's
+  (`MishkaCmsCore.Builder.Descriptor.render/2`). A kind's window or drawer is handed the same, and `params`: what the
+  change that opened it filled in ahead (`%{}` for a button). `checks` is the builder's own: the document's
   problems and what `builder:audit:checks` adds for the kind.
   """
   use Phoenix.Component
@@ -620,6 +621,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           kind={@kind}
           current_user={@current_user}
           overlay={@overlay}
+          params={@window[:params] || %{}}
         />
       </div>
     </div>
