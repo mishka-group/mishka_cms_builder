@@ -42,8 +42,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   canvas keeps the screen: the library and the right rail
   leave the row and become drawers over it, each opened and closed by pressing its 34px strip on
   the screen's edge (`Phoenix.LiveView.JS` sets `data-open-library` or `data-open-rail` on the
-  body), and the toolbar stays one row that scrolls sideways. Picking a library entry closes the
-  library, so the group it goes into can be pressed.
+  body), and the toolbar stays one row that scrolls sideways. One drawer is open at a time: opening
+  one closes the other, and Escape closes both. Picking a library entry closes the library, so the
+  group it goes into can be pressed.
   """
   def page(assigns) do
     assigns =
@@ -123,12 +124,24 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         <Shell.avatars current_user={@current_user} editors={@editors} />
       </Shell.top_bar>
 
-      <div id="pb-kind-body" data-role="pb-body" class="relative flex min-h-0 flex-1">
+      <div
+        id="pb-kind-body"
+        data-role="pb-body"
+        class="relative flex min-h-0 flex-1"
+        phx-window-keydown={
+          JS.remove_attribute("data-open-library", to: "#pb-kind-body")
+          |> JS.remove_attribute("data-open-rail", to: "#pb-kind-body")
+        }
+        phx-key="Escape"
+      >
         <Shell.collapsed_rail
           :if={@kind_host.palette != []}
           id="pb-kind-library-strip"
           side={:left}
-          click={JS.toggle_attribute({"data-open-library", "true"}, to: "#pb-kind-body")}
+          click={
+            JS.toggle_attribute({"data-open-library", "true"}, to: "#pb-kind-body")
+            |> JS.remove_attribute("data-open-rail", to: "#pb-kind-body")
+          }
           label={gettext("Library")}
           title={gettext("Show the library")}
           class={@narrow_only}
@@ -233,6 +246,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           click={
             JS.push("set_rail_tab", value: %{tab: @rail.tab || ""})
             |> JS.toggle_attribute({"data-open-rail", "true"}, to: "#pb-kind-body")
+            |> JS.remove_attribute("data-open-library", to: "#pb-kind-body")
           }
           label={gettext("Panel")}
           title={gettext("Show the panel")}

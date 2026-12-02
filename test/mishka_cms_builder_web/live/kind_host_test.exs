@@ -131,4 +131,39 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostTest do
       refute landing =~ "builder"
     end
   end
+
+  describe "on a tablet the library and the panel are drawers" do
+    defp attribute(view, selector, name) do
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query(selector)
+      |> LazyHTML.attribute(name)
+      |> List.first()
+    end
+
+    test "opening one closes the other, and Escape closes both", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @builder)
+
+      library = ops(view, "#pb-kind-library-strip", "phx-click")
+      assert {"toggle_attr", ["data-open-library", "true"]} in library
+      assert {"remove_attr", "data-open-rail"} in library
+
+      panel = ops(view, "#pb-kind-rail-strip", "phx-click")
+      assert {"toggle_attr", ["data-open-rail", "true"]} in panel
+      assert {"remove_attr", "data-open-library"} in panel
+
+      assert attribute(view, "#pb-kind-body", "phx-key") == "Escape"
+      escape = ops(view, "#pb-kind-body", "phx-window-keydown")
+      assert {"remove_attr", "data-open-library"} in escape
+      assert {"remove_attr", "data-open-rail"} in escape
+    end
+
+    defp ops(view, selector, name) do
+      view
+      |> attribute(selector, name)
+      |> Jason.decode!()
+      |> Enum.map(fn [op, args] -> {op, args["attr"]} end)
+    end
+  end
 end
