@@ -34,12 +34,20 @@ defmodule MishkaCmsBuilder.Graph.Route.Slots do
           String.t() => {{integer(), integer()}, {integer(), integer()}}
         }
   def assign(plans, opts \\ []) do
-    plans
-    |> Enum.flat_map(&ends/1)
-    |> Enum.group_by(fn {box_id, _box, side, _key, _end} -> {box_id, side} end)
-    |> Enum.flat_map(fn {{_box_id, side}, ends} ->
-      slotted(Enum.sort_by(ends, &elem(&1, 3)), side, opts)
-    end)
+    groups =
+      plans
+      |> Enum.flat_map(&ends/1)
+      |> Enum.group_by(fn {box_id, _box, side, _key, _end} -> {box_id, side} end)
+      |> Enum.sort()
+      |> Enum.map(fn {{_box_id, side}, ends} -> {side, Enum.sort_by(ends, &elem(&1, 3))} end)
+
+    slots = Map.new(Enum.flat_map(groups, fn {side, ends} -> slotted(ends, side, opts) end))
+
+    facing =
+      for %{id: id, sides: sides} <- plans, not Sides.outer?(sides), into: MapSet.new(), do: id
+
+    groups
+    |> Enum.reduce(slots, &aligned(&1, &2, facing, opts))
     |> Enum.group_by(fn {{id, _end}, _point} -> id end, fn {{_id, which}, point} ->
       {which, point}
     end)
@@ -60,6 +68,41 @@ defmodule MishkaCmsBuilder.Graph.Route.Slots do
   # left-to-right place.
   defp key(other, side) when side in [:left, :right], do: other.y
   defp key(other, _side), do: other.x
+
+  # The ends of one side moved level with their other ends, when every one of them faces its
+  # other end, each stays on the side and they keep their order a slot apart: so a line between
+  # two boxes whose sides hold different counts runs straight instead of stepping.
+  defp aligned({side, ends}, slots, facing, opts) do
+    axis = if side in [:left, :right], do: 1, else: 0
+    spread = max(Sides.number(opts, :lane), 10)
+
+    wanted =
+      for {_box_id, _box, _side, _key, {id, which} = end_} <- ends do
+        other = if which == :from, do: :to, else: :from
+        {end_, MapSet.member?(facing, id) && elem(Map.fetch!(slots, {id, other}), axis)}
+      end
+
+    {_box_id, box, _side, _key, _end} = hd(ends)
+
+    {low, high} =
+      if axis == 1, do: {box.y + 6, box.y + box.h - 6}, else: {box.x + 6, box.x + box.w - 6}
+
+    places = Enum.map(wanted, &elem(&1, 1))
+
+    case Enum.all?(places, &(is_integer(&1) and &1 >= low and &1 <= high)) and
+           spaced?(places, spread) do
+      true ->
+        Enum.reduce(wanted, slots, fn {end_, at}, acc ->
+          Map.update!(acc, end_, &put_elem(&1, axis, at))
+        end)
+
+      false ->
+        slots
+    end
+  end
+
+  defp spaced?([a, b | rest], spread), do: b - a >= spread and spaced?([b | rest], spread)
+  defp spaced?(_places, _spread), do: true
 
   defp slotted(ends, side, opts) do
     count = length(ends)
