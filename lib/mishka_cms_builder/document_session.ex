@@ -53,6 +53,16 @@ defmodule MishkaCmsBuilder.DocumentSession do
       run); `:stop` adds `outcome: :applied | :refused` and `reason` when refused.
     * `[:mishka_cms, :document_session, :stepped]` — an undo or redo that moved the document. Measurement
       `%{count: 1}`, metadata `%{section, direction}`.
+    * `[:mishka_cms, :builder, :history, :go]` — `go_to/2` moved the document to another step of
+      the history. Measurement `%{steps: n}` (how many undo or redo steps it took), metadata
+      `%{section, from, to}` (the two indexes).
+
+  ## The history list
+
+  `entries/1` is the session's undo steps as a list, newest first, numbered from the oldest (`1`):
+  the steps that can be undone, the current one marked, and above them the ones undone that a
+  redo brings back. `go_to/2` moves the document to the step an index names, as that many undo or
+  redo steps, so a later redo still works; `0` is the document before the first step.
   """
   use GuardedStruct
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -227,7 +237,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
     with {:ok, document, focus} <- fold(session, params_list, opts) do
       next =
         session
-        |> record(document, run_entry(label, step))
+        |> record(document, run_entry(session, label, step))
         |> focus_on(focus)
 
       {:store, next, {:op_applied, :run}}
@@ -345,13 +355,14 @@ defmodule MishkaCmsBuilder.DocumentSession do
       node_id: op.id,
       field: field,
       target: module.label(document, op.id) || module.label(session.document, op.id),
+      actor_id: session.actor_id,
       ref: ref,
       at: DateTime.utc_now(),
       monotonic: System.monotonic_time(:millisecond)
     }
   end
 
-  defp run_entry(label, ref) do
+  defp run_entry(session, label, ref) do
     %{
       id: Ecto.UUID.generate(),
       label: label,
@@ -359,6 +370,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
       node_id: nil,
       field: nil,
       target: nil,
+      actor_id: session.actor_id,
       ref: ref,
       at: DateTime.utc_now(),
       monotonic: System.monotonic_time(:millisecond)
@@ -451,6 +463,100 @@ defmodule MishkaCmsBuilder.DocumentSession do
       end,
       steps: [kept]
     )
+  end
+
+  @typedoc """
+  One row of the history list: its `index` (the oldest step is `1`), the sentence that names it
+  (`label`, and `target` the name of the part it changed, when it has one), when it was made, who
+  made it, whether it is the step the document stands at now (`current?`) and whether it was
+  undone (`undone?`, a redo brings it back).
+  """
+  @type entry :: %{
+          index: pos_integer(),
+          label: String.t(),
+          target: String.t() | nil,
+          at: DateTime.t(),
+          actor_id: String.t() | nil,
+          current?: boolean(),
+          undone?: boolean()
+        }
+
+  @doc "The session's history, newest first: see \"The history list\" above."
+  @spec entries(t()) :: [entry()]
+  def entries(%__MODULE__{past: past, future: future}) do
+    done = length(past)
+
+    undone =
+      future
+      |> Enum.with_index(done + 1)
+      |> Enum.map(fn {entry, index} -> row(entry, index, done) end)
+      |> Enum.reverse()
+
+    kept =
+      past
+      |> Enum.with_index()
+      |> Enum.map(fn {entry, offset} -> row(entry, done - offset, done) end)
+
+    undone ++ kept
+  end
+
+  defp row(entry, index, done) do
+    %{
+      index: index,
+      label: entry.label,
+      target: entry[:target],
+      at: entry.at,
+      actor_id: entry[:actor_id],
+      current?: index == done,
+      undone?: index > done
+    }
+  end
+
+  @doc """
+  Moves the document to the step `index` names in `entries/1`, as undo or redo steps: `0` undoes
+  every step, an index above the current one redoes up to it. An index past either end stops at
+  that end. Answers the session as it was when it is already there.
+  """
+  @spec go_to(String.t(), non_neg_integer()) :: {:ok, t()} | {:error, term()}
+  def go_to(token, index) when is_integer(index) and index >= 0 do
+    with {:ok, session} <- fetch_or_gone(token) do
+      done = length(session.past)
+      target = min(index, done + length(session.future))
+      steps = abs(target - done)
+      direction = if target < done, do: :undo, else: :redo
+
+      token
+      |> walk(direction, steps, {:ok, session})
+      |> went(session, steps, target)
+    end
+  end
+
+  defp walk(_token, _direction, 0, result), do: result
+
+  defp walk(token, direction, steps, _result) do
+    case step(token, direction) do
+      {:ok, _moved} = moved -> walk(token, direction, steps - 1, moved)
+      refused -> refused
+    end
+  end
+
+  defp went({:ok, _moved} = result, session, steps, target) when steps > 0 do
+    :telemetry.execute([:mishka_cms, :builder, :history, :go], %{steps: steps}, %{
+      section: session.section,
+      from: length(session.past),
+      to: target
+    })
+
+    result
+  end
+
+  defp went(result, _session, _steps, _target), do: result
+
+  defp fetch_or_gone(token) do
+    case fetch(token) do
+      {:ok, session} -> {:ok, session}
+      :error -> {:error, :unknown_session}
+    end
   end
 
   defp stacks(session, :undo), do: {session.past, session.future}

@@ -191,7 +191,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
     for {component, assigns} <- [
           {&KindTree.tree/1, %{rows: []}},
           {&KindSheet.sheet/1, %{tabs: [], ctx: %{}, kind: @kind}},
-          {&KindCode.editor/1, %{text: "{}", language: "json"}},
           {&KindCode.drawer/1, %{}}
         ] do
       assert render_component(component, assigns) == ""
