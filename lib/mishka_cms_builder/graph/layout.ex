@@ -59,6 +59,7 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   @gap_y 40
   @settle 16
   @lane 8
+  @lanes 12
 
   @typedoc "A box on the stage: its top left corner and its size, in stage pixels."
   @type box :: %{x: integer(), y: integer(), w: pos_integer(), h: pos_integer()}
@@ -410,8 +411,8 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   With `direction: :right` (the default) the containers joined by edges go in columns, left to
   right by rank (`MishkaCmsBuilder.Graph.Layout.Order`), each column ordered to cut crossings,
   each container level with the mean of the containers that lead into it where the column has
-  room. The gap between two columns is #{@gap_x} px plus #{@lane} px per edge that runs through
-  it, and wide enough for the two widest labels there side by side. The containers with no edge
+  room. The gap after a column is #{@gap_x} px plus #{@lane} px per edge that leaves it there (at
+  most #{@lanes} lanes), and wide enough for the two widest labels there side by side. The containers with no edge
   go in a row under the rest. With `direction: :down` ranks are rows, top to bottom.
   """
   @spec tidy(Graph.t(), keyword()) :: Graph.t()
@@ -449,15 +450,14 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   defp axis(_right),
     do: %{main: :x, cross: :y, main_size: :w, cross_size: :h, gap: @gap_x, apart: @gap_y}
 
-  # The gap after each rank: the base, a lane per link through the channel, room for its labels.
+  # The gap after each rank: the base, a lane per link that leaves the rank into the channel
+  # (where its line turns), room for its labels.
   defp gaps(graph, columns, ranks, links, axis) do
     labels = labels(graph, ranks)
+    leaving = Enum.frequencies_by(links, fn {from, to} -> min(ranks[from], ranks[to]) end)
 
     for rank <- 0..(length(columns) - 1)//1 do
-      through =
-        Enum.count(links, fn {from, to} ->
-          min(ranks[from], ranks[to]) <= rank and max(ranks[from], ranks[to]) > rank
-        end)
+      through = min(Map.get(leaving, rank, 0), @lanes)
 
       widest =
         labels
