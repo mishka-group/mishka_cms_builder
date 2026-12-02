@@ -49,7 +49,8 @@ defmodule MishkaCmsBuilder.Graph.Route.Sides do
   `plans` with every pair of edges each way between the same two boxes on separate sides: the
   one that runs back, against the row (out of a left side) or the column (out of a top side),
   takes the outer lane under both boxes (beside both, for a column), so the two lines do not run
-  a lane apart along one channel. A kind whose `ports sides` allows no such lane keeps the
+  a lane apart along one channel. A loop (a plan with `loop: true`) that runs back takes that
+  lane too, so it goes round the cards between, as Node-RED's wires do. A kind whose `ports sides` allows no such lane keeps the
   facing sides. A plan is a map with `from_id`, `to_id` and `sides`.
   """
   @spec separate([map()], keyword()) :: [map()]
@@ -60,7 +61,9 @@ defmodule MishkaCmsBuilder.Graph.Route.Sides do
     Enum.map(plans, fn %{from_id: from, to_id: to, sides: sides} = plan ->
       lane = back_lane(sides, allowed)
 
-      case from != to and lane != nil and MapSet.member?(ways, {to, from}) do
+      back? = MapSet.member?(ways, {to, from}) or Map.get(plan, :loop, false)
+
+      case from != to and lane != nil and back? do
         true -> %{plan | sides: lane}
         false -> plan
       end

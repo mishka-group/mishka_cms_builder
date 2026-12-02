@@ -176,6 +176,27 @@ defmodule MishkaCmsBuilder.Graph.RouteTest do
       assert clearance(go, back) >= 24
     end
 
+    test "a loop back along a row takes the outer lane under the cards, a plain one back does not" do
+      boxes = %{
+        "a" => %{x: 8, y: 8, w: 262, h: 140},
+        "b" => %{x: 400, y: 8, w: 262, h: 140},
+        "c" => %{x: 800, y: 8, w: 262, h: 140}
+      }
+
+      edges = [
+        %{id: "ab", from: "a", to: "b"},
+        %{id: "bc", from: "b", to: "c"},
+        %{id: "loop", from: "c", to: "a", tone: :loop, max_visits: 3},
+        %{id: "back", from: "c", to: "a"}
+      ]
+
+      routes = Route.routes(%{boxes: boxes, edges: edges})
+
+      assert {routes["loop"].from_side, routes["loop"].to_side} == {:bottom, :bottom}
+      assert Enum.all?(routes["loop"].points, fn {_x, y} -> y >= 148 end)
+      assert routes["back"].from_side == :left
+    end
+
     test "a pair each way keeps its own sides when the kind allows no other" do
       boxes = %{"a" => %{x: 8, y: 8, w: 262, h: 140}, "b" => %{x: 500, y: 8, w: 262, h: 140}}
       edges = [%{id: "go", from: "a", to: "b"}, %{id: "back", from: "b", to: "a"}]
@@ -407,6 +428,32 @@ defmodule MishkaCmsBuilder.Graph.RouteTest do
 
         assert on_line?(routes[id].label, routes[id].points)
       end
+    end
+
+    test "a condition, a plain pipe and a loop back between two close groups keep their labels apart" do
+      boxes = %{
+        "pause" => %{x: 8, y: 8, w: 262, h: 92},
+        "call" => %{x: 470, y: 8, w: 262, h: 92}
+      }
+
+      edges = [
+        %{id: "plain", from: "pause", to: "call", label: nil},
+        %{id: "ok", from: "pause", to: "call", label: "if ok"},
+        %{id: "loop", from: "call", to: "pause", label: "try again, max 3"}
+      ]
+
+      routes = Route.routes(%{boxes: boxes, edges: edges})
+      labelled = for %{id: id, label: text} <- edges, text, do: {id, pill(routes[id].label, text)}
+
+      for {id, pill} <- labelled, {other, pill2} <- labelled, id < other do
+        refute overlap?(pill, pill2), "#{id} on #{other}"
+      end
+
+      for {id, pill} <- labelled, {name, box} <- boxes do
+        refute overlap?(pill, Search.rect(box)), "#{id} on #{name}"
+      end
+
+      for id <- ~w(plain ok), do: assert(clearance(routes[id], routes["loop"]) >= 24)
     end
 
     test "labels of a pair each way, and after an end is moved back, never overlap" do

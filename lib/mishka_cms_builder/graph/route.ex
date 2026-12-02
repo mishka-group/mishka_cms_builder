@@ -31,7 +31,8 @@ defmodule MishkaCmsBuilder.Graph.Route do
   order of their other ends (`MishkaCmsBuilder.Graph.Route.Slots`). A line turns halfway between
   the two ports. Two boxes too close to turn between, and an edge from a box to itself, take the
   outer lane: out of one side, along the outside of both boxes, and back into the same side
-  (`shape: :loop`). Two edges each way between the same two boxes never share a pair of sides:
+  (`shape: :loop`). Two edges each way between the same two boxes never share a pair of sides,
+  and a loop (an edge with `tone: :loop` or a `max_visits` cap) never runs back along the row:
   the one that runs against the row (or column) takes the outer lane under (or beside) both
   boxes (`MishkaCmsBuilder.Graph.Route.Sides.separate/2`), so a loop back and the pipe it
   returns along are far apart, each with room for its label.
@@ -166,6 +167,7 @@ defmodule MishkaCmsBuilder.Graph.Route do
             from: from_box,
             to: to_box,
             label: Layout.label_text(edge, opts),
+            loop: loop?(edge),
             sides: Sides.pick(from_box, to_box, opts)
           }
         ]
@@ -174,6 +176,9 @@ defmodule MishkaCmsBuilder.Graph.Route do
         []
     end
   end
+
+  # A loop: an edge that sends the run back, with a cap on its rounds.
+  defp loop?(edge), do: Map.get(edge, :tone) == :loop or is_integer(Map.get(edge, :max_visits))
 
   defp draw(%{sides: {out, into} = sides} = plan, {start, stop}, index, opts) do
     stub = Sides.number(opts, :stub)
