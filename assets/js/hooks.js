@@ -800,6 +800,21 @@ export const PB_SHORTCUTS = (event) => {
   return null;
 };
 
+// THE KEYS ONLY AN EDITOR KIND ANSWERS (a workflow, not a page): ⌘A chooses every card, ⌘F finds a
+// part in the Layers tab, and `?` opens the sheet of shortcuts. The page editor does not hear them,
+// so its ⌘F stays the browser's own find. A field keeps each of them: ⌘A selects its text and `?`
+// is typed.
+export const PB_KIND_SHORTCUTS = (event) => {
+  const mod = event.metaKey || event.ctrlKey;
+  const { letter, key } = PB_KEYS(event);
+  const is = (want) => (letter ? letter === want : key === want);
+
+  if (mod && !event.shiftKey && !event.altKey && is("a")) return "select_all";
+  if (mod && !event.shiftKey && !event.altKey && is("f")) return "find";
+  if (!mod && !event.altKey && event.key === "?") return "help";
+  return null;
+};
+
 // Typing in a field must stay typing.
 const PB_EDITABLE = (target) =>
   target &&
@@ -1006,6 +1021,16 @@ const PbShortcuts = {
     // A palette card and a layers row begin their drag in THIS document, so this is the copy the
     // rail reads. The pointer, though, is going to arrive in a FRAME that never saw that dragstart
     // and will never ask — so the answer is handed on to each of them as well.
+    // A KEY THAT LANDS IN A FIELD: ⌘F puts the cursor in the Layers tab's search once the server
+    // has drawn it. The field is named by the server (`data-kind-find`), not by its id.
+    this.handleEvent("pb:focus", ({ to }) => {
+      const field = to && document.querySelector(to);
+      if (field) {
+        field.focus();
+        if (field.select) field.select();
+      }
+    });
+
     this.handleEvent(
       "pb:drop-hints",
       ({ accepts, field, refusals }) => hintsAwaited && spreadHints(accepts, field, refusals),
@@ -1017,7 +1042,8 @@ const PbShortcuts = {
       // node per repeat, on ⌘S writes to the database per repeat. A shortcut is a press, not a rate.
       if (event.repeat) return;
 
-      const shortcut = PB_SHORTCUTS(event);
+      const shortcut =
+        PB_SHORTCUTS(event) || (this.el.dataset.kind ? PB_KIND_SHORTCUTS(event) : null);
       if (!shortcut) return;
       if (PB_FIELD_KEEPS(event, shortcut)) return;
       if (shortcut === "escape" && PB_MODAL_OPEN()) return;
@@ -1189,6 +1215,70 @@ const PbLeaveGuard = {
     window.removeEventListener("phx:before-navigate", this.traverse);
     document.removeEventListener("click", this.intercept, true);
     document.removeEventListener("click", this.ask, true);
+  },
+};
+
+// CODE NOT APPLIED IS NOT LEFT BY ACCIDENT. On an editor kind's Code view or code drawer
+// (`MishkaCmsBuilderWeb.Live.KindCode`), `PbCodeEditor` marks the pane `data-dirty` while the text
+// differs from what the server drew. A press that would switch the view away from it (the view
+// switch, a ⌘K view command) is stopped here, before LiveView sends it, and the server is asked
+// to ask: `code_leave` `{to}` draws "Apply your code first?" with Apply, Throw it away and Stay.
+//
+// "Show it" on a finding dispatches `pb:code-line` `{line}` on the editor's element. The
+// CodeMirror bundle takes the cursor there when it offers `goToLine`; the plain textarea, when the
+// bundle did not load, takes it here.
+export function viewOf(target) {
+  const press = target && target.closest && target.closest("[phx-click]");
+  if (!press) return null;
+
+  const event = press.getAttribute("phx-click") || "";
+  if (event === "set_view")
+    return press.getAttribute("phx-value-view") || press.getAttribute("phx-value-value");
+  if (/^view_[a-z_]+$/.test(event)) return event.slice(5);
+  return null;
+}
+
+export function lineStart(text, line) {
+  const lines = text.split("\n");
+  const at = Math.min(Math.max(line, 1), lines.length);
+  return lines.slice(0, at - 1).reduce((sum, each) => sum + each.length + 1, 0);
+}
+
+const PbCodeGuard = {
+  mounted() {
+    this.guard = (event) => {
+      if (this.el.dataset.dirty !== "true" || event.button > 0) return;
+
+      const to = viewOf(event.target);
+      if (!to || this.el.contains(event.target)) return;
+
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      this.pushEvent("code_leave", { to });
+    };
+
+    this.line = (event) => {
+      const line = event.detail && event.detail.line;
+      const host = event.target;
+      const editor = window.PbCodeMirror;
+      if (!line || !host) return;
+
+      if (editor && typeof editor.goToLine === "function" && editor.goToLine(host, line)) return;
+
+      const textarea = host.querySelector("textarea");
+      if (!textarea || textarea.style.display === "none") return;
+
+      const at = lineStart(textarea.value, line);
+      textarea.focus();
+      textarea.setSelectionRange(at, at);
+    };
+
+    document.addEventListener("click", this.guard, true);
+    this.el.addEventListener("pb:code-line", this.line);
+  },
+  destroyed() {
+    document.removeEventListener("click", this.guard, true);
+    this.el.removeEventListener("pb:code-line", this.line);
   },
 };
 
@@ -3993,6 +4083,7 @@ export default {
   PbShortcuts,
   PbTheme,
   PbLeaveGuard,
+  PbCodeGuard,
   PbCanvas,
   PbPalettePrefs,
   PbContextMenu,
