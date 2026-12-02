@@ -158,6 +158,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
     assert_patch(view, @path <> "?container=#{added.id}&view=canvas")
   end
 
+  test "+ Group with a group chosen lands right of it, on no other group", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    view |> element("#pb-graph-container-head-start") |> render_click()
+    start = Graph.get(graph(), "start")
+
+    view |> element("#pb-kind-tool-add_group") |> render_click()
+
+    [added] = Enum.reject(graph().containers, &(&1.id in ~w(start work check done)))
+    assert added.x > start.x + 262
+  end
+
   test "the zoom row steps inside the kind's range, and fit asks the browser", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
 

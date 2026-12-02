@@ -59,7 +59,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   @doc """
   What the graph canvas's own buttons do: `:tidy` puts every container in its column as one undo
   step, `:fit` asks the browser for the zoom that shows the whole stage, `{:op, :add_container}`
-  adds an empty container below the rest, and `{:op, kind}` of a remove makes it on what is
+  adds an empty container in a free place beside the chosen one (the layout's `land/3` with `near`),
+  and `{:op, kind}` of a remove makes it on what is
   selected. `{:add, node, target}` puts a node a library entry made into the container `target`
   names, or the selected one, or the first; a `target` dropped by `PbGraph`
   (`%{"container" => id, "index" => index}`) puts it at that place among the container's nodes,
@@ -84,8 +85,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   def run(:fit, _session), do: {:push, "pb:graph-fit", %{}}
 
-  def run({:op, :add_container}, %{document: graph, kind: kind}) do
-    opts = Scene.options(kind)
+  def run({:op, :add_container}, %{document: graph, kind: kind, selection: selection}) do
+    opts = Keyword.put(Scene.options(kind), :near, selected_container(graph, selection))
     item = %{label: gettext("New group")}
     {x, y} = opts[:layout].land(graph, item, opts)
 
