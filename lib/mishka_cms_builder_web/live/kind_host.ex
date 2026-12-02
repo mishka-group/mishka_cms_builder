@@ -59,10 +59,35 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   `%{target, document, ctx}` and its answer made, `{:ops, ops, label}` as one undo step; a
   builder's own item goes to the canvas as a `ctx` event.
 
-  `history_go`, `draft_save_as`, `snapshot_look`, `snapshot_use`, `snapshot_leave`,
-  `stage_publish`, `preview_toggle`, `code_apply`, `code_discard` and `part_code_apply` are
-  named and answered with nothing changed until the editor builds them; `@looking` (the snapshot
-  drawn read-only) and `@preview` (the preview under way) are `nil` until then.
+  `history_go` `{index}` moves the document to a step of the History tab
+  (`MishkaCmsBuilder.DocumentSession.go_to/2`), as undo and redo steps. `set_left_tab` `{tab}`
+  switches the left panel's tab and keeps it in the address (`?left=layers`).
+
+  ## Code
+
+  The Code view (`MishkaCmsBuilderWeb.Live.KindCode`) is the kind's `code/2`; with `editor code
+  write: true` and this page holding the draft, `code_apply` `{text}` reads it back with the
+  kind's `from_code/3` and puts it in place as one undo step named "Edited the code", through
+  `builder:code:before_apply`. What could not be read is a list of findings drawn under the text,
+  and nothing is applied while one stands. `code_discard` throws the typed text away, and
+  `code_leave` `{to}` (pushed by `PbCodeGuard` when a press would switch the view away from text
+  not applied) asks first. The drawer under the canvas (`toggle_code`, ⌘/) is the chosen part's
+  `part_code/3`; `part_code_apply` `{part_type, part_id, text}` makes the ops `from_part_code/4` answers.
+  `@code_view` and `@part_code` carry what both draw.
+
+  ## Publish, drafts, snapshots, preview
+
+  See `MishkaCmsBuilderWeb.Live.KindPublish` (`stage_publish`, `draft_save_as`, the stage's words
+  in `@stage`) and `MishkaCmsBuilderWeb.Live.KindPreview` (`preview_toggle`, `snapshot_look`,
+  `snapshot_leave`). `snapshot_use` `{ref}` puts a named draft, a version or the live version in
+  place of the working draft as one undo step. While a snapshot is drawn (`@looking`) or a preview
+  runs (`@preview`) nothing changes the document: a change is refused with a sentence that says
+  why. A kind's window sends its answer with `publish/1` or `preview/1`.
+
+  ## Saving
+
+  Each save of a kind's document runs `builder:save:before` (a plugin refuses with a sentence,
+  which the saved state shows) and, once the kind's `save/2` wrote it, `builder:save:after`.
 
   ## Toasts
 
@@ -90,7 +115,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   alias MishkaCmsBuilder.Presence
   alias MishkaCmsBuilderWeb.Canvas
   alias MishkaCmsBuilderWeb.Live.KindChrome
+  alias MishkaCmsBuilderWeb.Live.KindCode
   alias MishkaCmsBuilderWeb.Live.KindParts
+  alias MishkaCmsBuilderWeb.Live.KindPreview
+  alias MishkaCmsBuilderWeb.Live.KindPublish
+  alias MishkaCmsBuilderWeb.Live.KindSheet
   alias MishkaCmsBuilderWeb.Live.Shell
   alias MishkaCmsCore.Builder.Events
   alias MishkaCmsCore.Builder.Kind
@@ -98,10 +127,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   @selectable ~w(node container edge)
 
-  # The workflow editor's second pass names these events now; the tracks that build them give
-  # each its handler here, and until then each is answered with nothing changed.
-  @later ~w(history_go draft_save_as snapshot_look snapshot_use snapshot_leave stage_publish
-            preview_toggle code_apply code_discard part_code_apply)
+  # What a shortcut the canvas acts on is sent to it as (`MishkaCmsBuilderWeb.Canvas.event/5`).
+  @canvas_keys %{
+    "copy" => "graph_copy",
+    "cut" => "graph_cut",
+    "paste" => "graph_paste",
+    "duplicate" => "graph_duplicate",
+    "select_all" => "graph_select_all"
+  }
 
   # How long the page waits, on its way out, for the last change to be written.
   @keep_patience 2_000
@@ -122,6 +155,37 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     send(self(), :kind_close_window)
     :ok
   end
+
+  @doc """
+  Publishes the document with what the kind's `stage publish` window asked (`params`, such as the
+  note of what changed), on the builder page this process draws. The window is closed once it is
+  published; a refusal is said as a toast and the window stays.
+  """
+  @spec publish(map()) :: :ok
+  def publish(params) when is_map(params) do
+    send(self(), {:kind_publish, params})
+    :ok
+  end
+
+  @doc """
+  Starts the preview with what the kind's `preview form` window asked (`params`, the sample
+  input), on the builder page this process draws.
+  """
+  @spec preview(map()) :: :ok
+  def preview(params) when is_map(params) do
+    send(self(), {:kind_preview, params})
+    :ok
+  end
+
+  @doc """
+  The snapshot a `ref` names, as the kind's `snapshot/2` takes it: `"draft:<id>"` is
+  `{:draft, id}`, `"version:<id>"` is `{:version, id}` and `"live"` is `:live`.
+  """
+  @spec snapshot_ref(String.t()) :: {:ok, term()} | :error
+  def snapshot_ref("live"), do: {:ok, :live}
+  def snapshot_ref("draft:" <> id) when id != "", do: {:ok, {:draft, id}}
+  def snapshot_ref("version:" <> id) when id != "", do: {:ok, {:version, id}}
+  def snapshot_ref(_ref), do: :error
 
   @doc """
   Opens the kind whose key is `key` on the record `params["id"]` names, or sends the viewer back
@@ -255,6 +319,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> assign(:code_drawer?, false)
     |> assign(:looking, nil)
     |> assign(:preview, nil)
+    |> assign(:shortcuts?, false)
+    |> assign(:frozen, nil)
+    |> assign(:left_tab, nil)
+    |> assign(:code_state, %{findings: [], said: nil, leave: nil, round: 0})
+    |> assign(:part_state, %{findings: [], round: 0})
+    |> assign(:stage, KindPublish.stage(kind, ctx(actor, %{"id" => session.resource_id}, nil)))
     |> put_session(session)
     |> attach_hook(:kind_host, :handle_params, &handle_params/3)
     |> attach_hook(:kind_host, :handle_event, &handle_event/3)
@@ -375,7 +445,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp first_tab([%{key: key} | _rest]), do: key
   defp first_tab([]), do: nil
 
-  defp put_session(socket, session) do
+  defp put_session(socket, stored) do
+    session = shown(socket, stored)
     scene = scene(socket, session)
 
     socket
@@ -385,6 +456,73 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> assign(:findings, findings(socket, session, scene))
     |> keep()
     |> assign(:code, code(socket, session))
+    |> coded()
+  end
+
+  # WHAT THE PAGE DRAWS: the stored session, with the snapshot being looked at in place of its
+  # document. The stored one is never changed by looking.
+  defp shown(%{assigns: %{looking: %{document: document}}}, session),
+    do: %{session | document: document}
+
+  defp shown(_socket, session), do: session
+
+  # What the Code view and the code drawer draw (`MishkaCmsBuilderWeb.Live.KindCode`).
+  defp coded(%{assigns: %{session: session, kind_host: %{kind: kind}}} = socket) do
+    language = Info.editor_code!(kind)[:language] || "text"
+
+    socket
+    |> assign(:code_view, %{
+      text: socket.assigns.code || "",
+      language: language,
+      writable?: writes_code?(socket, :from_code, 3),
+      findings: socket.assigns.code_state.findings,
+      said: socket.assigns.code_state.said,
+      round: socket.assigns.code_state.round,
+      name: Info.editor_key!(kind)
+    })
+    |> assign(:part_code, part_code(socket, session, language))
+  end
+
+  defp part_code(%{assigns: %{code_drawer?: false}}, _session, language),
+    do: %{open?: false, target: nil, text: nil, language: language}
+
+  defp part_code(socket, %{selection: target} = session, language) do
+    document = Info.editor_document!(session.kind)
+
+    text =
+      with {_type, _id} <- target,
+           true <- function_exported?(document, :part_code, 3),
+           {:ok, text} <- document.part_code(target, plain(session), session_ctx(socket, session)) do
+        text
+      else
+        _none -> nil
+      end
+
+    %{
+      open?: true,
+      target: target,
+      text: text,
+      language: language,
+      writable?: writes_code?(socket, :from_part_code, 4),
+      findings: socket.assigns.part_state.findings,
+      round: socket.assigns.part_state.round,
+      label: part_label(session, target)
+    }
+  end
+
+  defp part_label(%{document_module: module, document: document}, {_type, id}),
+    do: module.label(document, id)
+
+  defp part_label(_session, nil), do: nil
+
+  # Code is written back only by a kind that reads it (`editor code write: true` and the callback),
+  # on the page that holds the draft, while nothing is looked at or previewed.
+  defp writes_code?(%{assigns: assigns}, callback, arity) do
+    document = Info.editor_document!(assigns.kind_host.kind)
+
+    Info.editor_code!(assigns.kind_host.kind)[:write] == true and
+      function_exported?(document, callback, arity) and assigns.hold.mine? and
+      is_nil(assigns.looking) and is_nil(assigns.preview)
   end
 
   # What the canvas draws from, worked out again only when the document changed.
@@ -437,6 +575,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     next =
       socket
       |> update(:kind_host, &%{&1 | path: URI.parse(uri).path})
+      |> assign(:left_tab, params["left"] || socket.assigns.left_tab)
       |> viewed(params)
       |> selected(params, first?)
 
@@ -503,6 +642,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_event("select", _params, socket), do: select(socket, nil)
 
+  def handle_event("set_view", %{"value" => view}, socket),
+    do: handle_event("set_view", %{"view" => view}, socket)
+
   def handle_event("set_view", %{"view" => view}, socket) do
     next =
       socket
@@ -542,7 +684,39 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_event("shortcut", %{"key" => "fit"}, socket),
     do: {:halt, press(socket, %{run: :fit})}
 
+  def handle_event("shortcut", %{"key" => "save"}, socket),
+    do: handle_event("draft_save_as", %{}, socket)
+
+  def handle_event("shortcut", %{"key" => "code"}, socket),
+    do: handle_event("toggle_code", %{}, socket)
+
+  def handle_event("shortcut", %{"key" => "preview"}, socket),
+    do: handle_event("preview_toggle", %{}, socket)
+
+  def handle_event("shortcut", %{"key" => "help"}, socket),
+    do: {:halt, assign(socket, shortcuts?: true, command_open: false)}
+
+  def handle_event("shortcut", %{"key" => "find"}, socket) do
+    next =
+      socket
+      |> assign(:left_tab, "layers")
+      |> patched()
+      |> push_event("pb:focus", %{to: "[data-kind-find]"})
+
+    {:halt, next}
+  end
+
+  def handle_event("shortcut", %{"key" => key} = params, socket)
+      when is_map_key(@canvas_keys, key),
+      do: canvas_event(socket, @canvas_keys[key], params)
+
   def handle_event("shortcut", _params, socket), do: {:halt, socket}
+
+  def handle_event("close_shortcuts", _params, socket),
+    do: {:halt, assign(socket, :shortcuts?, false)}
+
+  def handle_event("set_left_tab", %{"tab" => tab}, socket) when is_binary(tab),
+    do: {:halt, socket |> assign(:left_tab, tab) |> patched()}
 
   def handle_event(direction, _params, socket) when direction in ~w(undo redo),
     do: step(assign(socket, :command_open, false), direction)
@@ -591,13 +765,88 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_event("graph_fit", _params, socket), do: {:halt, press(socket, %{run: :fit})}
 
-  def handle_event("open_sheet", %{"tab" => tab}, socket),
-    do: {:halt, assign(socket, :sheet, tab)}
+  def handle_event("open_sheet", %{"tab" => tab}, socket) when is_binary(tab) and tab != "",
+    do: {:halt, assign(socket, sheet: tab, command_open: false)}
+
+  def handle_event("open_sheet", _params, socket),
+    do: {:halt, assign(socket, sheet: "history", command_open: false)}
 
   def handle_event("close_sheet", _params, socket), do: {:halt, assign(socket, :sheet, nil)}
 
-  def handle_event("toggle_code", _params, socket),
-    do: {:halt, update(socket, :code_drawer?, &(not &1))}
+  def handle_event("toggle_code", _params, socket) do
+    next =
+      socket
+      |> update(:code_drawer?, &(not &1))
+      |> assign(:part_state, %{findings: [], round: socket.assigns.part_state.round + 1})
+      |> coded()
+
+    {:halt, next}
+  end
+
+  def handle_event("history_go", %{"index" => index}, socket) do
+    case Integer.parse(to_string(index)) do
+      {at, ""} when at >= 0 -> {:halt, history_go(socket, at)}
+      _bad -> {:halt, socket}
+    end
+  end
+
+  def handle_event("history_go", _params, socket), do: {:halt, socket}
+
+  def handle_event("code_apply", %{"text" => text} = params, socket) when is_binary(text),
+    do: {:halt, code_apply(socket, text, params["then"])}
+
+  def handle_event("code_apply", _params, socket), do: {:halt, socket}
+
+  def handle_event("code_discard", params, socket) do
+    next =
+      socket
+      |> assign(:code_state, %{
+        socket.assigns.code_state
+        | findings: [],
+          said: nil,
+          leave: nil,
+          round: socket.assigns.code_state.round + 1
+      })
+      |> coded()
+
+    {:halt, then_view(next, params["then"])}
+  end
+
+  def handle_event("code_leave", %{"to" => to}, socket) when is_binary(to),
+    do: {:halt, update(socket, :code_state, &%{&1 | leave: to})}
+
+  def handle_event("code_stay", _params, socket),
+    do: {:halt, update(socket, :code_state, &%{&1 | leave: nil})}
+
+  def handle_event(
+        "part_code_apply",
+        %{"part_type" => type, "part_id" => id, "text" => text},
+        socket
+      )
+      when type in @selectable and is_binary(text),
+      do: {:halt, part_apply(socket, {String.to_existing_atom(type), id}, text)}
+
+  def handle_event("part_code_apply", _params, socket), do: {:halt, socket}
+
+  def handle_event("draft_save_as", %{"name" => name} = params, socket) when is_binary(name),
+    do: {:halt, save_draft(socket, name, params["replace"])}
+
+  def handle_event("draft_save_as", _params, socket), do: {:halt, draft_window(socket)}
+
+  def handle_event("snapshot_look", %{"ref" => ref}, socket),
+    do: {:halt, look(socket, ref)}
+
+  def handle_event("snapshot_use", %{"ref" => ref}, socket),
+    do: {:halt, use_snapshot(socket, ref)}
+
+  def handle_event("snapshot_leave", _params, socket), do: {:halt, leave_snapshot(socket)}
+
+  def handle_event(event, _params, socket) when event in ~w(snapshot_look snapshot_use),
+    do: {:halt, socket}
+
+  def handle_event("stage_publish", _params, socket), do: {:halt, stage_publish(socket)}
+
+  def handle_event("preview_toggle", _params, socket), do: {:halt, preview_toggle(socket)}
 
   def handle_event("tree_select", %{"type" => type, "id" => id}, socket)
       when type in @selectable,
@@ -616,8 +865,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       nil -> {:halt, socket}
     end
   end
-
-  def handle_event(event, _params, socket) when event in @later, do: {:halt, socket}
 
   def handle_event(event, params, socket) do
     case Enum.find(socket.assigns.kind_host.commands, &(&1.key == event)) do
@@ -711,6 +958,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp step(%{assigns: %{hold: %{mine?: false}}} = socket, _direction),
     do: {:halt, watching(socket)}
 
+  defp step(%{assigns: %{frozen: why}} = socket, _direction) when is_binary(why),
+    do: {:halt, put_flash(socket, :error, why)}
+
   defp step(socket, "undo"),
     do: {:halt, stored(socket, DocumentSession.undo(socket.assigns.session.token))}
 
@@ -756,6 +1006,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   end
 
   # The outcome made, and whether it was: an op refused, an error or a page that only watches is not.
+  # Nothing changes the document while a snapshot is looked at or a preview runs.
+  defp made(%{assigns: %{frozen: why}} = socket, {:apply, _params}) when is_binary(why),
+    do: {false, put_flash(socket, :error, why)}
+
+  defp made(%{assigns: %{frozen: why}} = socket, {:apply_all, _list, _label})
+       when is_binary(why),
+       do: {false, put_flash(socket, :error, why)}
+
   defp made(%{assigns: %{hold: %{mine?: false}}} = socket, {:apply, _params}),
     do: {false, watching(socket)}
 
@@ -878,6 +1136,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     query =
       %{"view" => Atom.to_string(session.view)}
       |> Map.merge(selection_query(session.kind, session.selection))
+      |> Map.merge(left_query(socket.assigns.left_tab))
 
     socket
     |> kept_notices()
@@ -893,6 +1152,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     do: %{Info.editor_selection_params!(kind)[type] => id}
 
   defp selection_query(_kind, nil), do: %{}
+
+  defp left_query(tab) when is_binary(tab) and tab != "", do: %{"left" => tab}
+  defp left_query(_tab), do: %{}
 
   @doc false
   def handle_info(
@@ -972,6 +1234,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_info(%Phoenix.Socket.Broadcast{event: "presence_diff"}, socket),
     do: {:halt, assign(socket, :editors, editors(socket, socket.assigns.session))}
 
+  # "Save a named draft": the name form was sent.
+  def handle_info({:form_saved, :create, %MishkaCmsBuilder.KindDraftName{name: name}}, socket),
+    do: {:halt, save_draft(socket, name, nil)}
+
+  def handle_info({:kind_publish, params}, socket), do: {:halt, publish_now(socket, params)}
+  def handle_info({:kind_preview, params}, socket), do: {:halt, preview_start(socket, params)}
+
   def handle_info({:kind_flash, kind, message}, socket),
     do: {:halt, put_flash(socket, kind, message)}
 
@@ -1039,13 +1308,37 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     end
   end
 
-  # What a save writes: the kind's `save/2` with the document as plain data.
+  # What a save writes: the kind's `save/2` with the document as plain data, between
+  # `builder:save:before`, whose refusal is the save's, and `builder:save:after`.
   defp writer(socket) do
     %{session: %{kind: kind} = session} = socket.assigns
     ctx = session_ctx(socket, session)
     document = Info.editor_document!(kind)
 
-    fn stored -> document.save(plain(stored), %{ctx | token: stored.token}) end
+    fn stored ->
+      data = plain(stored)
+
+      with :ok <- Events.before_save(Map.put(meta(stored), :document, data)),
+           {:ok, _saved} = saved <- document.save(data, %{ctx | token: stored.token}) do
+        Events.after_save(%{
+          record_id: stored.resource_id,
+          section: stored.section,
+          stage: :draft
+        })
+
+        saved
+      end
+    end
+  end
+
+  # Who acts and on what, as the builder's gates are handed it.
+  defp meta(session) do
+    %{
+      section: session.section,
+      resource_id: session.resource_id,
+      site_id: session.site_id,
+      actor_id: session.actor_id
+    }
   end
 
   # EVERY KIND CALLBACK GETS THE DOCUMENT AS PLAIN DATA, the shape its `load/1` answered, never the
@@ -1069,8 +1362,480 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_async(_name, _result, socket), do: {:cont, socket}
 
-  @doc "The page: see `MishkaCmsBuilderWeb.Live.KindChrome`."
-  def render(assigns), do: KindChrome.page(assigns)
+  @doc """
+  The page: `MishkaCmsBuilderWeb.Live.KindChrome`, and over it what the host opens: the History
+  sheet, the sheet of shortcuts, the bar of a snapshot looked at or of a preview, and the question
+  asked before unapplied code is left.
+
+  While a snapshot is looked at or a preview runs, the canvas is drawn as a watcher's is: it takes
+  no drag.
+  """
+  def render(assigns) do
+    assigns = assign(assigns, :chrome, chrome(assigns))
+
+    ~H"""
+    {KindChrome.page(@chrome)}
+    <KindSheet.sheet
+      tab={@sheet}
+      tabs={@kind_host.sheet_tabs}
+      entries={(@sheet && DocumentSession.entries(@session)) || []}
+      ctx={ctx(@current_user, %{"id" => @session.resource_id}, @session.token)}
+      document={(@sheet && plain(@session)) || %{}}
+      kind={@kind_host.kind}
+      editable?={@hold.mine? and is_nil(@frozen)}
+      session={@session}
+      current_user={@current_user}
+    />
+    <KindSheet.shortcuts open?={@shortcuts?} commands={@kind_host.commands} />
+    <KindPreview.looking_bar looking={@looking} editable?={@hold.mine?} />
+    <KindPreview.bar
+      preview={@preview}
+      overlay={@overlay}
+      label={Info.preview_label!(@kind_host.kind)}
+    />
+    <KindCode.ask to={@code_state.leave} />
+    """
+  end
+
+  defp chrome(assigns) do
+    hold =
+      case assigns.frozen do
+        nil -> assigns.hold
+        _why -> %{assigns.hold | mine?: false, single?: false}
+      end
+
+    assigns
+    |> Map.put(:hold, hold)
+    |> marked(:hold, changed?(assigns, :frozen))
+  end
+
+  defp marked(%{__changed__: %{} = changed} = assigns, key, true),
+    do: %{assigns | __changed__: Map.put(changed, key, true)}
+
+  defp marked(assigns, _key, _changed?), do: assigns
+
+  # ─ History, code, drafts, snapshots, publish and preview: see the moduledoc.
+
+  # A change the page may make: it holds the draft, and nothing is looked at or previewed.
+  defp may_change(%{assigns: %{hold: %{mine?: false}}} = socket), do: {:error, watching(socket)}
+
+  defp may_change(%{assigns: %{frozen: why}} = socket) when is_binary(why),
+    do: {:error, put_flash(socket, :error, why)}
+
+  defp may_change(_socket), do: :ok
+
+  # The sentence a change is refused with while the document is only shown.
+  defp frozen(%{assigns: %{looking: %{label: label}}} = socket),
+    do:
+      assign(
+        socket,
+        :frozen,
+        gettext("You are looking at %{name}. Go back to the draft to change it.", name: label)
+      )
+
+  defp frozen(%{assigns: %{preview: %{}}} = socket),
+    do:
+      assign(
+        socket,
+        :frozen,
+        gettext("The preview is running. Go back to editing to change it.")
+      )
+
+  defp frozen(socket), do: assign(socket, :frozen, nil)
+
+  defp history_go(socket, index) do
+    case may_change(socket) do
+      :ok ->
+        socket
+        |> stored(DocumentSession.go_to(socket.assigns.session.token, index))
+        |> patched()
+
+      {:error, refused} ->
+        refused
+    end
+  end
+
+  defp code_apply(socket, text, then) do
+    %{session: session, kind_host: %{kind: kind}} = socket.assigns
+    document = Info.editor_document!(kind)
+
+    with :ok <- may_change(socket),
+         true <- writes_code?(socket, :from_code, 3) || {:error, socket},
+         {:ok, read} <-
+           read_code(document.from_code(text, plain(session), session_ctx(socket, session))),
+         :ok <- code_gate(socket, text, :document, nil),
+         {:ok, applied} <-
+           DocumentSession.apply_ops(
+             session.token,
+             [%{"kind" => "replace", "graph" => read}],
+             gettext("Edited the code"),
+             op_opts(socket)
+           ) do
+      socket
+      |> assign(:code_state, %{
+        findings: [],
+        said: gettext("Applied. The canvas is drawn from it now."),
+        leave: nil,
+        round: socket.assigns.code_state.round + 1
+      })
+      |> applied({:ok, applied})
+      |> coded()
+      |> then_view(then)
+    else
+      {:findings, found} -> code_refused(socket, found)
+      {:error, %Phoenix.LiveView.Socket{} = refused} -> refused
+      {:error, reason} -> code_refused(socket, [refused(reason)])
+    end
+  end
+
+  defp read_code({:ok, read}), do: {:ok, read}
+  defp read_code({:error, found}) when is_list(found), do: {:findings, KindCode.findings(found)}
+
+  defp read_code(_other),
+    do: {:findings, KindCode.findings([gettext("The code could not be read.")])}
+
+  defp code_refused(socket, found) do
+    socket
+    |> assign(:code_state, %{
+      socket.assigns.code_state
+      | findings: KindCode.findings(found),
+        said: nil,
+        leave: nil
+    })
+    |> coded()
+  end
+
+  defp code_gate(socket, text, tab, node_id) do
+    session = socket.assigns.session
+
+    payload =
+      session
+      |> meta()
+      |> Map.merge(%{source: text, tab: tab, node_id: node_id})
+
+    case Events.before_code_apply(payload) do
+      :ok -> :ok
+      {:error, reason} -> {:findings, [reason]}
+    end
+  end
+
+  # After an apply or a discard the question asked on the way out is answered: the view it was
+  # going to opens.
+  defp then_view(socket, view) when is_binary(view) and view != "" do
+    socket
+    |> stored(DocumentSession.set_view(socket.assigns.session.token, view))
+    |> patched()
+  end
+
+  defp then_view(socket, _view), do: socket
+
+  defp part_apply(socket, target, text) do
+    %{session: session, kind_host: %{kind: kind}} = socket.assigns
+    document = Info.editor_document!(kind)
+
+    with :ok <- may_change(socket),
+         true <- writes_code?(socket, :from_part_code, 4) || {:error, socket},
+         {:ok, ops} <-
+           read_code(
+             document.from_part_code(target, text, plain(session), session_ctx(socket, session))
+           ),
+         :ok <- code_gate(socket, text, :part, elem(target, 1)) do
+      label =
+        gettext("Edited the code of %{part}",
+          part: part_label(session, target) || elem(target, 1)
+        )
+
+      result = DocumentSession.apply_ops(session.token, ops, label, op_opts(socket))
+
+      case result do
+        {:ok, _session} ->
+          socket
+          |> assign(:part_state, %{findings: [], round: socket.assigns.part_state.round + 1})
+          |> applied(result)
+          |> coded()
+
+        {:error, reason} ->
+          part_refused(socket, [refused(reason)])
+      end
+    else
+      {:findings, found} -> part_refused(socket, found)
+      {:error, %Phoenix.LiveView.Socket{} = refused} -> refused
+    end
+  end
+
+  defp part_refused(socket, found) do
+    socket
+    |> update(:part_state, &%{&1 | findings: KindCode.findings(found)})
+    |> coded()
+  end
+
+  # "Save a named draft": the name window, when the kind keeps named drafts.
+  defp draft_window(socket) do
+    with :ok <- may_change(socket),
+         %{} <- KindPublish.drafts_tab(socket.assigns.kind_host.sheet_tabs) do
+      assign(socket,
+        window: %{module: KindPublish.DraftWindow, as: :window, params: %{}},
+        command_open: false
+      )
+    else
+      {:error, refused} ->
+        refused
+
+      nil ->
+        put_flash(socket, :error, gettext("This editor keeps no named drafts."))
+    end
+  end
+
+  defp save_draft(socket, name, replace) do
+    %{session: session, kind_host: %{sheet_tabs: tabs}} = socket.assigns
+    replace = if replace in [nil, ""], do: nil, else: replace
+
+    with :ok <- may_change(socket),
+         %{} = tab <- KindPublish.drafts_tab(tabs) do
+      socket
+      |> flush()
+      |> saved_draft(
+        KindPublish.save_draft(
+          tab,
+          {String.trim(name), replace},
+          {plain(session), session_ctx(socket, session), meta(session)}
+        )
+      )
+    else
+      {:error, refused} -> refused
+      nil -> put_flash(socket, :error, gettext("This editor keeps no named drafts."))
+    end
+  end
+
+  defp saved_draft(socket, {:ok, %{name: name}}) do
+    socket
+    |> assign(:window, nil)
+    |> put_flash(:info, gettext(~s(Saved "%{name}" as a named draft.), name: name))
+  end
+
+  defp saved_draft(socket, {:clash, taken}),
+    do:
+      assign(socket, :window, %{
+        module: KindPublish.DraftWindow,
+        as: :window,
+        params: %{clash: taken}
+      })
+
+  defp saved_draft(socket, {:error, reason}), do: put_flash(socket, :error, reason)
+
+  # A snapshot the kind keeps, as a document the session's module casts.
+  defp snapshot(socket, ref) do
+    %{session: session, kind_host: %{kind: kind}} = socket.assigns
+    document = Info.editor_document!(kind)
+
+    with {:ok, parsed} <- snapshot_ref(ref),
+         true <- function_exported?(document, :snapshot, 2),
+         {:ok, data, label} <- document.snapshot(parsed, session_ctx(socket, session)),
+         {:ok, cast} <- session.document_module.cast(data) do
+      {:ok, %{ref: ref, label: label, document: cast, data: data, parsed: parsed}}
+    else
+      {:error, reason} when is_binary(reason) -> {:error, reason}
+      _other -> {:error, gettext("That could not be opened.")}
+    end
+  end
+
+  defp look(socket, ref) do
+    case snapshot(socket, ref) do
+      {:ok, found} ->
+        socket
+        |> assign(:looking, Map.take(found, [:ref, :label, :document]))
+        |> assign(:sheet, nil)
+        |> frozen()
+        |> refreshed()
+
+      {:error, reason} ->
+        put_flash(socket, :error, reason)
+    end
+  end
+
+  defp leave_snapshot(socket) do
+    socket
+    |> assign(:looking, nil)
+    |> frozen()
+    |> refreshed()
+  end
+
+  # The stored session drawn again, after what is shown over it changed.
+  defp refreshed(socket) do
+    case DocumentSession.fetch(socket.assigns.session.token) do
+      {:ok, session} -> put_session(socket, session)
+      :error -> socket
+    end
+  end
+
+  defp use_snapshot(socket, ref) do
+    left = socket |> assign(:looking, nil) |> frozen() |> refreshed()
+
+    with :ok <- may_change(left),
+         {:ok, found} <- snapshot(left, ref) do
+      label = opened_label(found)
+
+      result =
+        DocumentSession.apply_ops(
+          left.assigns.session.token,
+          [%{"kind" => "replace", "graph" => found.data}],
+          label,
+          op_opts(left)
+        )
+
+      case result do
+        {:ok, _session} ->
+          left
+          |> assign(:sheet, nil)
+          |> applied(result)
+          |> put_flash(:info, opened_said(found))
+
+        {:error, reason} ->
+          put_flash(left, :error, refused(reason))
+      end
+    else
+      {:error, %Phoenix.LiveView.Socket{} = refused} -> refused
+      {:error, reason} -> put_flash(left, :error, reason)
+    end
+  end
+
+  defp opened_label(%{parsed: :live}), do: gettext("Started again from the live version")
+  defp opened_label(%{label: label}), do: gettext(~s(Opened "%{name}"), name: label)
+
+  defp opened_said(%{parsed: :live}),
+    do: gettext("The draft is the live version again. Undo brings yours back.")
+
+  defp opened_said(%{label: label}),
+    do: gettext(~s(Opened "%{name}". Undo brings yours back.), name: label)
+
+  # WHAT IS NOT SAVED YET IS SAVED FIRST: a publish or a preview acts on the saved record.
+  defp flush(%{assigns: %{session: %{dirty?: true} = session}} = socket) do
+    Keeper.keep(session.token, writer(socket), @keep_patience, DocumentSession)
+    refreshed(socket)
+  end
+
+  defp flush(socket), do: socket
+
+  # The stage's press: refused while the page only watches or the document has errors, then the
+  # kind's form, or the publish itself.
+  defp stage_publish(%{assigns: %{kind_host: %{kind: kind}}} = socket) do
+    with true <- Info.stage?(kind) || :none,
+         :ok <- may_change(socket),
+         flushed = flush(socket),
+         :ok <- checked(flushed) do
+      case Info.stage_publish(kind) do
+        {:ok, {:window, module}} ->
+          assign(flushed,
+            window: %{module: module, as: :window, params: %{}},
+            command_open: false
+          )
+
+        _none ->
+          publish_now(flushed, %{})
+      end
+    else
+      :none -> socket
+      {:error, refused} -> refused
+    end
+  end
+
+  # Errors stop a publish and a preview: the count is said and the Checks tab opens.
+  defp checked(socket) do
+    case KindPublish.refusal(socket.assigns.findings, true) do
+      nil ->
+        :ok
+
+      {:fix, sentence} ->
+        {:error,
+         socket
+         |> put_flash(:error, sentence)
+         |> update(:rail, &%{&1 | tab: "checks", hidden?: false})}
+    end
+  end
+
+  defp publish_now(socket, params) do
+    %{session: session, kind_host: %{kind: kind}} = socket.assigns
+
+    with :ok <- may_change(socket),
+         :ok <- checked(socket) do
+      ctx = session_ctx(socket, session)
+
+      case KindPublish.publish(kind, plain(session), params, {ctx, meta(session)}) do
+        {:ok, said} ->
+          socket
+          |> assign(:window, nil)
+          |> assign(:stage, KindPublish.stage(kind, ctx))
+          |> put_flash(:info, said)
+
+        {:error, reason} ->
+          put_flash(socket, :error, reason)
+      end
+    else
+      {:error, refused} -> refused
+    end
+  end
+
+  defp preview_toggle(%{assigns: %{preview: %{} = preview}} = socket) do
+    %{session: session, kind_host: %{kind: kind}} = socket.assigns
+    KindPreview.follow(:off, preview.topics)
+
+    said = KindPreview.stop(kind, plain(session), preview, session_ctx(socket, session))
+
+    socket
+    |> assign(:preview, nil)
+    |> frozen()
+    |> refreshed()
+    |> put_flash(elem(said, 0) |> said_kind(), elem(said, 1))
+  end
+
+  defp preview_toggle(%{assigns: %{kind_host: %{kind: kind}}} = socket) do
+    with true <- Info.preview?(kind) || :none,
+         :ok <- may_change(socket),
+         flushed = flush(socket),
+         :ok <- checked(flushed) do
+      case Info.preview_form(kind) do
+        {:ok, {:window, module}} ->
+          assign(flushed,
+            window: %{module: module, as: :window, params: %{}},
+            command_open: false
+          )
+
+        _none ->
+          preview_start(flushed, %{})
+      end
+    else
+      :none -> socket
+      {:error, refused} -> refused
+    end
+  end
+
+  defp said_kind(:ok), do: :info
+  defp said_kind(:error), do: :error
+
+  defp preview_start(%{assigns: %{preview: %{}}} = socket, _params), do: socket
+
+  defp preview_start(socket, params) do
+    %{session: session, kind_host: %{kind: kind}} = socket.assigns
+
+    with :ok <- may_change(socket),
+         {:ok, preview} <-
+           KindPreview.start(
+             kind,
+             plain(session),
+             params,
+             {session_ctx(socket, session), meta(session)}
+           ) do
+      KindPreview.follow(:on, preview.topics)
+
+      socket
+      |> assign(window: nil, preview: preview, code_drawer?: false)
+      |> frozen()
+      |> refreshed()
+    else
+      {:error, %Phoenix.LiveView.Socket{} = refused} -> refused
+      {:error, reason} -> put_flash(socket, :error, reason)
+    end
+  end
 
   defp zoomed(%{assigns: %{session: session}} = socket, direction) do
     step = Info.graph_zoom!(session.kind)[:step]

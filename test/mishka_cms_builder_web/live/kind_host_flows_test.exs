@@ -1,0 +1,482 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
+  @moduledoc """
+  The builder page's own flows for an editor kind (the workflow editor's second pass), on a test
+  kind that answers every callback (`MishkaCmsBuilder.Test.StageKind`): the History sheet and
+  "Go back to here", named drafts, publish, looking at a snapshot, the editable Code view and the
+  code drawer, Preview, and the keys that reach each. Every gate is a plugin the test registers.
+  """
+  use MishkaCmsBuilder.LiveCase
+
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.KindDraftName
+  alias MishkaCmsBuilderWeb.Live.KindCode
+  alias MishkaCmsBuilder.Test.StageKind
+
+  @path "/admin/dashboard/runtime/builder/test.stage/demo"
+
+  defp register!(plugin, event) do
+    {:ok, _} =
+      Event.write(%{name: plugin, event: event, extension: :mishka_installer, status: :started})
+
+    :ok = EventHandler.do_compile(event, :start, false)
+    on_exit(fn -> Event.unregister(:name, plugin, false) end)
+  end
+
+  setup do
+    register!(StageKind.Plugin, "builder:kinds")
+    register!(StageKind.Drafts, "builder:sheet:tabs")
+
+    for event <- ~w(builder:draft:before_save builder:draft:after_save builder:code:before_apply
+                    builder:save:before builder:save:after builder:publish:after
+                    builder:preview:document),
+        do: register!(StageKind.Gate, event)
+
+    Process.register(self(), StageKind.Document.waiter())
+
+    on_exit(fn ->
+      for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
+          match?({:ok, _session}, DocumentSession.fetch(token)),
+          do: DocumentSession.close(token)
+    end)
+
+    :ok
+  end
+
+  # WHAT THE PAGE HOLDS, where the kind chrome does not draw it yet: the Code view's state, the
+  # drawer's, the stage's words and the open rail tab.
+  defp held(view, key),
+    do:
+      view.pid
+      |> :sys.get_state()
+      |> Map.fetch!(:socket)
+      |> Map.fetch!(:assigns)
+      |> Map.fetch!(key)
+
+  defp session(view), do: held(view, :session)
+  defp stored(view), do: elem(DocumentSession.fetch(session(view).token), 1)
+  defp label(view, id), do: Graph.get(stored(view).document, id).label
+
+  defp place(view),
+    do:
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_place", %{"id" => "done", "x" => 900, "y" => 700})
+
+  defp done_at(view), do: Graph.get(stored(view).document, "done") |> Map.take([:x, :y])
+
+  defp edit(view, id, label) do
+    {:ok, _session} =
+      DocumentSession.apply_op(session(view).token, %{
+        "kind" => "rename",
+        "id" => id,
+        "label" => label
+      })
+
+    render(view)
+  end
+
+  describe "the History sheet" do
+    test "lists the session's steps, and Go back to here moves the canvas", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      edit(view, "fetch", "One")
+      edit(view, "save", "Two")
+      edit(view, "mail", "Three")
+
+      render_hook(view, "open_sheet", %{"tab" => "history"})
+      assert has_element?(view, "#pb-kind-sheet-history-3[data-current=true]")
+      assert has_element?(view, "#pb-kind-sheet-history-1[data-current=false]")
+      assert has_element?(view, "#pb-kind-sheet-tab-drafts")
+
+      view |> element("#pb-kind-sheet-go-1") |> render_click()
+
+      assert label(view, "fetch") == "One"
+      refute label(view, "save") == "Two"
+      assert has_element?(view, "#pb-kind-sheet-history-3[data-undone=true]")
+
+      render_hook(view, "redo", %{})
+      assert label(view, "save") == "Two"
+    end
+
+    test "a plugin's tab is drawn with what it is handed", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      html = render_hook(view, "open_sheet", %{"tab" => "drafts"})
+
+      assert has_element?(view, "#stage-drafts-tab[data-editable=true]", "demo")
+      assert html =~ "History and versions"
+      render_hook(view, "close_sheet", %{})
+      refute has_element?(view, "#pb-kind-sheet")
+    end
+  end
+
+  describe "named drafts" do
+    test "the name form saves one through the drafts tab, between the gates", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      render_hook(view, "shortcut", %{"key" => "save"})
+      assert has_element?(view, "[data-testid=kind-draft-window]")
+
+      send(view.pid, {:form_saved, :create, %KindDraftName{name: "Before the loop"}})
+      html = render(view)
+
+      assert_receive {:draft_saved, "Before the loop", nil, %{nodes: [_ | _]}}
+      assert_receive {:after, %{record_id: "d-Before the loop", name: "Before the loop"}}
+      assert html =~ "as a named draft."
+      refute has_element?(view, "[data-testid=kind-draft-window]")
+    end
+
+    test "a name already taken asks: Update it, or Save as a copy", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      render_hook(view, "draft_save_as", %{"name" => "Taken"})
+      assert has_element?(view, "#pb-kind-draft-clash")
+
+      view |> element("#pb-kind-draft-update") |> render_click()
+      assert_receive {:draft_saved, "Taken", "d9", _document}
+
+      render_hook(view, "draft_save_as", %{"name" => "Taken"})
+      view |> element("#pb-kind-draft-copy") |> render_click()
+      assert_receive {:draft_saved, "Taken copy", nil, _document}
+    end
+
+    test "a refusing gate and a refusing kind are said, and nothing is saved", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert render_hook(view, "draft_save_as", %{"name" => "Vetoed"}) =~ "Not that name."
+      assert render_hook(view, "draft_save_as", %{"name" => "Refused"}) =~ "No drafts today."
+      refute_received {:draft_saved, _name, _replace, _document}
+    end
+
+    test "opening one puts it in place as one undo step", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      edit(view, "fetch", "Mine")
+
+      html = render_hook(view, "snapshot_use", %{"ref" => "draft:d1"})
+
+      assert label(view, "fetch") == "From the draft"
+      assert html =~ "Undo brings yours back."
+      assert [%{label: ~s(Opened "Before the loop")} | _rest] = stored(view).past
+
+      render_hook(view, "undo", %{})
+      assert label(view, "fetch") == "Mine"
+    end
+
+    test "starting again from the live version", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      edit(view, "fetch", "Mine")
+
+      render_hook(view, "snapshot_use", %{"ref" => "live"})
+
+      refute label(view, "fetch") == "Mine"
+      assert [%{label: "Started again from the live version"} | _rest] = stored(view).past
+    end
+  end
+
+  describe "publish" do
+    test "an error stops it with the count and opens Checks", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      edit(view, "work", "Broken")
+
+      html = render_hook(view, "stage_publish", %{})
+
+      assert html =~ "Fix 1 thing first."
+      assert held(view, :rail).tab == "checks"
+      refute has_element?(view, "#pb-kind-window")
+    end
+
+    test "the kind's form opens, and its answer publishes once", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      ref =
+        :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :builder, :publish, :stop]])
+
+      render_hook(view, "stage_publish", %{})
+      assert has_element?(view, "#pb-kind-window-body", "What changed?")
+
+      send(view.pid, {:kind_publish, %{"note" => "First"}})
+      html = render(view)
+
+      assert_receive {:published, %{nodes: [_ | _]}, %{"note" => "First"}}
+      assert_receive {:after, %{section: "test.stage", stage: :live}}
+
+      assert_receive {[:mishka_cms, :builder, :publish, :stop], ^ref, _measure,
+                      %{outcome: :published}}
+
+      assert html =~ "v1 is live."
+      refute has_element?(view, "#pb-kind-window")
+      refute_received {:published, _document, _params}
+    end
+
+    test "a refusing plugin and a refusing kind are said", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      send(view.pid, {:kind_publish, %{"note" => "no"}})
+      assert render(view) =~ "Say what changed."
+
+      register!(StageKind.PublishGate, "builder:publish:before")
+
+      ref =
+        :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :builder, :publish, :stop]])
+
+      send(view.pid, {:kind_publish, %{"note" => "Fine"}})
+      assert render(view) =~ "The gate refuses to publish."
+
+      assert_receive {[:mishka_cms, :builder, :publish, :stop], ^ref, _measure,
+                      %{outcome: :refused, reason: "The gate refuses to publish."}}
+
+      refute_received {:published, _document, _params}
+    end
+
+    test "the stage's words are the kind's", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert %{label: "Publish v3", pill: "v3 draft · v2 live"} =
+               held(view, :stage)
+    end
+  end
+
+  describe "saving" do
+    test "runs builder:save:before and after around the kind's save", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      edit(view, "work", "Saved")
+      render_async(view)
+      assert_receive {:saved, _document}
+      assert_receive {:after, %{section: "test.stage", stage: :draft}}
+
+      edit(view, "work", "Unsaved")
+      render_async(view)
+      assert render(view) =~ "The gate keeps this unsaved."
+    end
+  end
+
+  describe "looking at a snapshot" do
+    test "draws it read-only, refuses changes and goes back to the draft", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      render_hook(view, "snapshot_look", %{"ref" => "version:v2"})
+      assert has_element?(view, "[data-testid=kind-looking-bar]", "v2")
+      assert Graph.get(session(view).document, "fetch").label == "From v2"
+
+      before = done_at(view)
+      html = place(view)
+      assert html =~ "You are looking at v2. Go back to the draft to change it."
+      assert done_at(view) == before
+      refute label(view, "fetch") == "From v2"
+
+      render_hook(view, "undo", %{})
+      render_hook(view, "snapshot_leave", %{})
+
+      refute has_element?(view, "[data-testid=kind-looking-bar]")
+      assert Graph.get(session(view).document, "fetch").label == label(view, "fetch")
+      refute label(view, "fetch") == "From v2"
+    end
+
+    test "a snapshot the kind cannot open is said", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      assert render_hook(view, "snapshot_look", %{"ref" => "draft:gone"}) =~ "That draft is gone."
+    end
+  end
+
+  describe "the Code view" do
+    defp code_text(labels), do: Jason.encode!(%{"labels" => labels})
+    defp code_view(view), do: held(view, :code_view)
+
+    test "the editor draws the text, the findings with their lines, and Apply only when writable" do
+      html =
+        render_component(&KindCode.editor/1, %{
+          text: ~s({"a": 1}),
+          language: "json",
+          writable?: true,
+          findings: [%{message: "Line two is wrong.", line: 2, target: nil}]
+        })
+
+      assert html =~ "pb-kind-code-apply"
+      assert html =~ ~s(data-line="2")
+      assert html =~ "Line two is wrong."
+      assert html =~ ~s(data-marks="[{&quot;line&quot;:2)
+      assert html =~ ~s(download="document.json")
+
+      watcher = render_component(&KindCode.editor/1, %{text: "{}", language: "json"})
+      refute watcher =~ "pb-kind-code-apply"
+      assert watcher =~ ~s(data-readonly="true")
+    end
+
+    test "valid code replaces the document as one undo step", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path <> "?view=code")
+
+      assert %{writable?: true, language: "json"} =
+               held(view, :code_view)
+
+      render_hook(view, "code_apply", %{"text" => code_text(%{"fetch" => "Typed"})})
+
+      assert label(view, "fetch") == "Typed"
+      assert %{said: "Applied." <> _rest, findings: []} = code_view(view)
+      assert [%{label: "Edited the code"}] = stored(view).past
+
+      render_hook(view, "undo", %{})
+      refute label(view, "fetch") == "Typed"
+    end
+
+    test "code that cannot be read is listed with its line, and nothing changes", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path <> "?view=code")
+      before = stored(view).document
+
+      render_hook(view, "code_apply", %{"text" => ~s({"labels": {"ghost": "x"}})})
+
+      assert [%{message: ~s(Step "ghost" is not on the canvas.), line: 1}] =
+               code_view(view).findings
+
+      render_hook(view, "code_apply", %{"text" => "{"})
+      assert [%{line: 2}] = code_view(view).findings
+
+      assert stored(view).document == before
+      assert stored(view).past == []
+    end
+
+    test "a refusing plugin keeps the document", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path <> "?view=code")
+
+      render_hook(view, "code_apply", %{"text" => code_text(%{"fetch" => "veto"})})
+
+      assert [%{message: "The gate refuses this code."}] = code_view(view).findings
+      refute label(view, "fetch") == "veto"
+    end
+
+    test "leaving unapplied code asks first; throwing it away switches the view", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path <> "?view=code")
+
+      render_hook(view, "code_leave", %{"to" => "canvas"})
+      assert has_element?(view, "#pb-kind-code-ask")
+
+      render_hook(view, "code_stay", %{})
+      refute has_element?(view, "#pb-kind-code-ask")
+
+      render_hook(view, "code_leave", %{"to" => "canvas"})
+      view |> element("#pb-kind-code-ask-discard") |> render_click()
+
+      refute has_element?(view, "#pb-kind-code-ask")
+      assert session(view).view == :canvas
+    end
+
+    test "Apply from the question applies, then opens the view", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path <> "?view=code")
+
+      render_hook(view, "code_apply", %{
+        "text" => code_text(%{"fetch" => "Then"}),
+        "then" => "outline"
+      })
+
+      assert label(view, "fetch") == "Then"
+      assert session(view).view == :outline
+    end
+
+    test "while a snapshot is looked at the code is read only", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path <> "?view=code")
+      render_hook(view, "snapshot_look", %{"ref" => "version:v2"})
+
+      assert %{writable?: false} = held(view, :code_view)
+      render_hook(view, "code_apply", %{"text" => code_text(%{"fetch" => "No"})})
+      refute label(view, "fetch") == "No"
+    end
+  end
+
+  describe "the code drawer" do
+    test "says how to choose, then applies only the chosen part", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      render_hook(view, "shortcut", %{"key" => "code"})
+      assert %{open?: true, target: nil} = held(view, :part_code)
+
+      render_hook(view, "select", %{"type" => "node", "id" => "fetch"})
+      assert %{text: text} = held(view, :part_code)
+      assert text =~ "label"
+
+      before = stored(view).document
+
+      render_hook(view, "part_code_apply", %{
+        "part_type" => "node",
+        "part_id" => "fetch",
+        "text" => ~s({"label": "Only me"})
+      })
+
+      after_apply = stored(view).document
+      assert Graph.get(after_apply, "fetch").label == "Only me"
+      assert %{after_apply | nodes: []} == %{before | nodes: []}
+      assert length(stored(view).past) == 1
+
+      render_hook(view, "part_code_apply", %{
+        "part_type" => "node",
+        "part_id" => "fetch",
+        "text" => "nope"
+      })
+
+      assert %{findings: [%{line: 1}]} = held(view, :part_code)
+    end
+  end
+
+  describe "Preview" do
+    test "starts through the gate, follows its topic, refuses changes and stops", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      render_hook(view, "shortcut", %{"key" => "preview"})
+      assert_receive {:preview, :start, %{"source" => "gate"}}
+      assert has_element?(view, "[data-testid=kind-preview-bar]", "Sandbox run started.")
+
+      Phoenix.PubSub.broadcast(MishkaCmsCore.PubSub, StageKind.Document.topic(), {:line, "Fetch"})
+      assert has_element?(view, "#pb-kind-preview-bar-line", "Fetch")
+
+      before = done_at(view)
+      assert place(view) =~ "The preview is running."
+      assert done_at(view) == before
+
+      render_hook(view, "preview_toggle", %{})
+      assert_receive {:preview, :stop, %{"source" => "gate"}}
+      refute has_element?(view, "[data-testid=kind-preview-bar]")
+
+      Phoenix.PubSub.broadcast(MishkaCmsCore.PubSub, StageKind.Document.topic(), {:line, "Later"})
+      render(view)
+      assert held(view, :overlay)[:line] == "Fetch"
+
+      place(view)
+      refute done_at(view) == before
+    end
+
+    test "an error stops it before it starts", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      edit(view, "work", "Broken")
+
+      assert render_hook(view, "preview_toggle", %{}) =~ "Fix 1 thing first."
+      refute_received {:preview, :start, _params}
+    end
+  end
+
+  describe "the keys" do
+    test "? opens the shortcuts, ⌘F opens Layers, and the canvas's keys reach it", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      render_hook(view, "shortcut", %{"key" => "help"})
+      assert has_element?(view, "#pb-kind-shortcuts [data-testid=kind-shortcut]", "⌘P")
+      render_hook(view, "close_shortcuts", %{})
+      refute has_element?(view, "#pb-kind-shortcuts")
+
+      render_hook(view, "shortcut", %{"key" => "find"})
+      assert_patched(view, @path <> "?left=layers&view=canvas")
+      assert_push_event(view, "pb:focus", %{to: "[data-kind-find]"})
+
+      for key <- ~w(copy cut paste duplicate select_all),
+          do: assert(render_hook(view, "shortcut", %{"key" => key}) =~ "pb-root")
+    end
+
+    test "set_left_tab is kept in the address", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      render_hook(view, "set_left_tab", %{"tab" => "layers"})
+      assert held(view, :left_tab) == "layers"
+    end
+  end
+end
