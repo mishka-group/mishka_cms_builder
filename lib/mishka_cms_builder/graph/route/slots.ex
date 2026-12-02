@@ -16,10 +16,12 @@ defmodule MishkaCmsBuilder.Graph.Route.Slots do
   alias MishkaCmsBuilder.Graph.Route.Sides
 
   @typedoc """
-  An edge planned for routing: its id, the ids and boxes of its two ends, and its sides.
+  An edge planned for routing: its id, the ids and boxes of its two ends, its sides and its
+  label.
   """
   @type plan :: %{
           id: String.t(),
+          label: String.t() | nil,
           from_id: String.t(),
           to_id: String.t(),
           from: map(),

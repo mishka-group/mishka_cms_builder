@@ -46,10 +46,12 @@ defmodule MishkaCmsBuilder.Graph.Route do
   Lines whose middle legs lie in one channel are spread into lanes `edge lane` (8 px) apart
   (`MishkaCmsBuilder.Graph.Route.Lanes`).
 
-  The label sits at the middle of the line's middle stretch.
+  A label sits on its line's longest free leg, off every card and every other label
+  (`MishkaCmsBuilder.Graph.Route.Label`).
   """
   alias MishkaCmsBuilder.Graph.Edge
   alias MishkaCmsBuilder.Graph.Layout
+  alias MishkaCmsBuilder.Graph.Route.Label
   alias MishkaCmsBuilder.Graph.Route.Lanes
   alias MishkaCmsBuilder.Graph.Route.Search
   alias MishkaCmsBuilder.Graph.Route.Sides
@@ -97,8 +99,13 @@ defmodule MishkaCmsBuilder.Graph.Route do
     drawn = Map.new(plans, &{&1.id, draw(&1, Map.fetch!(ports, &1.id), outer, opts)})
     spread = drawn |> Map.new(fn {id, line} -> {id, line.points} end) |> Lanes.spread(opts)
 
+    labels =
+      plans
+      |> Enum.map(&{&1.id, Map.fetch!(spread, &1.id), &1.label})
+      |> Label.place(outer)
+
     Map.new(drawn, fn {id, line} ->
-      {id, finish(%{line | points: Map.fetch!(spread, id)}, opts)}
+      {id, finish(%{line | points: Map.fetch!(spread, id)}, Map.fetch!(labels, id), opts)}
     end)
   end
 
@@ -130,6 +137,7 @@ defmodule MishkaCmsBuilder.Graph.Route do
   def path(from, to, opts \\ []) do
     plan = %{
       id: "",
+      label: nil,
       from_id: "from",
       to_id: "to",
       from: from,
@@ -139,10 +147,11 @@ defmodule MishkaCmsBuilder.Graph.Route do
 
     plan = if from == to, do: %{plan | to_id: "from"}, else: plan
 
-    plan |> draw(Map.fetch!(Slots.assign([plan], opts), ""), [], opts) |> finish(opts)
+    line = draw(plan, Map.fetch!(Slots.assign([plan], opts), ""), [], opts)
+    finish(line, Label.middle(line.points), opts)
   end
 
-  defp plan(%{id: id, from: from, to: to}, boxes, opts) do
+  defp plan(%{id: id, from: from, to: to} = edge, boxes, opts) do
     case boxes do
       %{^from => from_box, ^to => to_box} ->
         [
@@ -152,6 +161,7 @@ defmodule MishkaCmsBuilder.Graph.Route do
             to_id: to,
             from: from_box,
             to: to_box,
+            label: Map.get(edge, :label),
             sides: Sides.pick(from_box, to_box, opts)
           }
         ]
@@ -192,8 +202,8 @@ defmodule MishkaCmsBuilder.Graph.Route do
     %{points: points, from_side: out, to_side: into, shape: shape}
   end
 
-  defp finish(%{points: points} = line, opts),
-    do: line(points, line.from_side, line.to_side, line.shape, middle(points), opts)
+  defp finish(%{points: points} = line, label, opts),
+    do: line(points, line.from_side, line.to_side, line.shape, label, opts)
 
   defp ahead({x, y}, side, by) do
     {nx, ny} = Sides.normal(side)
@@ -264,14 +274,6 @@ defmodule MishkaCmsBuilder.Graph.Route do
   defp straight?({x, _}, {x, _}, {x, _}), do: true
   defp straight?({_, y}, {_, y}, {_, y}), do: true
   defp straight?(_a, _b, _c), do: false
-
-  # The middle of the line's middle stretch.
-  defp middle(points) do
-    leg = div(length(points) - 1, 2)
-    {x1, y1} = Enum.at(points, leg)
-    {x2, y2} = Enum.at(points, leg + 1)
-    {div(x1 + x2, 2), div(y1 + y2, 2)}
-  end
 
   @doc """
   The SVG `d` of a line through `points`: a move to the first, then one `H` or `V` per leg, or an

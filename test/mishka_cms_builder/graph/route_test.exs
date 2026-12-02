@@ -303,6 +303,53 @@ defmodule MishkaCmsBuilder.Graph.RouteTest do
     end
   end
 
+  describe "labels" do
+    defp pill({x, y}, text) do
+      w = String.length(text) * 7 + 22
+      {x - div(w, 2), y - 11, x + div(w, 2), y + 11}
+    end
+
+    defp on_line?({x, y}, points) do
+      points
+      |> Enum.chunk_every(2, 1, :discard)
+      |> Enum.any?(fn [{x1, y1}, {x2, y2}] ->
+        x in min(x1, x2)..max(x1, x2) and y in min(y1, y2)..max(y1, y2)
+      end)
+    end
+
+    defp overlap?({l1, t1, r1, b1}, {l2, t2, r2, b2}),
+      do: l1 < r2 and l2 < r1 and t1 < b2 and t2 < b1
+
+    test "a label sits on its line, off every card and every other label, given room" do
+      boxes = %{
+        "start" => %{x: 8, y: 8, w: 262, h: 92},
+        "work" => %{x: 366, y: 8, w: 262, h: 148},
+        "check" => %{x: 900, y: 8, w: 262, h: 148},
+        "done" => %{x: 900, y: 196, w: 262, h: 96}
+      }
+
+      edges = [
+        %{id: "p1", from: "start", to: "work", label: nil},
+        %{id: "p2", from: "work", to: "check", label: "saved"},
+        %{id: "p3", from: "work", to: "done", label: "failed"},
+        %{id: "p4", from: "check", to: "work", label: "retry · 3×"}
+      ]
+
+      routes = Route.routes(%{boxes: boxes, edges: edges})
+      labelled = for %{id: id, label: text} <- edges, text, do: {id, pill(routes[id].label, text)}
+
+      for {id, pill} <- labelled do
+        for {name, box} <- boxes, do: refute(overlap?(pill, Search.rect(box)), "#{id} on #{name}")
+
+        for {other, pill2} <- labelled,
+            other != id,
+            do: refute(overlap?(pill, pill2), "#{id} on #{other}")
+
+        assert on_line?(routes[id].label, routes[id].points)
+      end
+    end
+  end
+
   test "the SVG d draws the points, one H or V per leg" do
     assert Route.d([{8, 8}, {40, 8}, {40, 90}]) == "M8 8 H40 V90"
   end
