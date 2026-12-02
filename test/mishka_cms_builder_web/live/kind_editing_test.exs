@@ -140,6 +140,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
     assert Enum.map(Graph.nodes_of(graph(), "done"), & &1.id) == ["end", "log"]
   end
 
+  test "each new group gets a name of its own: New group, New group 2, New group 3", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    for _press <- 1..3, do: view |> element("#pb-kind-tool-add_group") |> render_click()
+
+    names = for %{label: "New group" <> _rest = label} <- graph().containers, do: label
+    assert Enum.sort(names) == ["New group", "New group 2", "New group 3"]
+  end
+
   test "+ Group adds an empty group, selected, and the minimap draws one box more",
        %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
