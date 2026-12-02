@@ -45,6 +45,39 @@ defmodule MishkaCmsBuilder.Graph.Route.Sides do
     end)
   end
 
+  @doc """
+  `plans` with every pair of edges each way between the same two boxes on separate sides: the
+  one that runs back, against the row (out of a left side) or the column (out of a top side),
+  takes the outer lane under both boxes (beside both, for a column), so the two lines do not run
+  a lane apart along one channel. A kind whose `ports sides` allows no such lane keeps the
+  facing sides. A plan is a map with `from_id`, `to_id` and `sides`.
+  """
+  @spec separate([map()], keyword()) :: [map()]
+  def separate(plans, opts \\ []) do
+    ways = MapSet.new(plans, &{&1.from_id, &1.to_id})
+    allowed = allowed(opts)
+
+    Enum.map(plans, fn %{from_id: from, to_id: to, sides: sides} = plan ->
+      lane = back_lane(sides, allowed)
+
+      case from != to and lane != nil and MapSet.member?(ways, {to, from}) do
+        true -> %{plan | sides: lane}
+        false -> plan
+      end
+    end)
+  end
+
+  defp back_lane({:left, :right}, allowed), do: first_lane([:bottom, :top], allowed)
+  defp back_lane({:top, :bottom}, allowed), do: first_lane([:right, :left], allowed)
+  defp back_lane(_sides, _allowed), do: nil
+
+  defp first_lane(sides, allowed) do
+    case Enum.find(sides, &(&1 in allowed)) do
+      nil -> nil
+      side -> {side, side}
+    end
+  end
+
   @doc "Whether `{from_side, to_side}` is the outer lane: both on the same side."
   @spec outer?({side(), side()}) :: boolean()
   def outer?({side, side}), do: true

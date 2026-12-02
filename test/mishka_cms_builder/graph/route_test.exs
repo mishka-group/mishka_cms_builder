@@ -95,9 +95,13 @@ defmodule MishkaCmsBuilder.Graph.RouteTest do
     test "a step added to a group moves none of its side ports" do
       {:ok, graph} =
         Graph.builder(%{
-          containers: [%{id: "a", x: 8, y: 8}, %{id: "b", x: 400, y: 200}],
+          containers: [
+            %{id: "a", x: 8, y: 8},
+            %{id: "b", x: 400, y: 200},
+            %{id: "c", x: 400, y: 600}
+          ],
           nodes: [%{id: "n1", container: "a"}],
-          edges: [%{id: "ab", from: "a", to: "b"}, %{id: "ba", from: "b", to: "a"}]
+          edges: [%{id: "ab", from: "a", to: "b"}, %{id: "ba", from: "c", to: "a"}]
         })
 
       {:ok, op} = Op.build(%{kind: :add_node, container: "a", item: %{label: "One more"}})
@@ -128,15 +132,56 @@ defmodule MishkaCmsBuilder.Graph.RouteTest do
       assert up_y < down_y
     end
 
-    test "two edges each way between the same boxes run side by side, not on one line" do
+    defp segments(points), do: Enum.chunk_every(points, 2, 1, :discard)
+
+    # The shortest distance between two straight legs.
+    defp apart([{ax1, ay1}, {ax2, ay2}], [{bx1, by1}, {bx2, by2}]) do
+      dx = max(0, max(min(ax1, ax2) - max(bx1, bx2), min(bx1, bx2) - max(ax1, ax2)))
+      dy = max(0, max(min(ay1, ay2) - max(by1, by2), min(by1, by2) - max(ay1, ay2)))
+      max(dx, dy)
+    end
+
+    defp clearance(one, two) do
+      for a <- segments(one.points), b <- segments(two.points), reduce: :infinity do
+        acc -> min(acc, apart(a, b))
+      end
+    end
+
+    defp sides_of(route, :from), do: route.from_side
+    defp sides_of(route, :to), do: route.to_side
+
+    test "edges each way between two boxes in a row take separate sides, well apart" do
       boxes = %{"a" => %{x: 8, y: 8, w: 262, h: 140}, "b" => %{x: 500, y: 8, w: 262, h: 140}}
       edges = [%{id: "go", from: "a", to: "b"}, %{id: "back", from: "b", to: "a"}]
       routes = Route.routes(%{boxes: boxes, edges: edges})
+      go = routes["go"]
+      back = routes["back"]
 
-      {_x, go_y} = hd(routes["go"].points)
-      {_x, back_y} = List.last(routes["back"].points)
+      assert {go.from_side, go.to_side} == {:right, :left}
+      refute sides_of(back, :from) in [:left, :right] or sides_of(back, :to) in [:left, :right]
+      assert clearance(go, back) >= 24
+      assert MapSet.disjoint?(ys(go), ys(back))
+      assert straight?(back.points)
+    end
 
-      assert go_y != back_y
+    test "edges each way between two boxes in a column take separate sides, well apart" do
+      boxes = %{"a" => %{x: 8, y: 8, w: 262, h: 140}, "b" => %{x: 8, y: 400, w: 262, h: 140}}
+      edges = [%{id: "go", from: "a", to: "b"}, %{id: "back", from: "b", to: "a"}]
+      routes = Route.routes(%{boxes: boxes, edges: edges})
+      go = routes["go"]
+      back = routes["back"]
+
+      assert {go.from_side, go.to_side} == {:bottom, :top}
+      refute sides_of(back, :from) in [:top, :bottom] or sides_of(back, :to) in [:top, :bottom]
+      assert clearance(go, back) >= 24
+    end
+
+    test "a pair each way keeps its own sides when the kind allows no other" do
+      boxes = %{"a" => %{x: 8, y: 8, w: 262, h: 140}, "b" => %{x: 500, y: 8, w: 262, h: 140}}
+      edges = [%{id: "go", from: "a", to: "b"}, %{id: "back", from: "b", to: "a"}]
+      routes = Route.routes(%{boxes: boxes, edges: edges}, ports: [sides: [:left, :right]])
+
+      assert routes["back"].from_side in [:left, :right]
       assert MapSet.disjoint?(ys(routes["go"]), ys(routes["back"]))
     end
   end
@@ -361,6 +406,33 @@ defmodule MishkaCmsBuilder.Graph.RouteTest do
             do: refute(overlap?(pill, pill2), "#{id} on #{other}")
 
         assert on_line?(routes[id].label, routes[id].points)
+      end
+    end
+
+    test "labels of a pair each way, and after an end is moved back, never overlap" do
+      boxes = %{
+        "start" => %{x: 8, y: 8, w: 262, h: 92},
+        "work" => %{x: 366, y: 8, w: 262, h: 148},
+        "check" => %{x: 760, y: 8, w: 262, h: 148},
+        "done" => %{x: 760, y: 196, w: 262, h: 96}
+      }
+
+      edges = [
+        %{id: "p1", from: "start", to: "work", label: "go on"},
+        %{id: "p2", from: "work", to: "check", label: "saved"},
+        %{id: "p3", from: "work", to: "start", label: "failed"},
+        %{id: "p4", from: "check", to: "work", label: "retry · 3×"}
+      ]
+
+      routes = Route.routes(%{boxes: boxes, edges: edges})
+      labelled = for %{id: id, label: text} <- edges, do: {id, pill(routes[id].label, text)}
+
+      for {id, pill} <- labelled, {other, pill2} <- labelled, id < other do
+        refute overlap?(pill, pill2), "#{id} on #{other}"
+      end
+
+      for {id, pill} <- labelled, {name, box} <- boxes do
+        refute overlap?(pill, Search.rect(box)), "#{id} on #{name}"
       end
     end
   end

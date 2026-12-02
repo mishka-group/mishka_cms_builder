@@ -31,7 +31,10 @@ defmodule MishkaCmsBuilder.Graph.Route do
   order of their other ends (`MishkaCmsBuilder.Graph.Route.Slots`). A line turns halfway between
   the two ports. Two boxes too close to turn between, and an edge from a box to itself, take the
   outer lane: out of one side, along the outside of both boxes, and back into the same side
-  (`shape: :loop`).
+  (`shape: :loop`). Two edges each way between the same two boxes never share a pair of sides:
+  the one that runs against the row (or column) takes the outer lane under (or beside) both
+  boxes (`MishkaCmsBuilder.Graph.Route.Sides.separate/2`), so a loop back and the pipe it
+  returns along are far apart, each with room for its label.
 
   Every line runs straight out of its port for the kind's `edge stub` (16 px) before it turns, so
   an arrow head never lies along a card's border, and its corners are rounded by `edge corner`
@@ -92,7 +95,7 @@ defmodule MishkaCmsBuilder.Graph.Route do
   """
   @spec routes(input(), keyword()) :: %{String.t() => t()}
   def routes(%{edges: edges, boxes: boxes} = input, opts \\ []) do
-    plans = Enum.flat_map(edges, &plan(&1, boxes, opts))
+    plans = edges |> Enum.flat_map(&plan(&1, boxes, opts)) |> Sides.separate(opts)
     ports = Slots.assign(plans, opts)
     outer = outermost(input)
 
