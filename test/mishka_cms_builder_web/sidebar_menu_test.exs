@@ -34,6 +34,8 @@ defmodule MishkaCmsBuilderWeb.SidebarMenuTest do
 
   describe "the plugin" do
     test "appends its pages to the payload without touching what is already there" do
+      Application.put_env(:mishka_cms_builder, :graph_demo, false)
+      on_exit(fn -> Application.put_env(:mishka_cms_builder, :graph_demo, true) end)
       seeded = Sidebar.core_menu()
 
       assert {:reply, %{items: items, groups: groups}} = SidebarMenu.call(seeded)
