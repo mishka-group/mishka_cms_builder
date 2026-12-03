@@ -68,7 +68,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
   test "a Layers row is drawn with the kind's node component, its run state following the overlay",
        %{conn: conn} do
     {:ok, view, _html} = live(conn, @path <> "?left=layers")
-    row = "#pb-kind-tree-row-fetch [data-tree-pick]"
+    row = "#pb-kind-tree-node-fetch [data-tree-pick]"
     assert view |> has_element?("#{row} [data-live=fetch][data-marked=false]")
 
     Phoenix.PubSub.broadcast(MishkaCmsCore.PubSub, LiveKind.Document.topic(), {:mark, "fetch"})

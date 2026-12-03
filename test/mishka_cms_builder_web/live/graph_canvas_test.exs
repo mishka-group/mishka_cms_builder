@@ -422,6 +422,28 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       refute has_element?(view, "[data-tree-row=work][data-tree-fixed]")
     end
 
+    test "the canvas and the open tree give every element its own id, after a change too",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path <> "?left=layers")
+
+      ids = fn ->
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[id]")
+        |> LazyHTML.attribute("id")
+      end
+
+      assert ids.() -- Enum.uniq(ids.()) == []
+      assert has_element?(view, "#pb-kind-tree-node-fetch")
+
+      render_hook(view, "tree_drop", %{"type" => "node", "id" => "save", "parent" => "done"})
+      view |> element("#pb-graph-edge-hit-p2") |> render_click()
+
+      found = ids.()
+      assert found -- Enum.uniq(found) == []
+    end
+
     test "a group dropped onto another goes inside it", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
 

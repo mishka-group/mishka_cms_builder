@@ -172,7 +172,9 @@ export const Tree = {
     if (card) this.reveal(card.dataset.id);
   },
 
-  // RENAMING A ROW: its name becomes a field.
+  // RENAMING A ROW: its name becomes a field. Leaving the field puts the name back a turn later,
+  // never during the blur: a LiveView patch that removes the focused field fires its blur from
+  // inside morphdom's own removeChild, and taking the field out there makes that call throw.
   treeRename(row) {
     if (!row || row.dataset.treeType === "edge") return;
     const tree = row.closest("[data-graph-tree]");
@@ -217,7 +219,7 @@ export const Tree = {
         finish(false);
       }
     });
-    input.addEventListener("blur", () => finish(false));
+    input.addEventListener("blur", () => setTimeout(() => finish(false), 0));
   },
 
   treeDouble(event) {

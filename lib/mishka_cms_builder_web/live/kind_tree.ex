@@ -106,7 +106,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
       <div role="tree" aria-label={gettext("Layers")} class="min-h-0 flex-1 overflow-y-auto px-2 py-2">
         <div
           :for={row <- @shown}
-          id={"#{@id}-row-#{row.id}"}
+          id={"#{@id}-#{row.type}-#{row.id}"}
           role="treeitem"
           data-testid="kind-tree-row"
           data-tree-row={row.id}
