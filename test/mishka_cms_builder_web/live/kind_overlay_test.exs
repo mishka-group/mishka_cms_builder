@@ -56,6 +56,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
     assert view |> has_element?("#pb-kind-tool-run", "Show the run")
   end
 
+  test "the Outline draws each row with the kind's own component, overlay and all", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path <> "?view=outline")
+    assert view |> has_element?("#pb-outline-node-fetch #live-fetch[data-marked=false]")
+
+    Phoenix.PubSub.broadcast(MishkaCmsCore.PubSub, LiveKind.Document.topic(), {:mark, "fetch"})
+
+    assert view |> has_element?("#pb-outline-node-fetch #live-fetch[data-marked=true]")
+  end
+
   test "a kind's part says a sentence as a toast on the builder page", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
 
