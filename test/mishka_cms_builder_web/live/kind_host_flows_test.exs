@@ -526,6 +526,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       render_hook(view, "preview_toggle", %{})
       assert_receive {:preview, :stop, %{"source" => "gate"}}
       refute has_element?(view, "[data-testid=kind-preview-bar]")
+      refute has_element?(view, "#flash-error", "The preview is running.")
 
       Phoenix.PubSub.broadcast(MishkaCmsCore.PubSub, StageKind.Document.topic(), {:line, "Later"})
       render(view)

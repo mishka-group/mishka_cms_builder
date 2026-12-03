@@ -91,7 +91,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   `snapshot_leave`). `snapshot_use` `{ref}` puts a named draft, a version or the live version in
   place of the working draft as one undo step. While a snapshot is drawn (`@looking`) or a preview
   runs (`@preview`) nothing changes the document: a change is refused with a sentence that says
-  why. A kind's window sends its answer with `publish/1` or `preview/1`.
+  why, and that sentence is taken off the page once the snapshot or the preview ends. A kind's window sends its answer with `publish/1` or `preview/1`.
 
   ## Saving
 
@@ -1574,6 +1574,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         :frozen,
         gettext("The preview is running. Go back to editing to change it.")
       )
+
+  defp frozen(%{assigns: %{frozen: why, flash: flash}} = socket) when is_binary(why) do
+    thawed = assign(socket, :frozen, nil)
+
+    case Phoenix.Flash.get(flash, :error) do
+      ^why -> clear_flash(thawed, :error)
+      _other -> thawed
+    end
+  end
 
   defp frozen(socket), do: assign(socket, :frozen, nil)
 
