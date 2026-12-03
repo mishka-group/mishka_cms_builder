@@ -1191,6 +1191,32 @@ const PbShortcuts = {
   },
 };
 
+// A TAB STRIP SHOWS ITS LABELS ONLY WHEN THEY FIT ITS OWN BOX: tried with the labels, kept when
+// nothing overflows, else icons. Measured again when the strip's box changes size and after each
+// patch; `data-fit` is ignored by patches (`JS.ignore_attributes`), so the server's first guess
+// never comes back over the measure.
+export function fitStrip(el) {
+  el.dataset.fit = "labels";
+  el.dataset.fit = el.scrollWidth <= el.clientWidth + 1 ? "labels" : "icons";
+  return el.dataset.fit;
+}
+
+const PbFit = {
+  mounted() {
+    if (typeof ResizeObserver !== "undefined") {
+      this.observer = new ResizeObserver(() => fitStrip(this.el));
+      this.observer.observe(this.el);
+    }
+    fitStrip(this.el);
+  },
+  updated() {
+    fitStrip(this.el);
+  },
+  destroyed() {
+    this.observer?.disconnect();
+  },
+};
+
 // AN EDITOR KIND'S PANES, KEPT FOR THE BROWSER TAB: the rail's width and whether the side panels are
 // folded. The server holds them for the page and pushes `pb:panes` on each change; this keeps the
 // last answer in `sessionStorage` under the kind (`data-keep`) and hands it back once after a
@@ -4182,6 +4208,7 @@ export default {
   PbDragScroll,
   PbGrip,
   PbPanes,
+  PbFit,
   PbZoom,
   PbShortcuts,
   PbTheme,

@@ -121,6 +121,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       assert attribute(view, "#pb-kind-rail-tabs", "data-fit") == "labels"
     end
 
+    test "the strip measures its own box in the browser, and a patch keeps what it measured",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert attribute(view, "#pb-kind-rail-tabs", "phx-hook") == "PbFit"
+      assert attribute(view, "#pb-kind-rail-tabs", "phx-mounted") =~ "ignore_attrs"
+      assert attribute(view, "#pb-kind-rail-tabs", "phx-mounted") =~ "data-fit"
+
+      assert attribute(view, "#pb-kind-rail-tabs [role=tab] span", "class") =~
+               "group-data-[fit=icons]/strip:sr-only"
+    end
+
     test "the grip sizes the rail from its left edge, by drag or by key, and the width is kept",
          %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)

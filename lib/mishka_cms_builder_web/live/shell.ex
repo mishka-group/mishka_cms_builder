@@ -455,9 +455,16 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
 
   @doc """
   A strip of tabs in a grey pill, the open one white: the right rail's, and a kind's left panel's.
-  With `fit` `:labels` each tab shows its icon and its label at their own width, the spare room
-  shared out; with `:icons` each shows its icon alone and names itself in its title (a tab without
-  an icon keeps its label). A `count` on a tab draws a small badge, such as the problems on Checks.
+  With `data-fit="labels"` each tab shows its icon and its label at their own width, the spare
+  room shared out; with `data-fit="icons"` each shows its icon alone and names itself in its title
+  (a tab without an icon keeps its label). A `count` on a tab draws a small badge, such as the
+  problems on Checks.
+
+  `fit` is the server's first guess, from the labels' lengths. The `PbFit` hook then measures the
+  strip itself: on mount, whenever its own box changes size (a `ResizeObserver`) and after each
+  patch, it tries the labels and keeps them only when nothing overflows. The attribute is the
+  browser's from then on (`JS.ignore_attributes/1`), so a patch, such as a sheet closing, never
+  puts back a stale guess. The look follows the attribute alone (`group-data-[fit=…]`).
   """
   def tab_strip(assigns) do
     ~H"""
@@ -465,7 +472,9 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       id={@id}
       role="tablist"
       data-fit={@fit}
-      class="flex min-w-0 flex-1 gap-0.5 overflow-hidden rounded-[10px] bg-[#f2f1ec] p-[3px]"
+      phx-hook="PbFit"
+      phx-mounted={JS.ignore_attributes(["data-fit"])}
+      class="group/strip flex min-w-0 flex-1 gap-0.5 overflow-hidden rounded-[10px] bg-[#f2f1ec] p-[3px]"
     >
       <button
         :for={tab <- @tabs}
@@ -478,20 +487,19 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         title={tab.label}
         aria-selected={to_string(@tab == tab.key)}
         class={[
-          "relative flex h-[30px] min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[8px] text-[10.5px] font-bold",
-          (@fit == :labels && "min-w-fit flex-1 basis-0 px-2") || "flex-1 px-1",
+          "relative flex h-[30px] min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[8px] px-1 text-[10.5px] font-bold group-data-[fit=labels]/strip:min-w-fit group-data-[fit=labels]/strip:basis-0 group-data-[fit=labels]/strip:px-2",
           (@tab == tab.key && "bg-white text-[#4f4bcc] shadow-[0_1px_3px_rgba(30,28,24,.12)]") ||
             "text-[#6d6a63] hover:text-[#4f4bcc]"
         ]}
       >
         <Panels.icon :if={tab[:icon]} name={tab.icon} size={13} class="flex-none" />
-        <span class={(@fit == :icons && tab[:icon] && "sr-only") || nil}>{tab.label}</span>
+        <span class={tab[:icon] && "group-data-[fit=icons]/strip:sr-only"}>{tab.label}</span>
         <span
           :if={(tab[:count] || 0) > 0}
           data-testid={"rail-tab-count-#{tab.key}"}
           class={[
             "inline-flex h-[15px] min-w-[15px] flex-none items-center justify-center rounded-full bg-[#d64545] px-[4px] font-['Space_Grotesk'] text-[9px] font-bold leading-none text-white",
-            @fit == :icons && "absolute -right-0.5 -top-0.5"
+            "group-data-[fit=icons]/strip:absolute group-data-[fit=icons]/strip:-right-0.5 group-data-[fit=icons]/strip:-top-0.5"
           ]}
         >
           {tab.count}

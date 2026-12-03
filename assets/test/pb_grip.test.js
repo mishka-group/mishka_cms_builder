@@ -102,3 +102,40 @@ describe("the panes kept for the tab", () => {
     expect(readPanes(window.sessionStorage, "x")).toBe(null);
   });
 });
+
+describe("a tab strip's fit", () => {
+  function strip(widths) {
+    document.body.innerHTML = `<div id="strip" data-fit="icons"></div>`;
+    const el = document.getElementById("strip");
+    Object.defineProperty(el, "clientWidth", { configurable: true, get: () => widths.box });
+    Object.defineProperty(el, "scrollWidth", {
+      configurable: true,
+      get: () => (el.dataset.fit === "labels" ? widths.labels : widths.icons),
+    });
+    return el;
+  }
+
+  it("keeps the labels when they fit its own box, whatever the server guessed", () => {
+    const el = strip({ box: 300, labels: 280, icons: 120 });
+    const ctx = { el };
+
+    hooks.PbFit.mounted.call(ctx);
+    expect(el.dataset.fit).toBe("labels");
+    hooks.PbFit.destroyed.call(ctx);
+  });
+
+  it("shows icons when the labels overflow, and labels again after the box grows", () => {
+    const widths = { box: 200, labels: 280, icons: 120 };
+    const el = strip(widths);
+    const ctx = { el };
+
+    hooks.PbFit.mounted.call(ctx);
+    expect(el.dataset.fit).toBe("icons");
+
+    widths.box = 320;
+    el.dataset.fit = "icons";
+    hooks.PbFit.updated.call(ctx);
+    expect(el.dataset.fit).toBe("labels");
+    hooks.PbFit.destroyed.call(ctx);
+  });
+});
