@@ -16,6 +16,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.Test.ChromeKind
   alias MishkaCmsBuilderWeb.Live.KindChrome
+  alias MishkaCmsBuilderWeb.Live.KindCode
   alias MishkaCmsBuilderWeb.Live.KindParts
   alias MishkaCmsBuilderWeb.Live.Shell
 
@@ -221,6 +222,22 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       assert html =~ ~s(title="Only the editor publishes")
       assert html =~ "disabled"
     end
+  end
+
+  test "the Code view's editor is drawn light, the drawer under the canvas dark" do
+    editor = render_component(&KindCode.editor/1, text: "{}", language: "json")
+
+    drawer =
+      render_component(&KindCode.drawer/1,
+        open?: true,
+        target: {:node, "fetch"},
+        text: "{}",
+        language: "json"
+      )
+
+    assert editor =~ ~s(data-theme="light")
+    assert drawer =~ ~s(phx-hook="PbCodeEditor")
+    refute drawer =~ ~s(data-theme="light")
   end
 
   describe "notices" do
