@@ -347,5 +347,9 @@ defmodule MishkaCmsBuilder.Test.StageKind.VersionsTab do
   use Phoenix.LiveComponent
 
   @impl true
-  def render(assigns), do: ~H"<p id={@id} data-role=\"stage-versions-tab\">v1</p>"
+  def render(assigns) do
+    ~H"""
+    <p id={@id} data-role="stage-versions-tab">v1</p>
+    """
+  end
 end

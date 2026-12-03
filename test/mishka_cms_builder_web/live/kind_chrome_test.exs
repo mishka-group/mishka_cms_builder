@@ -210,6 +210,26 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       assert has_element?(view, "#pb-kind-preview", "Try it")
     end
 
+    test "Preview's bar takes its own row under the toolbar, and the foot of the canvas is the kind's",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert has_element?(
+               view,
+               "#pb-kind-center #pb-kind-footer #chrome-kind-foot",
+               "test.chrome"
+             )
+
+      view |> element("#pb-kind-preview") |> render_click()
+
+      bar = view |> query("#pb-kind-center > #pb-kind-preview-bar")
+      assert Enum.count(bar) == 1
+      refute bar |> LazyHTML.attribute("class") |> List.first() =~ "fixed"
+
+      view |> element("#pb-kind-view-code") |> render_click()
+      refute has_element?(view, "#pb-kind-footer")
+    end
+
     test "a kind that does not draws neither", %{conn: conn} do
       {:ok, view, _html} = live(conn, @plain)
 

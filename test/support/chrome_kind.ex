@@ -43,6 +43,13 @@ defmodule MishkaCmsBuilder.Test.ChromeKind.Document do
   @doc "The version pill's words."
   def pill(_ctx), do: "v3 draft · v2 live"
 
+  @doc "The line at the foot of the canvas: the section it was handed."
+  def foot(assigns) do
+    ~H"""
+    <p id="chrome-kind-foot">No run yet in {@session.section}</p>
+    """
+  end
+
   @doc "The tab shown while nothing is chosen."
   def empty(assigns) do
     ~H"""
@@ -79,6 +86,10 @@ defmodule MishkaCmsBuilder.Test.ChromeKind do
       edge: "pipe",
       edges: "pipes"
     )
+  end
+
+  chrome do
+    footer({Document, :foot})
   end
 
   palette do

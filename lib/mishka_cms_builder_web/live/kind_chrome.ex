@@ -25,6 +25,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
   alias MishkaCmsBuilderWeb.Live.KindCode
   alias MishkaCmsBuilderWeb.Live.KindHost
+  alias MishkaCmsBuilderWeb.Live.KindPreview
   alias MishkaCmsBuilderWeb.Live.KindTree
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsBuilderWeb.Live.Shell
@@ -73,6 +74,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         rail_drawer: @rail_drawer,
         errors: Enum.count(assigns.findings, &(&1[:level] == :error)),
         read_only?: read_only?(assigns),
+        hold_editable?: Map.get(assigns, :holds?, assigns.hold.mine?),
+        footer: footer(assigns.kind_host.kind),
         stage_words: stage_words(assigns)
       )
 
@@ -257,6 +260,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               {@kind_host.loaded[:hint]}
             </span>
           </div>
+          <KindPreview.looking_bar looking={assigns[:looking]} editable?={@hold_editable?} />
+          <KindPreview.bar
+            preview={assigns[:preview]}
+            overlay={@overlay}
+            label={translate(Info.preview_label!(@kind_host.kind))}
+          />
           <.drawn
             :if={@session.view in [:canvas, :outline]}
             part={{@kind_host.canvas, @session.view}}
@@ -268,6 +277,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             problems={@findings}
             overlay={@overlay}
           />
+          <div
+            :if={@footer && @session.view in [:canvas, :outline]}
+            id="pb-kind-footer"
+            class="flex-none"
+          >
+            <.drawn
+              part={@footer}
+              session={@session}
+              kind={@kind_host.kind}
+              overlay={@overlay}
+              current_user={@current_user}
+            />
+          </div>
           <KindCode.drawer :if={@session.view == :canvas and assigns[:part_code]} {@part_code} />
           <div
             :if={@session.view == :code and is_nil(assigns[:code_view])}
@@ -851,6 +873,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       </div>
     </div>
     """
+  end
+
+  # The kind's `chrome footer`: drawn along the foot of the canvas, handed the session, the kind,
+  # the overlay and who looks.
+  defp footer(kind) do
+    case Info.chrome_footer(kind) do
+      {:ok, {module, function}} -> {module, function}
+      :error -> nil
+    end
   end
 
   # The canvas type's component for the view, handed the session, the kind and its scene.

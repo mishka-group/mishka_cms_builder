@@ -1445,9 +1445,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_async(_name, _result, socket), do: {:cont, socket}
 
   @doc """
-  The page: `MishkaCmsBuilderWeb.Live.KindChrome`, and over it what the host opens: the History
-  sheet, the sheet of shortcuts, the bar of a snapshot looked at or of a preview, and the question
-  asked before unapplied code is left.
+  The page: `MishkaCmsBuilderWeb.Live.KindChrome` (which draws the bar of a snapshot looked at or
+  of a preview at the head of the canvas), and over it what the host opens: the History sheet, the
+  sheet of shortcuts and the question asked before unapplied code is left.
 
   While a snapshot is looked at or a preview runs, the canvas is drawn as a watcher's is: it takes
   no drag.
@@ -1469,12 +1469,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       current_user={@current_user}
     />
     <KindSheet.shortcuts open?={@shortcuts?} commands={@kind_host.commands} />
-    <KindPreview.looking_bar looking={@looking} editable?={@hold.mine?} />
-    <KindPreview.bar
-      preview={@preview}
-      overlay={@overlay}
-      label={Info.preview_label!(@kind_host.kind)}
-    />
     <KindCode.ask to={@code_state.leave} />
     """
   end
@@ -1488,6 +1482,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
     assigns
     |> Map.put(:hold, hold)
+    |> Map.put(:holds?, assigns.hold.mine?)
     |> marked(:hold, changed?(assigns, :frozen))
   end
 

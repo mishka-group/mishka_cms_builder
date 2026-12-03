@@ -79,7 +79,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindPreview do
   attr(:overlay, :map, default: %{})
   attr(:label, :string, default: nil, doc: "the kind's `preview label`")
 
-  @doc "The Preview bar over the canvas: what the try is doing, and the way back to editing."
+  @doc """
+  The Preview bar at the head of the canvas, under its toolbar: what the try is doing, and the way
+  back to editing. It takes its own row, so it covers neither the toolbar nor the cards.
+  """
   def bar(assigns) do
     ~H"""
     <div
@@ -88,9 +91,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindPreview do
       role="status"
       aria-live="polite"
       data-testid="kind-preview-bar"
-      class="pointer-events-none fixed inset-x-0 top-[64px] z-[70] flex justify-center px-4"
+      class="flex flex-none justify-center border-b border-[#e6e4de] bg-[#f6f5f2] px-4 py-2"
     >
-      <div class="pointer-events-auto flex max-w-[760px] items-center gap-2.5 rounded-[12px] border border-[#d9d6f5] bg-[#17161a] py-1.5 pl-3 pr-1.5 text-white shadow-[0_14px_40px_rgba(20,18,26,.28)]">
+      <div class="flex max-w-[760px] items-center gap-2.5 rounded-[12px] border border-[#d9d6f5] bg-[#17161a] py-1.5 pl-3 pr-1.5 text-white shadow-[0_14px_40px_rgba(20,18,26,.28)]">
         <span class="relative flex size-2.5 flex-none">
           <span class="absolute inline-flex size-full animate-ping rounded-full bg-[#8b86ff] opacity-60"></span>
           <span class="relative inline-flex size-2.5 rounded-full bg-[#8b86ff]"></span>
@@ -127,7 +130,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindPreview do
   attr(:looking, :map, default: nil, doc: "`%{ref, label}` of the snapshot drawn, or `nil`")
   attr(:editable?, :boolean, default: true, doc: "whether this page may put it in place")
 
-  @doc "The bar over a snapshot drawn read-only: what it is, and the two ways out."
+  @doc """
+  The bar at the head of a snapshot drawn read-only, under the canvas's toolbar: what it is, and
+  the two ways out.
+  """
   def looking_bar(assigns) do
     ~H"""
     <div
@@ -135,9 +141,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindPreview do
       id={@id}
       role="status"
       data-testid="kind-looking-bar"
-      class="pointer-events-none fixed inset-x-0 top-[64px] z-[70] flex justify-center px-4"
+      class="flex flex-none justify-center border-b border-[#e6e4de] bg-[#f6f5f2] px-4 py-2"
     >
-      <div class="pointer-events-auto flex max-w-[760px] items-center gap-2.5 rounded-[12px] border border-[#efe1bd] bg-[#fdf8ea] py-1.5 pl-3 pr-1.5 text-[#5c4300] shadow-[0_14px_40px_rgba(20,18,26,.18)]">
+      <div class="flex max-w-[760px] items-center gap-2.5 rounded-[12px] border border-[#efe1bd] bg-[#fdf8ea] py-1.5 pl-3 pr-1.5 text-[#5c4300] shadow-[0_14px_40px_rgba(20,18,26,.18)]">
         <Panels.icon name={:eye} size={15} class="flex-none text-[#a5691a]" />
         <span class="min-w-0 flex-1 truncate text-[12.5px] font-semibold">
           {gettext("You are looking at %{name}. Nothing here can be changed.", name: @looking.label)}
