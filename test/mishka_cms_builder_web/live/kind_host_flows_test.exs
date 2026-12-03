@@ -546,6 +546,20 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
     end
   end
 
+  describe "a refused open" do
+    test "lands where the kind's load says, with its sentence", %{conn: conn} do
+      assert {:error, {:redirect, %{to: "/admin/dashboard/list", flash: flash}}} =
+               live(conn, "/admin/dashboard/runtime/builder/test.stage/elsewhere")
+
+      assert flash["error"] == "Not one you may open."
+    end
+
+    test "a back that leaves the site lands on the dashboard", %{conn: conn} do
+      assert {:error, {:redirect, %{to: "/admin/dashboard"}}} =
+               live(conn, "/admin/dashboard/runtime/builder/test.stage/away")
+    end
+  end
+
   describe "the clipboard kept in the browser" do
     @demo "/admin/dashboard/runtime/builder/builder.graph_demo/demo"
     @other "/admin/dashboard/runtime/builder/builder.graph_demo/other"

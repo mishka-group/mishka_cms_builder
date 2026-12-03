@@ -247,7 +247,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   @doc """
   Opens the kind whose key is `key` on the record `params["id"]` names, or sends the viewer back
   to the dashboard with a sentence: a kind nobody added, one they may not open, one whose canvas no
-  plugin brings, a record that is not there.
+  plugin brings, a record that is not there. A kind's `load/1` may refuse with
+  `{:error, {sentence, back}}` to send the viewer somewhere of its own instead, such as its list
+  or the record's read-only page; `back` must be a path on this site (`/...`), else the dashboard
+  is used.
   """
   @spec mount(String.t(), map(), Phoenix.LiveView.Socket.t()) ::
           {:ok, Phoenix.LiveView.Socket.t()} | {:ok, Phoenix.LiveView.Socket.t(), keyword()}
@@ -499,11 +502,22 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> redirect(to: "/admin/dashboard")
   end
 
+  defp refuse(socket, {reason, back}) when is_binary(reason) and is_binary(back) do
+    socket
+    |> put_flash(:error, reason)
+    |> redirect(to: local(back))
+  end
+
   defp refuse(socket, reason) do
     socket
     |> put_flash(:error, refusal(reason))
     |> redirect(to: "/admin/dashboard")
   end
+
+  defp local("//" <> _host), do: "/admin/dashboard"
+  defp local("/\\" <> _host), do: "/admin/dashboard"
+  defp local("/" <> _rest = path), do: path
+  defp local(_elsewhere), do: "/admin/dashboard"
 
   defp refusal(:unknown), do: gettext("There is no editor at that address.")
   defp refusal(:no_canvas), do: gettext("This editor's canvas is not installed.")

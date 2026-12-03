@@ -33,7 +33,9 @@ defmodule MishkaCmsBuilder.Test.StageKind.Document do
   defp tell(message), do: if(pid = Process.whereis(waiter()), do: send(pid, message))
 
   @impl true
-  defdelegate load(ctx), to: GraphDemo.Document
+  def load(%{id: "elsewhere"}), do: {:error, {"Not one you may open.", "/admin/dashboard/list"}}
+  def load(%{id: "away"}), do: {:error, {"Not one you may open.", "//elsewhere.example/x"}}
+  def load(ctx), do: GraphDemo.Document.load(ctx)
 
   @impl true
   def save(document, ctx) do
