@@ -76,7 +76,6 @@ defmodule MishkaCmsBuilder do
     # from the document and written back through the document's own action.
     resource MishkaCmsBuilder.SeoSettings
 
-    # And the name an editor kind's "Save a named draft" asks for, which the kind keeps itself.
     resource MishkaCmsBuilder.KindDraftName
   end
 end

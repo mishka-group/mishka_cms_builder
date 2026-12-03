@@ -133,6 +133,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   A window a `{:window, module}` or `{:drawer, module}` button opened closes itself once its work
   is done with `close_window/0`.
+
+  ## Smaller rules
+
+  Enter in ⌘K (`command_run`) runs the first match for the text as typed, read on the server so a
+  list still filtering never runs a stale row. The ••• menu's "Download the code" is the kind's
+  `code/2` as a file named after the kind, from any view. Code is written back only by a kind
+  that reads it (`editor code write: true` and its callback), on the page that holds the draft.
+  After an apply or a discard that answered "Apply your code first?", the view it was going to
+  opens.
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -161,7 +170,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   @selectable ~w(node container edge)
 
-  # What a shortcut the canvas acts on is sent to it as (`MishkaCmsBuilderWeb.Canvas.event/5`).
   @canvas_keys %{
     "copy" => "graph_copy",
     "cut" => "graph_cut",
@@ -547,7 +555,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp shown(_socket, session), do: session
 
-  # What the Code view and the code drawer draw (`MishkaCmsBuilderWeb.Live.KindCode`).
   defp coded(%{assigns: %{session: session, kind_host: %{kind: kind}}} = socket) do
     language = Info.editor_code!(kind)[:language] || "text"
 
@@ -596,8 +603,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp part_label(_session, nil), do: nil
 
-  # Code is written back only by a kind that reads it (`editor code write: true` and the callback),
-  # on the page that holds the draft, while nothing is looked at or previewed.
   defp writes_code?(%{assigns: assigns}, callback, arity) do
     document = Info.editor_document!(assigns.kind_host.kind)
 
@@ -663,7 +668,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     {:halt, next}
   end
 
-  # Every view the page offers, the kind's and those a plugin adds (`builder:views`), by key.
   defp view_keys(socket), do: Enum.map(socket.assigns.kind_host.views, & &1.key)
 
   defp viewed(%{assigns: %{session: session}} = socket, params) do
@@ -764,8 +768,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_event("command_query", %{"value" => value}, socket),
     do: {:halt, assign(socket, :command_query, value)}
 
-  # Enter in ⌘K runs the first match for the text as typed, read here so a list still being
-  # filtered never runs a stale row.
   def handle_event("command_run", %{"value" => query}, socket) when is_binary(query) do
     %{commands: commands, goto: goto} = socket.assigns.kind_host
     {:halt, run_first(socket, Shell.first_match(commands, goto, String.trim(query)))}
@@ -1032,7 +1034,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp run_first(socket, {:goto, %{path: path}}), do: redirect(socket, to: path)
   defp run_first(socket, nil), do: socket
 
-  # The value as the palette's button would push it: keys as text.
   defp command_event(%{config: %{event: event} = config}) when is_binary(event),
     do: {event, Map.new(config[:value] || %{}, fn {key, value} -> {to_string(key), value} end)}
 
@@ -1040,8 +1041,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   # An event the canvas type's own markup or hook pushed (`MishkaCmsBuilderWeb.Canvas.event/5`),
   # answered: the canvas's own reply, or whether its change was made.
-  # The canvas finds the page's clipboard in its ctx as `:clip`, and answers `{:clip, kept, outcome}`
-  # to keep a new one in `@clip`.
   defp canvas_event(%{assigns: %{kind_host: %{canvas: canvas}}} = socket, event, params) do
     %{session: session, scene: scene, clip: clip} = socket.assigns
     ctx = socket |> session_ctx(session) |> Map.put(:clip, clip)
@@ -1107,8 +1106,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     {:halt, %{ok: made?}, next}
   end
 
-  # A plugin's context action, called with what was pressed: `{type, id}`, or `nil` on the bare
-  # canvas, the document as plain maps and the kind's ctx.
   defp context_run(socket, module, function, params) do
     session = socket.assigns.session
 
@@ -1217,7 +1214,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   end
 
   # The outcome made, and whether it was: an op refused, an error or a page that only watches is not.
-  # Nothing changes the document while a snapshot is looked at or a preview runs.
   defp made(%{assigns: %{frozen: why}} = socket, {:apply, _params}) when is_binary(why),
     do: {false, put_flash(socket, :error, why)}
 
@@ -1445,7 +1441,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_info(%Phoenix.Socket.Broadcast{event: "presence_diff"}, socket),
     do: {:halt, assign(socket, :editors, editors(socket, socket.assigns.session))}
 
-  # "Save a named draft": the name form was sent.
   def handle_info({:form_saved, :create, %MishkaCmsBuilder.KindDraftName{name: name}}, socket),
     do: {:halt, save_draft(socket, name, nil)}
 
@@ -1531,8 +1526,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     end
   end
 
-  # What a save writes: the kind's `save/2` with the document as plain data, between
-  # `builder:save:before`, whose refusal is the save's, and `builder:save:after`.
   defp writer(socket) do
     %{session: %{kind: kind} = session} = socket.assigns
     ctx = session_ctx(socket, session)
@@ -1554,7 +1547,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     end
   end
 
-  # Who acts and on what, as the builder's gates are handed it.
   defp meta(session) do
     %{
       section: session.section,
@@ -1634,7 +1626,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp marked(assigns, _key, _changed?), do: assigns
 
-  # A change the page may make: it holds the draft, and nothing is looked at or previewed.
   defp may_change(%{assigns: %{hold: %{mine?: false}}} = socket), do: {:error, watching(socket)}
 
   defp may_change(%{assigns: %{frozen: why}} = socket) when is_binary(why),
@@ -1642,7 +1633,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp may_change(_socket), do: :ok
 
-  # The sentence a change is refused with while the document is only shown.
   defp frozen(%{assigns: %{looking: %{label: label}}} = socket),
     do:
       assign(
@@ -1682,8 +1672,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     end
   end
 
-  # The ••• menu's "Download the code": the kind's `code/2` as a file named after the kind, from
-  # any view (the Code view's own Download reads the text it already shows).
   defp code_download(%{assigns: %{session: session, kind_host: %{kind: kind}}} = socket) do
     language = Info.editor_code!(kind)[:language] || "text"
 
@@ -1778,8 +1766,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     end
   end
 
-  # After an apply or a discard the question asked on the way out is answered: the view it was
-  # going to opens.
   defp then_view(socket, view) when is_binary(view) and view != "" do
     socket
     |> stored(DocumentSession.set_view(socket.assigns.session.token, view, view_keys(socket)))
@@ -1828,7 +1814,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> coded()
   end
 
-  # "Save a named draft": the name window, when the kind keeps named drafts.
   defp draft_window(socket) do
     with :ok <- may_change(socket),
          %{} <- KindPublish.drafts_tab(socket.assigns.kind_host.sheet_tabs) do
@@ -1882,7 +1867,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp saved_draft(socket, {:error, reason}), do: put_flash(socket, :error, reason)
 
-  # A snapshot the kind keeps, as a document the session's module casts.
   defp snapshot(socket, ref) do
     %{session: session, kind_host: %{kind: kind}} = socket.assigns
     document = Info.editor_document!(kind)
@@ -1919,7 +1903,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> refreshed()
   end
 
-  # The stored session drawn again, after what is shown over it changed.
   defp refreshed(socket) do
     case DocumentSession.fetch(socket.assigns.session.token) do
       {:ok, session} -> put_session(socket, session)
@@ -1976,8 +1959,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp flush(socket), do: socket
 
-  # The stage's press: refused while the page only watches or the document has errors, then the
-  # kind's form, or the publish itself.
   defp stage_publish(%{assigns: %{may_publish?: false}} = socket),
     do: put_flash(socket, :error, KindPublish.not_yours())
 
@@ -2002,7 +1983,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     end
   end
 
-  # Errors stop a publish and a preview: the count is said and the Checks tab opens.
   defp checked(socket) do
     case KindPublish.refusal(socket.assigns.findings, true) do
       nil ->
@@ -2087,7 +2067,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     end
   end
 
-  # The stage's words read again from the kind: what was saved or published changed them.
   defp restaged(%{assigns: %{kind_host: %{kind: kind}, session: session}} = socket) do
     ctx = session_ctx(socket, session)
     assign(socket, stage: KindPublish.stage(kind, ctx), may_publish?: KindPublish.may?(kind, ctx))

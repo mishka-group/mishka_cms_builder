@@ -26,6 +26,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   of them stands: the one for what is chosen, or, with nothing chosen, the kind's tab for that
   (`config.empty`), else the first of them. Every tab shows its own icon or none, and Checks
   counts the findings.
+
+  The ••• menu holds the steps of this session, the sheet, the palette and the views. The sheet's
+  drafts tab is the one whose descriptor says `drafts: true`, else the first a plugin adds after
+  History. The Layers rows that stay where they are (`Canvas.fixed/2`) are asked of the canvas
+  only while Layers is open.
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -428,8 +433,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     """
   end
 
-  # The canvas, the library and the toolbar are read-only while a preview runs or an older draft
-  # or version is looked at.
   defp read_only?(assigns), do: assigns[:preview] != nil or assigns[:looking] != nil
 
   attr(:view, :map, required: true)
@@ -438,7 +441,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   attr(:current_user, :map, default: nil)
   attr(:overlay, :map, default: %{})
 
-  # A `builder:views` plugin's view, drawn in place of the canvas by its descriptor's `render`.
   defp plugin_view(%{view: %{render: module}} = assigns)
        when is_atom(module) and not is_nil(module) do
     ~H"""
@@ -608,7 +610,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     """
   end
 
-  # The Layers rows that stay where they are, asked of the canvas only while Layers is open.
   defp fixed_rows(%{left_tab: "layers", kind_host: %{canvas: canvas}, session: session} = assigns) do
     case function_exported?(canvas, :fixed, 2) do
       true ->
@@ -955,8 +956,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     """
   end
 
-  # The kind's `chrome footer`: drawn along the foot of the canvas, handed the session, the kind,
-  # the overlay and who looks.
   defp footer(kind) do
     case Info.chrome_footer(kind) do
       {:ok, {module, function}} -> {module, function}
@@ -1061,8 +1060,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       Enum.find(rails, &(&1.config[:selection] != nil))
   end
 
-  # The open tab: the host's, except that a tab following the selection opens as the one for
-  # what is chosen now.
   defp open_tab(rails, open, selection) do
     case Enum.find(rails, &(&1.key == open)) do
       nil -> open || ""
@@ -1070,7 +1067,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     end
   end
 
-  # THE ••• MENU of a kind: the steps of this session, the sheet, the palette, the view.
   defp more_items(assigns) do
     %{session: session, kind_host: %{kind: kind, sheet_tabs: tabs}} = assigns
     past = length(session.past)
@@ -1160,8 +1156,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           ]) || [])
   end
 
-  # The sheet's tab for named drafts and versions: the one whose descriptor says `drafts: true`,
-  # else the first a plugin adds after History; `nil` when there is none.
   defp drafts_tab(tabs) do
     case Enum.find(tabs, &(&1.config[:drafts] == true)) ||
            Enum.find(tabs, &(&1.key != "history")) do
@@ -1240,7 +1234,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   defp worded({:ok, {module, function}}, ctx), do: apply(module, function, [ctx])
   defp worded(:error, _ctx), do: nil
 
-  # Undo and Redo name the change they step over.
   defp undo_line(%{past: [%{label: label} | _rest]}), do: label
   defp undo_line(_session), do: nil
 

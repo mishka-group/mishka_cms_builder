@@ -42,6 +42,18 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   `outline/1` is the same graph as a nested list: each container and its nodes, in order, and
   where each container's edges go.
+
+  The right-press menu's own items (rename, duplicate, remove, tidy, fit, add a container) are made
+  into their change here; the items the hook does itself (copy, cut, paste, add a step on an
+  arrow) never reach the server as menu items. A clipboard event acts on the `ids` the hook sends
+  (the containers chosen together), or on what is selected when a shortcut came without them. A
+  pasted node is added only when its type is one of the library's entries as this person sees it
+  (`MishkaCmsBuilderWeb.Live.KindParts.palette/2`), so a paste never adds a step they could not
+  have added by hand. A node put on an edge goes through the kind's `splice/4`, or the builder's
+  rule (`MishkaCmsBuilder.Graph.Splice`), as one undo step. An edge's "+" sits at its label's
+  place, or halfway between the start of the label's leg and the label when the edge shows one,
+  so the two never cover each other. On a canvas narrower than 720 px (a container query on
+  `#pb-graph`) the minimap hides and only the zoom row stays, so the map never covers the cards.
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -506,8 +518,6 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   def event(_event, _params, _session, _scene, _ctx), do: :unhandled
 
-  # THE MENU'S OWN ITEMS: a press on a card, an arrow or the bare canvas made into its change. The
-  # items the hook does itself (copy, cut, paste, add a step on an arrow) never reach here.
   defp context("rename", {_type, id}, %{"value" => value}, session, ctx),
     do: event("tree_rename", %{"id" => id, "value" => value}, session, nil, ctx)
 
@@ -546,18 +556,14 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   defp dumped_node(_session, _ids), do: %{}
 
-  # A paste made: the parts added, the new one chosen and brought into view.
   defp pasted({:ops, ops, label}), do: revealed({:apply_all, ops, label})
   defp pasted({:error, sentence}), do: {:error, sentence}
 
-  # A change, then the card it chose scrolled into view.
   defp revealed({:apply_all, _ops, _label} = apply),
     do: {:all, [apply, {:push, "pb:graph-reveal", %{selected: true}}]}
 
   defp revealed(other), do: other
 
-  # A copied node's new id and name: the kind's `new_node/3` handed the node with `copy_of`, when
-  # it answers one, or the builder's own (`MishkaCmsBuilder.Graph.Clipboard.fresh/1`).
   defp fresh(session, ctx) do
     document = Info.editor_document!(session.kind)
 
@@ -571,14 +577,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     end
   end
 
-  # The parts a clipboard event acts on: the `ids` the hook sends (the containers chosen together),
-  # or what is selected when a shortcut came without them.
   defp chosen(%{"ids" => ids}, _session) when is_list(ids), do: Enum.filter(ids, &is_binary/1)
   defp chosen(_params, %{selection: {_type, id}}), do: [id]
   defp chosen(_params, _session), do: []
 
-  # A copy of `ids` under a new opaque id, for the host to keep as the page's clipboard: the page
-  # holds only the id and pastes by it.
   defp keep_clip(session, ids), do: {Op.new_id("clip"), Clipboard.copy(session.document, ids)}
 
   defp kind_copy(document, node, dumped, ctx) do
@@ -594,9 +596,6 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     end
   end
 
-  # Whether this person may add a pasted node: its type is one of the library's entries as they
-  # see it (`MishkaCmsBuilderWeb.Live.KindParts.palette/2`, the list `graph_drop` and quick add
-  # take a step from), so a paste never adds a step they could not have added by hand.
   defp allowed(session, ctx) do
     types =
       for {_tab, _label, entries} <- KindParts.palette(session.kind, ctx),
@@ -618,7 +617,6 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   defp stringed(map), do: Map.new(map, fn {key, value} -> {to_string(key), value} end)
 
-  # The node a library entry makes, by its key, through the kind's `new_node/3`.
   defp entry_node(session, key, ctx) do
     entry =
       Enum.find_value(KindParts.palette(session.kind, ctx), fn {_tab, _label, entries} ->
@@ -636,8 +634,6 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     end
   end
 
-  # A node put on an edge: the kind's `splice/4`, or the builder's rule
-  # (`MishkaCmsBuilder.Graph.Splice`), as one undo step, the new card chosen and in view.
   defp splice(session, what, edge, ctx) do
     document = Info.editor_document!(session.kind)
 
@@ -666,7 +662,6 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     end
   end
 
-  # A new container beside `from`, holding `node`, joined from it by a plain edge.
   defp after_ops(session, from, node) do
     graph = session.document
 
@@ -843,7 +838,6 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   def fixed(_session, _ctx), do: []
 
-  # Each node with its place among the nodes of its container.
   defp placed_nodes(nodes) do
     nodes
     |> Enum.group_by(& &1.container)
@@ -899,7 +893,6 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     [head | node_rows] ++ Enum.flat_map(inner, &container_rows(known, &1, depth + 1)) ++ edge_rows
   end
 
-  # The container an edge leaves: its own `from`, or the container of the node it leaves.
   defp owner(graph, id) do
     case Graph.get(graph, id) do
       %Graph.Node{container: container} -> container
@@ -1391,8 +1384,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   # THE MINIMAP AND THE ZOOM ROW, over the canvas's bottom right corner. Every container is a block
   # at its place, scaled into the map; `PbGraph` draws the frame of what is in view and scrolls the
-  # canvas where the map is pressed. On a canvas narrower than 720 px (a container query on
-  # `#pb-graph`) only the zoom row stays, so the map never covers the cards.
+  # canvas where the map is pressed.
   defp minimap(assigns) do
     scale = 134 / max(assigns.bounds.w + 160, 1)
     assigns = assign(assigns, :scale, scale)
@@ -1590,8 +1582,6 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   defp points(points), do: Enum.map_join(points, " ", fn {x, y} -> "#{x},#{y}" end)
 
-  # Whether the run the overlay shows went along an edge: `"yes"`, `"no"`, or nothing when the
-  # overlay says nothing of walked edges (no run shown).
   defp walked(%{walked: walked}, id) when is_map(walked) do
     case Map.fetch(walked, id) do
       {:ok, true} -> "yes"
@@ -1601,8 +1591,6 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   defp walked(_overlay, _id), do: nil
 
-  # Where an edge's "+" sits: at its label's place, or, when the edge shows a label there, halfway
-  # between the start of the label's leg and the label, so the two never cover each other.
   defp plus_at(%{label: {lx, ly}} = route, label) when is_binary(label) and label != "" do
     {x, y} =
       route.points

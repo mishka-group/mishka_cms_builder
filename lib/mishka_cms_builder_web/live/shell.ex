@@ -1015,7 +1015,11 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       "the event Enter in the search sends with the typed `value`; a page that runs the first match (`first_match/3`) names its own"
   )
 
-  @doc "⌘K — actions first, then the admin routes to jump to."
+  @doc """
+  ⌘K — actions first, then the admin routes to jump to. A command is pushed as its key, which the
+  editor answers by that name; one whose `config` names an `event` is pushed as that event with
+  its `value` and closes the palette, so it does what the button it stands for does.
+  """
   def command_palette(assigns) do
     ~H"""
     <div
@@ -1180,9 +1184,6 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   defp goto_icon(%{icon: icon}) when is_binary(icon), do: Map.get(@goto_icons, icon, :chevron)
   defp goto_icon(_target), do: :chevron
 
-  # A command is pushed as its key, which the editor answers by that name; one whose `config`
-  # names an `event` is pushed as that event with its `value`, and closes the palette after it, so
-  # it does what the button it stands for does.
   defp command_click(%{config: %{event: event} = config}) when is_binary(event),
     do: event |> JS.push(value: config[:value] || %{}) |> JS.push("toggle_command")
 

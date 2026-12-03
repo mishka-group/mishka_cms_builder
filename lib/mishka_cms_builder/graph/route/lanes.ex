@@ -79,8 +79,6 @@ defmodule MishkaCmsBuilder.Graph.Route.Lanes do
     end)
   end
 
-  # The legs of one axis in groups that would read as one line: each leg joined to every other
-  # whose stretch overlaps it and which lies less than `lane` across from it.
   defp clusters(legs, lane) do
     sorted = legs |> Enum.sort_by(&{&1.at, &1.from}) |> Enum.with_index()
 

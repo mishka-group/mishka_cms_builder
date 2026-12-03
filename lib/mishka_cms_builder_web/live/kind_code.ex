@@ -430,7 +430,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
   defp extension("elixir"), do: "exs"
   defp extension(_language), do: "txt"
 
-  # The hook's element id: a new text draws a new editor, the same text keeps the one typed in.
   defp key(id, text), do: "#{id}-#{:erlang.phash2(text)}"
 
   defp marks(findings) do

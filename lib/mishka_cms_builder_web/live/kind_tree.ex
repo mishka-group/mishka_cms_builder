@@ -26,6 +26,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
   listens on the page for `[data-tree-row]`), so a drag in the tree and a drag on the canvas are
   the same hand. `MishkaCmsBuilderWeb.Live.KindHost` answers each event, the canvas the ones that
   change the document.
+
+  Tab reaches the chosen row, else the first, and a row's problem dot shows the worst level
+  pinned to its part.
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -195,8 +198,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
     end
   end
 
-  # The rows shown: those whose name matches the filter and the groups they sit in, without the
-  # rows under a folded one.
   defp shown(rows, filter, collapsed) do
     rows
     |> matching(String.trim(filter || ""))
@@ -225,7 +226,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
     end
   end
 
-  # Every row under a folded one is left out: the rows after it that sit deeper than it.
   defp unfolded(rows, collapsed) do
     {kept, _hiding} =
       Enum.reduce(rows, {[], nil}, fn row, {kept, hiding} ->
@@ -242,7 +242,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
   defp selected?({type, id}, %{type: type, id: id}), do: true
   defp selected?(_selection, _row), do: false
 
-  # The row that takes Tab: the chosen one, else the first.
   defp focus_id(rows, {_type, id}) do
     case Enum.any?(rows, &(&1.id == id)) do
       true -> id
@@ -253,7 +252,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
   defp focus_id([%{id: id} | _rest], nil), do: id
   defp focus_id(_rows, _selection), do: nil
 
-  # The worst level of the problems pinned to each node or edge, by its id.
   defp flagged(findings) do
     Enum.reduce(findings, %{}, fn finding, acc ->
       level = Map.get(finding, :level, :warning)

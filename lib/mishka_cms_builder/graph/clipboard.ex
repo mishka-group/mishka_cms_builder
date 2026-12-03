@@ -39,6 +39,10 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
   holds, it is at most #{div(12 * 60 * 60, 3600)} hours old, and it names the same person and
   kind; the paste then runs every check a paste on the page runs. Nothing unsigned the browser
   sends is ever pasted.
+
+  A pasted node keeps the id it was given unless the canvas or another node of the same paste
+  already has it (a kind's `new_node/3` answers each copy alone, so two copies of one type can be
+  handed one id); then it takes that id with the first free number after it.
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -99,7 +103,6 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
     |> Map.take([:containers, :nodes, :edges])
   end
 
-  # The containers and every one inside them, parents first.
   defp inner(taken, graph) do
     kids = Enum.group_by(graph.containers, & &1.parent)
     walk(taken, kids, %{}, [])
@@ -165,7 +168,6 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
 
   defp top?(%{item: item}), do: is_nil(item["parent"])
 
-  # The undo step's words: what was pasted or duplicated, how many, in the kind's words.
   defp said(opts, count, one, many) do
     words = opts[:words] || Op.words(nil)
     bindings = [one: words[one], many: words[many]]
@@ -188,7 +190,6 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
     end
   end
 
-  # The container steps alone are pasted into: the one `:into` names, or a new one at `:at`.
   defp holder(graph, nodes, opts) do
     case opts[:into] && Graph.get(graph, opts[:into]) do
       %Graph.Container{id: into} ->
@@ -225,8 +226,6 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
     end
   end
 
-  # A node as it is pasted, once `allowed` takes it: as it was when its id is free again (a cut),
-  # else what `fresh` makes of it; or the sentence either refuses it with.
   defp pasted_node(graph, node, fresh, allowed) do
     plain = Map.delete(node, "container")
 
@@ -236,9 +235,6 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
   defp as_pasted(nil, plain, _fresh), do: plain
   defp as_pasted(_taken, plain, fresh), do: with(%{} = made <- fresh.(plain), do: plain_map(made))
 
-  # The id a pasted node takes: the one it was given, unless the canvas or another node of the
-  # same paste already has it (a kind's `new_node/3` answers each copy alone, so two copies of one
-  # type can be handed one id), then that id with the first free number after it.
   defp free(_graph, nil, _used), do: Op.new_id("n")
 
   defp free(graph, id, used) do
@@ -271,7 +267,6 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
     end
   end
 
-  # How far the containers on the stage move: their box's corner to `:at`, or by `:shift`.
   defp shift(containers, ids, opts) do
     tops = Enum.filter(containers, &is_nil(ids[&1["parent"]]))
 
@@ -291,7 +286,6 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
 
   defp moved(item, _parent, _dx, _dy), do: item
 
-  # A part's id when it is free on the canvas again (a cut), a new one when it is taken (a copy).
   defp new_id(graph, id, prefix) do
     case is_binary(id) and Graph.get(graph, id) == nil do
       true -> id
@@ -311,7 +305,6 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
 
   defp copied(_label), do: gettext("Copy")
 
-  # A copy as the hook sends it back: string keys, each list there.
   defp plain(clip) do
     clip = plain_map(clip)
 

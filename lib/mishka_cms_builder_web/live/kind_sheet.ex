@@ -224,7 +224,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
     """
   end
 
-  # "Renamed a node · Fetch": the step's sentence, and the part it changed when it names one.
   defp sentence(%{label: label, target: target}) when is_binary(target) and target != "",
     do: gettext("%{change} · %{part}", change: label, part: target)
 
