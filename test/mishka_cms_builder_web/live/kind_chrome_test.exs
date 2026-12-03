@@ -165,7 +165,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
   end
 
   describe "undo, redo and the problems" do
-    test "Undo and Redo are dulled at the ends and name the change", %{conn: conn} do
+    test "Undo and Redo are dulled at the ends and name the change in the kind's words",
+         %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
 
       assert has_element?(view, "#pb-undo-button[disabled]")
@@ -174,13 +175,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       view |> element("#pb-kind-tool-add_group") |> render_click()
 
       refute has_element?(view, "#pb-undo-button[disabled]")
-      assert attribute(view, "#pb-undo-button", "title") =~ "Added a container"
+      assert attribute(view, "#pb-undo-button", "title") =~ "Added a group"
+      assert render(view) =~ "Drop a step here"
       assert has_element?(view, "#pb-redo-button[disabled]")
 
       view |> element("#pb-undo-button") |> render_click()
 
       assert has_element?(view, "#pb-undo-button[disabled]")
-      assert attribute(view, "#pb-redo-button", "title") =~ "Added a container"
+      assert attribute(view, "#pb-redo-button", "title") =~ "Added a group"
     end
 
     test "the dot counts what stops a publish and opens Checks", %{conn: conn} do
@@ -206,6 +208,29 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       assert view |> element("#pb-kind-stage-pill") |> render() =~ "v3 draft · v2 live"
       assert has_element?(view, "#pb-kind-stage-publish")
       assert has_element?(view, "#pb-kind-preview", "Try it")
+    end
+
+    test "Preview's bar takes its own row under the toolbar, and the foot of the canvas is the kind's",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert has_element?(
+               view,
+               "#pb-kind-center #pb-kind-footer #chrome-kind-foot",
+               "test.chrome"
+             )
+
+      view |> element("#pb-kind-preview") |> render_click()
+
+      bar = view |> query("#pb-kind-center #pb-kind-bars > #pb-kind-preview-bar")
+      assert Enum.count(bar) == 1
+      refute bar |> LazyHTML.attribute("class") |> List.first() =~ "fixed"
+
+      send(view.pid, {:kind_flash, :info, "Above the foot."})
+      assert attribute(view, "#mishka-flash", "class") =~ "bottom-[72px]"
+
+      view |> element("#pb-kind-view-code") |> render_click()
+      refute has_element?(view, "#pb-kind-footer")
     end
 
     test "a kind that does not draws neither", %{conn: conn} do
@@ -270,6 +295,23 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       assert view |> query("[data-testid=graph-container]") |> Enum.count() == before + 1
       refute has_element?(view, "#pb-command")
     end
+
+    test "Enter runs the first match for the text as typed", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      before = view |> query("[data-testid=graph-container]") |> Enum.count()
+
+      render_hook(view, "shortcut", %{"key" => "command"})
+      view |> form("#pb-command-form", %{"value" => "+ grou"}) |> render_submit()
+
+      assert view |> query("[data-testid=graph-container]") |> Enum.count() == before + 1
+      refute has_element?(view, "#pb-command")
+
+      render_hook(view, "shortcut", %{"key" => "command"})
+      view |> form("#pb-command-form", %{"value" => "nothing like this"}) |> render_submit()
+
+      assert view |> query("[data-testid=graph-container]") |> Enum.count() == before + 1
+      assert has_element?(view, "#pb-command")
+    end
   end
 
   describe "the left panel" do
@@ -310,5 +352,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
 
     for id <- ~w(undo redo history command fit shortcuts download),
         do: assert(has_element?(view, "#pb-kind-more-#{id}"))
+  end
+
+  test "Download the code hands the kind's code over as a file, from the canvas", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    view |> element("#pb-kind-more-download") |> render_click()
+
+    assert_push_event(view, "pb:download", %{name: "test.chrome.txt", text: text})
+    assert text =~ "fetch"
   end
 end

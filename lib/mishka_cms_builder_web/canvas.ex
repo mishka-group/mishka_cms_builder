@@ -61,6 +61,9 @@ defmodule MishkaCmsBuilderWeb.Canvas do
       `params` (a form filled in ahead, such as the two ends of a line the admin dragged);
     * `{:reply, map}`, from `event/5` only: the map is the answer to the hook's `pushEvent`, and
       nothing else changes;
+    * `{:clip, kept, outcome}`, from `event/5` only: the host keeps `kept` as the page's
+      clipboard, then makes `outcome`. The clipboard stays on the server, one per page, and every
+      later `event/5` finds it in the ctx as `:clip` (`nil` until something is kept);
     * `{:error, sentence}`, said in a flash, or `:none`.
 
   `tree/1` answers the rows of the left panel's Layers tab (`MishkaCmsBuilderWeb.Live.KindTree`)
@@ -83,6 +86,7 @@ defmodule MishkaCmsBuilderWeb.Canvas do
           | {:window, module(), map()}
           | {:all, [outcome()]}
           | {:reply, map()}
+          | {:clip, term(), outcome()}
           | {:error, String.t()}
           | :none
 
@@ -137,7 +141,13 @@ defmodule MishkaCmsBuilderWeb.Canvas do
   @doc "The rows of the Layers tab, worked out from the scene."
   @callback tree(scene :: term()) :: [tree_row()]
 
-  @optional_callbacks canvas: 1, outline: 1, scene: 2, run: 2, event: 5, tree: 1
+  @doc """
+  The ids of the Layers rows the kind keeps where they are, such as a workflow's trigger: their
+  rows are not dragged. Asked with the session and the kind's context.
+  """
+  @callback fixed(session :: struct(), ctx :: map()) :: [String.t()]
+
+  @optional_callbacks canvas: 1, outline: 1, scene: 2, run: 2, event: 5, tree: 1, fixed: 2
 
   @doc "The builder's own canvas types, what `builder:canvases` starts from."
   @spec seed() :: [Descriptor.t()]

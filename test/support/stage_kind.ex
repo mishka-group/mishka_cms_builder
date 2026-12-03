@@ -154,11 +154,23 @@ defmodule MishkaCmsBuilder.Test.StageKind.Document do
   def overlay({:line, line}, overlay, _ctx), do: {:ok, Map.put(overlay, :line, line)}
   def overlay(_message, _overlay, _ctx), do: :ignore
 
-  @doc "The stage's words: from the ctx, so a call shows."
-  def label(_ctx), do: "Publish v3"
+  @doc "The stage's words: \"Publish v3\", or what a test set with `say/2` (read on each call)."
+  def label(_ctx), do: :persistent_term.get({__MODULE__, :label}, "Publish v3")
 
-  @doc "The version pill."
-  def pill(_ctx), do: "v3 draft · v2 live"
+  @doc "The version pill: \"v3 draft · v2 live\", or what a test set with `say/2`."
+  def pill(_ctx), do: :persistent_term.get({__MODULE__, :pill}, "v3 draft · v2 live")
+
+  @doc "Sets the stage's words the next `label/1` and `pill/1` read; `nil` puts them back."
+  def say(label, pill) do
+    for {key, value} <- [label: label, pill: pill] do
+      case value do
+        nil -> :persistent_term.erase({__MODULE__, key})
+        text -> :persistent_term.put({__MODULE__, key}, text)
+      end
+    end
+
+    :ok
+  end
 end
 
 defmodule MishkaCmsBuilder.Test.StageKind.PublishWindow do
@@ -203,13 +215,16 @@ defmodule MishkaCmsBuilder.Test.StageKind.Drafts do
   @moduledoc """
   The kind's named drafts tab on `builder:sheet:tabs`: its `run` saves one, telling the waiting
   test. "Taken" is a name already taken (id `"d9"`) unless it is replaced; "Refused" is refused.
+  A Versions tab beside it is a LiveComponent (`MishkaCmsBuilder.Test.StageKind.VersionsTab`).
   """
   use MishkaInstaller.Event.Hook, event: "builder:sheet:tabs"
 
   alias MishkaCmsCore.Builder.Descriptor
 
   @impl MishkaInstaller.Event.Hook
-  def call(%{tabs: tabs} = payload), do: {:reply, %{payload | tabs: tabs ++ [entry()]}}
+  def call(%{tabs: tabs} = payload),
+    do: {:reply, %{payload | tabs: tabs ++ [entry(), versions()]}}
+
   def call(payload), do: {:reply, payload}
 
   @doc "The tab."
@@ -222,6 +237,20 @@ defmodule MishkaCmsBuilder.Test.StageKind.Drafts do
         render: {__MODULE__, :tab},
         run: {__MODULE__, :save},
         config: %{drafts: true},
+        editors: ["test.stage"]
+      })
+
+    entry
+  end
+
+  @doc "The Versions tab, drawn by a LiveComponent."
+  def versions do
+    {:ok, entry} =
+      Descriptor.builder(%{
+        key: "versions",
+        kind: :sheet_tab,
+        label: "Versions",
+        render: MishkaCmsBuilder.Test.StageKind.VersionsTab,
         editors: ["test.stage"]
       })
 
@@ -311,4 +340,16 @@ defmodule MishkaCmsBuilder.Test.StageKind.Plugin do
     do: {:reply, %{payload | kinds: kinds ++ [MishkaCmsBuilder.Test.StageKind]}}
 
   def call(payload), do: {:reply, payload}
+end
+
+defmodule MishkaCmsBuilder.Test.StageKind.VersionsTab do
+  @moduledoc "A sheet tab drawn by a LiveComponent, whose root carries the id it is handed."
+  use Phoenix.LiveComponent
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <p id={@id} data-role="stage-versions-tab">v1</p>
+    """
+  end
 end

@@ -54,9 +54,6 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   @node_keys ~w(id type label line tone icon data)
 
-  # The key the copied parts of one editing session are kept under, in its LiveView's process.
-  @clip :mishka_cms_builder_graph_clip
-
   @impl MishkaCmsBuilderWeb.Canvas
   def document_module, do: Document.Graph
 
@@ -119,9 +116,11 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     {x, y} = opts[:layout].land(graph, group, opts)
     group = Map.merge(group, %{x: x, y: y})
 
+    w = Op.words(kind)
+
     {:apply_all,
      [%{kind: :add_container, item: group}, %{kind: :add_node, container: id, item: node}],
-     gettext("Added a group with a node")}
+     gettext("Added a %{container} with a %{node}", container: w.container, node: w.node)}
   end
 
   def run({:add, node, %{"container" => container} = at}, _session) when is_binary(container),
@@ -199,8 +198,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     * `graph_ctx_menu` (`type`) — answers the right-press menu's items for a node, a container,
       an edge or the canvas: the builder's and those on `builder:context:actions`; `ctx` with a
       builder item (`rename`, `duplicate`, `remove`, `tidy`, `fit`, `add_container`) makes it;
-    * `graph_copy` (`ids`) — keeps the parts, what they hold and the edges among them in this
-      page's LiveView process and answers only an opaque `clip` id and the counts;
+    * `graph_copy` (`ids`) — hands the host the parts, what they hold and the edges among them
+      to keep as the page's clipboard (`{:clip, kept, outcome}`) and answers only an opaque `clip`
+      id and the counts;
       `graph_paste` (`clip`, `x`, `y`, `into`) adds that copy again (new ids where theirs are
       taken, as they were after a cut), every node checked against the library this person may
       add from and the kind's `new_node/3` (`copy_of`), so a copy the browser makes up, or a step
@@ -270,19 +270,35 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     end
   end
 
-  def event("graph_place_many", %{"places" => places}, _session, _scene, _ctx)
+  def event("graph_place_many", %{"places" => places}, session, _scene, _ctx)
       when is_list(places) do
     ops =
       for %{"id" => id, "x" => x, "y" => y} <- places,
           is_integer(x) and is_integer(y),
           do: %{kind: :place, id: id, x: x, y: y}
 
-    many(ops, &ngettext("Moved a container", "Moved %{count} containers", &1))
+    w = Op.words(session.kind)
+
+    many(
+      ops,
+      &ngettext("Moved a %{container}", "Moved %{count} %{containers}", &1,
+        container: w.container,
+        containers: w.containers
+      )
+    )
   end
 
-  def event("graph_remove_many", %{"ids" => ids}, _session, _scene, _ctx) when is_list(ids) do
+  def event("graph_remove_many", %{"ids" => ids}, session, _scene, _ctx) when is_list(ids) do
     ops = for id <- ids, is_binary(id), do: %{kind: :remove_container, id: id}
-    many(ops, &ngettext("Removed a container", "Removed %{count} containers", &1))
+    w = Op.words(session.kind)
+
+    many(
+      ops,
+      &ngettext("Removed a %{container}", "Removed %{count} %{containers}", &1,
+        container: w.container,
+        containers: w.containers
+      )
+    )
   end
 
   def event("graph_nest_targets", %{"id" => id}, session, _scene, ctx) when is_binary(id) do
@@ -295,12 +311,13 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     {:reply, %{targets: targets}}
   end
 
-  def event("graph_nest", %{"id" => id} = params, _session, _scene, _ctx) do
+  def event("graph_nest", %{"id" => id} = params, session, _scene, _ctx) do
     nest = %{kind: :nest, id: id, container: params["container"] || ""}
 
     case params do
       %{"x" => x, "y" => y} when is_integer(x) and is_integer(y) ->
-        {:apply_all, [nest, %{kind: :place, id: id, x: x, y: y}], gettext("Took a container out")}
+        {:apply_all, [nest, %{kind: :place, id: id, x: x, y: y}],
+         Op.label(nest, Op.words(session.kind))}
 
       _inside ->
         {:apply, nest}
@@ -369,14 +386,15 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   end
 
   def event("graph_copy", params, session, _scene, _ctx) do
-    {id, clip} = keep_clip(session, chosen(params, session))
-    {:reply, %{clip: id, containers: length(clip.containers), nodes: length(clip.nodes)}}
+    {id, clip} = kept = keep_clip(session, chosen(params, session))
+
+    {:clip, kept,
+     {:reply, %{clip: id, containers: length(clip.containers), nodes: length(clip.nodes)}}}
   end
 
   def event("graph_cut", params, session, scene, ctx) do
     ids = chosen(params, session)
-    keep_clip(session, ids)
-    event("graph_remove", %{"ids" => ids}, session, scene, ctx)
+    {:clip, keep_clip(session, ids), event("graph_remove", %{"ids" => ids}, session, scene, ctx)}
   end
 
   def event("graph_select_all", _params, session, _scene, _ctx),
@@ -399,7 +417,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         _nowhere -> nil
       end
 
-    case {params["clip"], Process.get({@clip, session.token})} do
+    case {params["clip"], ctx[:clip]} do
       {wanted, {id, clip}} when wanted in [nil, id] ->
         session.document
         |> Clipboard.paste(clip,
@@ -407,7 +425,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
           shift: 24,
           into: params["into"] || selected_container(session.document, session.selection),
           fresh: fresh(session, ctx),
-          allowed: allowed(session, ctx)
+          allowed: allowed(session, ctx),
+          words: Op.words(session.kind)
         )
         |> pasted()
 
@@ -426,7 +445,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       shift: 24,
       into: List.first(into),
       fresh: fresh(session, ctx),
-      allowed: allowed(session, ctx)
+      allowed: allowed(session, ctx),
+      words: Op.words(session.kind),
+      verb: :duplicated
     )
     |> pasted()
   end
@@ -549,13 +570,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   defp chosen(_params, %{selection: {_type, id}}), do: [id]
   defp chosen(_params, _session), do: []
 
-  # Keeps a copy of `ids` for this editing session, in the page's LiveView process, under a new
-  # opaque id: what the page holds and pastes by.
-  defp keep_clip(session, ids) do
-    kept = {Op.new_id("clip"), Clipboard.copy(session.document, ids)}
-    Process.put({@clip, session.token}, kept)
-    kept
-  end
+  # A copy of `ids` under a new opaque id, for the host to keep as the page's clipboard: the page
+  # holds only the id and pastes by it.
+  defp keep_clip(session, ids), do: {Op.new_id("clip"), Clipboard.copy(session.document, ids)}
 
   defp kind_copy(document, node, dumped, ctx) do
     copy =
@@ -669,7 +686,11 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             false -> [container | joined] ++ [placed]
           end
 
-        revealed({:apply_all, ops, gettext("Added a group after another")})
+        w = Op.words(session.kind)
+
+        revealed(
+          {:apply_all, ops, gettext("Added a %{container} after another", container: w.container)}
+        )
 
       _gone ->
         {:error, gettext("That is no longer on the canvas.")}
@@ -793,6 +814,30 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   def tree(_scene), do: []
 
+  @doc """
+  The nodes the kind keeps where they are: those its `check/3` refuses to move even to the place
+  they stand, such as a workflow's trigger. Their Layers rows are not dragged.
+  """
+  @impl MishkaCmsBuilderWeb.Canvas
+  def fixed(%{document: %Graph{nodes: nodes}} = session, ctx) do
+    for {node, index} <- placed_nodes(nodes),
+        not dry?(
+          session,
+          [%{kind: :move_node, id: node.id, container: node.container, index: index}],
+          ctx
+        ),
+        do: node.id
+  end
+
+  def fixed(_session, _ctx), do: []
+
+  # Each node with its place among the nodes of its container.
+  defp placed_nodes(nodes) do
+    nodes
+    |> Enum.group_by(& &1.container)
+    |> Enum.flat_map(fn {_container, held} -> Enum.with_index(held) end)
+  end
+
   defp container_rows(known, container, depth) do
     inner = Map.get(known.kids, container.id, [])
     nodes = Map.get(known.nodes, container.id, [])
@@ -887,6 +932,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         node_component: assigns.kind |> Info.graph_node_component() |> set(),
         container_component: assigns.kind |> Info.graph_container_component() |> set(),
         edge_label_component: assigns.kind |> Info.graph_edge_label_component() |> set(),
+        words: Op.words(assigns.kind),
         range: Info.graph_zoom!(assigns.kind),
         flagged: flagged(assigns.problems),
         edge_flags: flagged(assigns.problems, :edge),
@@ -1226,7 +1272,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 class="mx-[10px] mb-[10px] grid flex-1 place-items-center rounded-[10px] border border-dashed border-[#dedbd3] text-[11px] text-[#9a978f]"
                 title={container.note}
               >
-                {container.note || gettext("Drop a node here")}
+                {container.note || gettext("Drop a %{node} here", node: @words.node)}
               </div>
               <span
                 :for={
@@ -1374,14 +1420,25 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   attr(:session, :map, required: true, doc: "the `MishkaCmsBuilder.DocumentSession`")
   attr(:kind, :atom, default: nil)
+  attr(:overlay, :map, default: %{}, doc: "the live state the kind draws over its nodes")
 
   @doc """
   The graph as a nested list: every container with its nodes under it, then where its edges go
-  (each one chosen with a press, as on the canvas).
+  (each one chosen with a press, as on the canvas). Each row is drawn with the kind's own
+  `node_component`, `container_component` and `edge_label_component`, as its card is.
   """
   @impl MishkaCmsBuilderWeb.Canvas
   def outline(%{session: session} = assigns) do
-    assigns = assign(assigns, graph: session.document, selection: session.selection)
+    kind = assigns.kind || session.kind
+
+    assigns =
+      assign(assigns,
+        graph: session.document,
+        selection: session.selection,
+        node_component: kind |> Info.graph_node_component() |> set(),
+        container_component: kind |> Info.graph_container_component() |> set(),
+        edge_label_component: kind |> Info.graph_edge_label_component() |> set()
+      )
 
     ~H"""
     <div id="pb-graph-outline" class="min-h-0 flex-1 overflow-auto bg-[#f7f6f2] p-6">
@@ -1402,7 +1459,13 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               selected?(@selection, :container, container.id) && "bg-[#eeedfb] text-[#4f4bcc]"
             ]}
           >
-            {container.label}
+            <.part
+              component={@container_component}
+              container={container}
+              selected?={selected?(@selection, :container, container.id)}
+            >
+              {container.label}
+            </.part>
           </button>
           <ul class="ml-4 mt-1 space-y-1">
             <li :for={node <- Graph.nodes_of(@graph, container.id)} id={"pb-outline-node-#{node.id}"}>
@@ -1417,7 +1480,14 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   selected?(@selection, :node, node.id) && "bg-[#eeedfb] text-[#4f4bcc]"
                 ]}
               >
-                {node.label}
+                <.part
+                  component={@node_component}
+                  node={node}
+                  selected?={selected?(@selection, :node, node.id)}
+                  overlay={@overlay}
+                >
+                  {node.label}
+                </.part>
               </button>
             </li>
           </ul>
@@ -1440,7 +1510,16 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               >
                 <span aria-hidden="true">→</span>
                 <span class="font-semibold text-[#23221e]">{target_label(@graph, edge.to)}</span>
-                <span :if={edge.label} class="truncate">· {edge.label}</span>
+                <span :if={edge.label || edge.max_visits} class="min-w-0 truncate">
+                  ·
+                  <.part
+                    component={@edge_label_component}
+                    edge={edge}
+                    selected?={selected?(@selection, :edge, edge.id)}
+                  >
+                    {edge.label}
+                  </.part>
+                </span>
               </button>
             </li>
           </ul>

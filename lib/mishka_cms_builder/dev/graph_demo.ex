@@ -170,6 +170,9 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo.Document do
     end
   end
 
+  def check(%{kind: :move_node, id: "trigger"}, _graph, _ctx),
+    do: {:error, gettext("The trigger stays at the start.")}
+
   def check(_op, _graph, _ctx), do: :ok
 
   @doc """
@@ -351,7 +354,7 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo do
     persists(false)
     views([:canvas, :outline, :code])
     code(language: "json", write: true)
-    permissions(["admin:dashboard:runtime:page", "admin:dashboard:builder:graph_demo"])
+    permissions(["admin:dashboard:runtime:page"])
     document(MishkaCmsBuilder.Dev.GraphDemo.Document)
   end
 

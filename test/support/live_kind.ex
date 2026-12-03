@@ -105,6 +105,7 @@ defmodule MishkaCmsBuilder.Test.LiveKind do
     key "test.live"
     label "Live graph"
     canvas(:graph)
+    views([:canvas, :outline])
     document(MishkaCmsBuilder.Test.LiveKind.Document)
     selection_params(node: "step", container: "group")
   end

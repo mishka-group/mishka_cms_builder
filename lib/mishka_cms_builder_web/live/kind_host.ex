@@ -149,6 +149,29 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     :ok
   end
 
+  @doc """
+  Reads the stage's words (the publish button's label and the version pill) again on the builder
+  page `pid` draws, this process by default. The page reads them itself after each save, a
+  publish and a snapshot put in place; a rail tab, a window or a sheet tab that publishes or rolls
+  back in its own way calls this once it has.
+  """
+  @spec refresh_stage(pid()) :: :ok
+  def refresh_stage(pid \\ self()) do
+    send(pid, :kind_restage)
+    :ok
+  end
+
+  @doc """
+  Puts `title` in the top bar and the browser tab of the builder page `pid` draws, this process by
+  default, as a reload would read it: for a window that renamed the record. A toast said with
+  `flash/2` beside it stays, since the page is not opened again.
+  """
+  @spec retitle(String.t(), pid()) :: :ok
+  def retitle(title, pid \\ self()) when is_binary(title) do
+    send(pid, {:kind_retitle, title})
+    :ok
+  end
+
   @doc "Closes the kind's window or drawer on the builder page this process draws."
   @spec close_window() :: :ok
   def close_window do
@@ -249,6 +272,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       actor_id: actor.id,
       document: loaded.document,
       view: params["view"],
+      views: kind |> KindParts.views(actor) |> Enum.map(& &1.key),
       meta: Map.get(loaded, :meta, %{})
     }
 
@@ -311,6 +335,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       yielded?: false
     })
     |> assign(:picked, nil)
+    |> assign(:clip, nil)
     |> assign(:overlay, %{shown?: true})
     |> assign(:palette_tab, nil)
     |> assign(:palette_query, "")
@@ -582,13 +607,21 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     {:halt, next}
   end
 
+  # Every view the page offers, the kind's and those a plugin adds (`builder:views`), by key.
+  defp view_keys(socket), do: Enum.map(socket.assigns.kind_host.views, & &1.key)
+
   defp viewed(%{assigns: %{session: session}} = socket, params) do
-    view = DocumentSession.view(session.kind, params["view"])
+    view = DocumentSession.view(session.kind, params["view"], view_keys(socket))
 
     case {connected?(socket), view == session.view} do
-      {true, false} -> stored(socket, DocumentSession.set_view(session.token, view))
-      {false, false} -> assign(socket, :session, %{session | view: view})
-      _same -> socket
+      {true, false} ->
+        stored(socket, DocumentSession.set_view(session.token, view, view_keys(socket)))
+
+      {false, false} ->
+        assign(socket, :session, %{session | view: view})
+
+      _same ->
+        socket
     end
   end
 
@@ -645,7 +678,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_event("set_view", %{"view" => view}, socket) do
     next =
       socket
-      |> stored(DocumentSession.set_view(socket.assigns.session.token, view))
+      |> stored(DocumentSession.set_view(socket.assigns.session.token, view, view_keys(socket)))
       |> patched()
 
     {:halt, next}
@@ -668,6 +701,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_event("command_query", %{"value" => value}, socket),
     do: {:halt, assign(socket, :command_query, value)}
+
+  # Enter in ⌘K runs the first match for the text as typed, read here so a list still being
+  # filtered never runs a stale row.
+  def handle_event("command_run", %{"value" => query}, socket) when is_binary(query) do
+    %{commands: commands, goto: goto} = socket.assigns.kind_host
+    {:halt, run_first(socket, Shell.first_match(commands, goto, String.trim(query)))}
+  end
 
   def handle_event("shortcut", %{"key" => "command"}, socket),
     do: {:halt, assign(socket, :command_open, true)}
@@ -792,6 +832,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_event("history_go", _params, socket), do: {:halt, socket}
 
+  def handle_event("code_download", _params, socket), do: {:halt, code_download(socket)}
+
   def handle_event("code_apply", %{"text" => text} = params, socket) when is_binary(text),
     do: {:halt, code_apply(socket, text, params["then"])}
 
@@ -877,23 +919,49 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     end
   end
 
+  defp run_first(socket, {:command, command}) do
+    {event, value} = command_event(command)
+    closed = assign(socket, command_open: false, command_query: "")
+
+    case handle_event(event, value, closed) do
+      {:halt, next} -> assign(next, :command_open, false)
+      {:halt, _reply, next} -> assign(next, :command_open, false)
+    end
+  end
+
+  defp run_first(socket, {:goto, %{path: path}}), do: redirect(socket, to: path)
+  defp run_first(socket, nil), do: socket
+
+  # The value as the palette's button would push it: keys as text.
+  defp command_event(%{config: %{event: event} = config}) when is_binary(event),
+    do: {event, Map.new(config[:value] || %{}, fn {key, value} -> {to_string(key), value} end)}
+
+  defp command_event(%{key: key}), do: {key, %{}}
+
   # An event the canvas type's own markup or hook pushed (`MishkaCmsBuilderWeb.Canvas.event/5`),
   # answered: the canvas's own reply, or whether its change was made.
+  # The canvas finds the page's clipboard in its ctx as `:clip`, and answers `{:clip, kept, outcome}`
+  # to keep a new one in `@clip`.
   defp canvas_event(%{assigns: %{kind_host: %{canvas: canvas}}} = socket, event, params) do
-    %{session: session, scene: scene} = socket.assigns
+    %{session: session, scene: scene, clip: clip} = socket.assigns
+    ctx = socket |> session_ctx(session) |> Map.put(:clip, clip)
 
-    case function_exported?(canvas, :event, 5) &&
-           canvas.event(event, params, session, scene, session_ctx(socket, session)) do
-      outcome when outcome in [false, :unhandled] ->
-        {:halt, socket}
+    answered(
+      socket,
+      function_exported?(canvas, :event, 5) && canvas.event(event, params, session, scene, ctx)
+    )
+  end
 
-      {:reply, reply} ->
-        {:halt, reply, socket}
+  defp answered(socket, outcome) when outcome in [false, :unhandled], do: {:halt, socket}
 
-      outcome ->
-        {made?, next} = made(socket, outcome)
-        {:halt, %{ok: made?}, next}
-    end
+  defp answered(socket, {:clip, kept, outcome}),
+    do: socket |> assign(:clip, kept) |> answered(outcome)
+
+  defp answered(socket, {:reply, reply}), do: {:halt, reply, socket}
+
+  defp answered(socket, outcome) do
+    {made?, next} = made(socket, outcome)
+    {:halt, %{ok: made?}, next}
   end
 
   # A plugin's context action, called with what was pressed: `{type, id}`, or `nil` on the bare
@@ -1134,7 +1202,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   # The address follows the session: the view, and what is selected.
   defp patched(%{assigns: %{session: session, kind_host: %{path: path}}} = socket) do
     query =
-      %{"view" => Atom.to_string(session.view)}
+      %{"view" => to_string(session.view)}
       |> Map.merge(selection_query(session.kind, session.selection))
       |> Map.merge(left_query(socket.assigns.left_tab))
 
@@ -1245,6 +1313,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     do: {:halt, put_flash(socket, kind, message)}
 
   def handle_info(:kind_close_window, socket), do: {:halt, assign(socket, :window, nil)}
+  def handle_info(:kind_restage, socket), do: {:halt, restaged(socket)}
+
+  def handle_info({:kind_retitle, title}, socket) do
+    next =
+      socket
+      |> update(:kind_host, &put_in(&1, [:loaded, :title], title))
+      |> assign(:page_title, title)
+
+    {:halt, next}
+  end
 
   def handle_info({:kind_overlay, :opened}, socket), do: {:halt, overlaid(socket, :opened)}
 
@@ -1349,7 +1427,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   @doc false
   def handle_async(:kind_keep, {:ok, {:ok, _saved, session}}, socket),
-    do: {:halt, socket |> assign(keeping?: false, save_error: nil) |> put_session(session)}
+    do:
+      {:halt,
+       socket |> assign(keeping?: false, save_error: nil) |> put_session(session) |> restaged()}
 
   def handle_async(:kind_keep, {:ok, {:clean, _session}}, socket),
     do: {:halt, assign(socket, :keeping?, false)}
@@ -1365,9 +1445,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_async(_name, _result, socket), do: {:cont, socket}
 
   @doc """
-  The page: `MishkaCmsBuilderWeb.Live.KindChrome`, and over it what the host opens: the History
-  sheet, the sheet of shortcuts, the bar of a snapshot looked at or of a preview, and the question
-  asked before unapplied code is left.
+  The page: `MishkaCmsBuilderWeb.Live.KindChrome` (which draws the bar of a snapshot looked at or
+  of a preview at the head of the canvas), and over it what the host opens: the History sheet, the
+  sheet of shortcuts and the question asked before unapplied code is left.
 
   While a snapshot is looked at or a preview runs, the canvas is drawn as a watcher's is: it takes
   no drag.
@@ -1389,12 +1469,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       current_user={@current_user}
     />
     <KindSheet.shortcuts open?={@shortcuts?} commands={@kind_host.commands} />
-    <KindPreview.looking_bar looking={@looking} editable?={@hold.mine?} />
-    <KindPreview.bar
-      preview={@preview}
-      overlay={@overlay}
-      label={Info.preview_label!(@kind_host.kind)}
-    />
     <KindCode.ask to={@code_state.leave} />
     """
   end
@@ -1408,6 +1482,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
     assigns
     |> Map.put(:hold, hold)
+    |> Map.put(:holds?, assigns.hold.mine?)
     |> marked(:hold, changed?(assigns, :frozen))
   end
 
@@ -1455,6 +1530,23 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       {:error, refused} ->
         refused
     end
+  end
+
+  # The ••• menu's "Download the code": the kind's `code/2` as a file named after the kind, from
+  # any view (the Code view's own Download reads the text it already shows).
+  defp code_download(%{assigns: %{session: session, kind_host: %{kind: kind}}} = socket) do
+    language = Info.editor_code!(kind)[:language] || "text"
+
+    text =
+      kind
+      |> Info.editor_document!()
+      |> apply(:code, [plain(session), session_ctx(socket, session)])
+
+    push_event(socket, "pb:download", %{
+      name: KindCode.file_name(Info.editor_key!(kind), language),
+      text: text,
+      type: KindCode.mime(language)
+    })
   end
 
   defp code_apply(socket, text, then) do
@@ -1525,7 +1617,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   # going to opens.
   defp then_view(socket, view) when is_binary(view) and view != "" do
     socket
-    |> stored(DocumentSession.set_view(socket.assigns.session.token, view))
+    |> stored(DocumentSession.set_view(socket.assigns.session.token, view, view_keys(socket)))
     |> patched()
   end
 
@@ -1690,6 +1782,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
           left
           |> assign(:sheet, nil)
           |> applied(result)
+          |> flush()
+          |> restaged()
           |> put_flash(:info, opened_said(found))
 
         {:error, reason} ->
@@ -1766,7 +1860,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         {:ok, said} ->
           socket
           |> assign(:window, nil)
-          |> assign(:stage, KindPublish.stage(kind, ctx))
+          |> restaged()
           |> put_flash(:info, said)
 
         {:error, reason} ->
@@ -1810,6 +1904,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       {:error, refused} -> refused
     end
   end
+
+  # The stage's words read again from the kind: what was saved or published changed them.
+  defp restaged(%{assigns: %{kind_host: %{kind: kind}, session: session}} = socket),
+    do: assign(socket, :stage, KindPublish.stage(kind, session_ctx(socket, session)))
 
   defp said_kind(:ok), do: :info
   defp said_kind(:error), do: :error

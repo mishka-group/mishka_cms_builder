@@ -31,6 +31,7 @@ export const Tree = {
     if (event.target.closest("[data-tree-toggle]")) return;
     const tree = row.closest("[data-graph-tree]");
     if (!tree || tree.dataset.editable !== "true" || row.dataset.treeType === "edge") return;
+    if (row.dataset.treeFixed === "true") return;
 
     this.endTree();
     this.treeDrag = {

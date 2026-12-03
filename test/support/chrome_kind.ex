@@ -43,6 +43,13 @@ defmodule MishkaCmsBuilder.Test.ChromeKind.Document do
   @doc "The version pill's words."
   def pill(_ctx), do: "v3 draft · v2 live"
 
+  @doc "The line at the foot of the canvas: the section it was handed."
+  def foot(assigns) do
+    ~H"""
+    <p id="chrome-kind-foot">No run yet in {@session.section}</p>
+    """
+  end
+
   @doc "The tab shown while nothing is chosen."
   def empty(assigns) do
     ~H"""
@@ -55,7 +62,7 @@ defmodule MishkaCmsBuilder.Test.ChromeKind do
   @moduledoc """
   Test editor kind for the builder's chrome: a rail with a tab for nothing chosen, one each for a
   node, a container and an edge, and a publish tab, each with its icon; a publish button with
-  its pill; a Preview button.
+  its pill; a Preview button. It calls its parts steps, groups and pipes.
   """
   use MishkaCmsCore.Builder.Kind
 
@@ -68,6 +75,21 @@ defmodule MishkaCmsBuilder.Test.ChromeKind do
     persists(false)
     views([:canvas, :outline, :code])
     document(Document)
+  end
+
+  graph do
+    words(
+      node: "step",
+      nodes: "steps",
+      container: "group",
+      containers: "groups",
+      edge: "pipe",
+      edges: "pipes"
+    )
+  end
+
+  chrome do
+    footer({Document, :foot})
   end
 
   palette do

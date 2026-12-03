@@ -371,6 +371,14 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       assert Graph.get(graph(), "save").container == "work"
     end
 
+    test "a row the kind keeps in place is drawn fixed, the rest move", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path <> "?left=layers")
+
+      assert has_element?(view, "[data-tree-row=trigger][data-tree-fixed=true]")
+      refute has_element?(view, "[data-tree-row=save][data-tree-fixed]")
+      refute has_element?(view, "[data-tree-row=work][data-tree-fixed]")
+    end
+
     test "a group dropped onto another goes inside it", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
 

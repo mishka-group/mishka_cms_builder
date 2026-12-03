@@ -25,6 +25,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
   alias MishkaCmsBuilderWeb.Live.KindCode
   alias MishkaCmsBuilderWeb.Live.KindHost
+  alias MishkaCmsBuilderWeb.Live.KindPreview
   alias MishkaCmsBuilderWeb.Live.KindTree
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsBuilderWeb.Live.Shell
@@ -73,6 +74,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         rail_drawer: @rail_drawer,
         errors: Enum.count(assigns.findings, &(&1[:level] == :error)),
         read_only?: read_only?(assigns),
+        hold_editable?: Map.get(assigns, :holds?, assigns.hold.mine?),
+        footer: footer(assigns.kind_host.kind),
         stage_words: stage_words(assigns)
       )
 
@@ -225,6 +228,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           tree={@tree}
           actions={@kind_host.context_actions}
           findings={@findings}
+          fixed={fixed_rows(assigns)}
           editable?={@hold.mine? and not @read_only?}
           class={[@library_drawer, @read_only? && "pointer-events-none opacity-50"]}
         />
@@ -257,6 +261,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               {@kind_host.loaded[:hint]}
             </span>
           </div>
+          <div id="pb-kind-bars" class="contents">
+            <KindPreview.looking_bar looking={assigns[:looking]} editable?={@hold_editable?} />
+            <KindPreview.bar
+              preview={assigns[:preview]}
+              overlay={@overlay}
+              label={translate(Info.preview_label!(@kind_host.kind))}
+            />
+          </div>
           <.drawn
             :if={@session.view in [:canvas, :outline]}
             part={{@kind_host.canvas, @session.view}}
@@ -268,6 +280,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             problems={@findings}
             overlay={@overlay}
           />
+          <div
+            :if={@footer && @session.view in [:canvas, :outline]}
+            id="pb-kind-footer"
+            class="flex-none"
+          >
+            <.drawn
+              part={@footer}
+              session={@session}
+              kind={@kind_host.kind}
+              overlay={@overlay}
+              current_user={@current_user}
+            />
+          </div>
           <KindCode.drawer :if={@session.view == :canvas and assigns[:part_code]} {@part_code} />
           <div
             :if={@session.view == :code and is_nil(assigns[:code_view])}
@@ -303,7 +328,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             current_user={@current_user}
             overlay={@overlay}
           />
-          <.notices flash={@flash} />
+          <.notices flash={@flash} lifted?={@footer != nil and @session.view in [:canvas, :outline]} />
         </main>
 
         <Shell.rail
@@ -358,6 +383,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         commands={@kind_host.commands}
         goto={@kind_host.goto}
         command_query={@command_query}
+        submit="command_run"
       />
       <.narrow_notice
         kind={@kind_host.kind}
@@ -419,6 +445,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   ]
 
   attr(:flash, :map, required: true)
+  attr(:lifted?, :boolean, default: false, doc: "whether a kind's footer is drawn under them")
 
   @doc """
   The page's notices, as the core's flash group draws them (`MishkaCmsCore.Layouts.flash_group/1`,
@@ -426,7 +453,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   they never cover the rail's tabs, the toolbar or the top bar's buttons. One of each kind shows at
   a time, stacked. A confirmation or an info leaves after 5 seconds; a warning or an error, such as
   a refused connection, after 8, long enough to be read while the hand is still on the canvas, and
-  a press closes any of them at once.
+  a press closes any of them at once. Over a kind's footer they sit above it (`lifted?`).
   """
   def notices(assigns) do
     assigns = assign(assigns, :notices, @notices)
@@ -434,7 +461,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     ~H"""
     <div
       id="mishka-flash"
-      class="pointer-events-none absolute bottom-4 start-4 z-[60] flex max-w-[calc(100%-2rem)] flex-col items-start gap-2"
+      class={[
+        "pointer-events-none absolute start-4 z-[60] flex max-w-[calc(100%-2rem)] flex-col items-start gap-2",
+        (@lifted? && "bottom-[72px]") || "bottom-4"
+      ]}
     >
       <div
         :for={{kind, notice} <- @notices}
@@ -477,6 +507,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   attr(:tree, :map, default: %{filter: "", collapsed: []})
   attr(:actions, :list, default: [])
   attr(:findings, :list, default: [], doc: "the document's findings, drawn as the rows' dots")
+  attr(:fixed, :list, default: [], doc: "the rows the kind keeps where they are")
   attr(:editable?, :boolean, default: true)
   attr(:class, :any, default: nil)
 
@@ -528,11 +559,28 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           actions={@actions}
           editable?={@editable?}
           findings={@findings}
+          fixed={@fixed}
         />
       </div>
     </aside>
     """
   end
+
+  # The Layers rows that stay where they are, asked of the canvas only while Layers is open.
+  defp fixed_rows(%{left_tab: "layers", kind_host: %{canvas: canvas}, session: session} = assigns) do
+    case function_exported?(canvas, :fixed, 2) do
+      true ->
+        canvas.fixed(
+          session,
+          KindHost.ctx(assigns.current_user, %{"id" => session.resource_id}, session.token)
+        )
+
+      false ->
+        []
+    end
+  end
+
+  defp fixed_rows(_assigns), do: []
 
   defp tree_rows(canvas, scene) do
     case scene != nil and function_exported?(canvas, :tree, 1) do
@@ -850,6 +898,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       </div>
     </div>
     """
+  end
+
+  # The kind's `chrome footer`: drawn along the foot of the canvas, handed the session, the kind,
+  # the overlay and who looks.
+  defp footer(kind) do
+    case Info.chrome_footer(kind) do
+      {:ok, {module, function}} -> {module, function}
+      :error -> nil
+    end
   end
 
   # The canvas type's component for the view, handed the session, the kind and its scene.

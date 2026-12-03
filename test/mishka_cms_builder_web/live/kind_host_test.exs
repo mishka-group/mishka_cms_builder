@@ -109,9 +109,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostTest do
   end
 
   describe "who may open it" do
-    test "an admin holding only the kind's own permission reaches the builder page through it",
+    test "an admin holding only the kind's permission reaches the builder page through it",
          %{site: site} do
-      conn = narrow_conn(site, ["admin:dashboard:builder:graph_demo"])
+      conn = narrow_conn(site, ["admin:dashboard:runtime:page"])
 
       assert {:ok, view, _html} = live(conn, @builder)
       assert view |> has_element?("#pb-kind-title")

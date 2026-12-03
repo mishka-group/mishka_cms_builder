@@ -5,6 +5,7 @@
 defmodule MishkaCmsBuilderWeb.Live.KindFrameTest.Plugin do
   @moduledoc false
   use MishkaInstaller.Event.Hook, event: "builder:views"
+  use Phoenix.Component
 
   alias MishkaCmsCore.Builder.Descriptor
 
@@ -28,11 +29,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest.Plugin do
         label: "Probe",
         priority: 900,
         run: {__MODULE__, :run},
+        render: (kind == :view && {__MODULE__, :body}) || nil,
         config: %{on: [:node]},
         editors: ["builder.graph_demo"]
       })
 
     entry
+  end
+
+  @doc "The view's body: the session's view, to show it opened."
+  def body(assigns) do
+    ~H"""
+    <p id="probe-view-body">Probe view of {@session.section}</p>
+    """
   end
 
   @doc "The context action's run: tells the waiting test what it was pressed on."
@@ -125,6 +134,23 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
              |> MishkaCmsCore.Builder.Events.collect(seed)
              |> Descriptor.for_editor("page")
              |> Enum.map(& &1.key) == ["canvas"]
+    end
+
+    test "a view opens from its button, stays in the address and opens again on reload",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @builder)
+
+      view |> element("#pb-kind-view-probe-view") |> render_click()
+
+      assert_patch(view, @builder <> "?view=probe-view")
+      assert has_element?(view, "#probe-view-body", "builder.graph_demo")
+      refute has_element?(view, "#pb-graph-stage")
+
+      {:ok, again, _html} = live(conn, @builder <> "?view=probe-view")
+      assert has_element?(again, "#probe-view-body")
+
+      {:ok, unknown, _html} = live(conn, @builder <> "?view=not-a-view")
+      assert has_element?(unknown, "#pb-graph-stage")
     end
 
     test "a context action's run is called with what was pressed, and its refusal is said",

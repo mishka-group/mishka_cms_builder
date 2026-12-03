@@ -1033,6 +1033,17 @@ const PbShortcuts = {
       }
     });
 
+    // A FILE THE SERVER HANDS OVER: the ••• menu's "Download the code" saves the text it sends
+    // under the name it gives, without drawing the text into the page first.
+    this.handleEvent("pb:download", ({ name, text, type }) => {
+      const url = URL.createObjectURL(new Blob([text ?? ""], { type: type || "text/plain" }));
+      const link = Object.assign(document.createElement("a"), { href: url, download: name });
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    });
+
     this.handleEvent(
       "pb:drop-hints",
       ({ accepts, field, refusals }) => hintsAwaited && spreadHints(accepts, field, refusals),

@@ -49,7 +49,7 @@ defmodule MishkaCmsBuilder.Document.Graph do
   def apply_op(op, graph), do: Op.apply_to(op, graph)
 
   @impl true
-  def entry(op), do: %{label: Op.label(op), field: field(op)}
+  def entry(op, kind), do: %{label: Op.label(op, Op.words(kind)), field: field(op)}
 
   defp field(%{kind: :set_data, path: path}), do: Enum.join(path, ".")
   defp field(%{kind: :rename}), do: "label"

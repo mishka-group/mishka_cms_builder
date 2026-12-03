@@ -247,7 +247,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
     ~H"""
     <.live_component
       module={@tab.render}
-      id={"pb-kind-sheet-tab-#{@tab.key}"}
+      id={"pb-kind-sheet-body-#{@tab.key}"}
       ctx={@ctx}
       document={@document}
       kind={@kind}

@@ -15,6 +15,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.KindDraftName
   alias MishkaCmsBuilderWeb.Live.KindCode
+  alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsBuilder.Test.StageKind
 
   @path "/admin/dashboard/runtime/builder/test.stage/demo"
@@ -111,6 +112,21 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       assert html =~ "History and versions"
       render_hook(view, "close_sheet", %{})
       refute has_element?(view, "#pb-kind-sheet")
+    end
+
+    test "a LiveComponent tab gets an id of its own, not its button's", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      render_hook(view, "open_sheet", %{"tab" => "versions"})
+
+      assert has_element?(view, "#pb-kind-sheet-body-versions[data-role=stage-versions-tab]")
+      assert has_element?(view, "button#pb-kind-sheet-tab-versions")
+
+      assert view
+             |> render()
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.query("#pb-kind-sheet-tab-versions")
+             |> Enum.count() == 1
     end
   end
 
@@ -231,11 +247,40 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       refute_received {:published, _document, _params}
     end
 
+    test "a window that renamed the record puts the new title in place", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      KindHost.retitle("A new name", view.pid)
+
+      assert has_element?(view, "#pb-kind-title", "A new name")
+      assert page_title(view) =~ "A new name"
+    end
+
     test "the stage's words are the kind's", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
 
       assert %{label: "Publish v3", pill: "v3 draft · v2 live"} =
                held(view, :stage)
+    end
+
+    test "the stage's words are read again after a save, a snapshot used and a tab's ask",
+         %{conn: conn} do
+      on_exit(fn -> StageKind.Document.say(nil, nil) end)
+      {:ok, view, _html} = live(conn, @path)
+
+      StageKind.Document.say("Publish v4", "v4 draft · v3 live")
+      edit(view, "work", "Saved")
+      render_async(view)
+      assert %{label: "Publish v4", pill: "v4 draft · v3 live"} = held(view, :stage)
+
+      StageKind.Document.say("Publish v5", nil)
+      render_hook(view, "snapshot_use", %{"ref" => "live"})
+      assert %{label: "Publish v5"} = held(view, :stage)
+
+      StageKind.Document.say("Published", "v5 live")
+      KindHost.refresh_stage(view.pid)
+      render(view)
+      assert %{label: "Published", pill: "v5 live"} = held(view, :stage)
     end
   end
 
