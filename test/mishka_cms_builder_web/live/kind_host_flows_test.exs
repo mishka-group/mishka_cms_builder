@@ -13,6 +13,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
 
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Clipboard
   alias MishkaCmsBuilder.KindDraftName
   alias MishkaCmsBuilderWeb.Live.KindCode
   alias MishkaCmsBuilderWeb.Live.KindHost
@@ -542,6 +543,81 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
 
       assert render_hook(view, "preview_toggle", %{}) =~ "Fix 1 thing first."
       refute_received {:preview, :start, _params}
+    end
+  end
+
+  describe "the clipboard kept in the browser" do
+    @demo "/admin/dashboard/runtime/builder/builder.graph_demo/demo"
+    @other "/admin/dashboard/runtime/builder/builder.graph_demo/other"
+
+    setup do
+      register!(MishkaCmsBuilder.Dev.GraphDemo.Kinds, "builder:kinds")
+    end
+
+    defp copied_token(view) do
+      render_click(view, "select", %{"type" => "container", "id" => "check"})
+      render_hook(view, "shortcut", %{"key" => "copy"})
+      assert_push_event(view, "pb:clip", %{token: token})
+      token
+    end
+
+    defp checks(view), do: Enum.count(stored(view).document.containers, &(&1.label =~ "Check"))
+
+    test "a copy pastes after a fresh mount, into another document of the same kind",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @demo)
+      token = copied_token(view)
+
+      {:ok, other, _html} = live(conn, @other)
+      before = checks(other)
+      render_hook(other, "clip_restore", %{"token" => token})
+      render_hook(other, "shortcut", %{"key" => "paste"})
+
+      assert checks(other) == before + 1
+    end
+
+    test "the token handed with ⌘V pastes on its own", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @demo)
+      token = copied_token(view)
+
+      {:ok, other, _html} = live(conn, @other)
+      before = checks(other)
+      render_hook(other, "shortcut", %{"key" => "paste", "clip_token" => token})
+
+      assert checks(other) == before + 1
+    end
+
+    test "a tampered token, or one signed for someone else or another kind, pastes nothing",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @demo)
+      token = copied_token(view)
+      kept = held(view, :clip)
+
+      {:ok, other, _html} = live(conn, @other)
+      before = checks(other)
+
+      tampered = String.slice(token, 0..-3//1) <> "xx"
+      render_hook(other, "clip_restore", %{"token" => tampered})
+      assert held(other, :clip) == nil
+
+      someone =
+        Clipboard.sign(MishkaCmsBuilder.TestEndpoint, kept, %{
+          user_id: Ecto.UUID.generate(),
+          kind: "builder.graph_demo"
+        })
+
+      render_hook(other, "clip_restore", %{"token" => someone})
+      assert held(other, :clip) == nil
+
+      other_kind =
+        Clipboard.sign(MishkaCmsBuilder.TestEndpoint, kept, %{
+          user_id: held(other, :current_user).id,
+          kind: "test.stage"
+        })
+
+      html = render_hook(other, "shortcut", %{"key" => "paste", "clip_token" => other_kind})
+      assert html =~ "There is nothing to paste."
+      assert checks(other) == before
     end
   end
 

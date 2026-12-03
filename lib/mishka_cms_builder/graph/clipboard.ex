@@ -30,6 +30,15 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
 
   The ops go through the kind's `check/3` like any other change, so a part the kind allows only
   once (a workflow's trigger) is refused with the kind's sentence.
+
+  ## Kept in the browser
+
+  `sign/3` turns the page's copy into a `Phoenix.Token` bound to the person and the editor kind,
+  which the page keeps in the browser tab's `sessionStorage`, so a copy survives a reload and
+  pastes into another document of the same kind. `verify/3` takes it back only when the signature
+  holds, it is at most #{div(12 * 60 * 60, 3600)} hours old, and it names the same person and
+  kind; the paste then runs every check a paste on the page runs. Nothing unsigned the browser
+  sends is ever pasted.
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -38,6 +47,34 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
 
   @typedoc "A copy: the containers, nodes and edges taken, as plain maps."
   @type clip :: %{containers: [map()], nodes: [map()], edges: [map()]}
+
+  @typedoc "Who a kept copy belongs to: the person's id and the editor kind's key."
+  @type owner :: %{user_id: String.t(), kind: String.t()}
+
+  @salt "builder graph clipboard"
+  @max_age 12 * 60 * 60
+
+  @doc "The page's copy (`{id, clip}`) as a signed token for `owner`, to keep in the browser."
+  @spec sign(module(), {String.t(), clip()}, owner()) :: String.t()
+  def sign(endpoint, {id, clip}, %{user_id: user_id, kind: kind}),
+    do: Phoenix.Token.sign(endpoint, @salt, %{id: id, clip: clip, user_id: user_id, kind: kind})
+
+  @doc """
+  The copy a token from `sign/3` holds, when its signature holds, it is not too old, and it was
+  signed for `owner`; `:error` otherwise.
+  """
+  @spec verify(module(), term(), owner()) :: {:ok, {String.t(), clip()}} | :error
+  def verify(endpoint, token, %{user_id: user_id, kind: kind}) when is_binary(token) do
+    case Phoenix.Token.verify(endpoint, @salt, token, max_age: @max_age) do
+      {:ok, %{id: id, clip: %{} = clip, user_id: ^user_id, kind: ^kind}} when is_binary(id) ->
+        {:ok, {id, clip}}
+
+      _refused ->
+        :error
+    end
+  end
+
+  def verify(_endpoint, _token, _owner), do: :error
 
   @doc "The parts `ids` names, with what they hold and the edges among them."
   @spec copy(Graph.t(), [String.t()]) :: clip()

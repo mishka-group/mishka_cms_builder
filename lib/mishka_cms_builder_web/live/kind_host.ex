@@ -72,6 +72,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   hook hands it back once as `panes`, so the rail opens as it was left. What comes back is checked
   like any input: a width outside the range is clamped, anything else is ignored.
 
+  ## The clipboard
+
+  The canvas keeps a copy as the page's `@clip` (`{:clip, kept, outcome}`); the page signs it
+  for this person and kind (`MishkaCmsBuilder.Graph.Clipboard.sign/3`) and pushes it as
+  `pb:clip` `{token}`, which `PbShortcuts` keeps in `sessionStorage`. After a reload, or in
+  another document of the same kind, the hook hands it back as `clip_restore` `{token}`, and with
+  each ⌘V as the `shortcut`'s `clip_token`; only a token that verifies becomes `@clip`, and the
+  paste runs the canvas's checks as any paste does.
+
   ## Code
 
   The Code view (`MishkaCmsBuilderWeb.Live.KindCode`) is the kind's `code/2`; with `editor code
@@ -117,6 +126,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Clipboard
   alias MishkaCmsBuilder.Graph.Scene
   alias MishkaCmsBuilder.EditorSession.Keeper
   alias MishkaCmsBuilder.Hold
@@ -715,6 +725,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_event("resize", %{"value" => value}, socket) when is_integer(value),
     do: {:halt, socket |> update(:rail, &%{&1 | width: rail_width(value)}) |> kept_panes()}
 
+  def handle_event("clip_restore", %{"token" => token}, socket),
+    do: {:halt, kept_clip(socket, token)}
+
   def handle_event("panes", params, socket) when is_map(params),
     do: {:halt, restore_panes(socket, params)}
 
@@ -767,6 +780,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
     {:halt, next}
   end
+
+  def handle_event("shortcut", %{"key" => "paste", "clip_token" => token} = params, socket),
+    do: canvas_event(kept_clip(socket, token), "graph_paste", Map.delete(params, "clip_token"))
 
   def handle_event("shortcut", %{"key" => key} = params, socket)
       when is_map_key(@canvas_keys, key),
@@ -1009,10 +1025,26 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     )
   end
 
+  defp clip_owner(%{assigns: %{session: session} = assigns}),
+    do: %{user_id: assigns[:current_user] && assigns.current_user.id, kind: session.section}
+
+  defp kept_clip(socket, token) do
+    case Clipboard.verify(socket.endpoint, token, clip_owner(socket)) do
+      {:ok, kept} -> assign(socket, :clip, kept)
+      :error -> socket
+    end
+  end
+
   defp answered(socket, outcome) when outcome in [false, :unhandled], do: {:halt, socket}
 
-  defp answered(socket, {:clip, kept, outcome}),
-    do: socket |> assign(:clip, kept) |> answered(outcome)
+  defp answered(socket, {:clip, kept, outcome}) do
+    signed = Clipboard.sign(socket.endpoint, kept, clip_owner(socket))
+
+    socket
+    |> assign(:clip, kept)
+    |> push_event("pb:clip", %{token: signed})
+    |> answered(outcome)
+  end
 
   defp answered(socket, {:reply, reply}), do: {:halt, reply, socket}
 

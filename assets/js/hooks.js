@@ -1051,6 +1051,24 @@ function pointRange(doc, event) {
   return doc.caretRangeFromPoint ? doc.caretRangeFromPoint(event.clientX, event.clientY) : null;
 }
 
+export const clipKey = (kind) => `pb:clip:${kind}`;
+
+export function keptClip(kind) {
+  try {
+    return window.sessionStorage.getItem(clipKey(kind));
+  } catch {
+    return null;
+  }
+}
+
+function keepClip(kind, token) {
+  try {
+    if (typeof token === "string") window.sessionStorage.setItem(clipKey(kind), token);
+  } catch {
+    return;
+  }
+}
+
 const PbShortcuts = {
   mounted() {
     // Reload the CANVAS, not the editor: the frame's own location, so the panels, the drawer and the
@@ -1112,8 +1130,22 @@ const PbShortcuts = {
       event.preventDefault();
       // The selection this chrome last drew — the highlighted layers row, the Inspector — is the one
       // the author is looking at when the key is pressed out here. See the canvas's `onKey`.
-      this.pushEvent("shortcut", { key: shortcut, node_id: this.el.dataset.selection || null });
+      const kept = shortcut === "paste" ? keptClip(this.el.dataset.kind) : null;
+      this.pushEvent("shortcut", {
+        key: shortcut,
+        node_id: this.el.dataset.selection || null,
+        ...(kept ? { clip_token: kept } : {}),
+      });
     };
+
+    // An editor kind's copy, signed by the server, kept for the browser tab and handed back once
+    // on mount, so it pastes after a reload and into another document of the same kind.
+    if (this.el.dataset.kind) {
+      const kept = keptClip(this.el.dataset.kind);
+      if (kept) this.pushEvent("clip_restore", { token: kept });
+
+      this.handleEvent("pb:clip", ({ token }) => keepClip(this.el.dataset.kind, token));
+    }
 
     // The canvas cannot push to this LiveView, so it posts here instead.
     this.onMessage = (event) => {

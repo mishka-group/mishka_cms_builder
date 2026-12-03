@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import hooks, { PB_KIND_SHORTCUTS, lineStart, viewOf } from "../js/hooks.js";
+import hooks, { PB_KIND_SHORTCUTS, clipKey, keptClip, lineStart, viewOf } from "../js/hooks.js";
 
 // THE KEYS AN EDITOR KIND ADDS (a workflow, not a page): ⌘A, ⌘F and `?`. The page editor does not
 // hear them, so its ⌘F stays the browser's find; a text field keeps each of them.
@@ -170,5 +170,35 @@ describe("the Undo and Redo buttons", () => {
     ctx.el.dispatchEvent(new CustomEvent("pb:step", { detail: { step: "drop" } }));
 
     expect(ctx.pushEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe("the copy kept for the tab", () => {
+  afterEach(() => window.sessionStorage.clear());
+
+  it("keeps the server's signed copy, hands it back on mount and with ⌘V", () => {
+    window.sessionStorage.setItem(clipKey("test.stage"), "signed-1");
+    const ctx = chrome();
+
+    expect(ctx.pushEvent).toHaveBeenCalledWith("clip_restore", { token: "signed-1" });
+
+    const [, onClip] = ctx.handleEvent.mock.calls.find(([name]) => name === "pb:clip");
+    onClip({ token: "signed-2" });
+    expect(keptClip("test.stage")).toBe("signed-2");
+
+    key(document.body, { metaKey: true, key: "v", code: "KeyV" });
+    expect(ctx.pushEvent).toHaveBeenLastCalledWith("shortcut", {
+      key: "paste",
+      node_id: null,
+      clip_token: "signed-2",
+    });
+  });
+
+  it("sends nothing extra when nothing was copied", () => {
+    const ctx = chrome();
+
+    key(document.body, { metaKey: true, key: "v", code: "KeyV" });
+    expect(ctx.pushEvent).toHaveBeenCalledTimes(1);
+    expect(ctx.pushEvent).toHaveBeenCalledWith("shortcut", { key: "paste", node_id: null });
   });
 });
