@@ -30,7 +30,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   """
   def top_bar(assigns) do
     ~H"""
-    <header class="flex h-14 flex-none items-center gap-3.5 border-b border-[#e6e4de] bg-white px-4 max-[1060px]:gap-2 max-[1060px]:px-2.5">
+    <header class="@container/topbar flex h-14 flex-none items-center gap-3.5 border-b border-[#e6e4de] bg-white px-4 max-[1060px]:gap-2 max-[1060px]:px-2.5">
       {render_slot(@inner_block)}
     </header>
     """
@@ -596,16 +596,19 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   attr(:labels, :atom,
     values: [:wide, :never],
     default: :wide,
-    doc: "`:wide` shows each label beside its icon from 1280px up; `:never` keeps the icons alone"
+    doc:
+      "`:wide` shows each label beside its icon while the top bar is 1280px wide or more; `:never` keeps the icons alone"
   )
 
   attr(:rest, :global)
 
   @doc """
   A row of icon buttons of which one is pressed (`aria-pressed`): a kind's view switch and the
-  page editor's device switcher. Each button has its label as its title, and shows it beside the
-  icon on a wide screen. A key in `marked` carries an amber dot, such as a view with work not
-  applied yet.
+  page editor's device switcher. Each button has its label as its title and its `aria-label`. With
+  `labels` `:wide` the label shows beside the icon while the top bar (`top_bar/1`, a CSS container
+  named `topbar`) is at least 1280px wide, and the buttons are icons alone below that: the top
+  bar's own width decides, not the window's. A key in `marked` carries an amber dot, such as a
+  view with work not applied yet.
   """
   def segment(assigns) do
     ~H"""
@@ -626,14 +629,14 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         aria-pressed={to_string(to_string(@value) == to_string(item.key))}
         class={[
           "relative inline-flex h-[30px] min-w-[34px] items-center justify-center gap-1.5 rounded-lg text-[12px] font-semibold max-[1060px]:min-w-[30px]",
-          (@labels == :wide && "px-2 min-[1280px]:px-2.5") || "px-0",
+          (@labels == :wide && "px-2 @min-[1280px]/topbar:px-2.5") || "px-0",
           (to_string(@value) == to_string(item.key) &&
              "bg-white text-[#4f4bcc] shadow-[0_1px_3px_rgba(20,18,26,.12)]") ||
             "text-[#6d6a63] hover:text-[#4f4bcc]"
         ]}
       >
         <Panels.icon name={segment_icon(item.icon)} size={15} class="flex-none" />
-        <span :if={@labels == :wide} class="hidden min-[1280px]:inline">{item.label}</span>
+        <span :if={@labels == :wide} class="hidden @min-[1280px]/topbar:inline">{item.label}</span>
         <span
           :if={to_string(item.key) in Enum.map(@marked, &to_string/1)}
           data-testid={"segment-marked-#{item.key}"}

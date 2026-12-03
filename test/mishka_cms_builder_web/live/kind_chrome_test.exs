@@ -160,7 +160,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       for key <- ~w(canvas outline code) do
         assert view |> query("#pb-kind-view-#{key} svg") |> Enum.count() == 1
         assert attribute(view, "#pb-kind-view-#{key}", "title") == String.capitalize(key)
+        assert attribute(view, "#pb-kind-view-#{key}", "aria-label") == String.capitalize(key)
+
+        assert attribute(view, "#pb-kind-view-#{key} span", "class") =~
+                 "@min-[1280px]/topbar:inline"
       end
+
+      assert attribute(view, "header", "class") =~ "@container/topbar"
 
       assert attribute(view, "#pb-kind-view-canvas", "aria-pressed") == "true"
 
