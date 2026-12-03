@@ -154,11 +154,23 @@ defmodule MishkaCmsBuilder.Test.StageKind.Document do
   def overlay({:line, line}, overlay, _ctx), do: {:ok, Map.put(overlay, :line, line)}
   def overlay(_message, _overlay, _ctx), do: :ignore
 
-  @doc "The stage's words: from the ctx, so a call shows."
-  def label(_ctx), do: "Publish v3"
+  @doc "The stage's words: \"Publish v3\", or what a test set with `say/2` (read on each call)."
+  def label(_ctx), do: :persistent_term.get({__MODULE__, :label}, "Publish v3")
 
-  @doc "The version pill."
-  def pill(_ctx), do: "v3 draft · v2 live"
+  @doc "The version pill: \"v3 draft · v2 live\", or what a test set with `say/2`."
+  def pill(_ctx), do: :persistent_term.get({__MODULE__, :pill}, "v3 draft · v2 live")
+
+  @doc "Sets the stage's words the next `label/1` and `pill/1` read; `nil` puts them back."
+  def say(label, pill) do
+    for {key, value} <- [label: label, pill: pill] do
+      case value do
+        nil -> :persistent_term.erase({__MODULE__, key})
+        text -> :persistent_term.put({__MODULE__, key}, text)
+      end
+    end
+
+    :ok
+  end
 end
 
 defmodule MishkaCmsBuilder.Test.StageKind.PublishWindow do

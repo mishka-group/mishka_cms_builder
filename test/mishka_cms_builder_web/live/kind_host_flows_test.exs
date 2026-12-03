@@ -15,6 +15,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.KindDraftName
   alias MishkaCmsBuilderWeb.Live.KindCode
+  alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsBuilder.Test.StageKind
 
   @path "/admin/dashboard/runtime/builder/test.stage/demo"
@@ -236,6 +237,26 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
 
       assert %{label: "Publish v3", pill: "v3 draft · v2 live"} =
                held(view, :stage)
+    end
+
+    test "the stage's words are read again after a save, a snapshot used and a tab's ask",
+         %{conn: conn} do
+      on_exit(fn -> StageKind.Document.say(nil, nil) end)
+      {:ok, view, _html} = live(conn, @path)
+
+      StageKind.Document.say("Publish v4", "v4 draft · v3 live")
+      edit(view, "work", "Saved")
+      render_async(view)
+      assert %{label: "Publish v4", pill: "v4 draft · v3 live"} = held(view, :stage)
+
+      StageKind.Document.say("Publish v5", nil)
+      render_hook(view, "snapshot_use", %{"ref" => "live"})
+      assert %{label: "Publish v5"} = held(view, :stage)
+
+      StageKind.Document.say("Published", "v5 live")
+      KindHost.refresh_stage(view.pid)
+      render(view)
+      assert %{label: "Published", pill: "v5 live"} = held(view, :stage)
     end
   end
 

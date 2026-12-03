@@ -149,6 +149,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     :ok
   end
 
+  @doc """
+  Reads the stage's words (the publish button's label and the version pill) again on the builder
+  page `pid` draws, this process by default. The page reads them itself after each save, a
+  publish and a snapshot put in place; a rail tab, a window or a sheet tab that publishes or rolls
+  back in its own way calls this once it has.
+  """
+  @spec refresh_stage(pid()) :: :ok
+  def refresh_stage(pid \\ self()) do
+    send(pid, :kind_restage)
+    :ok
+  end
+
   @doc "Closes the kind's window or drawer on the builder page this process draws."
   @spec close_window() :: :ok
   def close_window do
@@ -1290,6 +1302,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     do: {:halt, put_flash(socket, kind, message)}
 
   def handle_info(:kind_close_window, socket), do: {:halt, assign(socket, :window, nil)}
+  def handle_info(:kind_restage, socket), do: {:halt, restaged(socket)}
 
   def handle_info({:kind_overlay, :opened}, socket), do: {:halt, overlaid(socket, :opened)}
 
@@ -1394,7 +1407,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   @doc false
   def handle_async(:kind_keep, {:ok, {:ok, _saved, session}}, socket),
-    do: {:halt, socket |> assign(keeping?: false, save_error: nil) |> put_session(session)}
+    do:
+      {:halt,
+       socket |> assign(keeping?: false, save_error: nil) |> put_session(session) |> restaged()}
 
   def handle_async(:kind_keep, {:ok, {:clean, _session}}, socket),
     do: {:halt, assign(socket, :keeping?, false)}
@@ -1752,6 +1767,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
           left
           |> assign(:sheet, nil)
           |> applied(result)
+          |> flush()
+          |> restaged()
           |> put_flash(:info, opened_said(found))
 
         {:error, reason} ->
@@ -1828,7 +1845,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         {:ok, said} ->
           socket
           |> assign(:window, nil)
-          |> assign(:stage, KindPublish.stage(kind, ctx))
+          |> restaged()
           |> put_flash(:info, said)
 
         {:error, reason} ->
@@ -1872,6 +1889,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       {:error, refused} -> refused
     end
   end
+
+  # The stage's words read again from the kind: what was saved or published changed them.
+  defp restaged(%{assigns: %{kind_host: %{kind: kind}, session: session}} = socket),
+    do: assign(socket, :stage, KindPublish.stage(kind, session_ctx(socket, session)))
 
   defp said_kind(:ok), do: :info
   defp said_kind(:error), do: :error
