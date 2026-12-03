@@ -268,9 +268,10 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   def bounds(%Graph{} = graph, opts), do: bounds(graph, boxes(graph, opts))
 
   @doc """
-  Where a new container lands, `{x, y}`: right of the container `opts[:near]` names when it is
-  on the stage, else under the last container on the stage, else at the stage's top left
-  corner; in each case at the nearest place where it touches no other container
+  Where a new container lands, `{x, y}`: at the point `opts[:at]` when it is given (a drop or a
+  quick add on the bare stage), else right of the container `opts[:near]` names when it is on the
+  stage, else under the last container on the stage, else at the stage's top left corner; in
+  each case at the nearest place where it touches no other container
   (`MishkaCmsBuilder.Graph.Layout.Place.free/4`).
   """
   @spec land(Graph.t(), map(), keyword()) :: {integer(), integer()}
@@ -280,10 +281,11 @@ defmodule MishkaCmsBuilder.Graph.Layout do
     size = {Keyword.get(opts, :width, @width), @header + @drop}
 
     wanted =
-      case {near(graph, boxes, opts[:near]), List.last(tops)} do
-        {%{} = near, _last} -> {near.x + near.w + @gap_x, near.y}
-        {nil, %{} = last} -> {last.x, last.y + last.h + @gap_y}
-        {nil, nil} -> {@edge, @edge}
+      case {opts[:at], near(graph, boxes, opts[:near]), List.last(tops)} do
+        {{x, y}, _near, _last} -> {x, y}
+        {nil, %{} = near, _last} -> {near.x + near.w + @gap_x, near.y}
+        {nil, nil, %{} = last} -> {last.x, last.y + last.h + @gap_y}
+        {nil, nil, nil} -> {@edge, @edge}
       end
 
     Place.free(wanted, size, tops, gap: @gap_y, edge: @edge)

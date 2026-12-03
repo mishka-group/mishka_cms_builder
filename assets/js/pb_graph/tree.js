@@ -1,0 +1,287 @@
+// SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+//
+// SPDX-License-Identifier: Apache-2.0
+
+// THE LAYERS TREE'S HANDS (`MishkaCmsBuilderWeb.Live.KindTree`, rows marked `data-tree-row`).
+// `PbGraph` (`../pb_graph.js`) mixes these in and listens for them on the page, since the tree
+// sits in the left panel, outside the canvas.
+//
+//   * A press on a row chooses its part (the row's own `phx-click`) and brings its card into view.
+//   * A row carried by the pointer shows a line where it would go: before or after another row of
+//     its kind, or, held over the middle of a group's row, inside that group (the row is lit). The
+//     release pushes `tree_drop` once (`type`, `id`, `parent`, `index`: the place among the
+//     group's steps, counted without the carried one). Escape, or a release anywhere else, does
+//     nothing. A row the canvas's edges show ("→ target") is not carried.
+//   * A double press, or F2, turns the row's name into a field: Enter pushes `tree_rename`,
+//     Escape or leaving the field keeps the name.
+//   * The focused row answers Up and Down (the next row), Left and Right (fold, unfold), Enter
+//     (choose) and Delete (`ctx` `remove`). ⌘F puts the cursor in the filter box.
+
+import { dropIndex } from "./geometry.js";
+
+const TRAVEL = 4;
+
+const rowOf = (el) => el?.closest?.("[data-tree-row]");
+const typed = (el) => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+
+export const Tree = {
+  treeDown(event) {
+    const row = rowOf(event.target);
+    if (!row || event.button !== 0 || typed(event.target)) return;
+    if (event.target.closest("[data-tree-toggle]")) return;
+    const tree = row.closest("[data-graph-tree]");
+    if (!tree || tree.dataset.editable !== "true" || row.dataset.treeType === "edge") return;
+
+    this.endTree();
+    this.treeDrag = {
+      row,
+      tree,
+      id: row.dataset.treeRow,
+      type: row.dataset.treeType,
+      start: [event.clientX, event.clientY],
+      moved: false,
+      drop: null,
+      line: null,
+    };
+    window.addEventListener("pointermove", this.onTreeMove);
+    window.addEventListener("pointerup", this.onTreeUp);
+    window.addEventListener("pointercancel", this.onTreeCancel);
+    window.addEventListener("keydown", this.onTreeKeyCancel, true);
+  },
+
+  treeMove(event) {
+    const drag = this.treeDrag;
+    if (!drag) return;
+    if (!drag.moved) {
+      if (Math.hypot(event.clientX - drag.start[0], event.clientY - drag.start[1]) < TRAVEL) return;
+      drag.moved = true;
+      drag.row.dataset.treeLifted = "true";
+    }
+    event.preventDefault();
+    this.treeTo(drag, event.clientX, event.clientY);
+  },
+
+  // Where the carried row would go with the pointer at `y` over the tree.
+  treeTo(drag, x, y) {
+    const over = rowOf(document.elementFromPoint?.(x, y));
+    const rows = Array.from(drag.tree.querySelectorAll("[data-tree-row]"));
+    this.clearTreeMarks(drag);
+    drag.drop = null;
+    if (!over || over === drag.row || !drag.tree.contains(over)) return;
+
+    const rect = over.getBoundingClientRect();
+    const share = rect.height > 0 ? (y - rect.top) / rect.height : 0.5;
+    const overType = over.dataset.treeType;
+
+    if (overType === "container" && share > 0.25 && share < 0.75) {
+      over.dataset.treeInto = "true";
+      drag.drop = { parent: over.dataset.treeRow, index: drag.type === "node" ? 0 : null };
+      return;
+    }
+
+    if (drag.type === "node" && overType === "node") {
+      const parent = over.dataset.treeParent;
+      const siblings = rows.filter(
+        (row) =>
+          row.dataset.treeType === "node" &&
+          row.dataset.treeParent === parent &&
+          row !== drag.row,
+      );
+      const middles = siblings.map((row) => {
+        const box = row.getBoundingClientRect();
+        return box.top + box.height / 2;
+      });
+      drag.drop = { parent, index: dropIndex(middles, y) };
+      this.treeLine(drag, over, share < 0.5);
+      return;
+    }
+
+    if (drag.type === "node" && overType === "container") {
+      drag.drop = { parent: over.dataset.treeRow, index: 0 };
+      over.dataset.treeInto = "true";
+      return;
+    }
+
+    if (drag.type === "container" && overType !== "edge") {
+      const parent = overType === "container" ? over.dataset.treeParent || "" : over.dataset.treeParent;
+      drag.drop = { parent: parent || "", index: null };
+      this.treeLine(drag, over, share < 0.5);
+    }
+  },
+
+  treeLine(drag, over, before) {
+    const line = document.createElement("div");
+    line.dataset.treeLine = "";
+    Object.assign(line.style, {
+      position: "absolute",
+      left: over.style.paddingLeft || "6px",
+      right: "6px",
+      height: "2px",
+      borderRadius: "2px",
+      background: "#4f4bcc",
+      pointerEvents: "none",
+      [before ? "top" : "bottom"]: "-1px",
+    });
+    over.appendChild(line);
+    drag.line = line;
+  },
+
+  clearTreeMarks(drag) {
+    drag.line?.remove();
+    drag.line = null;
+    drag.tree.querySelectorAll("[data-tree-into]").forEach((row) => delete row.dataset.treeInto);
+  },
+
+  treeUp(event) {
+    const drag = this.treeDrag;
+    if (!drag) return;
+    if (drag.moved) this.treeTo(drag, event.clientX, event.clientY);
+    const drop = drag.drop;
+    this.endTree();
+    if (!drag.moved || !drop) return;
+
+    this.swallow();
+    this.pushEvent("tree_drop", { type: drag.type, id: drag.id, ...drop });
+  },
+
+  endTree() {
+    const drag = this.treeDrag;
+    if (!drag) return;
+    this.treeDrag = null;
+    this.clearTreeMarks(drag);
+    delete drag.row.dataset.treeLifted;
+    window.removeEventListener("pointermove", this.onTreeMove);
+    window.removeEventListener("pointerup", this.onTreeUp);
+    window.removeEventListener("pointercancel", this.onTreeCancel);
+    window.removeEventListener("keydown", this.onTreeKeyCancel, true);
+  },
+
+  // A press on a row's name brings its card into view on the canvas.
+  treeClick(event) {
+    const pick = event.target.closest?.("[data-tree-pick]");
+    const row = rowOf(pick);
+    if (!row) return;
+    const id = row.dataset.treeRow;
+    const card =
+      row.dataset.treeType === "node"
+        ? this.el.querySelector(`[data-graph-node="${CSS.escape(id)}"]`)?.closest("[data-card]")
+        : row.dataset.treeType === "container"
+          ? this.card(id)
+          : null;
+    if (card) this.reveal(card.dataset.id);
+  },
+
+  // RENAMING A ROW: its name becomes a field.
+  treeRename(row) {
+    if (!row || row.dataset.treeType === "edge") return;
+    const tree = row.closest("[data-graph-tree]");
+    if (!tree || tree.dataset.editable !== "true") return;
+    const pick = row.querySelector("[data-tree-pick]");
+    if (!pick || row.querySelector("[data-tree-rename]")) return;
+
+    const input = document.createElement("input");
+    input.type = "text";
+    input.dataset.treeRename = "";
+    input.value = row.dataset.treeLabel || "";
+    input.maxLength = 200;
+    input.className =
+      "h-6 min-w-0 flex-1 rounded-[6px] border border-[#8b87ea] bg-white px-1.5 text-[12px] outline-none";
+    pick.hidden = true;
+    pick.after(input);
+    input.focus();
+    input.select();
+
+    let done = false;
+    const finish = (keep) => {
+      if (done) return;
+      done = true;
+      const value = input.value;
+      input.remove();
+      pick.hidden = false;
+      row.focus();
+      if (keep && value.trim() !== (row.dataset.treeLabel || "").trim())
+        this.pushEvent("tree_rename", {
+          type: row.dataset.treeType,
+          id: row.dataset.treeRow,
+          value,
+        });
+    };
+    input.addEventListener("keydown", (event) => {
+      event.stopPropagation();
+      if (event.key === "Enter") {
+        event.preventDefault();
+        finish(true);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        finish(false);
+      }
+    });
+    input.addEventListener("blur", () => finish(false));
+  },
+
+  treeDouble(event) {
+    const row = rowOf(event.target);
+    if (row && !event.target.closest("[data-tree-toggle]")) this.treeRename(row);
+  },
+
+  // The keys of the focused row, and ⌘F.
+  treeKey(event) {
+    if ((event.metaKey || event.ctrlKey) && (event.code === "KeyF" || event.key === "f")) {
+      const filter = document.querySelector("[data-graph-tree] [data-tree-filter]");
+      if (!filter) return;
+      event.preventDefault();
+      filter.focus();
+      filter.select();
+      return;
+    }
+
+    const row = event.target === rowOf(event.target) ? event.target : null;
+    if (!row) return;
+    const rows = Array.from(row.closest("[data-graph-tree]").querySelectorAll("[data-tree-row]"));
+    const at = rows.indexOf(row);
+    const editable = row.closest("[data-graph-tree]").dataset.editable === "true";
+    const press = (selector) => row.querySelector(selector)?.click();
+
+    switch (event.key) {
+      case "ArrowDown":
+      case "ArrowUp": {
+        event.preventDefault();
+        const next = rows[at + (event.key === "ArrowDown" ? 1 : -1)];
+        if (next) {
+          row.tabIndex = -1;
+          next.tabIndex = 0;
+          next.focus();
+        }
+        break;
+      }
+      case "ArrowRight":
+        if (row.getAttribute("aria-expanded") === "false") press("[data-tree-toggle]");
+        event.preventDefault();
+        break;
+      case "ArrowLeft":
+        if (row.getAttribute("aria-expanded") === "true") press("[data-tree-toggle]");
+        event.preventDefault();
+        break;
+      case "Enter":
+        event.preventDefault();
+        press("[data-tree-pick]");
+        break;
+      case "F2":
+        event.preventDefault();
+        this.treeRename(row);
+        break;
+      case "Delete":
+      case "Backspace":
+        if (!editable) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        this.pushEvent("ctx", {
+          action: "remove",
+          type: row.dataset.treeType,
+          id: row.dataset.treeRow,
+        });
+        break;
+      default:
+    }
+  },
+};

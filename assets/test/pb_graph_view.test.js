@@ -1,0 +1,199 @@
+// SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+//
+// SPDX-License-Identifier: Apache-2.0
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import hooks from "../js/index.js";
+import {
+  boxOf,
+  centreOn,
+  fitZoom,
+  frameOf,
+  miniScroll,
+  zoomAbout,
+} from "../js/pb_graph.js";
+
+// The graph canvas with its air: the stage sits `AIR` px into the scroll area on each side, a
+// card "work" at 100,40 and "done" at 430,260, and a minimap 150 by 100 px.
+const AIR = 600;
+
+function markup(zoom = 100) {
+  document.body.innerHTML = `
+    <div id="pb-graph" data-editable="true">
+      <div id="viewport" data-graph-viewport style="width:600px;height:400px;overflow:auto">
+        <div id="air" data-graph-air style="padding:${AIR}px">
+          <div id="stage" data-graph-stage data-zoom="${zoom}" data-w="1000" data-h="600"
+            data-min="30" data-max="150" data-step="10"
+            style="--pb-graph-zoom:${zoom / 100}; width:1000px; height:600px">
+            <svg id="svg"></svg>
+            <section id="work" data-card data-id="work" data-x="100" data-y="40"
+              style="left:100px; top:40px; width:262px; height:120px">
+              <button id="grip" data-grip>Work</button>
+            </section>
+            <section id="done" data-card data-id="done" data-x="430" data-y="260"
+              data-selected style="left:430px; top:260px; width:262px; height:120px">
+              <button data-grip>Done</button>
+            </section>
+          </div>
+        </div>
+      </div>
+      <div id="map" data-minimap><span id="frame" data-minimap-frame></span></div>
+      <span id="pb-graph-zoom-label">${zoom}%</span>
+    </div>`;
+
+  const viewport = document.getElementById("viewport");
+  Object.defineProperty(viewport, "clientWidth", { value: 600 });
+  Object.defineProperty(viewport, "clientHeight", { value: 400 });
+  viewport.getBoundingClientRect = () => ({ left: 0, top: 0, right: 600, bottom: 400 });
+  const stage = document.getElementById("stage");
+  stage.getBoundingClientRect = () => ({
+    left: AIR - viewport.scrollLeft,
+    top: AIR - viewport.scrollTop,
+  });
+  document.getElementById("map").getBoundingClientRect = () => ({
+    left: 1000,
+    top: 500,
+    width: 150,
+    height: 100,
+  });
+  return document.getElementById("pb-graph");
+}
+
+const live = [];
+
+function mount(el) {
+  const pushed = [];
+  const hook = Object.create(hooks.PbGraph);
+  hook.el = el;
+  hook.pushEvent = (event, payload) => {
+    pushed.push([event, payload]);
+    return Promise.resolve({ ok: true });
+  };
+  hook.handleEvent = () => {};
+  hook.mounted();
+  live.push(hook);
+  return { hook, pushed };
+}
+
+const pointer = (type, x, y, extra = {}) =>
+  new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX: x, clientY: y, ...extra });
+
+const $ = (id) => document.getElementById(id);
+
+afterEach(() => {
+  for (const hook of live.splice(0)) hook.destroyed();
+  vi.useRealTimers();
+  document.body.innerHTML = "";
+});
+
+describe("the view's arithmetic", () => {
+  it("keeps the stage point under the pointer when the stage sits in air", () => {
+    const scroll = zoomAbout({ scroll: 700, offset: 100, from: 1, to: 2, air: 600 });
+    expect((scroll + 100 - 600) / 2).toBe(200);
+  });
+
+  it("boxes several cards, and nothing in none", () => {
+    expect(boxOf([])).toBe(null);
+    expect(
+      boxOf([
+        { x: 100, y: 40, w: 262, h: 120 },
+        { x: 430, y: 260, w: 262, h: 120 },
+      ]),
+    ).toEqual({ x: 100, y: 40, w: 592, h: 340 });
+  });
+
+  it("centres a box in the view, and never scrolls before the start", () => {
+    const box = { x: 100, y: 40, w: 200, h: 100 };
+    expect(centreOn({ box, zoom: 1, air: [600, 600], vw: 600, vh: 400 })).toEqual([500, 490]);
+    expect(centreOn({ box, zoom: 1, air: [0, 0], vw: 600, vh: 400 })).toEqual([0, 0]);
+  });
+
+  it("fits a box with room to spare round it", () => {
+    expect(fitZoom({ w: 600, h: 100, vw: 600, vh: 400, min: 30, max: 150, step: 10 })).toBe(100);
+    expect(
+      fitZoom({ w: 600, h: 100, vw: 600, vh: 400, min: 30, max: 150, step: 10, pad: 32 }),
+    ).toBe(80);
+  });
+
+  it("turns a minimap point into the scroll that centres it", () => {
+    expect(
+      miniScroll({ fx: 0.5, fy: 0.5, w: 1000, h: 600, zoom: 1, air: [600, 600], vw: 600, vh: 400 }),
+    ).toEqual([800, 700]);
+  });
+
+  it("draws the frame of the view on the map, clipped to it", () => {
+    expect(
+      frameOf({ scroll: [600, 600], view: [500, 300], w: 1000, h: 600, zoom: 1, air: [600, 600] }),
+    ).toEqual({ left: 0, top: 0, width: 50, height: 50 });
+    expect(
+      frameOf({ scroll: [300, 600], view: [500, 300], w: 1000, h: 600, zoom: 1, air: [600, 600] }),
+    ).toEqual({ left: 0, top: 0, width: 20, height: 50 });
+  });
+});
+
+describe("PbGraph's view", () => {
+  it("opens on the cards, not on the air round them", () => {
+    mount(markup());
+    const viewport = $("viewport");
+    expect(viewport.scrollLeft).toBeGreaterThanOrEqual(AIR);
+    expect(viewport.scrollTop).toBeGreaterThanOrEqual(AIR - 40);
+  });
+
+  it("pans from a card while Space is held, and moves no card", () => {
+    const { pushed } = mount(markup());
+    const viewport = $("viewport");
+    const left = viewport.scrollLeft;
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "Space", key: " " }));
+    $("grip").dispatchEvent(pointer("pointerdown", 300, 200));
+    window.dispatchEvent(pointer("pointermove", 250, 200));
+    window.dispatchEvent(pointer("pointerup", 250, 200));
+    window.dispatchEvent(new KeyboardEvent("keyup", { code: "Space", key: " " }));
+
+    expect(viewport.scrollLeft).toBe(left + 50);
+    expect($("work").style.transform).toBe("");
+    expect(pushed.filter(([event]) => event === "graph_place")).toEqual([]);
+  });
+
+  it("pans with the middle button from anywhere", () => {
+    mount(markup());
+    const viewport = $("viewport");
+    const top = viewport.scrollTop;
+
+    $("grip").dispatchEvent(pointer("pointerdown", 300, 200, { button: 1 }));
+    window.dispatchEvent(pointer("pointermove", 300, 140, { button: 1 }));
+    window.dispatchEvent(pointer("pointerup", 300, 140, { button: 1 }));
+
+    expect(viewport.scrollTop).toBe(top + 60);
+  });
+
+  it("moves the view where the minimap is pressed, and on with a drag in it", () => {
+    mount(markup());
+    const viewport = $("viewport");
+
+    $("map").dispatchEvent(pointer("pointerdown", 1075, 550));
+    expect([viewport.scrollLeft, viewport.scrollTop]).toEqual([800, 700]);
+
+    window.dispatchEvent(pointer("pointermove", 1000, 500));
+    expect([viewport.scrollLeft, viewport.scrollTop]).toEqual([300, 400]);
+    window.dispatchEvent(pointer("pointerup", 1000, 500));
+
+    window.dispatchEvent(pointer("pointermove", 1075, 550));
+    expect([viewport.scrollLeft, viewport.scrollTop]).toEqual([300, 400]);
+  });
+
+  it("fits the selected card on ⇧2, drawing the zoom at once and telling the server", () => {
+    const { pushed } = mount(markup());
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "Digit2", key: "@", shiftKey: true }));
+
+    expect($("stage").dataset.zoom).toBe("150");
+    expect(pushed).toEqual([["graph_zoom", { zoom: 150 }]]);
+  });
+
+  it("fits every card on the server's fit", () => {
+    const { hook, pushed } = mount(markup());
+    hook.fit();
+    expect(pushed).toEqual([["graph_zoom", { zoom: 90 }]]);
+  });
+});

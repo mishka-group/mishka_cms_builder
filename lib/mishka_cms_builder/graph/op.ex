@@ -302,7 +302,7 @@ defmodule MishkaCmsBuilder.Graph.Op do
 
     case item["id"] do
       id when is_binary(id) and id != "" -> item
-      _none -> Map.put(item, "id", prefix <> Phoenix.LiveView.Utils.random_id())
+      _none -> Map.put(item, "id", new_id(prefix))
     end
   end
 
@@ -416,6 +416,20 @@ defmodule MishkaCmsBuilder.Graph.Op do
       end
 
     Map.put(data, key, data_at(inner, rest, value))
+  end
+
+  @doc """
+  A new id for an item the builder adds: `prefix`, `_`, then eight lower-case letters and digits
+  (`c_k3j9x0aa`). Short and plain on purpose, so a kind whose own keys are narrower than the
+  builder's (a workflow's group key: lower case, at most 24) takes it as it is, and every op that
+  names the item afterwards in the same undo step still finds it.
+  """
+  @spec new_id(String.t()) :: String.t()
+  def new_id(prefix) do
+    suffix =
+      for _ <- 1..8, into: "", do: <<Enum.random(~c"abcdefghijklmnopqrstuvwxyz0123456789")>>
+
+    prefix <> "_" <> suffix
   end
 
   @doc "A short line for the undo history and the plugin payload."
