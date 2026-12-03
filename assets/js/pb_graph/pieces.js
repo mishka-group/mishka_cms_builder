@@ -107,7 +107,6 @@ export const Pieces = {
     }));
   },
 
-  // The arrow a piece is held over, lit thicker, with the canvas's line saying what a drop does.
   markSplice(piece, edge) {
     if (piece.edge === edge) return;
     if (piece.edge)

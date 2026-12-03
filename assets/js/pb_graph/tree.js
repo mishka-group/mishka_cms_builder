@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// THE LAYERS TREE'S HANDS (`MishkaCmsBuilderWeb.Live.KindTree`, rows marked `data-tree-row`).
+// The Layers tree's hands (`MishkaCmsBuilderWeb.Live.KindTree`, rows marked `data-tree-row`).
 // `PbGraph` (`../pb_graph.js`) mixes these in and listens for them on the page, since the tree
 // sits in the left panel, outside the canvas.
 //
@@ -156,7 +156,6 @@ export const Tree = {
     window.removeEventListener("keydown", this.onTreeKeyCancel, true);
   },
 
-  // A press on a row's name brings its card into view on the canvas.
   treeClick(event) {
     const pick = event.target.closest?.("[data-tree-pick]");
     const row = rowOf(pick);
@@ -171,9 +170,8 @@ export const Tree = {
     if (card) this.reveal(card.dataset.id);
   },
 
-  // RENAMING A ROW: its name becomes a field. Leaving the field puts the name back a turn later,
-  // never during the blur: a LiveView patch that removes the focused field fires its blur from
-  // inside morphdom's own removeChild, and taking the field out there makes that call throw.
+  // The name goes back a turn after the blur, never during it: a patch that removes the focused
+  // field fires blur inside morphdom's removeChild, and taking the field out there throws.
   treeRename(row) {
     if (!row || row.dataset.treeType === "edge") return;
     const tree = row.closest("[data-graph-tree]");

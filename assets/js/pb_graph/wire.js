@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// A LINE DRAWN WITH THE KEYBOARD ALONE. `PbGraph` (`../pb_graph.js`) mixes these in; they listen
+// A line drawn with the keyboard alone. `PbGraph` (`../pb_graph.js`) mixes these in; they listen
 // before every other key on the page while a line is being drawn, so the arrow keys choose a card
 // instead of moving one.
 //
@@ -110,7 +110,6 @@ export const Wire = {
     this.wireLit(connect, Object.keys(this.endBoxes()).filter((card) => card !== connect.from));
   },
 
-  // The cards that may take the line, lit and put in order, nearest to where it starts first.
   wireLit(connect, targets) {
     if (this.connecting !== connect) return;
     const boxes = this.endBoxes();
@@ -182,7 +181,6 @@ export const Wire = {
     this.note(sentence);
   },
 
-  // A press anywhere while the keyboard draws a line stops it.
   wireAway() {
     if (this.connecting?.keyboard) this.wireStop(this.el.dataset.noteWireStopped);
   },

@@ -596,7 +596,6 @@ const PbGrip = {
     return this.origin.y - ev.clientY;
   },
 
-  // Which edge the panel sits on: `data-side` when the grip names it, else the page editor's panel.
   side() {
     if (this.el.dataset.side) return this.el.dataset.side;
     if (this.panel === "left" || this.panel === "right") return this.panel;

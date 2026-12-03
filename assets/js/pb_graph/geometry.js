@@ -289,7 +289,6 @@ export function dropIndex(middles, y) {
   return middles.filter((middle) => middle < y).length;
 }
 
-// The distance from the point `at` to the segment from `a` to `b`.
 function toSegment({ x, y }, [ax, ay], [bx, by]) {
   const dx = bx - ax;
   const dy = by - ay;

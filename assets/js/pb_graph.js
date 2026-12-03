@@ -1268,7 +1268,7 @@ const PbGraph = {
     window.removeEventListener("keydown", this.onConnectKey);
   },
 
-  // THE AIR ROUND THE STAGE: the screen px the stage sits in from the scroll area's left and top,
+  // The air round the stage: the screen px the stage sits in from the scroll area's left and top,
   // as CSS padded it (the viewport's own width and height).
   air() {
     const air = this.el.querySelector("[data-graph-air]");
@@ -1293,9 +1293,8 @@ const PbGraph = {
     this.airWas = air;
   },
 
-  // The window or the view resized: the air follows the view's size, so the scroll moves with it
-  // and what was in view stays. The view's own size changes with the window still (a bar opens
-  // over the canvas, the code drawer under it), so a ResizeObserver calls this too.
+  // The air follows the view's size so what was in view stays; a ResizeObserver calls this too,
+  // since a bar or the code drawer resizes the view with the window still.
   resized() {
     this.fill();
     const viewport = this.viewport();
@@ -1316,8 +1315,7 @@ const PbGraph = {
     return boxes;
   },
 
-  // SPACE HELD PANS. While it is down the viewport shows the open hand and a press anywhere in it
-  // pans; it stays the field's own in a text field.
+  // Space held pans (the open hand); in a text field it stays the field's.
   space(event) {
     if (event.code !== "Space" && event.key !== " ") return;
     const target = event.target;
@@ -1336,14 +1334,12 @@ const PbGraph = {
     }
   },
 
-  // Space held or the middle button pans from anywhere in the viewport, a card included.
   panAnywhere(event) {
     const viewport = this.viewport();
     if (!viewport || !event.target.closest || !viewport.contains(event.target)) return false;
     return event.button === 1 || (this.spaceHeld && event.button === 0);
   },
 
-  // ⇧2 fits the chosen containers, or the selected one.
   fitKey(event) {
     if (!event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.code !== "Digit2" && event.key !== "@") return;
@@ -1620,8 +1616,7 @@ const PbGraph = {
     this.paintFrame();
   },
 
-  // THE MINIMAP: a press, or a drag, scrolls the view there as it goes; the frame shows what is
-  // in view.
+  // A press or a drag on the minimap scrolls the view there as it goes.
   miniDown(event) {
     const map = event.target.closest && event.target.closest("[data-minimap]");
     if (!map || event.button !== 0) return;
