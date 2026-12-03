@@ -161,6 +161,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     :ok
   end
 
+  @doc """
+  Puts `title` in the top bar and the browser tab of the builder page `pid` draws, this process by
+  default, as a reload would read it: for a window that renamed the record. A toast said with
+  `flash/2` beside it stays, since the page is not opened again.
+  """
+  @spec retitle(String.t(), pid()) :: :ok
+  def retitle(title, pid \\ self()) when is_binary(title) do
+    send(pid, {:kind_retitle, title})
+    :ok
+  end
+
   @doc "Closes the kind's window or drawer on the builder page this process draws."
   @spec close_window() :: :ok
   def close_window do
@@ -1303,6 +1314,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_info(:kind_close_window, socket), do: {:halt, assign(socket, :window, nil)}
   def handle_info(:kind_restage, socket), do: {:halt, restaged(socket)}
+
+  def handle_info({:kind_retitle, title}, socket) do
+    next =
+      socket
+      |> update(:kind_host, &put_in(&1, [:loaded, :title], title))
+      |> assign(:page_title, title)
+
+    {:halt, next}
+  end
 
   def handle_info({:kind_overlay, :opened}, socket), do: {:halt, overlaid(socket, :opened)}
 

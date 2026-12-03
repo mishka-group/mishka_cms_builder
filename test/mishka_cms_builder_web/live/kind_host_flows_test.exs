@@ -247,6 +247,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       refute_received {:published, _document, _params}
     end
 
+    test "a window that renamed the record puts the new title in place", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      KindHost.retitle("A new name", view.pid)
+
+      assert has_element?(view, "#pb-kind-title", "A new name")
+      assert page_title(view) =~ "A new name"
+    end
+
     test "the stage's words are the kind's", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
 
