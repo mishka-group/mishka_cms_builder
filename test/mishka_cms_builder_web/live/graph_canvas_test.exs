@@ -84,6 +84,25 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       assert length(graph().containers) == length(before.containers)
     end
 
+    test "a splice is told on telemetry with the kind, the document and the arrow, never its data",
+         %{conn: conn} do
+      ref =
+        :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :builder, :graph, :spliced]])
+
+      on_exit(fn -> :telemetry.detach(ref) end)
+      {:ok, view, _html} = live(conn, @path)
+
+      hook(view, "graph_insert", %{"edge" => "p2", "entry" => "steps:delay"})
+
+      assert_received {[:mishka_cms, :builder, :graph, :spliced], ^ref, %{count: 1},
+                       %{kind: GraphDemo, resource_id: "demo", edge_id: "p2"} = meta}
+
+      assert Map.keys(meta) |> Enum.sort() == [:edge_id, :kind, :resource_id]
+
+      hook(view, "graph_insert", %{"edge" => "gone", "entry" => "steps:delay"})
+      refute_received {[:mishka_cms, :builder, :graph, :spliced], ^ref, _measures, _meta}
+    end
+
     test "a step dragged out of a card onto an arrow leaves its group and goes between",
          %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)

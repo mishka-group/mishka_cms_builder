@@ -657,8 +657,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       end
 
     case answer do
-      {:ops, ops, label} -> revealed({:apply_all, ops, label})
-      {:error, sentence} -> {:error, sentence}
+      {:ops, ops, label} ->
+        Splice.spliced(session.kind, session.resource_id, edge)
+        revealed({:apply_all, ops, label})
+
+      {:error, sentence} ->
+        {:error, sentence}
     end
   end
 
