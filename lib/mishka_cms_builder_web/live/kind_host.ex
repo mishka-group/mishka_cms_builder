@@ -670,6 +670,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_event("command_query", %{"value" => value}, socket),
     do: {:halt, assign(socket, :command_query, value)}
 
+  # Enter in ⌘K runs the first match for the text as typed, read here so a list still being
+  # filtered never runs a stale row.
+  def handle_event("command_run", %{"value" => query}, socket) when is_binary(query) do
+    %{commands: commands, goto: goto} = socket.assigns.kind_host
+    {:halt, run_first(socket, Shell.first_match(commands, goto, String.trim(query)))}
+  end
+
   def handle_event("shortcut", %{"key" => "command"}, socket),
     do: {:halt, assign(socket, :command_open, true)}
 
@@ -877,6 +884,25 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         canvas_event(socket, event, params)
     end
   end
+
+  defp run_first(socket, {:command, command}) do
+    {event, value} = command_event(command)
+    closed = assign(socket, command_open: false, command_query: "")
+
+    case handle_event(event, value, closed) do
+      {:halt, next} -> assign(next, :command_open, false)
+      {:halt, _reply, next} -> assign(next, :command_open, false)
+    end
+  end
+
+  defp run_first(socket, {:goto, %{path: path}}), do: redirect(socket, to: path)
+  defp run_first(socket, nil), do: socket
+
+  # The value as the palette's button would push it: keys as text.
+  defp command_event(%{config: %{event: event} = config}) when is_binary(event),
+    do: {event, Map.new(config[:value] || %{}, fn {key, value} -> {to_string(key), value} end)}
+
+  defp command_event(%{key: key}), do: {key, %{}}
 
   # An event the canvas type's own markup or hook pushed (`MishkaCmsBuilderWeb.Canvas.event/5`),
   # answered: the canvas's own reply, or whether its change was made.

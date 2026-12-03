@@ -358,6 +358,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         commands={@kind_host.commands}
         goto={@kind_host.goto}
         command_query={@command_query}
+        submit="command_run"
       />
       <.narrow_notice
         kind={@kind_host.kind}

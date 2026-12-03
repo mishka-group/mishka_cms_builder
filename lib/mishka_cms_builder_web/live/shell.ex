@@ -946,6 +946,12 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   attr(:goto, :list, required: true, doc: "the admin pages to jump to, from the sidebar menu")
   attr(:command_query, :string, default: "")
 
+  attr(:submit, :string,
+    default: "command_query",
+    doc:
+      "the event Enter in the search sends with the typed `value`; a page that runs the first match (`first_match/3`) names its own"
+  )
+
   @doc "⌘K — actions first, then the admin routes to jump to."
   def command_palette(assigns) do
     ~H"""
@@ -968,7 +974,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
           <form
             id="pb-command-form"
             phx-change="command_query"
-            phx-submit="command_query"
+            phx-submit={@submit}
             class="relative flex-1"
           >
             <input
@@ -1118,6 +1124,20 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
     do: event |> JS.push(value: config[:value] || %{}) |> JS.push("toggle_command")
 
   defp command_click(%{key: key}), do: key
+
+  @doc """
+  What Enter in ⌘K runs for `query`: the first action that matches it, else the first page to jump
+  to, as the palette lists them; `nil` when nothing matches.
+  """
+  @spec first_match([map()], [map()], String.t()) ::
+          {:command, map()} | {:goto, map()} | nil
+  def first_match(commands, goto, query) do
+    case {matching_commands(commands, query), matching_targets(goto, query)} do
+      {[command | _rest], _targets} -> {:command, command}
+      {[], [target | _rest]} -> {:goto, target}
+      {[], []} -> nil
+    end
+  end
 
   defp matching_commands(commands, ""), do: commands
 

@@ -272,6 +272,23 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       assert view |> query("[data-testid=graph-container]") |> Enum.count() == before + 1
       refute has_element?(view, "#pb-command")
     end
+
+    test "Enter runs the first match for the text as typed", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      before = view |> query("[data-testid=graph-container]") |> Enum.count()
+
+      render_hook(view, "shortcut", %{"key" => "command"})
+      view |> form("#pb-command-form", %{"value" => "+ grou"}) |> render_submit()
+
+      assert view |> query("[data-testid=graph-container]") |> Enum.count() == before + 1
+      refute has_element?(view, "#pb-command")
+
+      render_hook(view, "shortcut", %{"key" => "command"})
+      view |> form("#pb-command-form", %{"value" => "nothing like this"}) |> render_submit()
+
+      assert view |> query("[data-testid=graph-container]") |> Enum.count() == before + 1
+      assert has_element?(view, "#pb-command")
+    end
   end
 
   describe "the left panel" do
