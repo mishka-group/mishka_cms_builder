@@ -464,7 +464,11 @@ const PbGrip = {
     this.max = Number(this.el.dataset.max) || Infinity;
     this.prop = this.el.dataset.var;
     this.onDown = (event) => this.begin(event);
+    this.onKeyDown = (event) => this.nudge(event);
+    this.onKeyUp = () => this.settle();
     this.el.addEventListener("pointerdown", this.onDown);
+    this.el.addEventListener("keydown", this.onKeyDown);
+    this.el.addEventListener("keyup", this.onKeyUp);
   },
 
   // A hook whose element is gone cannot talk to the server — collapsing the panel mid-drag removes
@@ -472,7 +476,37 @@ const PbGrip = {
   // which is the same thing the reader just did by collapsing it.
   destroyed() {
     this.el.removeEventListener("pointerdown", this.onDown);
+    this.el.removeEventListener("keydown", this.onKeyDown);
+    this.el.removeEventListener("keyup", this.onKeyUp);
     this.finish(false);
+  },
+
+  // A focused grip (`tabindex="0"`) moves with the arrow keys, Shift for bigger steps, Home and End
+  // to the ends. Painted per press, told to the server once the key comes up.
+  nudge(event) {
+    const target = this.target();
+    if (!target || this.dragging) return;
+
+    const step = event.shiftKey ? 64 : 16;
+    const toward = { ArrowLeft: -step, ArrowRight: step, ArrowUp: -step, ArrowDown: step }[event.key];
+    const size = this.value ?? (this.vertical() ? target.offsetHeight : target.offsetWidth);
+    const edge = { Home: this.min, End: this.max }[event.key];
+
+    if (toward === undefined && edge === undefined) return;
+    event.preventDefault();
+
+    const grows = this.side() === "left" ? 1 : -1;
+    this.keyed = true;
+    this.value = this.clamp(edge ?? size + toward * (this.vertical() ? -1 : grows));
+    this.paintValue(this.value);
+  },
+
+  settle() {
+    if (!this.keyed || this.value === null || this.value === undefined) return;
+    this.pushEvent("resize", { panel: this.panel, value: this.value });
+    this.el.setAttribute("aria-valuenow", String(this.value));
+    this.keyed = false;
+    this.value = null;
   },
 
   begin(event) {
@@ -546,15 +580,27 @@ const PbGrip = {
   // `width:var(--pb-left-w, 272px)`: the server's number stays the fallback, the drag out-specifies
   // it, and the patch it keeps rewriting says exactly the same thing either way.
   paint() {
-    if (!this.dragging || this.value === null || !this.prop) return;
-    document.documentElement.style.setProperty(this.prop, `${this.value}px`);
+    if (!this.dragging || this.value === null) return;
+    this.paintValue(this.value);
   },
 
-  // The drawer grows UPWARDS and the right panel leftwards, so both read the cursor backwards.
+  paintValue(value) {
+    if (!this.prop) return;
+    document.documentElement.style.setProperty(this.prop, `${value}px`);
+  },
+
+  // The drawer grows UPWARDS and a right panel leftwards, so both read the cursor backwards.
   delta(ev) {
-    if (this.panel === "left") return ev.clientX - this.origin.x;
-    if (this.panel === "right") return this.origin.x - ev.clientX;
+    if (this.side() === "left") return ev.clientX - this.origin.x;
+    if (this.side() === "right") return this.origin.x - ev.clientX;
     return this.origin.y - ev.clientY;
+  },
+
+  // Which edge the panel sits on: `data-side` when the grip names it, else the page editor's panel.
+  side() {
+    if (this.el.dataset.side) return this.el.dataset.side;
+    if (this.panel === "left" || this.panel === "right") return this.panel;
+    return "bottom";
   },
 
   clamp(value) {
@@ -562,10 +608,12 @@ const PbGrip = {
   },
 
   vertical() {
-    return this.panel === "drawer";
+    return this.side() === "bottom";
   },
 
+  // `data-target` names the panel's id when the grip sizes one other than the page editor's.
   target() {
+    if (this.el.dataset.target) return document.getElementById(this.el.dataset.target);
     if (this.panel === "left") return document.getElementById("pb-left");
     if (this.panel === "right") return document.getElementById("pb-right");
     return document.querySelector('[data-role="pb-drawer"]');
@@ -1140,6 +1188,37 @@ const PbShortcuts = {
     window.removeEventListener("message", this.onMessage);
     window.removeEventListener("dragend", this.onDragEnd, true);
     this.el.removeEventListener("pb:step", this.onStep);
+  },
+};
+
+// AN EDITOR KIND'S PANES, KEPT FOR THE BROWSER TAB: the rail's width and whether the side panels are
+// folded. The server holds them for the page and pushes `pb:panes` on each change; this keeps the
+// last answer in `sessionStorage` under the kind (`data-keep`) and hands it back once after a
+// reload, so the panes open as they were left.
+export const panesKey = (kind) => `pb:panes:${kind}`;
+
+export function readPanes(storage, kind) {
+  try {
+    const kept = JSON.parse(storage.getItem(panesKey(kind)) || "null");
+    return kept && typeof kept === "object" ? kept : null;
+  } catch {
+    return null;
+  }
+}
+
+const PbPanes = {
+  mounted() {
+    const kind = this.el.dataset.keep;
+    const kept = kind && readPanes(window.sessionStorage, kind);
+    if (kept) this.pushEvent("panes", kept);
+
+    this.handleEvent("pb:panes", (panes) => {
+      try {
+        window.sessionStorage.setItem(panesKey(kind), JSON.stringify(panes));
+      } catch {
+        return;
+      }
+    });
   },
 };
 
@@ -4102,6 +4181,7 @@ export default {
   PbLocalTime,
   PbDragScroll,
   PbGrip,
+  PbPanes,
   PbZoom,
   PbShortcuts,
   PbTheme,

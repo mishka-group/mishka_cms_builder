@@ -63,6 +63,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   (`MishkaCmsBuilder.DocumentSession.go_to/2`), as undo and redo steps. `set_left_tab` `{tab}`
   switches the left panel's tab and keeps it in the address (`?left=layers`).
 
+  ## The panes
+
+  `resize` `{panel, value}` sets the right rail's width, kept between 260 and 560 pixels, and
+  `toggle_rail` folds it. Each change is pushed as `pb:panes` (`%{rail_width, rail_hidden}`),
+  which the body's `PbPanes` hook keeps in the browser tab's `sessionStorage`; after a reload the
+  hook hands it back once as `panes`, so the rail opens as it was left. What comes back is checked
+  like any input: a width outside the range is clamped, anything else is ignored.
+
   ## Code
 
   The Code view (`MishkaCmsBuilderWeb.Live.KindCode`) is the kind's `code/2`; with `editor code
@@ -691,10 +699,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     do: {:halt, update(socket, :rail, &%{&1 | tab: tab, hidden?: false})}
 
   def handle_event("toggle_rail", _params, socket),
-    do: {:halt, update(socket, :rail, &%{&1 | hidden?: not &1.hidden?})}
+    do: {:halt, socket |> update(:rail, &%{&1 | hidden?: not &1.hidden?}) |> kept_panes()}
 
   def handle_event("resize", %{"value" => value}, socket) when is_integer(value),
-    do: {:halt, update(socket, :rail, &%{&1 | width: value |> max(260) |> min(560)})}
+    do: {:halt, socket |> update(:rail, &%{&1 | width: rail_width(value)}) |> kept_panes()}
+
+  def handle_event("panes", params, socket) when is_map(params),
+    do: {:halt, restore_panes(socket, params)}
 
   def handle_event("toggle_command", _params, socket),
     do: {:halt, update(socket, :command_open, &(not &1))}
@@ -917,6 +928,27 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       _none ->
         canvas_event(socket, event, params)
     end
+  end
+
+  defp rail_width(value), do: value |> max(260) |> min(560)
+
+  defp kept_panes(%{assigns: %{rail: rail}} = socket),
+    do: push_event(socket, "pb:panes", %{rail_width: rail.width, rail_hidden: rail.hidden?})
+
+  defp restore_panes(%{assigns: %{rail: rail}} = socket, params) do
+    width =
+      case params["rail_width"] do
+        value when is_integer(value) -> rail_width(value)
+        _none -> rail.width
+      end
+
+    hidden =
+      case params["rail_hidden"] do
+        value when is_boolean(value) and socket.assigns.kind_host.rails != [] -> value
+        _none -> rail.hidden?
+      end
+
+    assign(socket, :rail, %{rail | width: width, hidden?: hidden})
   end
 
   defp run_first(socket, {:command, command}) do

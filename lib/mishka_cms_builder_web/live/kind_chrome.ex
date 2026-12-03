@@ -193,6 +193,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
       <div
         id="pb-kind-body"
+        phx-hook="PbPanes"
+        data-keep={@session.section}
         data-role="pb-body"
         data-readonly={@read_only? && "true"}
         class="relative flex min-h-0 flex-1"

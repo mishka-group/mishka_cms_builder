@@ -187,12 +187,30 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   attr(:var, :string, required: true, doc: "the CSS custom property the drag writes to")
   attr(:class, :string, default: nil)
 
+  attr(:target, :string,
+    default: nil,
+    doc: "the id of the panel it sizes, when it is not the page editor's `left` or `right`"
+  )
+
+  attr(:side, :atom,
+    values: [nil, :left, :right],
+    default: nil,
+    doc: "the screen edge the panel sits on, when `panel` does not say it"
+  )
+
+  attr(:value, :integer,
+    default: nil,
+    doc: "the panel's stored width, read out to a screen reader"
+  )
+
   @doc """
   The 6px drag handle between a panel and the canvas.
 
   The `PbGrip` hook writes the width to `var` on `<html>` while dragging, stops at `min`/`max`,
-  and tells the server the final size; the panel renders the stored size as the fallback of the
-  same variable, so a render mid-drag never snaps it back.
+  and tells the server the final size (`resize` `{panel, value}`); the panel renders the stored
+  size as the fallback of the same variable, so a render mid-drag never snaps it back. The grip is
+  a focusable separator: the arrow keys move it 16px (64px with Shift), Home and End to `min` and
+  `max`.
   """
   def grip(assigns) do
     ~H"""
@@ -204,7 +222,21 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       data-min={@min}
       data-max={@max}
       data-var={@var}
-      class={["w-1.5 flex-none cursor-col-resize", @class, "hover:bg-[#e4e2f7] max-[900px]:hidden"]}
+      data-target={@target}
+      data-side={@side}
+      role="separator"
+      tabindex="0"
+      aria-orientation="vertical"
+      aria-label={gettext("Resize the panel")}
+      aria-valuemin={@min}
+      aria-valuemax={@max}
+      aria-valuenow={@value}
+      title={gettext("Drag to resize")}
+      class={[
+        "w-1.5 flex-none cursor-col-resize focus-visible:bg-[#c9c6f2] focus-visible:outline-none",
+        @class,
+        "hover:bg-[#e4e2f7] max-[900px]:hidden"
+      ]}
     />
     """
   end
@@ -366,6 +398,9 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       min={@min}
       max={@max}
       var={@var}
+      target={@id}
+      side={:right}
+      value={@width}
     />
 
     <aside

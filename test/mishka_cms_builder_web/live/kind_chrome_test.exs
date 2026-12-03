@@ -121,6 +121,30 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       assert attribute(view, "#pb-kind-rail-tabs", "data-fit") == "labels"
     end
 
+    test "the grip sizes the rail from its left edge, by drag or by key, and the width is kept",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert attribute(view, "#pb-grip-kind-rail", "data-target") == "pb-kind-rail"
+      assert attribute(view, "#pb-grip-kind-rail", "data-side") == "right"
+      assert attribute(view, "#pb-grip-kind-rail", "role") == "separator"
+      assert attribute(view, "#pb-grip-kind-rail", "tabindex") == "0"
+      assert attribute(view, "#pb-grip-kind-rail", "aria-valuenow") == "320"
+
+      render_hook(view, "resize", %{"panel" => "kind-rail", "value" => 900})
+      assert_push_event(view, "pb:panes", %{rail_width: 560, rail_hidden: false})
+      assert attribute(view, "#pb-kind-rail", "style") =~ "560px"
+
+      render_hook(view, "resize", %{"panel" => "kind-rail", "value" => 100})
+      assert_push_event(view, "pb:panes", %{rail_width: 260})
+
+      {:ok, again, _html} = live(conn, @path)
+      render_hook(again, "panes", %{"rail_width" => 410, "rail_hidden" => "no"})
+
+      assert attribute(again, "#pb-kind-rail", "style") =~ "410px"
+      assert has_element?(again, "#pb-kind-rail")
+    end
+
     test "the strip's fit follows the labels' lengths" do
       tabs = [%{label: "Workflow", icon: :box}, %{label: "Publish"}, %{label: "Checks", count: 3}]
 
