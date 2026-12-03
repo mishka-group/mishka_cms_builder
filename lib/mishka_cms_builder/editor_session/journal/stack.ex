@@ -23,11 +23,12 @@ defmodule MishkaCmsBuilder.EditorSession.Journal.Stack do
   The past with `entry` on top, after the change from `current` to `next`.
 
   Two adjacent entries that are one gesture merge: the older one's id and what it remembered are
-  kept, its patch rebuilt from `next`, under the new entry's reference.
+  kept, its patch rebuilt from `next`, under the new entry's reference. `within` is how many
+  milliseconds apart two edits of one field may be and still be one gesture (600 by default).
   """
-  @spec push(map(), term(), map(), term(), module()) :: [map()]
-  def push(session, current, entry, next, document) do
-    case coalesce?(session.last_entry, entry) do
+  @spec push(map(), term(), map(), term(), module(), pos_integer()) :: [map()]
+  def push(session, current, entry, next, document, within \\ @coalesce_ms) do
+    case coalesce?(session.last_entry, entry, within) do
       true ->
         top = hd(session.past)
         ref = recoalesce(session.token, current, top, entry.ref, next, document)
@@ -70,20 +71,24 @@ defmodule MishkaCmsBuilder.EditorSession.Journal.Stack do
     trim(kept, token, bytes - EditorHistoryState.bytes(token, oldest.ref))
   end
 
-  @doc "Whether `entry` is the same gesture as `previous`: same kind, node and field, close in time."
-  @spec coalesce?(map() | nil, map()) :: boolean()
-  def coalesce?(nil, _entry), do: false
+  @doc """
+  Whether `entry` is the same gesture as `previous`: same kind, node and field, at most `within`
+  milliseconds after it.
+  """
+  @spec coalesce?(map() | nil, map(), pos_integer()) :: boolean()
+  def coalesce?(previous, entry, within \\ @coalesce_ms)
 
-  def coalesce?(%{kind: kind, node_id: id, field: field, monotonic: was}, %{
-        kind: kind,
-        node_id: id,
-        field: field,
-        monotonic: now
-      })
+  def coalesce?(nil, _entry, _within), do: false
+
+  def coalesce?(
+        %{kind: kind, node_id: id, field: field, monotonic: was},
+        %{kind: kind, node_id: id, field: field, monotonic: now},
+        within
+      )
       when not is_nil(id) and (not is_nil(field) or kind == :set_text),
-      do: now - was <= @coalesce_ms
+      do: now - was <= within
 
-  def coalesce?(_previous, _entry), do: false
+  def coalesce?(_previous, _entry, _within), do: false
 
   @doc "The entry as it stands after coalescing, waiting to be written."
   @spec queue(map() | nil, map()) :: map()

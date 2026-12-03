@@ -217,6 +217,65 @@ defmodule MishkaCmsBuilder.DocumentSessionTest do
     end
   end
 
+  describe "typing one field" do
+    defp condition(token, edge, value, label \\ "Changed the pipe's condition"),
+      do:
+        DocumentSession.apply_ops(
+          token,
+          [%{"kind" => "set_data", "id" => edge, "path" => ["condition"], "value" => value}],
+          label
+        )
+
+    test "edits of one field of one item in a row are one undo step and one row",
+         %{token: token} do
+      before = document(token)
+
+      for text <- ~w(a ab abc), do: {:ok, _session} = condition(token, "p1", text)
+
+      {:ok, session} = DocumentSession.fetch(token)
+      assert [%{label: "Changed the pipe's condition"}] = session.past
+      assert length(DocumentSession.entries(session)) == 1
+      assert Graph.get(document(token), "p1").data["condition"] == "abc"
+
+      {:ok, undone} = DocumentSession.undo(token)
+      assert undone.document == before
+      assert undone.past == []
+    end
+
+    test "another item, another field or an undo between them starts a new step",
+         %{token: token} do
+      {:ok, _session} = condition(token, "p1", "a")
+      {:ok, _session} = condition(token, "p2", "b")
+      {:ok, _session} = condition(token, "p1", "ab")
+
+      {:ok, _session} =
+        DocumentSession.apply_ops(
+          token,
+          [%{"kind" => "set_data", "id" => "p1", "path" => ["max_visits"], "value" => 2}],
+          "Changed the cap"
+        )
+
+      {:ok, session} = DocumentSession.fetch(token)
+      assert length(session.past) == 4
+
+      {:ok, _undone} = DocumentSession.undo(token)
+      {:ok, _session} = condition(token, "p1", "abc")
+      {:ok, session} = DocumentSession.fetch(token)
+      assert length(session.past) == 4
+    end
+
+    test "a run over two items is a step of its own", %{token: token} do
+      ops = fn value ->
+        for edge <- ~w(p1 p2),
+            do: %{"kind" => "set_data", "id" => edge, "path" => ["condition"], "value" => value}
+      end
+
+      {:ok, _session} = DocumentSession.apply_ops(token, ops.("a"), "Both")
+      {:ok, session} = DocumentSession.apply_ops(token, ops.("b"), "Both")
+      assert length(session.past) == 2
+    end
+  end
+
   describe "entries/1 and go_to/2" do
     defp three_edits(token) do
       for {id, label} <- [{"fetch", "One"}, {"save", "Two"}, {"mail", "Three"}] do
