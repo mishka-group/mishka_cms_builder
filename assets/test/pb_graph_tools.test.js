@@ -363,6 +363,21 @@ describe("the Layers tree", () => {
     expect(named(pushed, "tree_rename").length).toBe(1);
   });
 
+  it("lets a patch take out the renaming field: its blur leaves the field to the patch", async () => {
+    const { pushed } = mount(markup());
+
+    $("row-fetch").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    const input = $("row-fetch").querySelector("[data-tree-rename]");
+    input.dispatchEvent(new FocusEvent("blur"));
+
+    expect(input.parentNode).toBe($("row-fetch"));
+    expect(() => $("row-fetch").removeChild(input)).not.toThrow();
+
+    await settle();
+    expect($("row-fetch").querySelector("[data-tree-pick]").hidden).toBe(false);
+    expect(named(pushed, "tree_rename")).toEqual([]);
+  });
+
   it("moves the focus with the arrow keys and removes with Delete", () => {
     const { pushed } = mount(markup());
     $("row-work").focus();

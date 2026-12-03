@@ -62,7 +62,6 @@ export const Tree = {
     this.treeTo(drag, event.clientX, event.clientY);
   },
 
-  // Where the carried row would go with the pointer at `y` over the tree.
   treeTo(drag, x, y) {
     const over = rowOf(document.elementFromPoint?.(x, y));
     const rows = Array.from(drag.tree.querySelectorAll("[data-tree-row]"));
@@ -172,7 +171,9 @@ export const Tree = {
     if (card) this.reveal(card.dataset.id);
   },
 
-  // RENAMING A ROW: its name becomes a field.
+  // RENAMING A ROW: its name becomes a field. Leaving the field puts the name back a turn later,
+  // never during the blur: a LiveView patch that removes the focused field fires its blur from
+  // inside morphdom's own removeChild, and taking the field out there makes that call throw.
   treeRename(row) {
     if (!row || row.dataset.treeType === "edge") return;
     const tree = row.closest("[data-graph-tree]");
@@ -217,7 +218,7 @@ export const Tree = {
         finish(false);
       }
     });
-    input.addEventListener("blur", () => finish(false));
+    input.addEventListener("blur", () => setTimeout(() => finish(false), 0));
   },
 
   treeDouble(event) {
@@ -225,7 +226,6 @@ export const Tree = {
     if (row && !event.target.closest("[data-tree-toggle]")) this.treeRename(row);
   },
 
-  // The keys of the focused row, and ⌘F.
   treeKey(event) {
     if ((event.metaKey || event.ctrlKey) && (event.code === "KeyF" || event.key === "f")) {
       const filter = document.querySelector("[data-graph-tree] [data-tree-filter]");

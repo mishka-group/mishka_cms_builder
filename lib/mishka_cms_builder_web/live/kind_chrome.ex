@@ -246,6 +246,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           tree={@tree}
           actions={@kind_host.context_actions}
           findings={@findings}
+          overlay={@overlay}
           fixed={fixed_rows(assigns)}
           editable?={@hold.mine? and not @read_only?}
           class={[
@@ -530,6 +531,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   attr(:actions, :list, default: [])
   attr(:findings, :list, default: [], doc: "the document's findings, drawn as the rows' dots")
   attr(:fixed, :list, default: [], doc: "the rows the kind keeps where they are")
+  attr(:overlay, :map, default: %{}, doc: "the kind's live state, drawn on the Layers rows")
   attr(:editable?, :boolean, default: true)
   attr(:class, :any, default: nil)
 
@@ -595,6 +597,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           editable?={@editable?}
           findings={@findings}
           fixed={@fixed}
+          kind={@kind}
+          overlay={@overlay}
         />
       </div>
     </aside>

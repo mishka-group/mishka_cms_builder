@@ -84,6 +84,25 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       assert length(graph().containers) == length(before.containers)
     end
 
+    test "a splice is told on telemetry with the kind, the document and the arrow, never its data",
+         %{conn: conn} do
+      ref =
+        :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :builder, :graph, :spliced]])
+
+      on_exit(fn -> :telemetry.detach(ref) end)
+      {:ok, view, _html} = live(conn, @path)
+
+      hook(view, "graph_insert", %{"edge" => "p2", "entry" => "steps:delay"})
+
+      assert_received {[:mishka_cms, :builder, :graph, :spliced], ^ref, %{count: 1},
+                       %{kind: GraphDemo, resource_id: "demo", edge_id: "p2"} = meta}
+
+      assert Map.keys(meta) |> Enum.sort() == [:edge_id, :kind, :resource_id]
+
+      hook(view, "graph_insert", %{"edge" => "gone", "entry" => "steps:delay"})
+      refute_received {[:mishka_cms, :builder, :graph, :spliced], ^ref, _measures, _meta}
+    end
+
     test "a step dragged out of a card onto an arrow leaves its group and goes between",
          %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
@@ -109,6 +128,62 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       assert graph() == before
       assert render(view) =~ "That line is no longer on the canvas."
     end
+  end
+
+  describe "the keyboard" do
+    test "groups are named, and ports, arrows and a chosen arrow's ends are buttons to focus",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert has_element?(view, "#pb-graph-container-work[role=group][aria-label='Do the work']")
+
+      assert has_element?(
+               view,
+               "[data-port=right][data-port-of=work][role=button][tabindex='0'][aria-label='Draw a line from Do the work, right side']"
+             )
+
+      assert has_element?(
+               view,
+               "[data-edge-hit=p1][role=button][tabindex='0'][aria-label='Line from Start to Do the work']"
+             )
+
+      refute has_element?(view, "[data-edge-end][tabindex='0']")
+
+      view |> element("#pb-graph-edge-hit-p1") |> render_click()
+
+      assert has_element?(
+               view,
+               "[data-edge-end=from][data-edge-of=p1][role=button][tabindex='0']"
+             )
+
+      assert has_element?(view, "[data-edge-end=to][data-edge-of=p1][role=button][tabindex='0']")
+    end
+
+    test "a line drawn with Enter goes through the events a drag pushes, so the kind decides",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      hook(view, "graph_connect_start", %{"from" => "done"})
+      assert_reply(view, %{targets: targets})
+      assert "start" in targets
+
+      hook(view, "graph_connect", %{"from" => "done", "to" => "start"})
+
+      assert Enum.any?(graph().edges, &(&1.from == "done" and &1.to == "start"))
+    end
+  end
+
+  test "on a narrow canvas the minimap keeps only its zoom row, off the cards", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    doc = view |> render() |> LazyHTML.from_fragment()
+    [canvas] = doc |> LazyHTML.query("#pb-graph") |> LazyHTML.attribute("class")
+
+    [map] =
+      doc |> LazyHTML.query("#pb-graph-minimap [data-minimap]") |> LazyHTML.attribute("class")
+
+    assert "@container/graph" in String.split(canvas)
+    assert "@max-[720px]/graph:hidden" in String.split(map)
+    assert has_element?(view, "#pb-graph-minimap #pb-graph-zoom-in")
   end
 
   describe "quick add" do
@@ -377,6 +452,28 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       assert has_element?(view, "[data-tree-row=trigger][data-tree-fixed=true]")
       refute has_element?(view, "[data-tree-row=save][data-tree-fixed]")
       refute has_element?(view, "[data-tree-row=work][data-tree-fixed]")
+    end
+
+    test "the canvas and the open tree give every element its own id, after a change too",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path <> "?left=layers")
+
+      ids = fn ->
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[id]")
+        |> LazyHTML.attribute("id")
+      end
+
+      assert ids.() -- Enum.uniq(ids.()) == []
+      assert has_element?(view, "#pb-kind-tree-node-fetch")
+
+      render_hook(view, "tree_drop", %{"type" => "node", "id" => "save", "parent" => "done"})
+      view |> element("#pb-graph-edge-hit-p2") |> render_click()
+
+      found = ids.()
+      assert found -- Enum.uniq(found) == []
     end
 
     test "a group dropped onto another goes inside it", %{conn: conn} do

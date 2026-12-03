@@ -16,6 +16,13 @@ defmodule MishkaCmsBuilder.Graph.Splice do
   container is.
 
   `ops/4` answers op params, made by the session as one undo step named by the label.
+
+  ## Telemetry
+
+    * `[:mishka_cms, :builder, :graph, :spliced]`: a node was put on an edge, by the builder's rule
+      or the kind's own `splice/4` (`spliced/3`, which the graph canvas calls once the ops are
+      made). Measurements `%{count: 1}`; metadata `:kind` (the kind module), `:resource_id` (the
+      document's id) and `:edge_id`. Nothing of the document's data.
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -59,6 +66,19 @@ defmodule MishkaCmsBuilder.Graph.Splice do
 
       {:ops, ops, gettext("Put %{label} on a line", label: label(node))}
     end
+  end
+
+  @doc """
+  Says that a node was put on the edge `edge_id` of the document `resource_id` of `kind`: the
+  `[:mishka_cms, :builder, :graph, :spliced]` event.
+  """
+  @spec spliced(module(), String.t() | nil, String.t()) :: :ok
+  def spliced(kind, resource_id, edge_id) do
+    :telemetry.execute([:mishka_cms, :builder, :graph, :spliced], %{count: 1}, %{
+      kind: kind,
+      resource_id: resource_id,
+      edge_id: edge_id
+    })
   end
 
   defp edge(graph, id) do
