@@ -74,6 +74,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         rail_drawer: @rail_drawer,
         errors: Enum.count(assigns.findings, &(&1[:level] == :error)),
         read_only?: read_only?(assigns),
+        left_hidden?: Map.get(assigns, :left_hidden?, false),
         hold_editable?: Map.get(assigns, :holds?, assigns.hold.mine?),
         footer: footer(assigns.kind_host.kind),
         stage_words: stage_words(assigns)
@@ -216,6 +217,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           title={gettext("Show the library")}
           class={@narrow_only}
         />
+        <Shell.collapsed_rail
+          :if={@kind_host.palette != [] and @left_hidden?}
+          id="pb-kind-library-rail"
+          side={:left}
+          click="toggle_left"
+          label={gettext("Library")}
+          title={gettext("Show the library")}
+        />
         <.left_panel
           :if={@kind_host.palette != []}
           kind={@kind_host.kind}
@@ -232,7 +241,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           findings={@findings}
           fixed={fixed_rows(assigns)}
           editable?={@hold.mine? and not @read_only?}
-          class={[@library_drawer, @read_only? && "pointer-events-none opacity-50"]}
+          class={[
+            @library_drawer,
+            @left_hidden? && "min-[900px]:hidden",
+            @read_only? && "pointer-events-none opacity-50"
+          ]}
         />
         <main id="pb-kind-center" class="relative flex min-w-0 flex-1 flex-col">
           <div
@@ -517,7 +530,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   The left panel: the library, and beside it the Layers tab when the kind offers it
   (`MishkaCmsCore.Builder.Kind.Info.tree?/1`), switched by the same tab strip as the rail's
   (`Shell.tab_strip/1`), which pushes `set_left_tab` `{tab}`. The Layers tab is
-  `MishkaCmsBuilderWeb.Live.KindTree`, fed by the canvas's `tree/1`.
+  `MishkaCmsBuilderWeb.Live.KindTree`, fed by the canvas's `tree/1`. The chevron at its top
+  pushes `toggle_left`: folded, the page draws the 34px Library strip in its place, which opens it
+  again, so a narrow window gives the canvas the room.
   """
   def left_panel(assigns) do
     assigns =
@@ -533,8 +548,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       style={"width:#{@width}px"}
       class={["flex flex-none flex-col border-r border-[#e6e4de] bg-white", @class]}
     >
-      <div :if={@tree?} class="flex flex-none px-3.5 pt-3">
+      <div class="flex flex-none items-center gap-1 px-3.5 pt-3">
         <Shell.tab_strip
+          :if={@tree?}
           id="pb-kind-left-tabs"
           button_id="pb-kind-left-"
           tabs={[
@@ -544,6 +560,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           tab={@left_tab}
           tab_event="set_left_tab"
         />
+        <button
+          type="button"
+          id="pb-kind-library-collapse"
+          phx-click="toggle_left"
+          title={gettext("Collapse panel")}
+          aria-label={gettext("Collapse panel")}
+          class="ml-auto grid h-[30px] w-5 flex-none place-items-center text-[#a8a5a0] hover:text-[#4f4bcc] max-[900px]:hidden"
+        >
+          <Panels.icon name={:chevron} size={13} class="rotate-180" />
+        </button>
       </div>
       <.library
         :if={not @tree? or @left_tab != "layers"}

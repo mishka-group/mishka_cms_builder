@@ -65,8 +65,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   ## The panes
 
-  `resize` `{panel, value}` sets the right rail's width, kept between 260 and 560 pixels, and
-  `toggle_rail` folds it. Each change is pushed as `pb:panes` (`%{rail_width, rail_hidden}`),
+  `resize` `{panel, value}` sets the right rail's width, kept between 260 and 560 pixels,
+  `toggle_rail` folds the rail and `toggle_left` the left panel (`@left_hidden?`; ⌘F opens it
+  again on Layers). Each change is pushed as `pb:panes` (`%{rail_width, rail_hidden, left_hidden}`),
   which the body's `PbPanes` hook keeps in the browser tab's `sessionStorage`; after a reload the
   hook hands it back once as `panes`, so the rail opens as it was left. What comes back is checked
   like any input: a width outside the range is clamped, anything else is ignored.
@@ -355,6 +356,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> assign(:shortcuts?, false)
     |> assign(:frozen, nil)
     |> assign(:left_tab, nil)
+    |> assign(:left_hidden?, false)
     |> assign(:code_state, %{findings: [], said: nil, leave: nil, round: 0})
     |> assign(:part_state, %{findings: [], round: 0})
     |> assign(:stage, KindPublish.stage(kind, ctx(actor, %{"id" => session.resource_id}, nil)))
@@ -750,7 +752,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_event("shortcut", %{"key" => "find"}, socket) do
     next =
       socket
-      |> assign(:left_tab, "layers")
+      |> assign(left_tab: "layers", left_hidden?: false)
       |> patched()
       |> push_event("pb:focus", %{to: "[data-kind-find]"})
 
@@ -768,6 +770,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_event("set_left_tab", %{"tab" => tab}, socket) when is_binary(tab),
     do: {:halt, socket |> assign(:left_tab, tab) |> patched()}
+
+  def handle_event("toggle_left", _params, socket),
+    do: {:halt, socket |> update(:left_hidden?, &(not &1)) |> kept_panes()}
 
   def handle_event(direction, _params, socket) when direction in ~w(undo redo),
     do: step(assign(socket, :command_open, false), direction)
@@ -932,8 +937,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp rail_width(value), do: value |> max(260) |> min(560)
 
-  defp kept_panes(%{assigns: %{rail: rail}} = socket),
-    do: push_event(socket, "pb:panes", %{rail_width: rail.width, rail_hidden: rail.hidden?})
+  defp kept_panes(%{assigns: %{rail: rail, left_hidden?: left_hidden?}} = socket),
+    do:
+      push_event(socket, "pb:panes", %{
+        rail_width: rail.width,
+        rail_hidden: rail.hidden?,
+        left_hidden: left_hidden?
+      })
 
   defp restore_panes(%{assigns: %{rail: rail}} = socket, params) do
     width =
@@ -948,7 +958,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         _none -> rail.hidden?
       end
 
-    assign(socket, :rail, %{rail | width: width, hidden?: hidden})
+    left_hidden? =
+      case params["left_hidden"] do
+        value when is_boolean(value) -> value
+        _none -> socket.assigns.left_hidden?
+      end
+
+    assign(socket, rail: %{rail | width: width, hidden?: hidden}, left_hidden?: left_hidden?)
   end
 
   defp run_first(socket, {:command, command}) do

@@ -157,6 +157,26 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       assert has_element?(again, "#pb-kind-rail")
     end
 
+    test "the left panel folds into its strip and opens again, and the choice is kept",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      refute has_element?(view, "#pb-kind-library-rail")
+
+      view |> element("#pb-kind-library-collapse") |> render_click()
+
+      assert has_element?(view, "#pb-kind-library-rail")
+      assert attribute(view, "#pb-kind-library", "class") =~ "min-[900px]:hidden"
+      assert_push_event(view, "pb:panes", %{left_hidden: true})
+
+      view |> element("#pb-kind-library-rail") |> render_click()
+      refute has_element?(view, "#pb-kind-library-rail")
+      assert_push_event(view, "pb:panes", %{left_hidden: false})
+
+      {:ok, again, _html} = live(conn, @path)
+      render_hook(again, "panes", %{"left_hidden" => true})
+      assert has_element?(again, "#pb-kind-library-rail")
+    end
+
     test "the strip's fit follows the labels' lengths" do
       tabs = [%{label: "Workflow", icon: :box}, %{label: "Publish"}, %{label: "Checks", count: 3}]
 
