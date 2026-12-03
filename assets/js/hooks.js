@@ -1122,14 +1122,24 @@ const PbShortcuts = {
     // turn — and from being forgotten by the next source that is added.
     this.onDragEnd = () => endDrag();
 
+    // Undo and Redo buttons dispatch `pb:step` (no `phx-click` push): LiveView ignores a click on
+    // an element still awaiting its ack, so a quick second press was lost. Pushed from here, every
+    // press reaches the server, which steps from its own state.
+    this.onStep = (event) => {
+      const step = event.detail?.step;
+      if (step === "undo" || step === "redo") this.pushEvent("shortcut", { key: step });
+    };
+
     window.addEventListener("keydown", this.onKey);
     window.addEventListener("message", this.onMessage);
     window.addEventListener("dragend", this.onDragEnd, true);
+    this.el.addEventListener("pb:step", this.onStep);
   },
   destroyed() {
     window.removeEventListener("keydown", this.onKey);
     window.removeEventListener("message", this.onMessage);
     window.removeEventListener("dragend", this.onDragEnd, true);
+    this.el.removeEventListener("pb:step", this.onStep);
   },
 };
 

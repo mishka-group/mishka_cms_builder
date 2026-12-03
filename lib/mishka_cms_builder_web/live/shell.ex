@@ -779,8 +779,13 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   )
 
   @doc """
-  The Undo and Redo icon buttons, pushing `undo` and `redo`. Each names on hover the change it
-  steps over, and is dulled when there is none.
+  The Undo and Redo icon buttons. Each names on hover the change it steps over, and is dulled when
+  there is none.
+
+  A press dispatches `pb:step` (`%{step: "undo" | "redo"}`), which the page's `PbShortcuts` hook
+  pushes as a `shortcut`. A `phx-click` push would lose a quick second press: LiveView ignores a
+  click on an element still waiting for the answer to its last one. Each press is one step from
+  the document as the server holds it.
   """
   def history_buttons(assigns) do
     ~H"""
@@ -788,7 +793,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       <button
         type="button"
         id="pb-undo-button"
-        phx-click="undo"
+        phx-click={JS.dispatch("pb:step", detail: %{step: "undo"})}
         disabled={is_nil(@undo)}
         title={(@undo && gettext("Undo: %{change}", change: @undo)) || gettext("Nothing to undo")}
         aria-label={gettext("Undo")}
@@ -799,7 +804,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       <button
         type="button"
         id="pb-redo-button"
-        phx-click="redo"
+        phx-click={JS.dispatch("pb:step", detail: %{step: "redo"})}
         disabled={is_nil(@redo)}
         title={(@redo && gettext("Redo: %{change}", change: @redo)) || gettext("Nothing to redo")}
         aria-label={gettext("Redo")}

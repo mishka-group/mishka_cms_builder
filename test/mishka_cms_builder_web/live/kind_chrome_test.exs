@@ -179,10 +179,34 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       assert render(view) =~ "Drop a step here"
       assert has_element?(view, "#pb-redo-button[disabled]")
 
-      view |> element("#pb-undo-button") |> render_click()
+      render_hook(view, "shortcut", %{"key" => "undo"})
 
       assert has_element?(view, "#pb-undo-button[disabled]")
       assert attribute(view, "#pb-redo-button", "title") =~ "Added a group"
+    end
+
+    test "each press of Redo is one step, however quick: the buttons hand the press to the hook",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      for button <- ~w(undo redo) do
+        click = attribute(view, "#pb-#{button}-button", "phx-click")
+        assert click =~ "pb:step"
+        assert click =~ ~s("step":"#{button}")
+        refute click =~ "push"
+      end
+
+      view |> element("#pb-kind-tool-add_group") |> render_click()
+      view |> element("#pb-kind-tool-add_group") |> render_click()
+      render_hook(view, "shortcut", %{"key" => "undo"})
+      render_hook(view, "shortcut", %{"key" => "undo"})
+      assert has_element?(view, "#pb-undo-button[disabled]")
+
+      render_hook(view, "shortcut", %{"key" => "redo"})
+      render_hook(view, "shortcut", %{"key" => "redo"})
+
+      assert has_element?(view, "#pb-redo-button[disabled]")
+      assert view |> query("#pb-kind-problems-dot") |> LazyHTML.text() |> String.trim() == "2"
     end
 
     test "the dot counts what stops a publish and opens Checks", %{conn: conn} do

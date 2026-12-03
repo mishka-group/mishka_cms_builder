@@ -148,3 +148,27 @@ describe("a file the server hands over", () => {
     clicked.mockRestore();
   });
 });
+
+describe("the Undo and Redo buttons", () => {
+  it("push one step per press, even while an answer is awaited", () => {
+    const ctx = chrome({ inner: '<button id="redo"></button>' });
+    const press = () =>
+      document
+        .getElementById("redo")
+        .dispatchEvent(new CustomEvent("pb:step", { bubbles: true, detail: { step: "redo" } }));
+
+    press();
+    press();
+
+    expect(ctx.pushEvent).toHaveBeenCalledTimes(2);
+    expect(ctx.pushEvent).toHaveBeenNthCalledWith(2, "shortcut", { key: "redo" });
+  });
+
+  it("ignores a step it does not know", () => {
+    const ctx = chrome();
+
+    ctx.el.dispatchEvent(new CustomEvent("pb:step", { detail: { step: "drop" } }));
+
+    expect(ctx.pushEvent).not.toHaveBeenCalled();
+  });
+});
