@@ -44,6 +44,8 @@
 //   * The arrow keys move the chosen container (or the containers chosen together) 8 px, 40 px
 //     with Shift; its lines follow as in a drag, and once the keys rest for 500 ms the hook pushes
 //     the place once, so a burst of presses is one undo step.
+//   * A line is drawn, a chosen arrow's end carried and an arrow chosen with the keyboard alone
+//     (`./pb_graph/wire.js`).
 //   * A chosen arrow shows a handle on each end. Pressing one carries that end: the arrow is drawn
 //     from its other end to the pointer, snaps to a card within 24 px, and on release over another
 //     card the hook pushes `graph_reconnect` once (`id`, `end`, `to`); let go anywhere else, or
@@ -80,6 +82,7 @@ import { Menu } from "./pb_graph/menu.js";
 import { Pieces } from "./pb_graph/pieces.js";
 import { Quick } from "./pb_graph/quick.js";
 import { Tree } from "./pb_graph/tree.js";
+import { Wire } from "./pb_graph/wire.js";
 import {
   fitZoom,
   labelAt,
@@ -253,8 +256,12 @@ const PbGraph = {
     this.onConnectUp = (event) => this.connectUp(event);
     this.onConnectCancel = () => this.endConnect();
     this.onConnectKey = (event) => event.key === "Escape" && this.endConnect();
+    this.onWireKey = (event) => this.wireKey(event);
+    this.onWireAway = () => this.wireAway();
 
     this.el.addEventListener("pointerdown", this.onDown);
+    window.addEventListener("keydown", this.onWireKey, true);
+    document.addEventListener("pointerdown", this.onWireAway, true);
     window.addEventListener("keydown", this.onDeleteKey, true);
     window.addEventListener("keydown", this.onNudgeKey);
     this.el.addEventListener("click", this.onClickCapture, true);
@@ -315,6 +322,8 @@ const PbGraph = {
 
   destroyed() {
     this.el.removeEventListener("pointerdown", this.onDown);
+    window.removeEventListener("keydown", this.onWireKey, true);
+    document.removeEventListener("pointerdown", this.onWireAway, true);
     window.removeEventListener("keydown", this.onDeleteKey, true);
     window.removeEventListener("keydown", this.onNudgeKey);
     clearTimeout(this.drag?.rest);
@@ -1694,6 +1703,6 @@ const PbGraph = {
   },
 };
 
-Object.assign(PbGraph, Pieces, Quick, Menu, Tree);
+Object.assign(PbGraph, Pieces, Quick, Menu, Tree, Wire);
 
 export default PbGraph;

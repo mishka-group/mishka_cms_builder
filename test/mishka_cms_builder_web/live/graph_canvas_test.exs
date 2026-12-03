@@ -111,6 +111,49 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
     end
   end
 
+  describe "the keyboard" do
+    test "groups are named, and ports, arrows and a chosen arrow's ends are buttons to focus",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert has_element?(view, "#pb-graph-container-work[role=group][aria-label='Do the work']")
+
+      assert has_element?(
+               view,
+               "[data-port=right][data-port-of=work][role=button][tabindex='0'][aria-label='Draw a line from Do the work, right side']"
+             )
+
+      assert has_element?(
+               view,
+               "[data-edge-hit=p1][role=button][tabindex='0'][aria-label='Line from Start to Do the work']"
+             )
+
+      refute has_element?(view, "[data-edge-end][tabindex='0']")
+
+      view |> element("#pb-graph-edge-hit-p1") |> render_click()
+
+      assert has_element?(
+               view,
+               "[data-edge-end=from][data-edge-of=p1][role=button][tabindex='0']"
+             )
+
+      assert has_element?(view, "[data-edge-end=to][data-edge-of=p1][role=button][tabindex='0']")
+    end
+
+    test "a line drawn with Enter goes through the events a drag pushes, so the kind decides",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      hook(view, "graph_connect_start", %{"from" => "done"})
+      assert_reply(view, %{targets: targets})
+      assert "start" in targets
+
+      hook(view, "graph_connect", %{"from" => "done", "to" => "start"})
+
+      assert Enum.any?(graph().edges, &(&1.from == "done" and &1.to == "start"))
+    end
+  end
+
   describe "quick add" do
     test "the entries are the library's, as the editor may see them", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)

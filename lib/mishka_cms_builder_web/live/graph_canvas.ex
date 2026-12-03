@@ -33,6 +33,13 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   Without them the builder
   draws its plain ones.
 
+  The keyboard does what the pointer does: every container is a named `group`, and every port,
+  line and chosen line's end is a focusable button named for what it joins. Enter on a port draws a
+  line: the arrow keys go through the cards the kind would take it to and Enter joins, through the
+  same `graph_connect_start` and `graph_connect` a drag pushes; Enter on a line chooses it, and
+  Enter on one of its ends carries that end (`graph_reconnect`). The canvas's note (`aria-live`)
+  says each step, in the words of its `data-note-wire-*` attributes.
+
   `outline/1` is the same graph as a nested list: each container and its nodes, in order, and
   where each container's edges go.
   """
@@ -959,6 +966,18 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         gettext("The move was not saved: the page lost its connection. The card went back.")
       }
       data-note-splice={gettext("Drop to put it here")}
+      data-note-wire-start={
+        gettext("Drawing a line: the arrow keys choose where it goes, Enter joins, Escape stops.")
+      }
+      data-note-wire-to={
+        gettext("To %{name}, %{number} of %{count}.",
+          name: "{name}",
+          number: "{number}",
+          count: "{count}"
+        )
+      }
+      data-note-wire-none={gettext("No card here can take a line from this one.")}
+      data-note-wire-stopped={gettext("No line was drawn.")}
       class="relative flex min-h-0 flex-1 flex-col"
     >
       <div
@@ -1019,9 +1038,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               class="pointer-events-none absolute left-0 top-0"
               width={@bounds.w + 160}
               height={@bounds.h + 160}
-              aria-hidden="true"
             >
-              <defs>
+              <defs aria-hidden="true">
                 <marker
                   :for={{tone, colour} <- @tones}
                   id={"pb-graph-arrow-#{tone}"}
@@ -1047,6 +1065,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 data-to-side={route.to_side}
                 data-walked={walked(@overlay, edge.id)}
                 d={route.d}
+                aria-hidden="true"
                 fill="none"
                 stroke={tone(@tones, edge.tone)}
                 stroke-width={if selected?(@selection, :edge, edge.id), do: 3, else: 1.75}
@@ -1059,12 +1078,21 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   id={"pb-graph-edge-hit-#{edge.id}"}
                   data-testid="graph-edge-hit"
                   data-edge-hit={edge.id}
+                  role="button"
+                  tabindex="0"
+                  aria-label={
+                    gettext("Line from %{from} to %{to}",
+                      from: target_label(@graph, edge.from),
+                      to: target_label(@graph, edge.to)
+                    )
+                  }
+                  aria-pressed={to_string(selected?(@selection, :edge, edge.id))}
                   d={route.d}
                   fill="none"
                   stroke="transparent"
                   stroke-width="12"
                   pointer-events="stroke"
-                  class="cursor-pointer"
+                  class="cursor-pointer outline-none focus-visible:[stroke:rgba(139,135,234,.35)]"
                   phx-click="select"
                   phx-value-type="edge"
                   phx-value-id={edge.id}
@@ -1113,6 +1141,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 data-testid="graph-edge-end"
                 data-edge-end={side}
                 data-edge-of={edge.id}
+                role="button"
+                tabindex="0"
+                aria-label={end_label(side)}
                 cx={x}
                 cy={y}
                 r="6"
@@ -1120,7 +1151,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 stroke="#4f4bcc"
                 stroke-width="2"
                 pointer-events="all"
-                class="cursor-grab"
+                class="cursor-grab outline-none focus-visible:[stroke-width:4]"
                 style="touch-action:none"
               />
             </svg>
@@ -1170,6 +1201,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               :for={container <- @drawn}
               id={"pb-graph-container-#{container.id}"}
               data-testid="graph-container"
+              role="group"
+              aria-label={container.label}
               data-card
               data-id={container.id}
               data-parent={container.parent}
@@ -1283,9 +1316,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 data-port={side}
                 data-port-of={node.id}
                 data-port-y={div(@boxes[node.id].h, 2)}
+                role="button"
+                tabindex="0"
+                aria-label={port_label(node.label, side)}
                 title={gettext("Drag to another node to connect")}
                 class={[
-                  "absolute z-20 size-3 -translate-x-1/2 -translate-y-1/2 cursor-crosshair rounded-full border-2 border-white shadow-[0_0_0_1px_#8b87ea] transition-opacity",
+                  "absolute z-20 size-3 -translate-x-1/2 -translate-y-1/2 cursor-crosshair rounded-full border-2 border-white shadow-[0_0_0_1px_#8b87ea] outline-none transition-opacity focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[#4f4bcc]",
                   (side in Map.get(@joined, node.id, []) && "bg-[#8b87ea] opacity-100") ||
                     "bg-[#4f4bcc] opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100"
                 ]}
@@ -1299,9 +1335,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 data-port={side}
                 data-port-of={container.id}
                 data-port-y={@port_y}
+                role="button"
+                tabindex="0"
+                aria-label={port_label(container.label, side)}
                 title={gettext("Drag to another card to connect")}
                 class={[
-                  "absolute z-20 size-3 -translate-x-1/2 -translate-y-1/2 cursor-crosshair rounded-full border-2 border-white shadow-[0_0_0_1px_#8b87ea] transition-opacity",
+                  "absolute z-20 size-3 -translate-x-1/2 -translate-y-1/2 cursor-crosshair rounded-full border-2 border-white shadow-[0_0_0_1px_#8b87ea] outline-none transition-opacity focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[#4f4bcc]",
                   (side in Map.get(@joined, container.id, []) && "bg-[#8b87ea] opacity-100") ||
                     "bg-[#4f4bcc] opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100"
                 ]}
@@ -1608,6 +1647,14 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     x = if side == :left, do: node.x - card.x, else: node.x + node.w - card.x
     "left:#{x}px; top:#{node.y - card.y + div(node.h, 2)}px; touch-action:none"
   end
+
+  defp port_label(name, :left), do: gettext("Draw a line from %{name}, left side", name: name)
+  defp port_label(name, :right), do: gettext("Draw a line from %{name}, right side", name: name)
+  defp port_label(name, :top), do: gettext("Draw a line from %{name}, top side", name: name)
+  defp port_label(name, :bottom), do: gettext("Draw a line from %{name}, bottom side", name: name)
+
+  defp end_label("from"), do: gettext("Move where this line starts")
+  defp end_label("to"), do: gettext("Move where this line ends")
 
   defp side_top(nil), do: "50%"
   defp side_top(y), do: "#{y}px"
