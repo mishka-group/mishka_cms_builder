@@ -240,6 +240,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     end
   end
 
+  defp publishing(commands, true), do: commands
+
+  defp publishing(commands, false),
+    do: Enum.reject(commands, &match?(%{config: %{event: "stage_publish"}}, &1))
+
   defp found({:ok, kind}), do: {:ok, kind}
   defp found(:error), do: {:error, :unknown}
 
@@ -311,6 +316,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
     rails = KindParts.rails(kind, actor)
 
+    may_publish? =
+      KindPublish.may?(kind, ctx(actor, %{"id" => session.resource_id}, session.token))
+
     socket
     |> assign(:kind_host, %{
       kind: kind,
@@ -318,7 +326,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       loaded: loaded,
       path: nil,
       rails: rails,
-      commands: KindParts.commands(kind, actor),
+      commands: kind |> KindParts.commands(actor) |> publishing(may_publish?),
       toolbar: KindParts.toolbar(kind, actor),
       topbar: KindParts.topbar(kind),
       palette: KindParts.palette(kind, ctx(actor, %{"id" => session.resource_id}, nil)),
@@ -360,6 +368,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> assign(:code_state, %{findings: [], said: nil, leave: nil, round: 0})
     |> assign(:part_state, %{findings: [], round: 0})
     |> assign(:stage, KindPublish.stage(kind, ctx(actor, %{"id" => session.resource_id}, nil)))
+    |> assign(:may_publish?, may_publish?)
     |> put_session(session)
     |> attach_hook(:kind_host, :handle_params, &handle_params/3)
     |> attach_hook(:kind_host, :handle_event, &handle_event/3)
@@ -1862,6 +1871,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   # The stage's press: refused while the page only watches or the document has errors, then the
   # kind's form, or the publish itself.
+  defp stage_publish(%{assigns: %{may_publish?: false}} = socket),
+    do: put_flash(socket, :error, KindPublish.not_yours())
+
   defp stage_publish(%{assigns: %{kind_host: %{kind: kind}}} = socket) do
     with true <- Info.stage?(kind) || :none,
          :ok <- may_change(socket),
@@ -1897,6 +1909,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     end
   end
 
+  defp publish_now(%{assigns: %{may_publish?: false}} = socket, params),
+    do: socket |> put_flash(:error, KindPublish.not_yours()) |> typed(params)
+
   defp publish_now(socket, params) do
     %{session: session, kind_host: %{kind: kind}} = socket.assigns
 
@@ -1912,12 +1927,24 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
           |> put_flash(:info, said)
 
         {:error, reason} ->
-          put_flash(socket, :error, reason)
+          socket |> put_flash(:error, reason) |> typed(params)
       end
     else
-      {:error, refused} -> refused
+      {:error, refused} -> typed(refused, params)
     end
   end
+
+  defp typed(%{assigns: %{window: %{} = window, flash: flash}} = socket, params) do
+    kept =
+      Map.merge(window[:params] || %{}, %{
+        typed: params,
+        refused: Phoenix.Flash.get(flash, :error)
+      })
+
+    assign(socket, :window, Map.put(window, :params, kept))
+  end
+
+  defp typed(socket, _params), do: socket
 
   defp preview_toggle(%{assigns: %{preview: %{} = preview}} = socket) do
     %{session: session, kind_host: %{kind: kind}} = socket.assigns
@@ -1954,8 +1981,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   end
 
   # The stage's words read again from the kind: what was saved or published changed them.
-  defp restaged(%{assigns: %{kind_host: %{kind: kind}, session: session}} = socket),
-    do: assign(socket, :stage, KindPublish.stage(kind, session_ctx(socket, session)))
+  defp restaged(%{assigns: %{kind_host: %{kind: kind}, session: session}} = socket) do
+    ctx = session_ctx(socket, session)
+    assign(socket, stage: KindPublish.stage(kind, ctx), may_publish?: KindPublish.may?(kind, ctx))
+  end
 
   defp said_kind(:ok), do: :info
   defp said_kind(:error), do: :error

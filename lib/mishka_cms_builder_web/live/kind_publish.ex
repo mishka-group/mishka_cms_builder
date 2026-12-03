@@ -17,6 +17,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish do
   (a plugin refuses with its sentence), the kind's `publish/3` and `builder:publish:after`, the
   kind's `said` is shown, and the stage's words (`stage/2`) are read again.
 
+  ## Who publishes
+
+  A kind's `stage may` (`may?/2`) answers, with the editor's ctx, whether this person may publish.
+  When it does not, the page draws no publish button and no publish entry in the stage menu or
+  ⌘K, and a `stage_publish` or a window's `publish/1` that reaches the page anyway is refused with
+  `not_yours/0`.
+
+  ## A refused publish keeps the window
+
+  When a publish the kind's window asked for is refused (the checks, a plugin, the kind's own
+  `publish/3`), the window stays open, and is handed what it sent as `params.typed` (with
+  `params.refused`, the sentence), so it can draw the form again with what was typed.
+
   ## Named drafts
 
   A kind keeps named drafts when one of its sheet tabs (`builder:sheet:tabs`) says
@@ -71,6 +84,22 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish do
   end
 
   defp words(_none, _ctx), do: nil
+
+  @doc """
+  Whether the person `ctx` names may publish: the kind's `stage may` `{module, function}` called
+  with `ctx`, which must answer `true`; everyone may when the kind names none.
+  """
+  @spec may?(module(), map()) :: boolean()
+  def may?(kind, ctx) do
+    case Info.stage_may(kind) do
+      {:ok, {module, function}} -> apply(module, function, [ctx]) == true
+      :error -> true
+    end
+  end
+
+  @doc "What a person who may not publish is told when a publish reaches the page anyway."
+  @spec not_yours() :: String.t()
+  def not_yours, do: gettext("You may change this draft, but not publish it.")
 
   @doc """
   Why a press of the stage is refused before anything is asked, or `nil`: the page only watches,

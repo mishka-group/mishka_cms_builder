@@ -75,6 +75,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         errors: Enum.count(assigns.findings, &(&1[:level] == :error)),
         read_only?: read_only?(assigns),
         left_hidden?: Map.get(assigns, :left_hidden?, false),
+        may_publish?: Map.get(assigns, :may_publish?, true),
         hold_editable?: Map.get(assigns, :holds?, assigns.hold.mine?),
         footer: footer(assigns.kind_host.kind),
         stage_words: stage_words(assigns)
@@ -185,7 +186,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           label={@stage_words.label}
           pill={@stage_words.pill}
           pill_value={%{tab: drafts_tab(@kind_host.sheet_tabs) || "history"}}
-          items={stage_items(@kind_host.kind, @kind_host.sheet_tabs)}
+          items={stage_items(@kind_host.kind, @kind_host.sheet_tabs, @may_publish?)}
+          publish?={@may_publish?}
           problems={@errors}
           refusal={(not @hold.mine? && gettext("Only the editor publishes")) || nil}
         />
@@ -1147,18 +1149,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     end
   end
 
-  defp stage_items(kind, tabs) do
+  defp stage_items(kind, tabs, may_publish?) do
     drafts = drafts_tab(tabs)
 
-    [
-      %{
-        key: "publish",
-        label: gettext("Publish"),
-        event: "stage_publish",
-        icon: :rocket,
-        description: gettext("Make the draft live, with a note on what changed.")
-      }
-    ] ++
+    ((may_publish? &&
+        [
+          %{
+            key: "publish",
+            label: gettext("Publish"),
+            event: "stage_publish",
+            icon: :rocket,
+            description: gettext("Make the draft live, with a note on what changed.")
+          }
+        ]) || []) ++
       ((drafts &&
           [
             %{

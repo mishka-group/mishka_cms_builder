@@ -160,6 +160,15 @@ defmodule MishkaCmsBuilder.Test.StageKind.Document do
   @doc "The version pill: \"v3 draft · v2 live\", or what a test set with `say/2`."
   def pill(_ctx), do: :persistent_term.get({__MODULE__, :pill}, "v3 draft · v2 live")
 
+  @doc "Whether this person may publish: yes, unless a test said no with `may/2`."
+  def may(%{id: _id} = _ctx), do: :persistent_term.get({__MODULE__, :may}, true)
+
+  @doc "Says whether the next `may/1` lets this person publish."
+  def may(answer, :set) when is_boolean(answer) do
+    :persistent_term.put({__MODULE__, :may}, answer)
+    :ok
+  end
+
   @doc "Sets the stage's words the next `label/1` and `pill/1` read; `nil` puts them back."
   def say(label, pill) do
     for {key, value} <- [label: label, pill: pill] do
@@ -178,7 +187,13 @@ defmodule MishkaCmsBuilder.Test.StageKind.PublishWindow do
   use Phoenix.LiveComponent
 
   @impl true
-  def render(assigns), do: ~H"<p id={@id}>What changed?</p>"
+  def render(assigns) do
+    ~H"""
+    <p id={@id}>
+      What changed? <span :if={@params[:typed]} data-typed>{@params.typed["note"]}</span>
+    </p>
+    """
+  end
 end
 
 defmodule MishkaCmsBuilder.Test.StageKind do
@@ -204,6 +219,7 @@ defmodule MishkaCmsBuilder.Test.StageKind do
     publish({:window, MishkaCmsBuilder.Test.StageKind.PublishWindow})
     label({Document, :label})
     pill({Document, :pill})
+    may({Document, :may})
   end
 
   preview do

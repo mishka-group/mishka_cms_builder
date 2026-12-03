@@ -678,11 +678,17 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
     doc: "why this page may not publish, such as \"Only the editor publishes\"; dulls the button"
   )
 
+  attr(:publish?, :boolean,
+    default: true,
+    doc: "whether this person may publish; without it the main button is not drawn"
+  )
+
   @doc """
   The top bar's main button that publishes, its menu and the version pill beside it: the page
   editor's look (a violet split button, the menu under its caret) for an editor kind
   (`MishkaCmsCore.Builder.Kind.Info.stage?/1`). With `problems` the button carries their count
-  and says on hover that they stop a publish; with a `refusal` it is dulled and says why.
+  and says on hover that they stop a publish; with a `refusal` it is dulled and says why. With
+  `publish?` false only the pill and the menu's caret are drawn.
   """
   def stage(assigns) do
     assigns = assign(assigns, :menu, "##{assigns.id}-menu")
@@ -701,6 +707,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       </button>
       <div id={@id} class="relative flex flex-none" phx-click-away={Panels.menu_close(@menu)}>
         <button
+          :if={@publish?}
           type="button"
           id={"#{@id}-main"}
           phx-click={@event}
@@ -728,7 +735,10 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
           phx-click={Panels.menu_toggle(@menu)}
           title={gettext("More ways")}
           aria-haspopup="menu"
-          class="grid h-[30px] w-7 place-items-center rounded-r-[9px] border-0 border-l border-l-white/[.28] bg-[linear-gradient(140deg,#6d69e6,#4f4bcc)] text-white shadow-[0_4px_12px_rgba(79,75,204,.28)]"
+          class={[
+            "grid h-[30px] w-7 place-items-center border-0 bg-[linear-gradient(140deg,#6d69e6,#4f4bcc)] text-white shadow-[0_4px_12px_rgba(79,75,204,.28)]",
+            (@publish? && "rounded-r-[9px] border-l border-l-white/[.28]") || "rounded-[9px]"
+          ]}
         >
           <Panels.icon name={:chevron} size={13} class="rotate-90" />
         </button>

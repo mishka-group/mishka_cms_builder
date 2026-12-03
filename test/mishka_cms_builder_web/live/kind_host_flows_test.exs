@@ -247,6 +247,50 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       refute_received {:published, _document, _params}
     end
 
+    test "a refused publish keeps the window open with what was typed", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      render_hook(view, "stage_publish", %{})
+      send(view.pid, {:kind_publish, %{"note" => "no"}})
+
+      assert render(view) =~ "Say what changed."
+      assert has_element?(view, "#pb-kind-window-body [data-typed]", "no")
+      assert held(view, :window).params.refused == "Say what changed."
+      refute_received {:published, _document, _params}
+    end
+
+    test "someone the kind's stage may refuses sees no publish, and a publish is refused",
+         %{conn: conn} do
+      StageKind.Document.may(false, :set)
+      on_exit(fn -> StageKind.Document.may(true, :set) end)
+      {:ok, view, _html} = live(conn, @path)
+
+      refute has_element?(view, "#pb-kind-stage-main")
+      refute has_element?(view, "#pb-kind-stage-publish")
+      assert has_element?(view, "#pb-kind-stage-caret")
+
+      refute Enum.any?(
+               held(view, :kind_host).commands,
+               &(&1.config[:event] == "stage_publish")
+             )
+
+      html = render_hook(view, "stage_publish", %{})
+      assert html =~ "You may change this draft, but not publish it."
+      refute has_element?(view, "#pb-kind-window")
+
+      send(view.pid, {:kind_publish, %{"note" => "Sneaky"}})
+      assert render(view) =~ "not publish it"
+      refute_received {:published, _document, _params}
+    end
+
+    test "everyone may publish while the stage may says yes", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert has_element?(view, "#pb-kind-stage-main")
+      assert has_element?(view, "#pb-kind-stage-publish")
+      assert Enum.any?(held(view, :kind_host).commands, &(&1.config[:event] == "stage_publish"))
+    end
+
     test "a window that renamed the record puts the new title in place", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
 
