@@ -89,7 +89,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
     field(:actor_id, String.t())
     field(:document, any())
     field(:selection, any())
-    field(:view, atom(), default: :canvas)
+    field(:view, atom() | String.t(), default: :canvas)
     field(:zoom, integer(), default: 100)
     field(:overlay, map(), default: %{})
     field(:overlay?, boolean(), default: true)
@@ -136,7 +136,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
         site_name: attrs[:site_name],
         actor_id: attrs[:actor_id],
         document: document,
-        view: view(kind, attrs[:view]),
+        view: view(kind, attrs[:view], attrs[:views] || []),
         zoom: 100,
         meta: attrs[:meta] || %{},
         opened_at: DateTime.utc_now()
@@ -144,11 +144,20 @@ defmodule MishkaCmsBuilder.DocumentSession do
     end
   end
 
-  @doc "The views `kind` offers; `view` when it is one of them, the first one otherwise."
-  @spec view(module(), atom() | String.t() | nil) :: atom()
-  def view(kind, view) do
+  @doc """
+  The view to open: `view` when it is one of `kind`'s own (an atom) or one of `more`, the keys of
+  the views a plugin adds on `builder:views` (kept as the key, text); `kind`'s first view otherwise.
+  """
+  @spec view(module(), atom() | String.t() | nil, [String.t()]) :: atom() | String.t()
+  def view(kind, view, more \\ []) do
     views = Info.editor_views!(kind)
-    Enum.find(views, hd(views), &(Atom.to_string(&1) == to_string(view)))
+    wanted = to_string(view)
+
+    case Enum.find(views, &(Atom.to_string(&1) == wanted)) do
+      nil when wanted != "" -> if(wanted in more, do: wanted, else: hd(views))
+      nil -> hd(views)
+      own -> own
+    end
   end
 
   @doc "Opens a session and stores it."
@@ -661,10 +670,10 @@ defmodule MishkaCmsBuilder.DocumentSession do
   end
 
   @doc "Switches the view (`:canvas`, `:outline`, `:code`) to one the kind offers."
-  @spec set_view(String.t(), atom() | String.t()) :: {:ok, t()} | {:error, term()}
-  def set_view(token, view) do
+  @spec set_view(String.t(), atom() | String.t(), [String.t()]) :: {:ok, t()} | {:error, term()}
+  def set_view(token, view, more \\ []) do
     commit(token, fn session ->
-      view = view(session.kind, view)
+      view = view(session.kind, view, more)
       {:store, %{session | view: view}, {:view, view}}
     end)
   end

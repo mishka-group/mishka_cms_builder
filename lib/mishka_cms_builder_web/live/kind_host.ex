@@ -249,6 +249,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       actor_id: actor.id,
       document: loaded.document,
       view: params["view"],
+      views: kind |> KindParts.views(actor) |> Enum.map(& &1.key),
       meta: Map.get(loaded, :meta, %{})
     }
 
@@ -583,13 +584,21 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     {:halt, next}
   end
 
+  # Every view the page offers, the kind's and those a plugin adds (`builder:views`), by key.
+  defp view_keys(socket), do: Enum.map(socket.assigns.kind_host.views, & &1.key)
+
   defp viewed(%{assigns: %{session: session}} = socket, params) do
-    view = DocumentSession.view(session.kind, params["view"])
+    view = DocumentSession.view(session.kind, params["view"], view_keys(socket))
 
     case {connected?(socket), view == session.view} do
-      {true, false} -> stored(socket, DocumentSession.set_view(session.token, view))
-      {false, false} -> assign(socket, :session, %{session | view: view})
-      _same -> socket
+      {true, false} ->
+        stored(socket, DocumentSession.set_view(session.token, view, view_keys(socket)))
+
+      {false, false} ->
+        assign(socket, :session, %{session | view: view})
+
+      _same ->
+        socket
     end
   end
 
@@ -646,7 +655,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_event("set_view", %{"view" => view}, socket) do
     next =
       socket
-      |> stored(DocumentSession.set_view(socket.assigns.session.token, view))
+      |> stored(DocumentSession.set_view(socket.assigns.session.token, view, view_keys(socket)))
       |> patched()
 
     {:halt, next}
@@ -1170,7 +1179,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   # The address follows the session: the view, and what is selected.
   defp patched(%{assigns: %{session: session, kind_host: %{path: path}}} = socket) do
     query =
-      %{"view" => Atom.to_string(session.view)}
+      %{"view" => to_string(session.view)}
       |> Map.merge(selection_query(session.kind, session.selection))
       |> Map.merge(left_query(socket.assigns.left_tab))
 
@@ -1578,7 +1587,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   # going to opens.
   defp then_view(socket, view) when is_binary(view) and view != "" do
     socket
-    |> stored(DocumentSession.set_view(socket.assigns.session.token, view))
+    |> stored(DocumentSession.set_view(socket.assigns.session.token, view, view_keys(socket)))
     |> patched()
   end
 
