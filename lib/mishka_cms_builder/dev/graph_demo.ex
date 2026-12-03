@@ -354,7 +354,7 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo do
     persists(false)
     views([:canvas, :outline, :code])
     code(language: "json", write: true)
-    permissions(["admin:dashboard:runtime:page", "admin:dashboard:builder:graph_demo"])
+    permissions(["admin:dashboard:runtime:page"])
     document(MishkaCmsBuilder.Dev.GraphDemo.Document)
   end
 
