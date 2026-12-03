@@ -62,7 +62,6 @@ export const Tree = {
     this.treeTo(drag, event.clientX, event.clientY);
   },
 
-  // Where the carried row would go with the pointer at `y` over the tree.
   treeTo(drag, x, y) {
     const over = rowOf(document.elementFromPoint?.(x, y));
     const rows = Array.from(drag.tree.querySelectorAll("[data-tree-row]"));
@@ -227,7 +226,6 @@ export const Tree = {
     if (row && !event.target.closest("[data-tree-toggle]")) this.treeRename(row);
   },
 
-  // The keys of the focused row, and ⌘F.
   treeKey(event) {
     if ((event.metaKey || event.ctrlKey) && (event.code === "KeyF" || event.key === "f")) {
       const filter = document.querySelector("[data-graph-tree] [data-tree-filter]");

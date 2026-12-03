@@ -100,7 +100,6 @@ export const Pieces = {
     else if (viewport) delete viewport.dataset.dropStage;
   },
 
-  // Every arrow's legs, as the server drew them.
   edgeLines() {
     return Array.from(this.el.querySelectorAll("path[data-edge]")).map((path) => ({
       id: path.dataset.edge,

@@ -164,7 +164,6 @@ const HANDLE_REACH = 14;
 const FOREGROUND =
   "[data-card], [data-port], [data-edge-end], [data-label-for], [data-edge-hit], [data-edge-plus], button, a, input, textarea, select";
 
-// Whether two boxes overlap.
 const touches = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 const PbGraph = {
@@ -195,7 +194,6 @@ const PbGraph = {
     this.onDeleteKey = (event) => this.deleteChosen(event);
     this.onNudgeKey = (event) => this.nudge(event);
     this.onDragStart = (event) => this.dragStart(event);
-    // While a hand gesture runs the browser selects no page text under it.
     this.onSelectStart = (event) => {
       if (this.drag || this.pan || this.marquee || this.connecting || this.piece)
         event.preventDefault();
@@ -272,8 +270,6 @@ const PbGraph = {
     this.el.addEventListener("wheel", this.onWheel, { passive: false });
     this.viewport()?.addEventListener("scroll", this.onScroll);
     window.addEventListener("resize", this.onResize);
-    // The view's own size changes too, with the window still: a bar opens over the canvas, the
-    // code drawer under it. The air follows the view, so the scroll has to follow the air.
     if (typeof ResizeObserver !== "undefined" && this.viewport()) {
       this.sized = new ResizeObserver(() => this.resized());
       this.sized.observe(this.viewport());
@@ -363,6 +359,7 @@ const PbGraph = {
   },
 
   // THE CARD FOLLOWS, ITS LINES STRETCH, THE SERVER ROUTES THEM AS IT GOES AND PLACES IT ONCE.
+  // A drag whose release never came (let go outside the window) is put back before a new one.
   down(event) {
     const handle =
       (event.target.closest && event.target.closest("[data-edge-end]")) || this.endNear(event);
@@ -383,7 +380,6 @@ const PbGraph = {
     const card = grip && grip.closest("[data-card]");
     if (!card || !this.el.contains(card)) return;
 
-    // A drag whose release never came (let go outside the window) is put back first.
     this.cancel();
 
     const id = card.dataset.id;
@@ -454,7 +450,6 @@ const PbGraph = {
     };
   },
 
-  // The container `id` and every container inside it, at any depth.
   carried(id) {
     const ids = [id];
     for (let i = 0; i < ids.length; i++) {
@@ -588,7 +583,6 @@ const PbGraph = {
     return snapTo({ box, others: drag.others, near, grid });
   },
 
-  // The boxes of the cards a drag does not carry.
   others(cards) {
     return Array.from(this.el.querySelectorAll("[data-card]"))
       .filter((card) => !cards.includes(card.dataset.id))
@@ -618,7 +612,6 @@ const PbGraph = {
     }
   },
 
-  // A screen point as a point on the stage, in stage pixels.
   stagePoint(clientX, clientY) {
     const stage = this.stage();
     const rect = stage ? stage.getBoundingClientRect() : { left: 0, top: 0 };
@@ -651,7 +644,6 @@ const PbGraph = {
     state.scrolling = requestAnimationFrame(step);
   },
 
-  // Whether `state` is a drag the pointer still carries.
   following(state) {
     if (this.connecting === state) return true;
     if (this.piece === state) return state.moved;
@@ -880,7 +872,6 @@ const PbGraph = {
     drag.rest = setTimeout(() => this.release(drag), NUDGE_REST);
   },
 
-  // Where each of the containers a drag carries lands.
   places(drag) {
     return drag.ids.map((id) => {
       const card = this.card(id);
@@ -1170,7 +1161,6 @@ const PbGraph = {
     return line;
   },
 
-  // The cards the kind takes are lit, the rest dulled.
   lit(connect, targets) {
     if (this.connecting !== connect) return;
     connect.targets = new Set(targets);
@@ -1237,7 +1227,6 @@ const PbGraph = {
     return boxes;
   },
 
-  // Every card's box, by id.
   cardBoxes() {
     const boxes = {};
     this.el.querySelectorAll("[data-card]").forEach((card) => {
@@ -1305,7 +1294,8 @@ const PbGraph = {
   },
 
   // The window or the view resized: the air follows the view's size, so the scroll moves with it
-  // and what was in view stays.
+  // and what was in view stays. The view's own size changes with the window still (a bar opens
+  // over the canvas, the code drawer under it), so a ResizeObserver calls this too.
   resized() {
     this.fill();
     const viewport = this.viewport();
@@ -1318,7 +1308,6 @@ const PbGraph = {
     this.paintFrame();
   },
 
-  // The boxes of the containers on the stage (not inside another), by id.
   topBoxes() {
     const boxes = {};
     this.el.querySelectorAll("[data-card]:not([data-parent])").forEach((card) => {
@@ -1552,7 +1541,6 @@ const PbGraph = {
     if (Number(stage.dataset.zoom) !== this.zoomWanted) this.drawZoom(this.zoomWanted);
   },
 
-  // The card that is selected, or holds the selected node.
   selectedCard() {
     return (
       this.el.querySelector("[data-card][data-selected]")?.dataset.id ||
