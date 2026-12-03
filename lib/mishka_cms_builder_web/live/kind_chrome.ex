@@ -326,7 +326,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             current_user={@current_user}
             overlay={@overlay}
           />
-          <.notices flash={@flash} />
+          <.notices flash={@flash} lifted?={@footer != nil and @session.view in [:canvas, :outline]} />
         </main>
 
         <Shell.rail
@@ -443,6 +443,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   ]
 
   attr(:flash, :map, required: true)
+  attr(:lifted?, :boolean, default: false, doc: "whether a kind's footer is drawn under them")
 
   @doc """
   The page's notices, as the core's flash group draws them (`MishkaCmsCore.Layouts.flash_group/1`,
@@ -450,7 +451,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   they never cover the rail's tabs, the toolbar or the top bar's buttons. One of each kind shows at
   a time, stacked. A confirmation or an info leaves after 5 seconds; a warning or an error, such as
   a refused connection, after 8, long enough to be read while the hand is still on the canvas, and
-  a press closes any of them at once.
+  a press closes any of them at once. Over a kind's footer they sit above it (`lifted?`).
   """
   def notices(assigns) do
     assigns = assign(assigns, :notices, @notices)
@@ -458,7 +459,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     ~H"""
     <div
       id="mishka-flash"
-      class="pointer-events-none absolute bottom-4 start-4 z-[60] flex max-w-[calc(100%-2rem)] flex-col items-start gap-2"
+      class={[
+        "pointer-events-none absolute start-4 z-[60] flex max-w-[calc(100%-2rem)] flex-col items-start gap-2",
+        (@lifted? && "bottom-[72px]") || "bottom-4"
+      ]}
     >
       <div
         :for={{kind, notice} <- @notices}

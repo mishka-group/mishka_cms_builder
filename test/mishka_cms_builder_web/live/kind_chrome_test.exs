@@ -226,6 +226,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       assert Enum.count(bar) == 1
       refute bar |> LazyHTML.attribute("class") |> List.first() =~ "fixed"
 
+      send(view.pid, {:kind_flash, :info, "Above the foot."})
+      assert attribute(view, "#mishka-flash", "class") =~ "bottom-[72px]"
+
       view |> element("#pb-kind-view-code") |> render_click()
       refute has_element?(view, "#pb-kind-footer")
     end
