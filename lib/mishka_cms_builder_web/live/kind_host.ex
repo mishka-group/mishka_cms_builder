@@ -1048,7 +1048,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         _refused -> []
       end
 
-    added = Enum.frequencies_by(ops, &(&1[:kind] || &1["kind"]))
+    added = Enum.frequencies_by(ops, & &1[:kind])
 
     :telemetry.execute(
       [:mishka_cms, :builder, :graph, :pasted],
