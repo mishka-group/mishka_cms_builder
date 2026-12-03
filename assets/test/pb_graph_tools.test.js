@@ -331,6 +331,20 @@ describe("the Layers tree", () => {
     ]);
   });
 
+  it("leaves a row the kind keeps in place where it is", () => {
+    const { pushed } = mount(markup());
+    $("row-fetch").dataset.treeFixed = "true";
+    document.elementFromPoint = () => $("row-done");
+    $("row-done").getBoundingClientRect = () => ({ top: 60, height: 30, left: 0, right: 200 });
+
+    $("row-fetch").dispatchEvent(pointer("pointerdown", 20, 45));
+    window.dispatchEvent(pointer("pointermove", 20, 75));
+    window.dispatchEvent(pointer("pointerup", 20, 75));
+
+    expect($("row-done").dataset.treeInto).toBe(undefined);
+    expect(named(pushed, "tree_drop")).toEqual([]);
+  });
+
   it("renames a row on a double press: Enter sends, Escape keeps", () => {
     const { pushed } = mount(markup());
 

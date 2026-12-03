@@ -170,6 +170,9 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo.Document do
     end
   end
 
+  def check(%{kind: :move_node, id: "trigger"}, _graph, _ctx),
+    do: {:error, gettext("The trigger stays at the start.")}
+
   def check(_op, _graph, _ctx), do: :ok
 
   @doc """

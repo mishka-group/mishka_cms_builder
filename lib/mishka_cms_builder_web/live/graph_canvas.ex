@@ -814,6 +814,30 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   def tree(_scene), do: []
 
+  @doc """
+  The nodes the kind keeps where they are: those its `check/3` refuses to move even to the place
+  they stand, such as a workflow's trigger. Their Layers rows are not dragged.
+  """
+  @impl MishkaCmsBuilderWeb.Canvas
+  def fixed(%{document: %Graph{nodes: nodes}} = session, ctx) do
+    for {node, index} <- placed_nodes(nodes),
+        not dry?(
+          session,
+          [%{kind: :move_node, id: node.id, container: node.container, index: index}],
+          ctx
+        ),
+        do: node.id
+  end
+
+  def fixed(_session, _ctx), do: []
+
+  # Each node with its place among the nodes of its container.
+  defp placed_nodes(nodes) do
+    nodes
+    |> Enum.group_by(& &1.container)
+    |> Enum.flat_map(fn {_container, held} -> Enum.with_index(held) end)
+  end
+
   defp container_rows(known, container, depth) do
     inner = Map.get(known.kids, container.id, [])
     nodes = Map.get(known.nodes, container.id, [])

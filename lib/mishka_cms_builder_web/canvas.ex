@@ -141,7 +141,13 @@ defmodule MishkaCmsBuilderWeb.Canvas do
   @doc "The rows of the Layers tab, worked out from the scene."
   @callback tree(scene :: term()) :: [tree_row()]
 
-  @optional_callbacks canvas: 1, outline: 1, scene: 2, run: 2, event: 5, tree: 1
+  @doc """
+  The ids of the Layers rows the kind keeps where they are, such as a workflow's trigger: their
+  rows are not dragged. Asked with the session and the kind's context.
+  """
+  @callback fixed(session :: struct(), ctx :: map()) :: [String.t()]
+
+  @optional_callbacks canvas: 1, outline: 1, scene: 2, run: 2, event: 5, tree: 1, fixed: 2
 
   @doc "The builder's own canvas types, what `builder:canvases` starts from."
   @spec seed() :: [Descriptor.t()]

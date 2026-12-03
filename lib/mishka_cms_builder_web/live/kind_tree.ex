@@ -39,6 +39,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
 
   attr(:editable?, :boolean, default: true, doc: "`false` for a watcher: rows are chosen only")
 
+  attr(:fixed, :list,
+    default: [],
+    doc: "the ids of the rows the kind keeps where they are (`Canvas.fixed/2`): never dragged"
+  )
+
   attr(:findings, :list,
     default: [],
     doc: "the kind's problems, each pinned to its `node` or `edge`, drawn as a dot on its row"
@@ -95,6 +100,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
           data-tree-label={row.label}
           data-tree-parent={row.parent}
           data-tree-depth={row.depth}
+          data-tree-fixed={row.id in @fixed && "true"}
           aria-level={row.depth + 1}
           aria-selected={to_string(selected?(@selection, row))}
           aria-expanded={row.children? && to_string(row.id not in @collapsed)}

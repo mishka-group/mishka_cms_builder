@@ -228,6 +228,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           tree={@tree}
           actions={@kind_host.context_actions}
           findings={@findings}
+          fixed={fixed_rows(assigns)}
           editable?={@hold.mine? and not @read_only?}
           class={[@library_drawer, @read_only? && "pointer-events-none opacity-50"]}
         />
@@ -500,6 +501,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   attr(:tree, :map, default: %{filter: "", collapsed: []})
   attr(:actions, :list, default: [])
   attr(:findings, :list, default: [], doc: "the document's findings, drawn as the rows' dots")
+  attr(:fixed, :list, default: [], doc: "the rows the kind keeps where they are")
   attr(:editable?, :boolean, default: true)
   attr(:class, :any, default: nil)
 
@@ -551,11 +553,28 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           actions={@actions}
           editable?={@editable?}
           findings={@findings}
+          fixed={@fixed}
         />
       </div>
     </aside>
     """
   end
+
+  # The Layers rows that stay where they are, asked of the canvas only while Layers is open.
+  defp fixed_rows(%{left_tab: "layers", kind_host: %{canvas: canvas}, session: session} = assigns) do
+    case function_exported?(canvas, :fixed, 2) do
+      true ->
+        canvas.fixed(
+          session,
+          KindHost.ctx(assigns.current_user, %{"id" => session.resource_id}, session.token)
+        )
+
+      false ->
+        []
+    end
+  end
+
+  defp fixed_rows(_assigns), do: []
 
   defp tree_rows(canvas, scene) do
     case scene != nil and function_exported?(canvas, :tree, 1) do
