@@ -113,6 +113,21 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       render_hook(view, "close_sheet", %{})
       refute has_element?(view, "#pb-kind-sheet")
     end
+
+    test "a LiveComponent tab gets an id of its own, not its button's", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      render_hook(view, "open_sheet", %{"tab" => "versions"})
+
+      assert has_element?(view, "#pb-kind-sheet-body-versions[data-role=stage-versions-tab]")
+      assert has_element?(view, "button#pb-kind-sheet-tab-versions")
+
+      assert view
+             |> render()
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.query("#pb-kind-sheet-tab-versions")
+             |> Enum.count() == 1
+    end
   end
 
   describe "named drafts" do
