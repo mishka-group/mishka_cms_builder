@@ -807,7 +807,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   @doc """
   The rows of the Layers tab (`MishkaCmsBuilderWeb.Live.KindTree`): every container on the stage
   in the graph's order, its nodes under it, then the containers inside it, then a "→ target" row
-  for each edge that leaves it or one of its nodes.
+  for each edge that leaves it or one of its nodes. A node's row carries the node as `item`, so the
+  tree can draw it with the kind's node component, as its card is drawn.
   """
   @impl MishkaCmsBuilderWeb.Canvas
   def tree(%Scene{graph: %Graph{} = graph}) do
@@ -869,6 +870,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             type: :node,
             label: node.label,
             icon: node.icon,
+            item: node,
             depth: depth + 1,
             parent: container.id,
             children?: false,

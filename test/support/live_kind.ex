@@ -69,10 +69,13 @@ defmodule MishkaCmsBuilder.Test.LiveKind.Document do
   def overlay({:mark, id}, overlay, _ctx), do: {:ok, Map.put(overlay, :marked, id)}
   def overlay(_message, _overlay, _ctx), do: :ignore
 
-  @doc "The node component: the label, and `marked` on the node the overlay marks while shown."
+  @doc """
+  The node component: the label, and `marked` on the node the overlay marks while shown. It sets
+  no DOM id, as a node component must not: it is drawn on the card and on the node's Layers row.
+  """
   def node(assigns) do
     ~H"""
-    <span id={"live-#{@node.id}"} data-marked={to_string(marked?(@overlay, @node.id))}>
+    <span data-live={@node.id} data-marked={to_string(marked?(@overlay, @node.id))}>
       {@node.label}
     </span>
     """

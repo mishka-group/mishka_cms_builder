@@ -16,7 +16,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
   `{value}`; ⌘F puts the cursor in it): a row shows when its name matches, with the groups it sits
   in. The focused row answers the arrow keys (Up and Down move, Left folds, Right unfolds), Enter
   (choose), F2 (rename) and Delete (remove). A row shows a dot for what is wrong with its part
-  (`findings`, the kind's problems) and for its run state (the row's `dots`).
+  (`findings`, the kind's problems) and for its run state (the row's `dots`). A node's row that
+  carries its node (`item`) is drawn with the kind's `graph` `node_component`, handed the node,
+  `selected?` and the `overlay`, the same face its card has: its type's icon and its run dot, so
+  steps that share a name are told apart. A node component is drawn twice on the page (the card
+  and the row), so it sets no DOM `id`.
 
   The pointer, the keys and the renaming field are the graph canvas's hook (`PbGraph`, which
   listens on the page for `[data-tree-row]`), so a drag in the tree and a drag on the canvas are
@@ -25,6 +29,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaCmsCore.Builder.Kind.Info
 
   attr(:id, :string, default: "pb-kind-tree")
   attr(:rows, :list, required: true, doc: "the canvas's `tree/1` rows, in the order drawn")
@@ -44,6 +50,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
     doc: "the ids of the rows the kind keeps where they are (`Canvas.fixed/2`): never dragged"
   )
 
+  attr(:kind, :atom,
+    default: nil,
+    doc: "the `MishkaCmsCore.Builder.Kind`, for its node component"
+  )
+
+  attr(:overlay, :map, default: %{}, doc: "the live state the kind draws over its nodes")
+
   attr(:findings, :list,
     default: [],
     doc: "the kind's problems, each pinned to its `node` or `edge`, drawn as a dot on its row"
@@ -55,6 +68,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
       assign(assigns,
         shown: shown(assigns.rows, assigns.filter, assigns.collapsed),
         flagged: flagged(assigns.findings),
+        node_component: node_component(assigns.kind),
         focus: focus_id(assigns.rows, assigns.selection)
       )
 
@@ -106,7 +120,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
           aria-expanded={row.children? && to_string(row.id not in @collapsed)}
           tabindex={(row.id == @focus && "0") || "-1"}
           class={[
-            "group/row relative flex h-[30px] select-none items-center gap-1 rounded-[8px] pr-2 text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-[#8b87ea] data-[tree-lifted]:opacity-40 data-[tree-into]:bg-[#f2f1fc] data-[tree-into]:ring-2 data-[tree-into]:ring-[#8b87ea]",
+            "group/row relative flex min-h-[30px] select-none items-center gap-1 rounded-[8px] pr-2 text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-[#8b87ea] data-[tree-lifted]:opacity-40 data-[tree-into]:bg-[#f2f1fc] data-[tree-into]:ring-2 data-[tree-into]:ring-[#8b87ea]",
             (selected?(@selection, row) && "bg-[#eeedfb] text-[#4f4bcc]") ||
               "text-[#3a382f] hover:bg-[#f7f6f2]"
           ]}
@@ -147,7 +161,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
               row.type == :edge && "text-[11.5px] text-[#6d6a63]"
             ]}
           >
-            {row.label}
+            <.node_face
+              :if={@node_component && row[:item]}
+              component={@node_component}
+              node={row.item}
+              selected?={selected?(@selection, row)}
+              overlay={@overlay}
+            />
+            <span :if={!(@node_component && row[:item])}>{row.label}</span>
           </button>
           <span
             :for={dot <- dots(row, @flagged)}
@@ -160,6 +181,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
       </div>
     </div>
     """
+  end
+
+  defp node_face(%{component: {module, function}} = assigns),
+    do: apply(module, function, [Map.delete(assigns, :component)])
+
+  defp node_component(nil), do: nil
+
+  defp node_component(kind) do
+    case Info.graph_node_component(kind) do
+      {:ok, component} -> component
+      _none -> nil
+    end
   end
 
   # The rows shown: those whose name matches the filter and the groups they sit in, without the
