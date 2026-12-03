@@ -346,7 +346,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
   end
 
   defp entry(op, document, %{document_module: module} = session, ref) do
-    %{label: label, field: field} = module.entry(op)
+    %{label: label, field: field} = module.entry(op, session.kind)
 
     %{
       id: Ecto.UUID.generate(),

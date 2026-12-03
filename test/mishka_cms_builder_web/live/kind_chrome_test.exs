@@ -165,7 +165,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
   end
 
   describe "undo, redo and the problems" do
-    test "Undo and Redo are dulled at the ends and name the change", %{conn: conn} do
+    test "Undo and Redo are dulled at the ends and name the change in the kind's words",
+         %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
 
       assert has_element?(view, "#pb-undo-button[disabled]")
@@ -174,13 +175,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       view |> element("#pb-kind-tool-add_group") |> render_click()
 
       refute has_element?(view, "#pb-undo-button[disabled]")
-      assert attribute(view, "#pb-undo-button", "title") =~ "Added a container"
+      assert attribute(view, "#pb-undo-button", "title") =~ "Added a group"
+      assert render(view) =~ "Drop a step here"
       assert has_element?(view, "#pb-redo-button[disabled]")
 
       view |> element("#pb-undo-button") |> render_click()
 
       assert has_element?(view, "#pb-undo-button[disabled]")
-      assert attribute(view, "#pb-redo-button", "title") =~ "Added a container"
+      assert attribute(view, "#pb-redo-button", "title") =~ "Added a group"
     end
 
     test "the dot counts what stops a publish and opens Checks", %{conn: conn} do

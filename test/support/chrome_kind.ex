@@ -55,7 +55,7 @@ defmodule MishkaCmsBuilder.Test.ChromeKind do
   @moduledoc """
   Test editor kind for the builder's chrome: a rail with a tab for nothing chosen, one each for a
   node, a container and an edge, and a publish tab, each with its icon; a publish button with
-  its pill; a Preview button.
+  its pill; a Preview button. It calls its parts steps, groups and pipes.
   """
   use MishkaCmsCore.Builder.Kind
 
@@ -68,6 +68,17 @@ defmodule MishkaCmsBuilder.Test.ChromeKind do
     persists(false)
     views([:canvas, :outline, :code])
     document(Document)
+  end
+
+  graph do
+    words(
+      node: "step",
+      nodes: "steps",
+      container: "group",
+      containers: "groups",
+      edge: "pipe",
+      edges: "pipes"
+    )
   end
 
   palette do

@@ -84,6 +84,24 @@ defmodule MishkaCmsBuilder.Graph.ClipboardTest do
     assert [%{x: 824, y: 32, label: "C copy"}] = pasted.containers -- graph.containers
   end
 
+  test "the undo step names what was pasted or duplicated, in the kind's words" do
+    graph = graph()
+    words = %{Op.words(nil) | container: "group", containers: "groups", node: "step"}
+
+    assert {:ops, _ops, "Duplicated a group"} =
+             Clipboard.paste(graph, Clipboard.copy(graph, ["c"]),
+               shift: 24,
+               words: words,
+               verb: :duplicated
+             )
+
+    assert {:ops, _ops, "Pasted 2 groups"} =
+             Clipboard.paste(graph, Clipboard.copy(graph, ["b", "c"]), shift: 24, words: words)
+
+    assert {:ops, _ops, "Pasted a node"} =
+             Clipboard.paste(graph, Clipboard.copy(graph, ["b1"]), into: "a")
+  end
+
   test "after a cut, a paste brings the parts back as they were, into the group named" do
     graph = graph()
     clip = Clipboard.copy(graph, ["b1"])

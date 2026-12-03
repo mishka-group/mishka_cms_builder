@@ -119,9 +119,11 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     {x, y} = opts[:layout].land(graph, group, opts)
     group = Map.merge(group, %{x: x, y: y})
 
+    w = Op.words(kind)
+
     {:apply_all,
      [%{kind: :add_container, item: group}, %{kind: :add_node, container: id, item: node}],
-     gettext("Added a group with a node")}
+     gettext("Added a %{container} with a %{node}", container: w.container, node: w.node)}
   end
 
   def run({:add, node, %{"container" => container} = at}, _session) when is_binary(container),
@@ -270,19 +272,35 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     end
   end
 
-  def event("graph_place_many", %{"places" => places}, _session, _scene, _ctx)
+  def event("graph_place_many", %{"places" => places}, session, _scene, _ctx)
       when is_list(places) do
     ops =
       for %{"id" => id, "x" => x, "y" => y} <- places,
           is_integer(x) and is_integer(y),
           do: %{kind: :place, id: id, x: x, y: y}
 
-    many(ops, &ngettext("Moved a container", "Moved %{count} containers", &1))
+    w = Op.words(session.kind)
+
+    many(
+      ops,
+      &ngettext("Moved a %{container}", "Moved %{count} %{containers}", &1,
+        container: w.container,
+        containers: w.containers
+      )
+    )
   end
 
-  def event("graph_remove_many", %{"ids" => ids}, _session, _scene, _ctx) when is_list(ids) do
+  def event("graph_remove_many", %{"ids" => ids}, session, _scene, _ctx) when is_list(ids) do
     ops = for id <- ids, is_binary(id), do: %{kind: :remove_container, id: id}
-    many(ops, &ngettext("Removed a container", "Removed %{count} containers", &1))
+    w = Op.words(session.kind)
+
+    many(
+      ops,
+      &ngettext("Removed a %{container}", "Removed %{count} %{containers}", &1,
+        container: w.container,
+        containers: w.containers
+      )
+    )
   end
 
   def event("graph_nest_targets", %{"id" => id}, session, _scene, ctx) when is_binary(id) do
@@ -295,12 +313,13 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     {:reply, %{targets: targets}}
   end
 
-  def event("graph_nest", %{"id" => id} = params, _session, _scene, _ctx) do
+  def event("graph_nest", %{"id" => id} = params, session, _scene, _ctx) do
     nest = %{kind: :nest, id: id, container: params["container"] || ""}
 
     case params do
       %{"x" => x, "y" => y} when is_integer(x) and is_integer(y) ->
-        {:apply_all, [nest, %{kind: :place, id: id, x: x, y: y}], gettext("Took a container out")}
+        {:apply_all, [nest, %{kind: :place, id: id, x: x, y: y}],
+         Op.label(nest, Op.words(session.kind))}
 
       _inside ->
         {:apply, nest}
@@ -407,7 +426,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
           shift: 24,
           into: params["into"] || selected_container(session.document, session.selection),
           fresh: fresh(session, ctx),
-          allowed: allowed(session, ctx)
+          allowed: allowed(session, ctx),
+          words: Op.words(session.kind)
         )
         |> pasted()
 
@@ -426,7 +446,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       shift: 24,
       into: List.first(into),
       fresh: fresh(session, ctx),
-      allowed: allowed(session, ctx)
+      allowed: allowed(session, ctx),
+      words: Op.words(session.kind),
+      verb: :duplicated
     )
     |> pasted()
   end
@@ -669,7 +691,11 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             false -> [container | joined] ++ [placed]
           end
 
-        revealed({:apply_all, ops, gettext("Added a group after another")})
+        w = Op.words(session.kind)
+
+        revealed(
+          {:apply_all, ops, gettext("Added a %{container} after another", container: w.container)}
+        )
 
       _gone ->
         {:error, gettext("That is no longer on the canvas.")}
@@ -887,6 +913,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         node_component: assigns.kind |> Info.graph_node_component() |> set(),
         container_component: assigns.kind |> Info.graph_container_component() |> set(),
         edge_label_component: assigns.kind |> Info.graph_edge_label_component() |> set(),
+        words: Op.words(assigns.kind),
         range: Info.graph_zoom!(assigns.kind),
         flagged: flagged(assigns.problems),
         edge_flags: flagged(assigns.problems, :edge),
@@ -1226,7 +1253,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 class="mx-[10px] mb-[10px] grid flex-1 place-items-center rounded-[10px] border border-dashed border-[#dedbd3] text-[11px] text-[#9a978f]"
                 title={container.note}
               >
-                {container.note || gettext("Drop a node here")}
+                {container.note || gettext("Drop a %{node} here", node: @words.node)}
               </div>
               <span
                 :for={

@@ -88,7 +88,8 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
   @doc """
   The op params that add `clip` to `graph` with new ids, and the label of the undo step. `opts`:
   `:at` (`{x, y}` on the stage), `:shift` (px), `:into` (a container id), `:fresh` (a function
-  from a node map to the node map to add).
+  from a node map to the node map to add), `:words` (the kind's, `MishkaCmsBuilder.Graph.Op.words/1`)
+  and `:verb` (`:pasted`, or `:duplicated` for a copy made in place) name the step.
   """
   @spec paste(Graph.t(), map(), keyword()) :: {:ops, [map()], String.t()} | {:error, String.t()}
   def paste(%Graph{} = graph, clip, opts \\ []) do
@@ -121,17 +122,31 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
     with {:ok, node_ops, node_ids} <- node_ops(graph, nodes, &ids[&1["container"]], opts) do
       ops = added ++ node_ops ++ edge_ops(graph, edges, Map.merge(ids, node_ids))
       count = Enum.count(added, &top?/1)
-      {:ops, ops, ngettext("Pasted a group", "Pasted %{count} groups", count)}
+      {:ops, ops, said(opts, count, :container, :containers)}
     end
   end
 
   defp top?(%{item: item}), do: is_nil(item["parent"])
 
+  # The undo step's words: what was pasted or duplicated, how many, in the kind's words.
+  defp said(opts, count, one, many) do
+    words = opts[:words] || Op.words(nil)
+    bindings = [one: words[one], many: words[many]]
+
+    case opts[:verb] do
+      :duplicated ->
+        ngettext("Duplicated a %{one}", "Duplicated %{count} %{many}", count, bindings)
+
+      _pasted ->
+        ngettext("Pasted a %{one}", "Pasted %{count} %{many}", count, bindings)
+    end
+  end
+
   defp nodes_only(graph, nodes, edges, opts) do
     {into, first} = holder(graph, nodes, opts)
 
     with {:ok, node_ops, node_ids} <- node_ops(graph, nodes, fn _node -> into end, opts) do
-      label = ngettext("Pasted a step", "Pasted %{count} steps", length(node_ops))
+      label = said(opts, length(node_ops), :node, :nodes)
       {:ops, first ++ node_ops ++ edge_ops(graph, edges, node_ids), label}
     end
   end
