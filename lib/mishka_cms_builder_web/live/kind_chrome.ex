@@ -10,7 +10,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   open; the toolbar over the canvas, with the kind's hint at its end when its document's `load/1`
   answers one (`hint: "Drag a group by its title."`, a sentence on how to use the canvas); the
   canvas type's drawing of the document; the right rail; the ⌘K palette; and a kind's window or
-  drawer.
+  drawer. The canvas column is a CSS container (`canvas`): while it is narrower than 720px a
+  toolbar button with an icon shows the icon alone, named by its title and `aria-label`, so the
+  toolbar never cuts a label.
 
   The rail draws a tab by its descriptor's `render`: a LiveComponent module, handed `session`,
   `kind`, `id`, `current_user` (who acts, for the tab's own reads and writes) and `overlay` (the
@@ -255,7 +257,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             @read_only? && "pointer-events-none opacity-50"
           ]}
         />
-        <main id="pb-kind-center" class="relative flex min-w-0 flex-1 flex-col">
+        <main id="pb-kind-center" class="@container/canvas relative flex min-w-0 flex-1 flex-col">
           <div
             :if={@session.view == :canvas}
             id="pb-kind-toolbar"
@@ -275,6 +277,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               session={@session}
               overlay={@overlay}
               id={"pb-kind-tool-#{action.key}"}
+              fold={:canvas}
             />
             <span
               :if={is_binary(@kind_host.loaded[:hint])}
@@ -789,14 +792,24 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   attr(:overlay, :map, default: %{})
   attr(:id, :string, required: true)
 
-  # One button of the toolbar or the top bar, pressed as `kind_action` with its key.
+  attr(:fold, :atom,
+    values: [nil, :canvas],
+    default: nil,
+    doc: "`:canvas` shows the icon alone while the canvas column is narrower than 720px"
+  )
+
   defp action(assigns) do
+    assigns =
+      assign(assigns, :label, action_label(assigns.action, assigns.session, assigns.overlay))
+
     ~H"""
     <button
       type="button"
       id={@id}
       phx-click="kind_action"
       phx-value-key={@action.key}
+      title={@label}
+      aria-label={@label}
       class={[
         "inline-flex h-[30px] flex-none items-center gap-1.5 rounded-[9px] border px-[11px] text-[11.5px] font-bold",
         (@action.config[:primary] && "border-[#4f4bcc] bg-[#4f4bcc] text-white hover:bg-[#3f3bb8]") ||
@@ -804,10 +817,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       ]}
     >
       <Panels.icon :if={@action.icon} name={Panels.icon_name(@action.icon)} size={13} />
-      {action_label(@action, @session, @overlay)}
+      <span class={folded(@fold, @action.icon)}>{@label}</span>
     </button>
     """
   end
+
+  defp folded(:canvas, icon) when not is_nil(icon), do: "@max-[720px]/canvas:sr-only"
+  defp folded(_fold, _icon), do: nil
 
   attr(:tab, :map, required: true)
   attr(:session, :map, required: true)

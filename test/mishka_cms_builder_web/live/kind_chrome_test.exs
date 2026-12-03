@@ -185,6 +185,22 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
     end
   end
 
+  describe "the toolbar" do
+    test "a button with an icon folds to its icon on a narrow canvas, named by its title",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert attribute(view, "#pb-kind-center", "class") =~ "@container/canvas"
+      assert attribute(view, "#pb-kind-tool-add_group", "title") == "+ Group"
+      assert attribute(view, "#pb-kind-tool-add_group", "aria-label") == "+ Group"
+
+      assert attribute(view, "#pb-kind-tool-add_group span", "class") =~
+               "@max-[720px]/canvas:sr-only"
+
+      assert attribute(view, "#pb-kind-tool-tidy span", "class") in [nil, ""]
+    end
+  end
+
   describe "the views" do
     test "are icon buttons with titles, the open one pressed", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
