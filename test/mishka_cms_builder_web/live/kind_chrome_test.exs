@@ -330,4 +330,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
     for id <- ~w(undo redo history command fit shortcuts download),
         do: assert(has_element?(view, "#pb-kind-more-#{id}"))
   end
+
+  test "Download the code hands the kind's code over as a file, from the canvas", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    view |> element("#pb-kind-more-download") |> render_click()
+
+    assert_push_event(view, "pb:download", %{name: "test.chrome.txt", text: text})
+    assert text =~ "fetch"
+  end
 end

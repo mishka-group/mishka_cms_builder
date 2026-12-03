@@ -106,7 +106,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
           <a
             id={"#{@id}-download"}
             href={"data:application/json;charset=utf-8," <> URI.encode(@text, &URI.char_unreserved?/1)}
-            download={"#{@name}.#{extension(@language)}"}
+            download={file_name(@name, @language)}
             class={button_class(:quiet)}
           >
             {gettext("Download")}
@@ -415,6 +415,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
   defp button_class(:danger),
     do:
       "inline-flex h-[26px] flex-none items-center gap-1.5 rounded-[8px] border border-[#f0dcd8] bg-white px-2.5 text-[11.5px] font-bold text-[#a3554f] hover:bg-[#fdf2f1] focus-visible:outline-2 focus-visible:outline-[#4f4bcc]"
+
+  @doc "The file a download of text in `language` is saved as: `name` and the language's extension."
+  @spec file_name(String.t(), String.t()) :: String.t()
+  def file_name(name, language), do: "#{name}.#{extension(language)}"
+
+  @doc "The media type a download of text in `language` is saved with."
+  @spec mime(String.t()) :: String.t()
+  def mime("json"), do: "application/json"
+  def mime("yaml"), do: "application/yaml"
+  def mime(_language), do: "text/plain"
 
   defp extension("json"), do: "json"
   defp extension("yaml"), do: "yaml"

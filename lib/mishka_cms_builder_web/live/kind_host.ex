@@ -800,6 +800,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_event("history_go", _params, socket), do: {:halt, socket}
 
+  def handle_event("code_download", _params, socket), do: {:halt, code_download(socket)}
+
   def handle_event("code_apply", %{"text" => text} = params, socket) when is_binary(text),
     do: {:halt, code_apply(socket, text, params["then"])}
 
@@ -1489,6 +1491,23 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       {:error, refused} ->
         refused
     end
+  end
+
+  # The ••• menu's "Download the code": the kind's `code/2` as a file named after the kind, from
+  # any view (the Code view's own Download reads the text it already shows).
+  defp code_download(%{assigns: %{session: session, kind_host: %{kind: kind}}} = socket) do
+    language = Info.editor_code!(kind)[:language] || "text"
+
+    text =
+      kind
+      |> Info.editor_document!()
+      |> apply(:code, [plain(session), session_ctx(socket, session)])
+
+    push_event(socket, "pb:download", %{
+      name: KindCode.file_name(Info.editor_key!(kind), language),
+      text: text,
+      type: KindCode.mime(language)
+    })
   end
 
   defp code_apply(socket, text, then) do

@@ -130,3 +130,21 @@ describe("the code guard", () => {
     expect(viewOf(document.body)).toBe(null);
   });
 });
+
+describe("a file the server hands over", () => {
+  it("pb:download saves the text under the name it gives", () => {
+    const ctx = chrome();
+    const [, save] = ctx.handleEvent.mock.calls.find(([name]) => name === "pb:download");
+    URL.createObjectURL = vi.fn(() => "blob:code");
+    URL.revokeObjectURL = vi.fn();
+    const clicked = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    save({ name: "flow.json", text: "{}", type: "application/json" });
+
+    expect(clicked).toHaveBeenCalledTimes(1);
+    expect(clicked.mock.instances[0].download).toBe("flow.json");
+    expect(URL.createObjectURL.mock.calls[0][0].type).toBe("application/json");
+    expect(document.querySelector("a[download]")).toBe(null);
+    clicked.mockRestore();
+  });
+});
