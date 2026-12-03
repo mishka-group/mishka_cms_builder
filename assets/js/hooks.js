@@ -848,10 +848,7 @@ export const PB_SHORTCUTS = (event) => {
   return null;
 };
 
-// THE KEYS ONLY AN EDITOR KIND ANSWERS (a workflow, not a page): ⌘A chooses every card, ⌘F finds a
-// part in the Layers tab, and `?` opens the sheet of shortcuts. The page editor does not hear them,
-// so its ⌘F stays the browser's own find. A field keeps each of them: ⌘A selects its text and `?`
-// is typed.
+// Keys only an editor kind answers (⌘A, ⌘F, ?): the page editor leaves ⌘F to the browser.
 export const PB_KIND_SHORTCUTS = (event) => {
   const mod = event.metaKey || event.ctrlKey;
   const { letter, key, code } = PB_KEYS(event);
@@ -1089,8 +1086,7 @@ const PbShortcuts = {
     // A palette card and a layers row begin their drag in THIS document, so this is the copy the
     // rail reads. The pointer, though, is going to arrive in a FRAME that never saw that dragstart
     // and will never ask — so the answer is handed on to each of them as well.
-    // A KEY THAT LANDS IN A FIELD: ⌘F puts the cursor in the Layers tab's search once the server
-    // has drawn it. The field is named by the server (`data-kind-find`), not by its id.
+    // ⌘F focuses the field the server names once it has drawn it.
     this.handleEvent("pb:focus", ({ to }) => {
       const field = to && document.querySelector(to);
       if (field) {
@@ -1099,8 +1095,6 @@ const PbShortcuts = {
       }
     });
 
-    // A FILE THE SERVER HANDS OVER: the ••• menu's "Download the code" saves the text it sends
-    // under the name it gives, without drawing the text into the page first.
     this.handleEvent("pb:download", ({ name, text, type }) => {
       const url = URL.createObjectURL(new Blob([text ?? ""], { type: type || "text/plain" }));
       const link = Object.assign(document.createElement("a"), { href: url, download: name });
@@ -1223,9 +1217,7 @@ const PbShortcuts = {
   },
 };
 
-// A TAB STRIP SHOWS ITS LABELS ONLY WHEN THEY FIT ITS OWN BOX: tried with the labels, kept when
-// nothing overflows, else icons. Measured again when the strip's box changes size and after each
-// patch; `data-fit` is ignored by patches (`JS.ignore_attributes`), so the server's first guess
+// Labels only when they fit the strip's own box; patches ignore `data-fit`, so a stale server guess
 // never comes back over the measure.
 export function fitStrip(el) {
   el.dataset.fit = "labels";
@@ -1249,10 +1241,7 @@ const PbFit = {
   },
 };
 
-// AN EDITOR KIND'S PANES, KEPT FOR THE BROWSER TAB: the rail's width and whether the side panels are
-// folded. The server holds them for the page and pushes `pb:panes` on each change; this keeps the
-// last answer in `sessionStorage` under the kind (`data-keep`) and hands it back once after a
-// reload, so the panes open as they were left.
+// The panes as the server last pushed them, kept for the browser tab and handed back after a reload.
 export const panesKey = (kind) => `pb:panes:${kind}`;
 
 export function readPanes(storage, kind) {
@@ -1378,15 +1367,9 @@ const PbLeaveGuard = {
   },
 };
 
-// CODE NOT APPLIED IS NOT LEFT BY ACCIDENT. On an editor kind's Code view or code drawer
-// (`MishkaCmsBuilderWeb.Live.KindCode`), `PbCodeEditor` marks the pane `data-dirty` while the text
-// differs from what the server drew. A press that would switch the view away from it (the view
-// switch, a ⌘K view command) is stopped here, before LiveView sends it, and the server is asked
-// to ask: `code_leave` `{to}` draws "Apply your code first?" with Apply, Throw it away and Stay.
-//
-// "Show it" on a finding dispatches `pb:code-line` `{line}` on the editor's element. The
-// CodeMirror bundle takes the cursor there when it offers `goToLine`; the plain textarea, when the
-// bundle did not load, takes it here.
+// Code not applied is not left by accident: a press that would switch the view away from dirty code
+// is stopped before LiveView sends it, and the server asks first (`code_leave`). "Show it" takes the
+// plain textarea to `pb:code-line`'s line when CodeMirror did not load.
 export function viewOf(target) {
   const press = target && target.closest && target.closest("[phx-click]");
   if (!press) return null;

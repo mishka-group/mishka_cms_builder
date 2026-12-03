@@ -112,7 +112,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   `snapshot_leave`). `snapshot_use` `{ref}` puts a named draft, a version or the live version in
   place of the working draft as one undo step. While a snapshot is drawn (`@looking`) or a preview
   runs (`@preview`) nothing changes the document: a change is refused with a sentence that says
-  why, and that sentence is taken off the page once the snapshot or the preview ends. A kind's window sends its answer with `publish/1` or `preview/1`.
+  why, and that sentence is taken off the page once the snapshot or the preview ends. The page
+  draws the snapshot in place of the session's document; the stored session is never changed by
+  looking. A publish or a preview first writes what is not saved yet, so it acts on the saved
+  record. A kind's window sends its answer with `publish/1` or `preview/1`.
 
   ## Saving
 
@@ -525,8 +528,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> coded()
   end
 
-  # WHAT THE PAGE DRAWS: the stored session, with the snapshot being looked at in place of its
-  # document. The stored one is never changed by looking.
   defp shown(%{assigns: %{looking: %{document: document}}}, session),
     do: %{session | document: document}
 
@@ -1619,8 +1620,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp marked(assigns, _key, _changed?), do: assigns
 
-  # ─ History, code, drafts, snapshots, publish and preview: see the moduledoc.
-
   # A change the page may make: it holds the draft, and nothing is looked at or previewed.
   defp may_change(%{assigns: %{hold: %{mine?: false}}} = socket), do: {:error, watching(socket)}
 
@@ -1956,7 +1955,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp opened_said(%{label: label}),
     do: gettext(~s(Opened "%{name}". Undo brings yours back.), name: label)
 
-  # WHAT IS NOT SAVED YET IS SAVED FIRST: a publish or a preview acts on the saved record.
   defp flush(%{assigns: %{session: %{dirty?: true} = session}} = socket) do
     Keeper.keep(session.token, writer(socket), @keep_patience, DocumentSession)
     refreshed(socket)

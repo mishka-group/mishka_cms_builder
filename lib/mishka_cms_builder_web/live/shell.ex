@@ -509,17 +509,19 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
     """
   end
 
-  # THE WIDTH THE LABELS NEED, worked out from their lengths: the strip's own font (10.5px bold) is
-  # about 6.3px a letter; each tab adds its padding, its icon and gap, and its badge. The room is
-  # the rail's width less its padding, the collapse button, the pill's own padding and gaps, and 8px
-  # so a label is never drawn against the pill's edge.
   @letter 6.3
   @tab_padding 16
   @icon_room 19.5
   @badge_room 21
   @strip_chrome 28 + 20 + 4 + 6 + 8
 
-  @doc false
+  @doc """
+  The server's first guess for a tab strip of `width` pixels: `:labels` when the labels fit,
+  `:icons` otherwise (`tab_strip/1`'s `PbFit` then measures the strip itself). The strip's font
+  (10.5px bold) is about 6.3px a letter; each tab adds its padding, its icon and gap, and its
+  badge. The room is the width less the rail's padding, the collapse button, the pill's padding
+  and gaps, and 8px so a label is never drawn against the pill's edge.
+  """
   @spec strip_fit([map()], number()) :: :labels | :icons
   def strip_fit(tabs, width) do
     needed =

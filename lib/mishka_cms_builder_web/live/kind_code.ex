@@ -351,7 +351,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
   attr(:hook, :string, required: true)
   attr(:dark?, :boolean, default: false)
 
-  # ONE ROW PER FINDING, a sentence with the line it is on; "Show it" takes the editor there.
   defp finding_rows(assigns) do
     ~H"""
     <ul

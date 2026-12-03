@@ -19,6 +19,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   (`MishkaCmsCore.Builder.Descriptor.render/2`). A kind's window or drawer is handed the same, and `params`: what the
   change that opened it filled in ahead (`%{}` for a button). `checks` is the builder's own: the document's
   problems and what `builder:audit:checks` adds for the kind.
+
+  In the rail's tab strip the tabs that follow the selection are one tab, standing where the first
+  of them stands: the one for what is chosen, or, with nothing chosen, the kind's tab for that
+  (`config.empty`), else the first of them. Every tab shows its own icon or none, and Checks
+  counts the findings.
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -1001,10 +1006,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   defp action_label(%{key: key}, _session, _overlay),
     do: key |> String.replace("_", " ") |> String.capitalize()
 
-  # THE RAIL'S STRIP. The tabs that follow the selection are one tab: the one for what is chosen,
-  # or, with nothing chosen, the kind's tab for that (`config.empty`), else the first of them. It
-  # stands where the first of them stands. Every tab shows its own icon or none, and Checks counts
-  # the findings.
   defp rail_strip(rails, selection, findings) do
     chosen = chosen_tab(rails, selection)
 
@@ -1198,8 +1199,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     Code.ensure_loaded?(document) and function_exported?(document, :snapshot, 2)
   end
 
-  # THE PUBLISH BUTTON'S WORDS: what the host keeps in `@stage` (`%{label, pill}`, `nil` for a kind
-  # that does not publish) when it keeps them, else read here from the kind's `stage` section.
   defp stage_words(%{stage: stage}), do: stage
 
   defp stage_words(%{kind_host: %{kind: kind}, session: session} = assigns) do
