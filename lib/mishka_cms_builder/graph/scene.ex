@@ -41,11 +41,18 @@ defmodule MishkaCmsBuilder.Graph.Scene do
   alias MishkaCmsBuilder.Graph.Route
   alias MishkaCmsCore.Builder.Kind.Info
 
-  defstruct boxes: %{}, inner: %{}, routes: %{}, bounds: %{w: 8, h: 8}, drawn: [], unplaced: []
+  defstruct graph: nil,
+            boxes: %{},
+            inner: %{},
+            routes: %{},
+            bounds: %{w: 8, h: 8},
+            drawn: [],
+            unplaced: []
 
   @typedoc """
   A graph as the canvas draws it:
 
+    * `graph` — the graph the scene was built from;
     * `boxes` — the box of every container and every node in a container, by id;
     * `inner` — the height each container keeps for the containers inside it, by id;
     * `routes` — the line of every edge whose two ends have a box, by the edge's id;
@@ -54,6 +61,7 @@ defmodule MishkaCmsBuilder.Graph.Scene do
     * `unplaced` — the ids of the edges that have no line, because an end has no box.
   """
   @type t :: %__MODULE__{
+          graph: Graph.t() | nil,
           boxes: %{String.t() => Layout.box()},
           inner: %{String.t() => non_neg_integer()},
           routes: %{String.t() => Route.t()},
@@ -103,6 +111,7 @@ defmodule MishkaCmsBuilder.Graph.Scene do
       unplaced = for edge <- graph.edges, not is_map_key(routes, edge.id), do: edge.id
 
       scene = %__MODULE__{
+        graph: graph,
         boxes: boxes,
         inner: Layout.inner_heights(graph, boxes),
         routes: routes,

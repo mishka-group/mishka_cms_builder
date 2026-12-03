@@ -60,7 +60,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
   alias MishkaCmsBuilderWeb.Live.KindFrameTest.Plugin
   alias MishkaCmsBuilderWeb.Live.KindParts
   alias MishkaCmsBuilderWeb.Live.KindSheet
-  alias MishkaCmsBuilderWeb.Live.KindTree
   alias MishkaCmsCore.Builder.Descriptor
 
   @builder "/admin/dashboard/runtime/builder/builder.graph_demo/demo"
@@ -169,8 +168,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
               {"toggle_code", %{}},
               {"tree_filter", %{"value" => "work"}},
               {"tree_toggle", %{"id" => "work"}},
-              {"tree_select", %{"type" => "container", "id" => "work"}},
-              {"ctx", %{"action" => "duplicate", "type" => "container", "id" => "work"}}
+              {"tree_select", %{"type" => "container", "id" => "work"}}
             ] ++
               for(
                 event <- ~w(history_go draft_save_as snapshot_look snapshot_use snapshot_leave
@@ -189,7 +187,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
 
   test "the stub parts take their final attributes and draw nothing yet" do
     for {component, assigns} <- [
-          {&KindTree.tree/1, %{rows: []}},
           {&KindSheet.sheet/1, %{tabs: [], ctx: %{}, kind: @kind}},
           {&KindCode.drawer/1, %{}}
         ] do

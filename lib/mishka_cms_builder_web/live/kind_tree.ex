@@ -8,13 +8,23 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
   canvas answers (`MishkaCmsBuilderWeb.Canvas.tree/1`), shown when the kind's
   `MishkaCmsCore.Builder.Kind.Info.tree?/1` holds.
 
-  A row is pressed to choose its part (`tree_select` `{type, id}`), double-pressed to rename it
-  (`tree_rename` `{type, id, value}`), folded (`tree_toggle` `{id}`), dragged to move it
-  (`tree_drop` `{type, id, parent, index}`) and right-pressed for the menu (`ctx`
-  `{action, type, id}`); the box above the rows filters them (`tree_filter` `{value}`).
-  `MishkaCmsBuilderWeb.Live.KindHost` answers each.
+  A row is pressed to choose its part (`tree_select` `{type, id}`), double-pressed (or F2) to
+  rename it (`tree_rename` `{type, id, value}`: Enter keeps, Escape leaves), folded (`tree_toggle`
+  `{id}`), dragged to move it (`tree_drop` `{type, id, parent, index}`: a step before or after
+  another, or into a group; a group into another, with a drop line) and right-pressed for the
+  canvas's menu (`ctx` `{action, type, id}`); the box above the rows filters them (`tree_filter`
+  `{value}`; ⌘F puts the cursor in it): a row shows when its name matches, with the groups it sits
+  in. The focused row answers the arrow keys (Up and Down move, Left folds, Right unfolds), Enter
+  (choose), F2 (rename) and Delete (remove). A row shows a dot for what is wrong with its part
+  (`findings`, the kind's problems) and for its run state (the row's `dots`).
+
+  The pointer, the keys and the renaming field are the graph canvas's hook (`PbGraph`, which
+  listens on the page for `[data-tree-row]`), so a drag in the tree and a drag on the canvas are
+  the same hand. `MishkaCmsBuilderWeb.Live.KindHost` answers each event, the canvas the ones that
+  change the document.
   """
   use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
 
   attr(:id, :string, default: "pb-kind-tree")
   attr(:rows, :list, required: true, doc: "the canvas's `tree/1` rows, in the order drawn")
@@ -29,8 +39,211 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
 
   attr(:editable?, :boolean, default: true, doc: "`false` for a watcher: rows are chosen only")
 
-  @doc "The tree. Drawn by the Layers tab once the editor builds it; empty until then."
+  attr(:findings, :list,
+    default: [],
+    doc: "the kind's problems, each pinned to its `node` or `edge`, drawn as a dot on its row"
+  )
+
+  @doc "The tree: its filter box and its rows."
   def tree(assigns) do
-    ~H""
+    assigns =
+      assign(assigns,
+        shown: shown(assigns.rows, assigns.filter, assigns.collapsed),
+        flagged: flagged(assigns.findings),
+        focus: focus_id(assigns.rows, assigns.selection)
+      )
+
+    ~H"""
+    <div
+      id={@id}
+      data-graph-tree
+      data-editable={to_string(@editable?)}
+      class="flex min-h-0 flex-1 flex-col"
+    >
+      <form
+        id={"#{@id}-filter"}
+        phx-change="tree_filter"
+        phx-submit="tree_filter"
+        class="flex-none px-3.5 pt-3"
+      >
+        <input
+          type="search"
+          name="value"
+          value={@filter}
+          data-tree-filter
+          data-kind-find
+          data-testid="kind-tree-filter"
+          phx-debounce="80"
+          aria-label={gettext("Find a step or a group")}
+          placeholder={gettext("Find…")}
+          autocomplete="off"
+          class="h-8 w-full rounded-[9px] border border-[#ecebe6] bg-[#faf9f6] px-2.5 text-[12px] outline-none focus:border-[#8b87ea]"
+        />
+      </form>
+      <p :if={@shown == []} class="px-3.5 py-6 text-center text-[12px] font-medium text-[#6d6a63]">
+        {(@filter in [nil, ""] && gettext("Nothing on the canvas yet.")) ||
+          gettext("Nothing matches.")}
+      </p>
+      <div role="tree" aria-label={gettext("Layers")} class="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+        <div
+          :for={row <- @shown}
+          id={"#{@id}-row-#{row.id}"}
+          role="treeitem"
+          data-testid="kind-tree-row"
+          data-tree-row={row.id}
+          data-tree-type={row.type}
+          data-tree-label={row.label}
+          data-tree-parent={row.parent}
+          data-tree-depth={row.depth}
+          aria-level={row.depth + 1}
+          aria-selected={to_string(selected?(@selection, row))}
+          aria-expanded={row.children? && to_string(row.id not in @collapsed)}
+          tabindex={(row.id == @focus && "0") || "-1"}
+          class={[
+            "group/row relative flex h-[30px] select-none items-center gap-1 rounded-[8px] pr-2 text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-[#8b87ea] data-[tree-lifted]:opacity-40 data-[tree-into]:bg-[#f2f1fc] data-[tree-into]:ring-2 data-[tree-into]:ring-[#8b87ea]",
+            (selected?(@selection, row) && "bg-[#eeedfb] text-[#4f4bcc]") ||
+              "text-[#3a382f] hover:bg-[#f7f6f2]"
+          ]}
+          style={"padding-left:#{6 + row.depth * 14}px"}
+        >
+          <button
+            :if={row.children?}
+            type="button"
+            tabindex="-1"
+            data-tree-toggle
+            phx-click="tree_toggle"
+            phx-value-id={row.id}
+            aria-label={(row.id in @collapsed && gettext("Unfold")) || gettext("Fold")}
+            class="grid size-4 flex-none place-items-center text-[#9a978f] hover:text-[#3a382f]"
+          >
+            <svg
+              width="10"
+              height="10"
+              viewBox="0 0 10 10"
+              aria-hidden="true"
+              class={["transition-transform", row.id not in @collapsed && "rotate-90"]}
+            >
+              <path d="M3 1.5 L7 5 L3 8.5" fill="none" stroke="currentColor" stroke-width="1.6" />
+            </svg>
+          </button>
+          <span :if={!row.children?} class="size-4 flex-none" />
+          <button
+            type="button"
+            tabindex="-1"
+            data-tree-pick
+            phx-click="tree_select"
+            phx-value-type={row.type}
+            phx-value-id={row.id}
+            class={[
+              "min-w-0 flex-1 truncate text-left",
+              row.type == :container && "font-bold",
+              row.type == :node && "font-medium",
+              row.type == :edge && "text-[11.5px] text-[#6d6a63]"
+            ]}
+          >
+            {row.label}
+          </button>
+          <span
+            :for={dot <- dots(row, @flagged)}
+            data-testid="kind-tree-dot"
+            data-dot={dot}
+            title={dot_title(dot)}
+            class={["size-2 flex-none rounded-full", dot_colour(dot)]}
+          />
+        </div>
+      </div>
+    </div>
+    """
   end
+
+  # The rows shown: those whose name matches the filter and the groups they sit in, without the
+  # rows under a folded one.
+  defp shown(rows, filter, collapsed) do
+    rows
+    |> matching(String.trim(filter || ""))
+    |> unfolded(MapSet.new(collapsed))
+  end
+
+  defp matching(rows, ""), do: rows
+
+  defp matching(rows, filter) do
+    needle = String.downcase(filter)
+    parents = Map.new(rows, &{&1.id, &1.parent})
+
+    hits =
+      for row <- rows, String.contains?(String.downcase(row.label || ""), needle), do: row.id
+
+    kept = Enum.reduce(hits, MapSet.new(), &with_parents(&1, parents, &2))
+    Enum.filter(rows, &MapSet.member?(kept, &1.id))
+  end
+
+  defp with_parents(nil, _parents, kept), do: kept
+
+  defp with_parents(id, parents, kept) do
+    case MapSet.member?(kept, id) do
+      true -> kept
+      false -> with_parents(Map.get(parents, id), parents, MapSet.put(kept, id))
+    end
+  end
+
+  # Every row under a folded one is left out: the rows after it that sit deeper than it.
+  defp unfolded(rows, collapsed) do
+    {kept, _hiding} =
+      Enum.reduce(rows, {[], nil}, fn row, {kept, hiding} ->
+        cond do
+          is_integer(hiding) and row.depth > hiding -> {kept, hiding}
+          MapSet.member?(collapsed, row.id) -> {[row | kept], row.depth}
+          true -> {[row | kept], nil}
+        end
+      end)
+
+    Enum.reverse(kept)
+  end
+
+  defp selected?({type, id}, %{type: type, id: id}), do: true
+  defp selected?(_selection, _row), do: false
+
+  # The row that takes Tab: the chosen one, else the first.
+  defp focus_id(rows, {_type, id}) do
+    case Enum.any?(rows, &(&1.id == id)) do
+      true -> id
+      false -> focus_id(rows, nil)
+    end
+  end
+
+  defp focus_id([%{id: id} | _rest], nil), do: id
+  defp focus_id(_rows, _selection), do: nil
+
+  # The worst level of the problems pinned to each node or edge, by its id.
+  defp flagged(findings) do
+    Enum.reduce(findings, %{}, fn finding, acc ->
+      level = Map.get(finding, :level, :warning)
+
+      case finding[:node] || finding[:edge] do
+        id when is_binary(id) -> Map.update(acc, id, level, &worst(&1, level))
+        _none -> acc
+      end
+    end)
+  end
+
+  defp worst(:error, _level), do: :error
+  defp worst(_level, level), do: level
+
+  defp dots(row, flagged), do: Enum.uniq(List.wrap(flagged[row.id]) ++ (row.dots || []))
+
+  defp dot_colour(:error), do: "bg-[#c2410c]"
+  defp dot_colour(:warning), do: "bg-[#cf8a24]"
+  defp dot_colour(:running), do: "bg-[#4f4bcc] animate-pulse"
+  defp dot_colour(:waiting), do: "bg-[#cf8a24]"
+  defp dot_colour(:done), do: "bg-[#2f8a57]"
+  defp dot_colour(:failed), do: "bg-[#c2410c]"
+  defp dot_colour(_dot), do: "bg-[#9a978f]"
+
+  defp dot_title(:error), do: gettext("Something here must be fixed")
+  defp dot_title(:warning), do: gettext("Something here could be better")
+  defp dot_title(:running), do: gettext("Running")
+  defp dot_title(:waiting), do: gettext("Waiting")
+  defp dot_title(:done), do: gettext("Done")
+  defp dot_title(:failed), do: gettext("Failed")
+  defp dot_title(dot), do: to_string(dot)
 end

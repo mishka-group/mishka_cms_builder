@@ -43,11 +43,19 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   alias MishkaCmsBuilder.Document
   alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Clipboard
   alias MishkaCmsBuilder.Graph.Container
   alias MishkaCmsBuilder.Graph.Layout
   alias MishkaCmsBuilder.Graph.Op
   alias MishkaCmsBuilder.Graph.Scene
+  alias MishkaCmsBuilder.Graph.Splice
+  alias MishkaCmsBuilderWeb.Live.KindParts
   alias MishkaCmsCore.Builder.Kind.Info
+
+  @node_keys ~w(id type label line tone icon data)
+
+  # The key the copied parts of one editing session are kept under, in its LiveView's process.
+  @clip :mishka_cms_builder_graph_clip
 
   @impl MishkaCmsBuilderWeb.Canvas
   def document_module, do: Document.Graph
@@ -88,13 +96,13 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   def run({:op, :add_container}, %{document: graph, kind: kind, selection: selection}) do
     opts = Keyword.put(Scene.options(kind), :near, selected_container(graph, selection))
-    id = "c" <> Phoenix.LiveView.Utils.random_id()
+    id = Op.new_id("c")
     item = %{id: id, label: new_name(graph)}
     {x, y} = opts[:layout].land(graph, item, opts)
 
     {:all,
      [
-       {:apply, %{kind: :add_container, item: Map.merge(item, %{x: x, y: y})}},
+       {:apply, %{kind: :add_container, id: id, item: Map.merge(item, %{x: x, y: y})}},
        {:push, "pb:graph-reveal", %{id: id}}
      ]}
   end
@@ -103,10 +111,13 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       when kind in [:remove_node, :remove_container, :remove_edge],
       do: {:apply, %{kind: kind, id: id}}
 
-  def run({:add, node, %{"x" => x, "y" => y}}, %{document: graph})
+  def run({:add, node, %{"x" => x, "y" => y}}, %{document: graph, kind: kind})
       when is_integer(x) and is_integer(y) do
-    id = "c" <> Phoenix.LiveView.Utils.random_id()
-    group = %{id: id, label: new_name(graph), x: x, y: y}
+    opts = Keyword.put(Scene.options(kind), :at, {x, y})
+    id = Op.new_id("c")
+    group = %{id: id, label: new_name(graph)}
+    {x, y} = opts[:layout].land(graph, group, opts)
+    group = Map.merge(group, %{x: x, y: y})
 
     {:apply_all,
      [%{kind: :add_container, item: group}, %{kind: :add_node, container: id, item: node}],
@@ -177,7 +188,26 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       only those are lit;
     * `graph_reconnect` — the `end` (`"from"` or `"to"`) of the edge `id` carried to the card
       `to`: one `:set_edge`, through the kind's `check/3` like any change;
-    * `remove` — Delete on what is selected.
+    * `remove` — Delete on what is selected;
+    * `graph_insert` (`edge`, `entry`) and `graph_splice` (`edge`, `node`) — a library entry, or
+      a node already on the canvas, put on an edge: the kind's `splice/4`, or the builder's rule
+      (`MishkaCmsBuilder.Graph.Splice`), one undo step, the new card chosen and brought into view;
+    * `graph_quick_add` (`entry`, `x`, `y`) — a new container at the nearest free place to the
+      point, holding the step; `graph_add_after` (`container`, `entry`) — a new container beside
+      `container`, joined from it by a plain edge; `graph_quick_entries` — answers the library's
+      entries this person may add, for quick add's search;
+    * `graph_ctx_menu` (`type`) — answers the right-press menu's items for a node, a container,
+      an edge or the canvas: the builder's and those on `builder:context:actions`; `ctx` with a
+      builder item (`rename`, `duplicate`, `remove`, `tidy`, `fit`, `add_container`) makes it;
+    * `graph_copy` (`ids`) — keeps the parts, what they hold and the edges among them in this
+      page's LiveView process and answers only an opaque `clip` id and the counts;
+      `graph_paste` (`clip`, `x`, `y`, `into`) adds that copy again (new ids where theirs are
+      taken, as they were after a cut), every node checked against the library this person may
+      add from and the kind's `new_node/3` (`copy_of`), so a copy the browser makes up, or a step
+      they may not add, is refused with a sentence; `graph_remove` (`ids`) removes them, steps
+      first; `graph_duplicate` (`ids`) pastes a copy 24 px off;
+    * `tree_rename` (`id`, `value`) and `tree_drop` (`type`, `id`, `parent`, `index`) — the Layers
+      tab's rename and drag: one `rename`, `move_node` or `nest`.
   """
   @impl MishkaCmsBuilderWeb.Canvas
   def event("graph_drag", %{"ids" => ids, "dx" => dx, "dy" => dy} = params, session, scene, _ctx)
@@ -270,7 +300,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
     case params do
       %{"x" => x, "y" => y} when is_integer(x) and is_integer(y) ->
-        {:apply_all, [nest, %{kind: :place, id: id, x: x, y: y}], Op.label(nest)}
+        {:apply_all, [nest, %{kind: :place, id: id, x: x, y: y}], gettext("Took a container out")}
 
       _inside ->
         {:apply, nest}
@@ -281,7 +311,389 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       when side in ["from", "to"] and is_binary(to),
       do: {:apply, %{kind: :set_edge, id: id, item: %{side => to}}}
 
+  def event("graph_insert", %{"edge" => edge, "entry" => key}, session, _scene, ctx)
+      when is_binary(edge) and is_binary(key) do
+    with {:ok, node} <- entry_node(session, key, ctx) do
+      splice(session, node, edge, ctx)
+    end
+  end
+
+  def event("graph_splice", %{"edge" => edge, "node" => node}, session, _scene, ctx)
+      when is_binary(edge) and is_binary(node),
+      do: splice(session, node, edge, ctx)
+
+  def event("graph_quick_add", %{"entry" => key, "x" => x, "y" => y}, session, _scene, ctx)
+      when is_binary(key) and is_integer(x) and is_integer(y) do
+    with {:ok, node} <- entry_node(session, key, ctx) do
+      revealed(run({:add, node, %{"x" => x, "y" => y}}, session))
+    end
+  end
+
+  def event("graph_add_after", %{"container" => from, "entry" => key}, session, _scene, ctx)
+      when is_binary(from) and is_binary(key) do
+    with {:ok, node} <- entry_node(session, key, ctx) do
+      after_ops(session, from, node)
+    end
+  end
+
+  def event("graph_quick_entries", _params, session, _scene, ctx) do
+    entries =
+      for {_tab, _label, entries} <- KindParts.palette(session.kind, ctx),
+          entry <- entries,
+          entry.config[:pick] != false,
+          do: %{
+            key: entry.key,
+            label: translate(entry.label),
+            line: translate(entry.config[:line]),
+            section: translate(entry.config[:section_label])
+          }
+
+    {:reply, %{entries: entries}}
+  end
+
+  def event("graph_ctx_menu", %{"type" => where}, session, _scene, ctx)
+      when where in ~w(node container edge canvas) do
+    where = String.to_existing_atom(where)
+
+    items =
+      for action <- KindParts.context_actions(session.kind, ctx.actor),
+          KindParts.on?(action, where),
+          do: %{
+            key: action.key,
+            label: translate(action.label),
+            danger: action.key == "remove",
+            shortcut: shortcut(action.key)
+          }
+
+    {:reply, %{items: items}}
+  end
+
+  def event("graph_copy", params, session, _scene, _ctx) do
+    {id, clip} = keep_clip(session, chosen(params, session))
+    {:reply, %{clip: id, containers: length(clip.containers), nodes: length(clip.nodes)}}
+  end
+
+  def event("graph_cut", params, session, scene, ctx) do
+    ids = chosen(params, session)
+    keep_clip(session, ids)
+    event("graph_remove", %{"ids" => ids}, session, scene, ctx)
+  end
+
+  def event("graph_select_all", _params, session, _scene, _ctx),
+    do: {:push, "pb:graph-choose", %{ids: Enum.map(Graph.top(session.document), & &1.id)}}
+
+  def event("graph_remove", %{"ids" => ids}, session, _scene, _ctx) when is_list(ids) do
+    clip = Clipboard.copy(session.document, Enum.filter(ids, &is_binary/1))
+    nodes = for %{id: id} <- clip.nodes, do: %{kind: :remove_node, id: id}
+
+    containers =
+      for %{id: id} <- Enum.reverse(clip.containers), do: %{kind: :remove_container, id: id}
+
+    many(nodes ++ containers, &ngettext("Cut a part", "Cut %{count} parts", &1))
+  end
+
+  def event("graph_paste", params, session, _scene, ctx) do
+    at =
+      case params do
+        %{"x" => x, "y" => y} when is_integer(x) and is_integer(y) -> {max(x, 8), max(y, 8)}
+        _nowhere -> nil
+      end
+
+    case {params["clip"], Process.get({@clip, session.token})} do
+      {wanted, {id, clip}} when wanted in [nil, id] ->
+        session.document
+        |> Clipboard.paste(clip,
+          at: at,
+          shift: 24,
+          into: params["into"] || selected_container(session.document, session.selection),
+          fresh: fresh(session, ctx),
+          allowed: allowed(session, ctx)
+        )
+        |> pasted()
+
+      _none ->
+        {:error, gettext("There is nothing to paste. Copy a part on this canvas first.")}
+    end
+  end
+
+  def event("graph_duplicate", params, session, _scene, ctx) do
+    ids = chosen(params, session)
+    clip = Clipboard.copy(session.document, ids)
+    into = for %{"container" => container} <- [dumped_node(session, ids)], do: container
+
+    session.document
+    |> Clipboard.paste(clip,
+      shift: 24,
+      into: List.first(into),
+      fresh: fresh(session, ctx),
+      allowed: allowed(session, ctx)
+    )
+    |> pasted()
+  end
+
+  def event("ctx", %{"action" => action} = params, session, _scene, ctx) do
+    target =
+      case params do
+        %{"type" => type, "id" => id} when type in ~w(node container edge) and is_binary(id) ->
+          {String.to_existing_atom(type), id}
+
+        _canvas ->
+          nil
+      end
+
+    context(action, target, params, session, ctx)
+  end
+
+  def event("tree_rename", %{"id" => id, "value" => value}, session, _scene, _ctx)
+      when is_binary(id) and is_binary(value) do
+    case {String.trim(value), Graph.get(session.document, id)} do
+      {"", _item} -> {:error, gettext("A name cannot be empty.")}
+      {_label, nil} -> {:error, gettext("That is no longer on the canvas.")}
+      {label, %{label: label}} -> :none
+      {label, _item} -> {:apply, %{kind: :rename, id: id, label: label}}
+    end
+  end
+
+  def event("tree_drop", %{"id" => id} = params, session, _scene, _ctx) when is_binary(id) do
+    parent = if params["parent"] in [nil, ""], do: nil, else: params["parent"]
+    index = params["index"]
+
+    case Graph.get(session.document, id) do
+      %Graph.Node{} when is_binary(parent) ->
+        {:apply, %{kind: :move_node, id: id, container: parent, index: index}}
+
+      %Graph.Node{} ->
+        {:error, gettext("A step goes inside a group.")}
+
+      %Container{parent: ^parent} ->
+        :none
+
+      %Container{} ->
+        {:apply, %{kind: :nest, id: id, container: parent || ""}}
+
+      nil ->
+        {:error, gettext("That is no longer on the canvas.")}
+    end
+  end
+
   def event(_event, _params, _session, _scene, _ctx), do: :unhandled
+
+  # THE MENU'S OWN ITEMS: a press on a card, an arrow or the bare canvas made into its change. The
+  # items the hook does itself (copy, cut, paste, add a step on an arrow) never reach here.
+  defp context("rename", {_type, id}, %{"value" => value}, session, ctx),
+    do: event("tree_rename", %{"id" => id, "value" => value}, session, nil, ctx)
+
+  defp context("duplicate", {_type, id}, _params, session, ctx),
+    do: event("graph_duplicate", %{"ids" => [id]}, session, nil, ctx)
+
+  defp context("remove", {type, id}, _params, _session, _ctx),
+    do: {:apply, %{kind: remove(type), id: id}}
+
+  defp context("tidy", _target, _params, session, _ctx),
+    do: run(:tidy, %{document: session.document, kind: session.kind})
+
+  defp context("fit", _target, _params, _session, _ctx), do: run(:fit, nil)
+
+  defp context("add_container", _target, params, session, _ctx) do
+    case params do
+      %{"x" => x, "y" => y} when is_integer(x) and is_integer(y) ->
+        opts = Keyword.put(Scene.options(session.kind), :at, {x, y})
+        item = %{id: Op.new_id("c"), label: new_name(session.document)}
+        {x, y} = opts[:layout].land(session.document, item, opts)
+        {:apply, %{kind: :add_container, item: Map.merge(item, %{x: x, y: y})}}
+
+      _anywhere ->
+        run({:op, :add_container}, session)
+    end
+  end
+
+  defp context(_action, _target, _params, _session, _ctx), do: :none
+
+  defp dumped_node(session, [id]) do
+    case Graph.get(session.document, id) do
+      %Graph.Node{container: container} -> %{"container" => container}
+      _other -> %{}
+    end
+  end
+
+  defp dumped_node(_session, _ids), do: %{}
+
+  # A paste made: the parts added, the new one chosen and brought into view.
+  defp pasted({:ops, ops, label}), do: revealed({:apply_all, ops, label})
+  defp pasted({:error, sentence}), do: {:error, sentence}
+
+  # A change, then the card it chose scrolled into view.
+  defp revealed({:apply_all, _ops, _label} = apply),
+    do: {:all, [apply, {:push, "pb:graph-reveal", %{selected: true}}]}
+
+  defp revealed(other), do: other
+
+  # A copied node's new id and name: the kind's `new_node/3` handed the node with `copy_of`, when
+  # it answers one, or the builder's own (`MishkaCmsBuilder.Graph.Clipboard.fresh/1`).
+  defp fresh(session, ctx) do
+    document = Info.editor_document!(session.kind)
+
+    case function_exported?(document, :new_node, 3) do
+      false ->
+        &Clipboard.fresh/1
+
+      true ->
+        dumped = session.document_module.dump(session.document)
+        &kind_copy(document, &1, dumped, ctx)
+    end
+  end
+
+  # The parts a clipboard event acts on: the `ids` the hook sends (the containers chosen together),
+  # or what is selected when a shortcut came without them.
+  defp chosen(%{"ids" => ids}, _session) when is_list(ids), do: Enum.filter(ids, &is_binary/1)
+  defp chosen(_params, %{selection: {_type, id}}), do: [id]
+  defp chosen(_params, _session), do: []
+
+  # Keeps a copy of `ids` for this editing session, in the page's LiveView process, under a new
+  # opaque id: what the page holds and pastes by.
+  defp keep_clip(session, ids) do
+    kept = {Op.new_id("clip"), Clipboard.copy(session.document, ids)}
+    Process.put({@clip, session.token}, kept)
+    kept
+  end
+
+  defp kind_copy(document, node, dumped, ctx) do
+    copy =
+      for {key, value} <- node, key in @node_keys, into: %{} do
+        {String.to_existing_atom(key), value}
+      end
+
+    case document.new_node(Map.put(copy, :copy_of, node["id"]), dumped, ctx) do
+      {:ok, made} -> node |> Clipboard.fresh() |> Map.merge(stringed(made))
+      {:error, sentence} -> {:error, sentence}
+      _ops -> Clipboard.fresh(node)
+    end
+  end
+
+  # Whether this person may add a pasted node: its type is one of the library's entries as they
+  # see it (`MishkaCmsBuilderWeb.Live.KindParts.palette/2`, the list `graph_drop` and quick add
+  # take a step from), so a paste never adds a step they could not have added by hand.
+  defp allowed(session, ctx) do
+    types =
+      for {_tab, _label, entries} <- KindParts.palette(session.kind, ctx),
+          entry <- entries,
+          type = entry.config[:type],
+          into: MapSet.new(),
+          do: to_string(type)
+
+    fn node ->
+      case MapSet.member?(types, to_string(node["type"])) do
+        true ->
+          :ok
+
+        false ->
+          {:error, gettext("%{step} cannot be added here.", step: node["label"] || node["type"])}
+      end
+    end
+  end
+
+  defp stringed(map), do: Map.new(map, fn {key, value} -> {to_string(key), value} end)
+
+  # The node a library entry makes, by its key, through the kind's `new_node/3`.
+  defp entry_node(session, key, ctx) do
+    entry =
+      Enum.find_value(KindParts.palette(session.kind, ctx), fn {_tab, _label, entries} ->
+        Enum.find(entries, &(&1.key == key))
+      end)
+
+    document = Info.editor_document!(session.kind)
+
+    case entry &&
+           document.new_node(entry.config, session.document_module.dump(session.document), ctx) do
+      nil -> {:error, gettext("That is no longer in the library.")}
+      {:ok, node} -> {:ok, node}
+      {:ops, ops, label} -> {:apply_all, ops, label}
+      {:error, sentence} -> {:error, sentence}
+    end
+  end
+
+  # A node put on an edge: the kind's `splice/4`, or the builder's rule
+  # (`MishkaCmsBuilder.Graph.Splice`), as one undo step, the new card chosen and in view.
+  defp splice(session, what, edge, ctx) do
+    document = Info.editor_document!(session.kind)
+
+    answer =
+      case function_exported?(document, :splice, 4) do
+        true ->
+          dumped = session.document_module.dump(session.document)
+          plain = Enum.find(dumped.edges, &(&1.id == edge))
+
+          case plain do
+            nil -> {:error, gettext("That line is no longer on the canvas.")}
+            plain -> document.splice(what, plain, dumped, ctx)
+          end
+
+        false ->
+          Splice.ops(session.document, what, edge, Scene.options(session.kind))
+      end
+
+    case answer do
+      {:ops, ops, label} -> revealed({:apply_all, ops, label})
+      {:error, sentence} -> {:error, sentence}
+    end
+  end
+
+  # A new container beside `from`, holding `node`, joined from it by a plain edge.
+  defp after_ops(session, from, node) do
+    graph = session.document
+
+    case Graph.get(graph, from) do
+      %Container{} ->
+        opts = Keyword.put(Scene.options(session.kind), :near, from)
+        id = Op.new_id("c")
+        node_id = with id when id in [nil, ""] <- stringed(node)["id"], do: Op.new_id("n")
+        item = %{id: id, label: new_name(graph)}
+        {x, y} = opts[:layout].land(graph, item, opts)
+
+        {start, finish} =
+          case Info.graph_edges_join!(session.kind) do
+            :nodes -> {last_node(graph, from), node_id}
+            :containers -> {from, id}
+          end
+
+        joined =
+          for start when is_binary(start) <- [start],
+              do: %{kind: :add_edge, item: %{from: start, to: finish}}
+
+        container = %{kind: :add_container, item: Map.merge(item, %{x: x, y: y})}
+        placed = %{kind: :add_node, container: id, item: Map.put(stringed(node), "id", node_id)}
+
+        ops =
+          case finish == node_id do
+            true -> [container, placed | joined]
+            false -> [container | joined] ++ [placed]
+          end
+
+        revealed({:apply_all, ops, gettext("Added a group after another")})
+
+      _gone ->
+        {:error, gettext("That is no longer on the canvas.")}
+    end
+  end
+
+  defp last_node(graph, container) do
+    case graph |> Graph.nodes_of(container) |> List.last() do
+      nil -> nil
+      node -> node.id
+    end
+  end
+
+  defp shortcut("copy"), do: "⌘C"
+  defp shortcut("cut"), do: "⌘X"
+  defp shortcut("paste"), do: "⌘V"
+  defp shortcut("duplicate"), do: "⌘D"
+  defp shortcut("code"), do: "⌘/"
+  defp shortcut("remove"), do: "⌫"
+  defp shortcut("fit"), do: "⇧1"
+  defp shortcut(_key), do: nil
+
+  defp translate(text) when is_binary(text), do: Gettext.gettext(MishkaCmsCore.Gettext, text)
+  defp translate(other), do: other
 
   # Several ops as one undo step named by how many there are.
   defp many([], _label), do: :none
@@ -364,6 +776,89 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   defp remove(:container), do: :remove_container
   defp remove(:edge), do: :remove_edge
 
+  @doc """
+  The rows of the Layers tab (`MishkaCmsBuilderWeb.Live.KindTree`): every container on the stage
+  in the graph's order, its nodes under it, then the containers inside it, then a "→ target" row
+  for each edge that leaves it or one of its nodes.
+  """
+  @impl MishkaCmsBuilderWeb.Canvas
+  def tree(%Scene{graph: %Graph{} = graph}) do
+    kids = Enum.group_by(graph.containers, & &1.parent)
+    nodes = Enum.group_by(graph.nodes, & &1.container)
+    leaving = Enum.group_by(graph.edges, &owner(graph, &1.from))
+    known = %{kids: kids, nodes: nodes, leaving: leaving, graph: graph}
+
+    kids |> Map.get(nil, []) |> Enum.flat_map(&container_rows(known, &1, 0))
+  end
+
+  def tree(_scene), do: []
+
+  defp container_rows(known, container, depth) do
+    inner = Map.get(known.kids, container.id, [])
+    nodes = Map.get(known.nodes, container.id, [])
+    edges = Map.get(known.leaving, container.id, [])
+
+    head = %{
+      id: container.id,
+      type: :container,
+      label: container.label,
+      icon: nil,
+      depth: depth,
+      parent: container.parent,
+      children?: inner != [] or nodes != [] or edges != [],
+      dots: [],
+      targets: Enum.map(edges, &%{edge: &1.id, label: target_label(known.graph, &1.to)})
+    }
+
+    node_rows =
+      for node <- nodes,
+          do: %{
+            id: node.id,
+            type: :node,
+            label: node.label,
+            icon: node.icon,
+            depth: depth + 1,
+            parent: container.id,
+            children?: false,
+            dots: [],
+            targets: []
+          }
+
+    edge_rows =
+      for edge <- edges,
+          do: %{
+            id: edge.id,
+            type: :edge,
+            label: edge_line(known.graph, edge),
+            icon: nil,
+            depth: depth + 1,
+            parent: container.id,
+            children?: false,
+            dots: [],
+            targets: []
+          }
+
+    [head | node_rows] ++ Enum.flat_map(inner, &container_rows(known, &1, depth + 1)) ++ edge_rows
+  end
+
+  # The container an edge leaves: its own `from`, or the container of the node it leaves.
+  defp owner(graph, id) do
+    case Graph.get(graph, id) do
+      %Graph.Node{container: container} -> container
+      _container -> id
+    end
+  end
+
+  defp edge_line(graph, edge) do
+    case edge.label do
+      label when is_binary(label) and label != "" ->
+        "→ #{target_label(graph, edge.to)} · #{label}"
+
+      _none ->
+        "→ #{target_label(graph, edge.to)}"
+    end
+  end
+
   attr(:session, :map, required: true, doc: "the `MishkaCmsBuilder.DocumentSession`")
   attr(:kind, :atom, required: true, doc: "the `MishkaCmsCore.Builder.Kind` module")
   attr(:editable?, :boolean, default: true, doc: "whether this viewer may change the graph")
@@ -417,8 +912,28 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       data-note-offline={
         gettext("The move was not saved: the page lost its connection. The card went back.")
       }
+      data-note-splice={gettext("Drop to put it here")}
       class="relative flex min-h-0 flex-1 flex-col"
     >
+      <div
+        id="pb-graph-quick"
+        data-graph-quick
+        data-placeholder={gettext("Search the library…")}
+        data-empty={gettext("Nothing in the library matches.")}
+        phx-update="ignore"
+        hidden
+        class="fixed z-[95] w-[248px] rounded-[13px] border border-[#ecebe6] bg-white p-2 shadow-[0_18px_46px_rgba(20,18,26,.22)]"
+      >
+      </div>
+      <div
+        id="pb-graph-menu"
+        data-graph-menu
+        role="menu"
+        phx-update="ignore"
+        hidden
+        class="fixed z-[95] w-[216px] rounded-[13px] border border-[#ecebe6] bg-white p-1.5 shadow-[0_18px_46px_rgba(20,18,26,.22)]"
+      >
+      </div>
       <p
         id="pb-graph-note"
         data-graph-note
@@ -431,286 +946,336 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       <div
         id="pb-graph-viewport"
         data-graph-viewport
-        class="relative min-h-0 flex-1 touch-none select-none overflow-auto bg-[#f7f6f2] data-[panning]:cursor-grabbing data-[drop-stage]:outline-dashed data-[drop-stage]:outline-2 data-[drop-stage]:-outline-offset-4 data-[drop-stage]:outline-[#8b87ea] [background-image:radial-gradient(#d9d6ce_1px,transparent_1px)] [background-size:18px_18px]"
+        class="relative min-h-0 flex-1 touch-none select-none overflow-auto bg-[#f7f6f2] [container-type:size] data-[space-held]:cursor-grab data-[panning]:cursor-grabbing data-[drop-stage]:outline-dashed data-[drop-stage]:outline-2 data-[drop-stage]:-outline-offset-4 data-[drop-stage]:outline-[#8b87ea] [background-image:radial-gradient(#d9d6ce_1px,transparent_1px)] [background-size:18px_18px]"
       >
         <div
-          id="pb-graph-stage"
-          data-testid="graph-stage"
-          data-graph-stage
-          data-zoom-root
-          data-zoom={@zoom}
-          data-w={@bounds.w + 160}
-          data-h={@bounds.h + 160}
-          data-min={@range[:min]}
-          data-max={@range[:max]}
-          data-step={@range[:step]}
-          phx-click="select"
-          class={["relative", @picked && "[&_[data-card]]:cursor-copy"]}
-          style={"--pb-graph-zoom:#{@zoom / 100}; zoom:var(--pb-graph-zoom); width:#{@bounds.w + 160}px; height:#{@bounds.h + 160}px"}
+          id="pb-graph-air"
+          data-graph-air
+          class="w-max [padding:100cqh_100cqw]"
         >
-          <svg
-            id="pb-graph-edges"
-            class="pointer-events-none absolute left-0 top-0"
-            width={@bounds.w + 160}
-            height={@bounds.h + 160}
-            aria-hidden="true"
+          <div
+            id="pb-graph-stage"
+            data-testid="graph-stage"
+            data-graph-stage
+            data-zoom-root
+            data-zoom={@zoom}
+            data-w={@bounds.w + 160}
+            data-h={@bounds.h + 160}
+            data-min={@range[:min]}
+            data-max={@range[:max]}
+            data-step={@range[:step]}
+            phx-click="select"
+            class={["relative", @picked && "[&_[data-card]]:cursor-copy"]}
+            style={"--pb-graph-zoom:#{@zoom / 100}; zoom:var(--pb-graph-zoom); width:#{@bounds.w + 160}px; height:#{@bounds.h + 160}px"}
           >
-            <defs>
-              <marker
-                :for={{tone, colour} <- @tones}
-                id={"pb-graph-arrow-#{tone}"}
-                viewBox="0 0 8 8"
-                refX="7"
-                refY="4"
-                markerWidth="7"
-                markerHeight="7"
-                orient="auto"
-              >
-                <path d="M0 0 L8 4 L0 8 z" fill={colour} />
-              </marker>
-            </defs>
-            <path
+            <svg
+              id="pb-graph-edges"
+              class="pointer-events-none absolute left-0 top-0"
+              width={@bounds.w + 160}
+              height={@bounds.h + 160}
+              aria-hidden="true"
+            >
+              <defs>
+                <marker
+                  :for={{tone, colour} <- @tones}
+                  id={"pb-graph-arrow-#{tone}"}
+                  viewBox="0 0 8 8"
+                  refX="7"
+                  refY="4"
+                  markerWidth="7"
+                  markerHeight="7"
+                  orient="auto"
+                >
+                  <path d="M0 0 L8 4 L0 8 z" fill={colour} />
+                </marker>
+              </defs>
+              <path
+                :for={{edge, route} <- @routes}
+                id={"pb-graph-edge-#{edge.id}"}
+                data-edge={edge.id}
+                data-from={edge.from}
+                data-to={edge.to}
+                data-shape={route.shape}
+                data-points={points(route.points)}
+                data-from-side={route.from_side}
+                data-to-side={route.to_side}
+                data-walked={walked(@overlay, edge.id)}
+                d={route.d}
+                fill="none"
+                stroke={tone(@tones, edge.tone)}
+                stroke-width={if selected?(@selection, :edge, edge.id), do: 3, else: 1.75}
+                stroke-dasharray={if edge.tone == :loop, do: "5 4"}
+                marker-end={"url(#pb-graph-arrow-#{edge.tone})"}
+                class="transition-[stroke-width,opacity] data-[splice]:[stroke-width:4] data-[walked=yes]:[stroke-width:3] data-[walked=no]:opacity-30"
+              />
+              <g :for={{edge, route} <- @routes} class="group/edge">
+                <path
+                  id={"pb-graph-edge-hit-#{edge.id}"}
+                  data-testid="graph-edge-hit"
+                  data-edge-hit={edge.id}
+                  d={route.d}
+                  fill="none"
+                  stroke="transparent"
+                  stroke-width="12"
+                  pointer-events="stroke"
+                  class="cursor-pointer"
+                  phx-click="select"
+                  phx-value-type="edge"
+                  phx-value-id={edge.id}
+                />
+                <g
+                  :if={@editable?}
+                  id={"pb-graph-edge-plus-#{edge.id}"}
+                  data-testid="graph-edge-plus"
+                  data-edge-plus={edge.id}
+                  role="button"
+                  tabindex="0"
+                  aria-label={gettext("Add a step on this line")}
+                  transform={plus_at(route, edge.label)}
+                  pointer-events="all"
+                  class={[
+                    "cursor-pointer opacity-0 transition-opacity hover:opacity-100 focus:opacity-100 focus:outline-none group-hover/edge:opacity-100",
+                    selected?(@selection, :edge, edge.id) && "opacity-100"
+                  ]}
+                >
+                  <title>{gettext("Add a step on this line")}</title>
+                  <circle r="9" fill="#fff" stroke="#4f4bcc" stroke-width="1.5" />
+                  <path
+                    d="M-4 0 H4 M0 -4 V4"
+                    stroke="#4f4bcc"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                  />
+                </g>
+              </g>
+              <circle
+                :for={{edge, side, {x, y}} <- @edge_ends}
+                id={"pb-graph-edge-end-hit-#{edge.id}-#{side}"}
+                data-edge-end={side}
+                data-edge-of={edge.id}
+                cx={x}
+                cy={y}
+                r="14"
+                fill="transparent"
+                pointer-events="all"
+                class="cursor-grab"
+                style="touch-action:none"
+              />
+              <circle
+                :for={{edge, side, {x, y}} <- @edge_ends}
+                id={"pb-graph-edge-end-#{edge.id}-#{side}"}
+                data-testid="graph-edge-end"
+                data-edge-end={side}
+                data-edge-of={edge.id}
+                cx={x}
+                cy={y}
+                r="6"
+                fill="#fff"
+                stroke="#4f4bcc"
+                stroke-width="2"
+                pointer-events="all"
+                class="cursor-grab"
+                style="touch-action:none"
+              />
+            </svg>
+
+            <span
               :for={{edge, route} <- @routes}
-              id={"pb-graph-edge-#{edge.id}"}
-              data-edge={edge.id}
-              data-from={edge.from}
-              data-to={edge.to}
-              data-shape={route.shape}
-              data-points={points(route.points)}
-              data-from-side={route.from_side}
-              data-to-side={route.to_side}
-              d={route.d}
-              fill="none"
-              stroke={tone(@tones, edge.tone)}
-              stroke-width={if selected?(@selection, :edge, edge.id), do: 3, else: 1.75}
-              stroke-dasharray={if edge.tone == :loop, do: "5 4"}
-              marker-end={"url(#pb-graph-arrow-#{edge.tone})"}
-            />
-            <path
+              :if={@edge_flags[edge.id]}
+              id={"pb-graph-edge-problem-#{edge.id}"}
+              data-testid="graph-edge-problem"
+              data-problem-for={edge.id}
+              title={@edge_flags[edge.id].message}
+              class={[
+                "pointer-events-auto absolute z-10 grid size-4 -translate-x-1/2 -translate-y-[150%] place-items-center rounded-full text-[10px] font-bold text-white",
+                (@edge_flags[edge.id].level == :error && "bg-[#c2410c]") || "bg-[#cf8a24]"
+              ]}
+              style={"left:#{elem(route.label, 0)}px; top:#{elem(route.label, 1)}px"}
+            >
+              !
+            </span>
+
+            <button
               :for={{edge, route} <- @routes}
-              id={"pb-graph-edge-hit-#{edge.id}"}
-              data-testid="graph-edge-hit"
-              data-edge-hit={edge.id}
-              d={route.d}
-              fill="none"
-              stroke="transparent"
-              stroke-width="12"
-              pointer-events="stroke"
-              class="cursor-pointer"
+              :if={edge.label}
+              type="button"
+              id={"pb-graph-edge-label-#{edge.id}"}
+              data-testid="graph-edge-label"
+              data-label-for={edge.id}
               phx-click="select"
               phx-value-type="edge"
               phx-value-id={edge.id}
-            />
-            <circle
-              :for={{edge, side, {x, y}} <- @edge_ends}
-              id={"pb-graph-edge-end-hit-#{edge.id}-#{side}"}
-              data-edge-end={side}
-              data-edge-of={edge.id}
-              cx={x}
-              cy={y}
-              r="14"
-              fill="transparent"
-              pointer-events="all"
-              class="cursor-grab"
-              style="touch-action:none"
-            />
-            <circle
-              :for={{edge, side, {x, y}} <- @edge_ends}
-              id={"pb-graph-edge-end-#{edge.id}-#{side}"}
-              data-testid="graph-edge-end"
-              data-edge-end={side}
-              data-edge-of={edge.id}
-              cx={x}
-              cy={y}
-              r="6"
-              fill="#fff"
-              stroke="#4f4bcc"
-              stroke-width="2"
-              pointer-events="all"
-              class="cursor-grab"
-              style="touch-action:none"
-            />
-          </svg>
-
-          <span
-            :for={{edge, route} <- @routes}
-            :if={@edge_flags[edge.id]}
-            id={"pb-graph-edge-problem-#{edge.id}"}
-            data-testid="graph-edge-problem"
-            data-problem-for={edge.id}
-            title={@edge_flags[edge.id].message}
-            class={[
-              "pointer-events-auto absolute z-10 grid size-4 -translate-x-1/2 -translate-y-[150%] place-items-center rounded-full text-[10px] font-bold text-white",
-              (@edge_flags[edge.id].level == :error && "bg-[#c2410c]") || "bg-[#cf8a24]"
-            ]}
-            style={"left:#{elem(route.label, 0)}px; top:#{elem(route.label, 1)}px"}
-          >
-            !
-          </span>
-
-          <button
-            :for={{edge, route} <- @routes}
-            :if={edge.label}
-            type="button"
-            id={"pb-graph-edge-label-#{edge.id}"}
-            data-testid="graph-edge-label"
-            data-label-for={edge.id}
-            phx-click="select"
-            phx-value-type="edge"
-            phx-value-id={edge.id}
-            class={[
-              "absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border bg-white px-2 py-0.5 text-[10.5px] font-semibold",
-              selected?(@selection, :edge, edge.id) && "ring-2 ring-[#4f4bcc]"
-            ]}
-            style={"left:#{elem(route.label, 0)}px; top:#{elem(route.label, 1)}px; color:#{tone(@tones, edge.tone)}; border-color:#{tone(@tones, edge.tone)}"}
-          >
-            <.part
-              component={@edge_label_component}
-              edge={edge}
-              selected?={selected?(@selection, :edge, edge.id)}
-            >
-              {edge.label}
-            </.part>
-          </button>
-
-          <section
-            :for={container <- @drawn}
-            id={"pb-graph-container-#{container.id}"}
-            data-testid="graph-container"
-            data-card
-            data-id={container.id}
-            data-parent={container.parent}
-            data-selected={selected?(@selection, :container, container.id)}
-            data-x={@boxes[container.id].x}
-            data-y={@boxes[container.id].y}
-            data-end={@join == :containers && container.id}
-            phx-click={@picked && "graph_place_picked"}
-            phx-value-container={container.id}
-            class={[
-              "group/card absolute flex flex-col rounded-[14px] border bg-white shadow-[0_1px_2px_rgba(0,0,0,.05)] transition-opacity data-[dragging]:z-10 data-[dragging]:shadow-[0_14px_34px_rgba(30,28,24,.18)] data-[drop-target]:ring-2 data-[drop-target]:ring-[#8b87ea] data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-[#8b87ea] data-[connect-over]:ring-4 data-[connect-over]:ring-[#4f4bcc] data-[nest-target]:bg-[#f2f1fc] data-[nest-target]:ring-4 data-[nest-target]:ring-[#4f4bcc] data-[chosen]:ring-2 data-[chosen]:ring-[#4f4bcc]/60",
-              (selected?(@selection, :container, container.id) &&
-                 "border-[#4f4bcc] ring-2 ring-[#4f4bcc]/30") || "border-[#e6e4de]"
-            ]}
-            style={"left:#{@boxes[container.id].x}px; top:#{@boxes[container.id].y}px; width:#{@boxes[container.id].w}px; height:#{@boxes[container.id].h}px"}
-          >
-            <button
-              type="button"
-              id={"pb-graph-container-head-#{container.id}"}
-              data-grip
-              phx-click={!@picked && "select"}
-              phx-value-type="container"
-              phx-value-id={container.id}
               class={[
-                "flex flex-none items-center gap-2 px-3 text-left",
-                @editable? && "cursor-grab active:cursor-grabbing"
+                "absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border bg-white px-2 py-0.5 text-[10.5px] font-semibold",
+                selected?(@selection, :edge, edge.id) && "ring-2 ring-[#4f4bcc]"
               ]}
-              style={"height:#{@metrics.header}px#{if @editable?, do: "; touch-action:none"}"}
+              style={"left:#{elem(route.label, 0)}px; top:#{elem(route.label, 1)}px; color:#{tone(@tones, edge.tone)}; border-color:#{tone(@tones, edge.tone)}"}
             >
               <.part
-                component={@container_component}
-                container={container}
-                selected?={selected?(@selection, :container, container.id)}
+                component={@edge_label_component}
+                edge={edge}
+                selected?={selected?(@selection, :edge, edge.id)}
               >
-                <span class="min-w-0 flex-1 truncate text-[13px] font-bold text-[#23221e]">
-                  {container.label}
-                </span>
-                <span
-                  :if={container.badge}
-                  class="flex-none rounded-full bg-[#f2f1ec] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[#6d6a63]"
-                >
-                  {container.badge}
-                </span>
+                {edge.label}
               </.part>
             </button>
 
-            <button
-              :for={node <- Graph.nodes_of(@graph, container.id)}
-              type="button"
-              id={"pb-graph-node-#{node.id}"}
-              data-testid="graph-node"
-              data-graph-node={node.id}
-              data-end={@join == :nodes && node.id}
-              data-x={@join == :nodes && @boxes[node.id].x}
-              data-y={@join == :nodes && @boxes[node.id].y}
-              data-end-w={@join == :nodes && @boxes[node.id].w}
-              data-end-h={@join == :nodes && @boxes[node.id].h}
-              draggable="false"
-              phx-click={!@picked && "select"}
-              phx-value-type="node"
-              phx-value-id={node.id}
+            <section
+              :for={container <- @drawn}
+              id={"pb-graph-container-#{container.id}"}
+              data-testid="graph-container"
+              data-card
+              data-id={container.id}
+              data-parent={container.parent}
+              data-selected={selected?(@selection, :container, container.id)}
+              data-x={@boxes[container.id].x}
+              data-y={@boxes[container.id].y}
+              data-label={container.label}
+              data-end={@join == :containers && container.id}
+              phx-click={@picked && "graph_place_picked"}
+              phx-value-container={container.id}
               class={[
-                "mx-[10px] mb-[8px] flex flex-none touch-none select-none flex-col justify-center rounded-[10px] border px-3 text-left data-[lifted]:opacity-40 data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-[#8b87ea] data-[connect-over]:ring-4 data-[connect-over]:ring-[#4f4bcc]",
-                (selected?(@selection, :node, node.id) && "border-[#4f4bcc] ring-2 ring-[#4f4bcc]/30") ||
-                  "border-[#ecebe6] bg-[#faf9f6] hover:border-[#c9c6bd]"
+                "group/card absolute flex flex-col rounded-[14px] border bg-white shadow-[0_1px_2px_rgba(0,0,0,.05)] transition-opacity data-[dragging]:z-10 data-[dragging]:shadow-[0_14px_34px_rgba(30,28,24,.18)] data-[drop-target]:ring-2 data-[drop-target]:ring-[#8b87ea] data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-[#8b87ea] data-[connect-over]:ring-4 data-[connect-over]:ring-[#4f4bcc] data-[nest-target]:bg-[#f2f1fc] data-[nest-target]:ring-4 data-[nest-target]:ring-[#4f4bcc] data-[chosen]:ring-2 data-[chosen]:ring-[#4f4bcc]/60",
+                (selected?(@selection, :container, container.id) &&
+                   "border-[#4f4bcc] ring-2 ring-[#4f4bcc]/30") || "border-[#e6e4de]"
               ]}
-              style={"height:#{@metrics.row - @metrics.gap}px"}
+              style={"left:#{@boxes[container.id].x}px; top:#{@boxes[container.id].y}px; width:#{@boxes[container.id].w}px; height:#{@boxes[container.id].h}px"}
             >
-              <span
-                :if={@flagged[node.id]}
-                data-testid="graph-problem"
-                title={@flagged[node.id].message}
+              <button
+                type="button"
+                id={"pb-graph-container-head-#{container.id}"}
+                data-grip
+                phx-click={!@picked && "select"}
+                phx-value-type="container"
+                phx-value-id={container.id}
                 class={[
-                  "absolute right-[18px] mt-[-14px] size-2 rounded-full",
-                  (@flagged[node.id].level == :error && "bg-[#c2410c]") || "bg-[#cf8a24]"
+                  "flex flex-none items-center gap-2 px-3 text-left",
+                  @editable? && "cursor-grab active:cursor-grabbing"
                 ]}
-              />
-              <.part
-                component={@node_component}
-                node={node}
-                selected?={selected?(@selection, :node, node.id)}
-                overlay={@overlay}
+                style={"height:#{@metrics.header}px#{if @editable?, do: "; touch-action:none"}"}
               >
-                <span class="truncate text-[12.5px] font-semibold text-[#23221e]">{node.label}</span>
-                <span :if={node.line} class="truncate text-[11px] text-[#7a776f]">{node.line}</span>
-              </.part>
-            </button>
+                <.part
+                  component={@container_component}
+                  container={container}
+                  selected?={selected?(@selection, :container, container.id)}
+                >
+                  <span class="min-w-0 flex-1 truncate text-[13px] font-bold text-[#23221e]">
+                    {container.label}
+                  </span>
+                  <span
+                    :if={container.badge}
+                    class="flex-none rounded-full bg-[#f2f1ec] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[#6d6a63]"
+                  >
+                    {container.badge}
+                  </span>
+                </.part>
+              </button>
 
-            <div
-              :if={@inner[container.id] > 0}
-              data-graph-inner
-              class="flex-none"
-              style={"height:#{@inner[container.id]}px"}
-            />
-            <div
-              class="mx-[10px] mb-[10px] grid flex-1 place-items-center rounded-[10px] border border-dashed border-[#dedbd3] text-[11px] text-[#9a978f]"
-              title={container.note}
-            >
-              {container.note || gettext("Drop a node here")}
-            </div>
-            <span
-              :for={
-                {node, side} <- node_ports(@connect? and @join == :nodes, @graph, container, @sides)
-              }
-              id={"pb-graph-port-#{node.id}-#{side}"}
-              data-testid="graph-port"
-              data-port={side}
-              data-port-of={node.id}
-              data-port-y={div(@boxes[node.id].h, 2)}
-              title={gettext("Drag to another node to connect")}
-              class={[
-                "absolute z-20 size-3 -translate-x-1/2 -translate-y-1/2 cursor-crosshair rounded-full border-2 border-white shadow-[0_0_0_1px_#8b87ea] transition-opacity",
-                (side in Map.get(@joined, node.id, []) && "bg-[#8b87ea] opacity-100") ||
-                  "bg-[#4f4bcc] opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100"
-              ]}
-              style={node_port_style(side, @boxes[node.id], @boxes[container.id])}
-            />
-            <span
-              :for={side <- @sides}
-              :if={@connect? and @join == :containers}
-              id={"pb-graph-port-#{container.id}-#{side}"}
-              data-testid="graph-port"
-              data-port={side}
-              data-port-of={container.id}
-              data-port-y={@port_y}
-              title={gettext("Drag to another card to connect")}
-              class={[
-                "absolute z-20 size-3 -translate-x-1/2 -translate-y-1/2 cursor-crosshair rounded-full border-2 border-white shadow-[0_0_0_1px_#8b87ea] transition-opacity",
-                (side in Map.get(@joined, container.id, []) && "bg-[#8b87ea] opacity-100") ||
-                  "bg-[#4f4bcc] opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100"
-              ]}
-              style={port_style(side, @port_y)}
-            />
-          </section>
+              <button
+                :for={node <- Graph.nodes_of(@graph, container.id)}
+                type="button"
+                id={"pb-graph-node-#{node.id}"}
+                data-testid="graph-node"
+                data-graph-node={node.id}
+                data-label={node.label}
+                data-selected={selected?(@selection, :node, node.id)}
+                data-end={@join == :nodes && node.id}
+                data-x={@join == :nodes && @boxes[node.id].x}
+                data-y={@join == :nodes && @boxes[node.id].y}
+                data-end-w={@join == :nodes && @boxes[node.id].w}
+                data-end-h={@join == :nodes && @boxes[node.id].h}
+                draggable="false"
+                phx-click={!@picked && "select"}
+                phx-value-type="node"
+                phx-value-id={node.id}
+                class={[
+                  "mx-[10px] mb-[8px] flex flex-none touch-none select-none flex-col justify-center rounded-[10px] border px-3 text-left data-[lifted]:opacity-40 data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-[#8b87ea] data-[connect-over]:ring-4 data-[connect-over]:ring-[#4f4bcc]",
+                  (selected?(@selection, :node, node.id) &&
+                     "border-[#4f4bcc] ring-2 ring-[#4f4bcc]/30") ||
+                    "border-[#ecebe6] bg-[#faf9f6] hover:border-[#c9c6bd]"
+                ]}
+                style={"height:#{@metrics.row - @metrics.gap}px"}
+              >
+                <span
+                  :if={@flagged[node.id]}
+                  data-testid="graph-problem"
+                  title={@flagged[node.id].message}
+                  class={[
+                    "absolute right-[18px] mt-[-14px] size-2 rounded-full",
+                    (@flagged[node.id].level == :error && "bg-[#c2410c]") || "bg-[#cf8a24]"
+                  ]}
+                />
+                <.part
+                  component={@node_component}
+                  node={node}
+                  selected?={selected?(@selection, :node, node.id)}
+                  overlay={@overlay}
+                >
+                  <span class="truncate text-[12.5px] font-semibold text-[#23221e]">{node.label}</span>
+                  <span :if={node.line} class="truncate text-[11px] text-[#7a776f]">{node.line}</span>
+                </.part>
+              </button>
+
+              <div
+                :if={@inner[container.id] > 0}
+                data-graph-inner
+                class="flex-none"
+                style={"height:#{@inner[container.id]}px"}
+              />
+              <div
+                class="mx-[10px] mb-[10px] grid flex-1 place-items-center rounded-[10px] border border-dashed border-[#dedbd3] text-[11px] text-[#9a978f]"
+                title={container.note}
+              >
+                {container.note || gettext("Drop a node here")}
+              </div>
+              <span
+                :for={
+                  {node, side} <- node_ports(@connect? and @join == :nodes, @graph, container, @sides)
+                }
+                id={"pb-graph-port-#{node.id}-#{side}"}
+                data-testid="graph-port"
+                data-port={side}
+                data-port-of={node.id}
+                data-port-y={div(@boxes[node.id].h, 2)}
+                title={gettext("Drag to another node to connect")}
+                class={[
+                  "absolute z-20 size-3 -translate-x-1/2 -translate-y-1/2 cursor-crosshair rounded-full border-2 border-white shadow-[0_0_0_1px_#8b87ea] transition-opacity",
+                  (side in Map.get(@joined, node.id, []) && "bg-[#8b87ea] opacity-100") ||
+                    "bg-[#4f4bcc] opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100"
+                ]}
+                style={node_port_style(side, @boxes[node.id], @boxes[container.id])}
+              />
+              <span
+                :for={side <- @sides}
+                :if={@connect? and @join == :containers}
+                id={"pb-graph-port-#{container.id}-#{side}"}
+                data-testid="graph-port"
+                data-port={side}
+                data-port-of={container.id}
+                data-port-y={@port_y}
+                title={gettext("Drag to another card to connect")}
+                class={[
+                  "absolute z-20 size-3 -translate-x-1/2 -translate-y-1/2 cursor-crosshair rounded-full border-2 border-white shadow-[0_0_0_1px_#8b87ea] transition-opacity",
+                  (side in Map.get(@joined, container.id, []) && "bg-[#8b87ea] opacity-100") ||
+                    "bg-[#4f4bcc] opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100"
+                ]}
+                style={port_style(side, @port_y)}
+              />
+              <button
+                :if={@editable? and :right in @sides}
+                type="button"
+                id={"pb-graph-port-plus-#{container.id}"}
+                data-testid="graph-port-plus"
+                data-port-plus={container.id}
+                title={gettext("Add the next group")}
+                aria-label={gettext("Add the next group")}
+                class="absolute z-20 grid size-5 -translate-y-1/2 place-items-center rounded-full border border-[#c9c6bd] bg-white text-[13px] font-bold leading-none text-[#4f4bcc] opacity-0 transition-opacity hover:border-[#4f4bcc] focus:opacity-100 group-hover/card:opacity-100"
+                style={"left:calc(100% + 14px); top:#{side_top(@port_y)}"}
+              >
+                +
+              </button>
+            </section>
+          </div>
         </div>
       </div>
       <.minimap
@@ -899,6 +1464,35 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   end
 
   defp points(points), do: Enum.map_join(points, " ", fn {x, y} -> "#{x},#{y}" end)
+
+  # Whether the run the overlay shows went along an edge: `"yes"`, `"no"`, or nothing when the
+  # overlay says nothing of walked edges (no run shown).
+  defp walked(%{walked: walked}, id) when is_map(walked) do
+    case Map.fetch(walked, id) do
+      {:ok, true} -> "yes"
+      _not_walked -> "no"
+    end
+  end
+
+  defp walked(_overlay, _id), do: nil
+
+  # Where an edge's "+" sits: at its label's place, or, when the edge shows a label there, halfway
+  # between the start of the label's leg and the label, so the two never cover each other.
+  defp plus_at(%{label: {lx, ly}} = route, label) when is_binary(label) and label != "" do
+    {x, y} =
+      route.points
+      |> Enum.chunk_every(2, 1, :discard)
+      |> Enum.find_value({lx, ly - 20}, fn [{ax, ay}, {bx, by}] ->
+        on_leg?({lx, ly}, {ax, ay}, {bx, by}) && {div(ax + lx, 2), div(ay + ly, 2)}
+      end)
+
+    "translate(#{x} #{y})"
+  end
+
+  defp plus_at(%{label: {x, y}}, _label), do: "translate(#{x} #{y})"
+
+  defp on_leg?({x, y}, {ax, ay}, {bx, by}),
+    do: x >= min(ax, bx) and x <= max(ax, bx) and y >= min(ay, by) and y <= max(ay, by)
 
   # The two ends of the chosen edge, each a handle an editor carries to another card.
   defp edge_ends(true, {:edge, id}, scene, graph) do
