@@ -222,7 +222,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
 
       view |> element("#pb-kind-preview") |> render_click()
 
-      bar = view |> query("#pb-kind-center > #pb-kind-preview-bar")
+      bar = view |> query("#pb-kind-center #pb-kind-bars > #pb-kind-preview-bar")
       assert Enum.count(bar) == 1
       refute bar |> LazyHTML.attribute("class") |> List.first() =~ "fixed"
 

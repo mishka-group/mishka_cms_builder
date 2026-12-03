@@ -261,12 +261,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               {@kind_host.loaded[:hint]}
             </span>
           </div>
-          <KindPreview.looking_bar looking={assigns[:looking]} editable?={@hold_editable?} />
-          <KindPreview.bar
-            preview={assigns[:preview]}
-            overlay={@overlay}
-            label={translate(Info.preview_label!(@kind_host.kind))}
-          />
+          <div id="pb-kind-bars" class="contents">
+            <KindPreview.looking_bar looking={assigns[:looking]} editable?={@hold_editable?} />
+            <KindPreview.bar
+              preview={assigns[:preview]}
+              overlay={@overlay}
+              label={translate(Info.preview_label!(@kind_host.kind))}
+            />
+          </div>
           <.drawn
             :if={@session.view in [:canvas, :outline]}
             part={{@kind_host.canvas, @session.view}}
