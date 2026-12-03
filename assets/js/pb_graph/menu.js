@@ -222,10 +222,10 @@ export const Menu = {
   },
 
   paste(point, into) {
-    if (!this.clip) return;
-    const params = { clip: this.clip.clip, ...(point || this.pointed()) };
+    const params = { ...(point || this.pointed()) };
+    if (this.clip) params.clip = this.clip.clip;
     const chosen = into || this.chosenContainer();
-    if (chosen && !this.clip.containers) params.into = chosen;
+    if (chosen && !this.clip?.containers) params.into = chosen;
     this.pushEvent("graph_paste", params);
   },
 

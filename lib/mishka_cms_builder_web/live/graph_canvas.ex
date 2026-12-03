@@ -102,7 +102,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
     {:all,
      [
-       {:apply, %{kind: :add_container, item: Map.merge(item, %{x: x, y: y})}},
+       {:apply, %{kind: :add_container, id: id, item: Map.merge(item, %{x: x, y: y})}},
        {:push, "pb:graph-reveal", %{id: id}}
      ]}
   end
@@ -368,13 +368,19 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     {:reply, %{items: items}}
   end
 
-  def event("graph_copy", %{"ids" => ids}, session, _scene, _ctx) when is_list(ids) do
-    clip = Clipboard.copy(session.document, Enum.filter(ids, &is_binary/1))
-    id = Op.new_id("clip")
-    Process.put({@clip, session.token}, {id, clip})
-
+  def event("graph_copy", params, session, _scene, _ctx) do
+    {id, clip} = keep_clip(session, chosen(params, session))
     {:reply, %{clip: id, containers: length(clip.containers), nodes: length(clip.nodes)}}
   end
+
+  def event("graph_cut", params, session, scene, ctx) do
+    ids = chosen(params, session)
+    keep_clip(session, ids)
+    event("graph_remove", %{"ids" => ids}, session, scene, ctx)
+  end
+
+  def event("graph_select_all", _params, session, _scene, _ctx),
+    do: {:push, "pb:graph-choose", %{ids: Enum.map(Graph.top(session.document), & &1.id)}}
 
   def event("graph_remove", %{"ids" => ids}, session, _scene, _ctx) when is_list(ids) do
     clip = Clipboard.copy(session.document, Enum.filter(ids, &is_binary/1))
@@ -386,19 +392,20 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     many(nodes ++ containers, &ngettext("Cut a part", "Cut %{count} parts", &1))
   end
 
-  def event("graph_paste", %{"clip" => id} = params, session, _scene, ctx) when is_binary(id) do
+  def event("graph_paste", params, session, _scene, ctx) do
     at =
       case params do
         %{"x" => x, "y" => y} when is_integer(x) and is_integer(y) -> {max(x, 8), max(y, 8)}
         _nowhere -> nil
       end
 
-    case Process.get({@clip, session.token}) do
-      {^id, clip} ->
+    case {params["clip"], Process.get({@clip, session.token})} do
+      {wanted, {id, clip}} when wanted in [nil, id] ->
         session.document
         |> Clipboard.paste(clip,
           at: at,
-          into: params["into"],
+          shift: 24,
+          into: params["into"] || selected_container(session.document, session.selection),
           fresh: fresh(session, ctx),
           allowed: allowed(session, ctx)
         )
@@ -409,11 +416,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     end
   end
 
-  def event("graph_paste", _params, _session, _scene, _ctx),
-    do: {:error, gettext("There is nothing to paste. Copy a part on this canvas first.")}
-
-  def event("graph_duplicate", %{"ids" => ids}, session, _scene, ctx) when is_list(ids) do
-    clip = Clipboard.copy(session.document, Enum.filter(ids, &is_binary/1))
+  def event("graph_duplicate", params, session, _scene, ctx) do
+    ids = chosen(params, session)
+    clip = Clipboard.copy(session.document, ids)
     into = for %{"container" => container} <- [dumped_node(session, ids)], do: container
 
     session.document
@@ -536,6 +541,20 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         dumped = session.document_module.dump(session.document)
         &kind_copy(document, &1, dumped, ctx)
     end
+  end
+
+  # The parts a clipboard event acts on: the `ids` the hook sends (the containers chosen together),
+  # or what is selected when a shortcut came without them.
+  defp chosen(%{"ids" => ids}, _session) when is_list(ids), do: Enum.filter(ids, &is_binary/1)
+  defp chosen(_params, %{selection: {_type, id}}), do: [id]
+  defp chosen(_params, _session), do: []
+
+  # Keeps a copy of `ids` for this editing session, in the page's LiveView process, under a new
+  # opaque id: what the page holds and pastes by.
+  defp keep_clip(session, ids) do
+    kept = {Op.new_id("clip"), Clipboard.copy(session.document, ids)}
+    Process.put({@clip, session.token}, kept)
+    kept
   end
 
   defp kind_copy(document, node, dumped, ctx) do

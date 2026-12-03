@@ -53,6 +53,8 @@
 //     container and the index (`./pb_graph/pieces.js`).
 //   * A container the server just added (`pb:graph-reveal` with its id, or `selected` for the one
 //     the change chose) is scrolled into view.
+//   * ⌘A (the host's `graph_select_all`, answered with `pb:graph-choose`) chooses every container
+//     on the stage, as a Shift-drag box would.
 //   * Quick add (`./pb_graph/quick.js`), the right-press menu and the clipboard
 //     (`./pb_graph/menu.js`) and the Layers tree's hands (`./pb_graph/tree.js`) are mixed in.
 //   * "Fit" asks for the zoom at which the whole stage fits the viewport: only the browser knows the
@@ -277,6 +279,10 @@ const PbGraph = {
     this.el.addEventListener("pointermove", this.onTrack);
 
     this.handleEvent("pb:graph-fit", ({ ids } = {}) => this.fit(ids));
+    this.handleEvent("pb:graph-choose", ({ ids }) => {
+      this.chosen = new Set(ids || []);
+      this.paintChosen();
+    });
     this.handleEvent("pb:graph-reveal", ({ id, selected }) =>
       this.reveal(selected ? this.selectedCard() : id),
     );

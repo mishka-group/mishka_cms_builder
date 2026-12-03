@@ -65,13 +65,13 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
   # The containers and every one inside them, parents first.
   defp inner(taken, graph) do
     kids = Enum.group_by(graph.containers, & &1.parent)
-    walk(taken, kids, MapSet.new(), [])
+    walk(taken, kids, %{}, [])
   end
 
   defp walk([], _kids, _seen, acc), do: Enum.reverse(acc)
 
   defp walk([container | rest], kids, seen, acc) do
-    case MapSet.member?(seen, container.id) do
+    case is_map_key(seen, container.id) do
       true ->
         walk(rest, kids, seen, acc)
 
@@ -79,7 +79,7 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
         walk(
           rest ++ Map.get(kids, container.id, []),
           kids,
-          MapSet.put(seen, container.id),
+          Map.put(seen, container.id, true),
           [container | acc]
         )
     end

@@ -71,6 +71,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
           name="value"
           value={@filter}
           data-tree-filter
+          data-kind-find
           data-testid="kind-tree-filter"
           phx-debounce="80"
           aria-label={gettext("Find a step or a group")}

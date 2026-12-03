@@ -271,6 +271,44 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
     end
   end
 
+  describe "the host's shortcuts and the toolbar" do
+    test "⌘C, ⌘X and ⌘V the host forwards act on what is selected, through the server's copy",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      render_click(view, "select", %{"type" => "node", "id" => "log"})
+      render_hook(view, "shortcut", %{"key" => "cut", "node_id" => "node:log"})
+      refute Graph.get(graph(), "log")
+
+      render_click(view, "select", %{"type" => "container", "id" => "done"})
+      render_hook(view, "shortcut", %{"key" => "paste"})
+      assert Graph.get(graph(), "log").container == "done"
+
+      render_click(view, "select", %{"type" => "container", "id" => "check"})
+      render_hook(view, "shortcut", %{"key" => "copy"})
+      render_hook(view, "shortcut", %{"key" => "paste"})
+      assert Enum.count(graph().containers, &(&1.label == "Check copy")) == 1
+    end
+
+    test "⌘A chooses every group on the stage, in the page", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      render_hook(view, "shortcut", %{"key" => "select_all"})
+      assert_push_event(view, "pb:graph-choose", %{ids: ["start", "work", "check", "done"]})
+    end
+
+    test "three quick + Group presses are three undo steps", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      groups = length(graph().containers)
+
+      for _press <- 1..3, do: render_click(view, "kind_action", %{"key" => "add_group"})
+      assert length(graph().containers) == groups + 3
+
+      undo(view)
+      assert length(graph().containers) == groups + 2
+    end
+  end
+
   describe "the Layers tree" do
     test "its rows are the groups in order, their steps and their arrows' targets" do
       graph =
