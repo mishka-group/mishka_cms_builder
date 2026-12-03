@@ -154,6 +154,19 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
     end
   end
 
+  test "on a narrow canvas the minimap keeps only its zoom row, off the cards", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    doc = view |> render() |> LazyHTML.from_fragment()
+    [canvas] = doc |> LazyHTML.query("#pb-graph") |> LazyHTML.attribute("class")
+
+    [map] =
+      doc |> LazyHTML.query("#pb-graph-minimap [data-minimap]") |> LazyHTML.attribute("class")
+
+    assert "@container/graph" in String.split(canvas)
+    assert "@max-[720px]/graph:hidden" in String.split(map)
+    assert has_element?(view, "#pb-graph-minimap #pb-graph-zoom-in")
+  end
+
   describe "quick add" do
     test "the entries are the library's, as the editor may see them", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)

@@ -980,7 +980,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       }
       data-note-wire-none={gettext("No card here can take a line from this one.")}
       data-note-wire-stopped={gettext("No line was drawn.")}
-      class="relative flex min-h-0 flex-1 flex-col"
+      class="@container/graph relative flex min-h-0 flex-1 flex-col"
     >
       <div
         id="pb-graph-quick"
@@ -1387,7 +1387,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   # THE MINIMAP AND THE ZOOM ROW, over the canvas's bottom right corner. Every container is a block
   # at its place, scaled into the map; `PbGraph` draws the frame of what is in view and scrolls the
-  # canvas where the map is pressed. `zoom: <1/zoom>` keeps it one size whatever the stage's zoom.
+  # canvas where the map is pressed. On a canvas narrower than 720 px (a container query on
+  # `#pb-graph`) only the zoom row stays, so the map never covers the cards.
   defp minimap(assigns) do
     scale = 134 / max(assigns.bounds.w + 160, 1)
     assigns = assign(assigns, :scale, scale)
@@ -1395,11 +1396,11 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     ~H"""
     <div
       id="pb-graph-minimap"
-      class="absolute bottom-3.5 right-3.5 z-20 w-[150px] rounded-[12px] border border-[#e6e4de] bg-white p-2 shadow-[0_6px_18px_rgba(30,28,24,0.08)]"
+      class="absolute bottom-3.5 right-3.5 z-20 w-[150px] rounded-[12px] border border-[#e6e4de] bg-white p-2 shadow-[0_6px_18px_rgba(30,28,24,0.08)] @max-[720px]/graph:w-auto @max-[720px]/graph:p-1"
     >
       <div
         data-minimap
-        class="relative cursor-pointer overflow-hidden rounded-[8px] bg-[#f6f5f2]"
+        class="relative cursor-pointer overflow-hidden rounded-[8px] bg-[#f6f5f2] @max-[720px]/graph:hidden"
         style={"height:#{max(round((@bounds.h + 160) * @scale), 40)}px"}
       >
         <span
@@ -1416,7 +1417,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
           class="pointer-events-none absolute rounded-[3px] border border-[#4f4bcc]/60 bg-[#4f4bcc]/5"
         />
       </div>
-      <div class="mt-1.5 flex items-center justify-between font-['JetBrains_Mono',monospace] text-[10px] text-[#5c5a54]">
+      <div class="mt-1.5 flex items-center justify-between gap-1 font-['JetBrains_Mono',monospace] text-[10px] text-[#5c5a54] @max-[720px]/graph:mt-0">
         <button
           type="button"
           id="pb-graph-zoom-out"
