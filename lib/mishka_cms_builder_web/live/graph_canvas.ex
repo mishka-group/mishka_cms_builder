@@ -54,9 +54,6 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   @node_keys ~w(id type label line tone icon data)
 
-  # The key the copied parts of one editing session are kept under, in its LiveView's process.
-  @clip :mishka_cms_builder_graph_clip
-
   @impl MishkaCmsBuilderWeb.Canvas
   def document_module, do: Document.Graph
 
@@ -201,8 +198,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     * `graph_ctx_menu` (`type`) — answers the right-press menu's items for a node, a container,
       an edge or the canvas: the builder's and those on `builder:context:actions`; `ctx` with a
       builder item (`rename`, `duplicate`, `remove`, `tidy`, `fit`, `add_container`) makes it;
-    * `graph_copy` (`ids`) — keeps the parts, what they hold and the edges among them in this
-      page's LiveView process and answers only an opaque `clip` id and the counts;
+    * `graph_copy` (`ids`) — hands the host the parts, what they hold and the edges among them
+      to keep as the page's clipboard (`{:clip, kept, outcome}`) and answers only an opaque `clip`
+      id and the counts;
       `graph_paste` (`clip`, `x`, `y`, `into`) adds that copy again (new ids where theirs are
       taken, as they were after a cut), every node checked against the library this person may
       add from and the kind's `new_node/3` (`copy_of`), so a copy the browser makes up, or a step
@@ -388,14 +386,15 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   end
 
   def event("graph_copy", params, session, _scene, _ctx) do
-    {id, clip} = keep_clip(session, chosen(params, session))
-    {:reply, %{clip: id, containers: length(clip.containers), nodes: length(clip.nodes)}}
+    {id, clip} = kept = keep_clip(session, chosen(params, session))
+
+    {:clip, kept,
+     {:reply, %{clip: id, containers: length(clip.containers), nodes: length(clip.nodes)}}}
   end
 
   def event("graph_cut", params, session, scene, ctx) do
     ids = chosen(params, session)
-    keep_clip(session, ids)
-    event("graph_remove", %{"ids" => ids}, session, scene, ctx)
+    {:clip, keep_clip(session, ids), event("graph_remove", %{"ids" => ids}, session, scene, ctx)}
   end
 
   def event("graph_select_all", _params, session, _scene, _ctx),
@@ -418,7 +417,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         _nowhere -> nil
       end
 
-    case {params["clip"], Process.get({@clip, session.token})} do
+    case {params["clip"], ctx[:clip]} do
       {wanted, {id, clip}} when wanted in [nil, id] ->
         session.document
         |> Clipboard.paste(clip,
@@ -571,13 +570,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   defp chosen(_params, %{selection: {_type, id}}), do: [id]
   defp chosen(_params, _session), do: []
 
-  # Keeps a copy of `ids` for this editing session, in the page's LiveView process, under a new
-  # opaque id: what the page holds and pastes by.
-  defp keep_clip(session, ids) do
-    kept = {Op.new_id("clip"), Clipboard.copy(session.document, ids)}
-    Process.put({@clip, session.token}, kept)
-    kept
-  end
+  # A copy of `ids` under a new opaque id, for the host to keep as the page's clipboard: the page
+  # holds only the id and pastes by it.
+  defp keep_clip(session, ids), do: {Op.new_id("clip"), Clipboard.copy(session.document, ids)}
 
   defp kind_copy(document, node, dumped, ctx) do
     copy =

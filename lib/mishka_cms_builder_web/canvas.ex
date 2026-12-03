@@ -61,6 +61,9 @@ defmodule MishkaCmsBuilderWeb.Canvas do
       `params` (a form filled in ahead, such as the two ends of a line the admin dragged);
     * `{:reply, map}`, from `event/5` only: the map is the answer to the hook's `pushEvent`, and
       nothing else changes;
+    * `{:clip, kept, outcome}`, from `event/5` only: the host keeps `kept` as the page's
+      clipboard, then makes `outcome`. The clipboard stays on the server, one per page, and every
+      later `event/5` finds it in the ctx as `:clip` (`nil` until something is kept);
     * `{:error, sentence}`, said in a flash, or `:none`.
 
   `tree/1` answers the rows of the left panel's Layers tab (`MishkaCmsBuilderWeb.Live.KindTree`)
@@ -83,6 +86,7 @@ defmodule MishkaCmsBuilderWeb.Canvas do
           | {:window, module(), map()}
           | {:all, [outcome()]}
           | {:reply, map()}
+          | {:clip, term(), outcome()}
           | {:error, String.t()}
           | :none
 

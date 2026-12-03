@@ -311,6 +311,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       yielded?: false
     })
     |> assign(:picked, nil)
+    |> assign(:clip, nil)
     |> assign(:overlay, %{shown?: true})
     |> assign(:palette_tab, nil)
     |> assign(:palette_query, "")
@@ -879,21 +880,28 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   # An event the canvas type's own markup or hook pushed (`MishkaCmsBuilderWeb.Canvas.event/5`),
   # answered: the canvas's own reply, or whether its change was made.
+  # The canvas finds the page's clipboard in its ctx as `:clip`, and answers `{:clip, kept, outcome}`
+  # to keep a new one in `@clip`.
   defp canvas_event(%{assigns: %{kind_host: %{canvas: canvas}}} = socket, event, params) do
-    %{session: session, scene: scene} = socket.assigns
+    %{session: session, scene: scene, clip: clip} = socket.assigns
+    ctx = socket |> session_ctx(session) |> Map.put(:clip, clip)
 
-    case function_exported?(canvas, :event, 5) &&
-           canvas.event(event, params, session, scene, session_ctx(socket, session)) do
-      outcome when outcome in [false, :unhandled] ->
-        {:halt, socket}
+    answered(
+      socket,
+      function_exported?(canvas, :event, 5) && canvas.event(event, params, session, scene, ctx)
+    )
+  end
 
-      {:reply, reply} ->
-        {:halt, reply, socket}
+  defp answered(socket, outcome) when outcome in [false, :unhandled], do: {:halt, socket}
 
-      outcome ->
-        {made?, next} = made(socket, outcome)
-        {:halt, %{ok: made?}, next}
-    end
+  defp answered(socket, {:clip, kept, outcome}),
+    do: socket |> assign(:clip, kept) |> answered(outcome)
+
+  defp answered(socket, {:reply, reply}), do: {:halt, reply, socket}
+
+  defp answered(socket, outcome) do
+    {made?, next} = made(socket, outcome)
+    {:halt, %{ok: made?}, next}
   end
 
   # A plugin's context action, called with what was pressed: `{type, id}`, or `nil` on the bare
