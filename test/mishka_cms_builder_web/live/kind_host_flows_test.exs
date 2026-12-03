@@ -621,6 +621,96 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
     end
   end
 
+  describe "telemetry" do
+    test "a code apply is a span with its outcome", %{conn: conn} do
+      events = [[:mishka_cms, :builder, :code, :apply, :stop]]
+      ref = :telemetry_test.attach_event_handlers(self(), events)
+      {:ok, view, _html} = live(conn, @path)
+      id = session(view).resource_id
+
+      render_hook(view, "set_view", %{"view" => "code"})
+      render_hook(view, "code_apply", %{"text" => "not json"})
+
+      assert_received {[:mishka_cms, :builder, :code, :apply, :stop], ^ref, %{duration: _},
+                       %{kind: "test.stage", resource_id: ^id, outcome: :refused}}
+
+      text = Jason.encode!(%{"labels" => %{"fetch" => "Fetched"}})
+      render_hook(view, "code_apply", %{"text" => text})
+
+      assert_received {[:mishka_cms, :builder, :code, :apply, :stop], ^ref, _measure,
+                       %{kind: "test.stage", resource_id: ^id, outcome: :applied}}
+    end
+
+    test "a preview tells when it started and how long it ran", %{conn: conn} do
+      events = [
+        [:mishka_cms, :builder, :preview, :started],
+        [:mishka_cms, :builder, :preview, :stopped]
+      ]
+
+      ref = :telemetry_test.attach_event_handlers(self(), events)
+      {:ok, view, _html} = live(conn, @path)
+      id = session(view).resource_id
+
+      render_hook(view, "preview_toggle", %{})
+
+      assert_received {[:mishka_cms, :builder, :preview, :started], ^ref, %{system_time: _},
+                       %{kind: "test.stage", resource_id: ^id, outcome: :started}}
+
+      render_hook(view, "preview_toggle", %{})
+
+      assert_received {[:mishka_cms, :builder, :preview, :stopped], ^ref, %{duration: duration},
+                       %{kind: "test.stage", resource_id: ^id, outcome: :stopped}}
+
+      assert duration >= 0
+    end
+
+    test "a named draft's save is told with its outcome", %{conn: conn} do
+      ref =
+        :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :builder, :draft, :saved]])
+
+      {:ok, view, _html} = live(conn, @path)
+      id = session(view).resource_id
+
+      send(view.pid, {:form_saved, :create, %KindDraftName{name: "Told"}})
+      render(view)
+
+      assert_received {[:mishka_cms, :builder, :draft, :saved], ^ref, %{count: 1},
+                       %{kind: "test.stage", resource_id: ^id, outcome: :saved}}
+
+      send(view.pid, {:form_saved, :create, %KindDraftName{name: "Taken"}})
+      render(view)
+
+      assert_received {[:mishka_cms, :builder, :draft, :saved], ^ref, _measure,
+                       %{kind: "test.stage", resource_id: ^id, outcome: :clash}}
+    end
+
+    test "a paste is told with what it added", %{conn: conn} do
+      register!(MishkaCmsBuilder.Dev.GraphDemo.Kinds, "builder:kinds")
+
+      ref =
+        :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :builder, :graph, :pasted]])
+
+      {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/builder.graph_demo/told")
+      id = session(view).resource_id
+
+      html = render_hook(view, "shortcut", %{"key" => "paste"})
+      assert html =~ "There is nothing to paste."
+
+      assert_received {[:mishka_cms, :builder, :graph, :pasted], ^ref, %{nodes: 0},
+                       %{kind: "builder.graph_demo", resource_id: ^id, outcome: :refused}}
+
+      render_click(view, "select", %{"type" => "container", "id" => "check"})
+      render_hook(view, "shortcut", %{"key" => "copy"})
+      render_hook(view, "shortcut", %{"key" => "paste"})
+
+      assert_received {[:mishka_cms, :builder, :graph, :pasted], ^ref,
+                       %{containers: 1, nodes: nodes},
+                       %{kind: "builder.graph_demo", resource_id: ^id, outcome: :pasted}}
+
+      assert nodes > 0
+    end
+  end
+
   describe "the keys" do
     test "? opens the shortcuts, ⌘F opens Layers, and the canvas's keys reach it", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)

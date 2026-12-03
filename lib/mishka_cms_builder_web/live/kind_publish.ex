@@ -45,6 +45,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish do
     * `[:mishka_cms, :builder, :publish, :start | :stop | :exception]`, a span around `publish/4`.
       Metadata `%{section, resource_id}`; `:stop` adds `outcome: :published | :refused` and
       `reason` when refused.
+    * `[:mishka_cms, :builder, :draft, :saved]` once `save_draft/3` is answered. Measurement
+      `%{count: 1}`, metadata `%{kind, resource_id, outcome}` (`kind` the editor kind's key,
+      `outcome` `:saved`, `:clash` or `:refused`).
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -164,19 +167,32 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish do
   def save_draft(%{run: {module, function}}, {name, replace}, {document, ctx, meta}) do
     payload = Map.merge(meta, %{document: document, name: name})
 
-    with :ok <- Events.before_draft_save(payload),
-         {:ok, %{id: id} = saved} <-
-           apply(module, function, [
-             %{name: name, replace: replace, document: document, ctx: ctx}
-           ]) do
-      Events.after_draft_save(Map.merge(meta, %{record_id: id, name: saved[:name] || name}))
-      {:ok, Map.put_new(saved, :name, name)}
-    else
-      {:clash, %{} = taken} -> {:clash, Map.put_new(taken, :name, name)}
-      {:error, reason} when is_binary(reason) -> {:error, reason}
-      _other -> {:error, gettext("The draft could not be saved.")}
-    end
+    saved =
+      with :ok <- Events.before_draft_save(payload),
+           {:ok, %{id: id} = saved} <-
+             apply(module, function, [
+               %{name: name, replace: replace, document: document, ctx: ctx}
+             ]) do
+        Events.after_draft_save(Map.merge(meta, %{record_id: id, name: saved[:name] || name}))
+        {:ok, Map.put_new(saved, :name, name)}
+      else
+        {:clash, %{} = taken} -> {:clash, Map.put_new(taken, :name, name)}
+        {:error, reason} when is_binary(reason) -> {:error, reason}
+        _other -> {:error, gettext("The draft could not be saved.")}
+      end
+
+    :telemetry.execute([:mishka_cms, :builder, :draft, :saved], %{count: 1}, %{
+      kind: meta.section,
+      resource_id: meta.resource_id,
+      outcome: draft_outcome(saved)
+    })
+
+    saved
   end
+
+  defp draft_outcome({:ok, _saved}), do: :saved
+  defp draft_outcome({:clash, _taken}), do: :clash
+  defp draft_outcome({:error, _reason}), do: :refused
 
   @doc "The name a copy of the draft `name` takes when that name is taken."
   @spec copy_name(String.t()) :: String.t()

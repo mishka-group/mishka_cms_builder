@@ -72,6 +72,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   hook hands it back once as `panes`, so the rail opens as it was left. What comes back is checked
   like any input: a width outside the range is clamped, anything else is ignored.
 
+  ## Telemetry
+
+    * `[:mishka_cms, :builder, :code, :apply, :start | :stop | :exception]`, a span around
+      `code_apply`. Metadata `%{kind, resource_id}` (`kind` the editor kind's key); `:stop` adds
+      `outcome: :applied | :refused`.
+    * `[:mishka_cms, :builder, :graph, :pasted]` after a paste was made or refused. Measurements
+      `%{containers, nodes, edges}`, the parts it added; metadata `%{kind, resource_id, outcome}`
+      (`:pasted` or `:refused`).
+
+  The preview's events are `MishkaCmsBuilderWeb.Live.KindPreview`'s, a named draft's and the
+  publish span `MishkaCmsBuilderWeb.Live.KindPublish`'s.
+
   ## The clipboard
 
   The canvas keeps a copy as the page's `@clip` (`{:clip, kept, outcome}`); the page signs it
@@ -1019,11 +1031,38 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     %{session: session, scene: scene, clip: clip} = socket.assigns
     ctx = socket |> session_ctx(session) |> Map.put(:clip, clip)
 
-    answered(
-      socket,
+    outcome =
       function_exported?(canvas, :event, 5) && canvas.event(event, params, session, scene, ctx)
-    )
+
+    socket
+    |> answered(outcome)
+    |> told_paste(event, outcome, socket)
   end
+
+  defp told_paste({:halt, %{ok: made?}, _next} = answer, "graph_paste", outcome, socket) do
+    ops =
+      case outcome do
+        {:all, [{:apply_all, ops, _label} | _rest]} -> ops
+        {:apply_all, ops, _label} -> ops
+        _refused -> []
+      end
+
+    added = Enum.frequencies_by(ops, &(&1[:kind] || &1["kind"]))
+
+    :telemetry.execute(
+      [:mishka_cms, :builder, :graph, :pasted],
+      %{
+        containers: Map.get(added, :add_container, 0),
+        nodes: Map.get(added, :add_node, 0),
+        edges: Map.get(added, :add_edge, 0)
+      },
+      Map.put(told(socket), :outcome, (made? && :pasted) || :refused)
+    )
+
+    answer
+  end
+
+  defp told_paste(answer, _event, _outcome, _socket), do: answer
 
   defp clip_owner(%{assigns: %{session: session} = assigns}),
     do: %{user_id: assigns[:current_user] && assigns.current_user.id, kind: session.section}
@@ -1648,6 +1687,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   end
 
   defp code_apply(socket, text, then) do
+    told = told(socket)
+
+    :telemetry.span([:mishka_cms, :builder, :code, :apply], told, fn ->
+      {outcome, next} = code_applied(socket, text, then)
+      {next, Map.put(told, :outcome, outcome)}
+    end)
+  end
+
+  defp told(%{assigns: %{session: session}}),
+    do: %{kind: session.section, resource_id: session.resource_id}
+
+  defp code_applied(socket, text, then) do
     %{session: session, kind_host: %{kind: kind}} = socket.assigns
     document = Info.editor_document!(kind)
 
@@ -1663,20 +1714,23 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
              gettext("Edited the code"),
              op_opts(socket)
            ) do
-      socket
-      |> assign(:code_state, %{
-        findings: [],
-        said: gettext("Applied. The canvas is drawn from it now."),
-        leave: nil,
-        round: socket.assigns.code_state.round + 1
-      })
-      |> applied({:ok, applied})
-      |> coded()
-      |> then_view(then)
+      next =
+        socket
+        |> assign(:code_state, %{
+          findings: [],
+          said: gettext("Applied. The canvas is drawn from it now."),
+          leave: nil,
+          round: socket.assigns.code_state.round + 1
+        })
+        |> applied({:ok, applied})
+        |> coded()
+        |> then_view(then)
+
+      {:applied, next}
     else
-      {:findings, found} -> code_refused(socket, found)
-      {:error, %Phoenix.LiveView.Socket{} = refused} -> refused
-      {:error, reason} -> code_refused(socket, [refused(reason)])
+      {:findings, found} -> {:refused, code_refused(socket, found)}
+      {:error, %Phoenix.LiveView.Socket{} = refused} -> {:refused, refused}
+      {:error, reason} -> {:refused, code_refused(socket, [refused(reason)])}
     end
   end
 
