@@ -139,6 +139,27 @@ describe("PbGraph's view", () => {
     expect(viewport.scrollTop).toBeGreaterThanOrEqual(AIR - 40);
   });
 
+  it("keeps what was in view when the view itself gets shorter, a bar opened over it", () => {
+    let observed;
+    globalThis.ResizeObserver = class {
+      constructor(callback) {
+        observed = callback;
+      }
+      observe() {}
+      disconnect() {}
+    };
+    const el = markup();
+    const viewport = document.getElementById("viewport");
+    mount(el);
+    const top = viewport.scrollTop;
+
+    document.getElementById("air").style.padding = `${AIR - 60}px`;
+    observed();
+
+    expect(viewport.scrollTop).toBe(top - 60);
+    delete globalThis.ResizeObserver;
+  });
+
   it("pans from a card while Space is held, and moves no card", () => {
     const { pushed } = mount(markup());
     const viewport = $("viewport");

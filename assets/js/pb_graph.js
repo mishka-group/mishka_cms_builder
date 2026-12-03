@@ -265,6 +265,12 @@ const PbGraph = {
     this.el.addEventListener("wheel", this.onWheel, { passive: false });
     this.viewport()?.addEventListener("scroll", this.onScroll);
     window.addEventListener("resize", this.onResize);
+    // The view's own size changes too, with the window still: a bar opens over the canvas, the
+    // code drawer under it. The air follows the view, so the scroll has to follow the air.
+    if (typeof ResizeObserver !== "undefined" && this.viewport()) {
+      this.sized = new ResizeObserver(() => this.resized());
+      this.sized.observe(this.viewport());
+    }
     window.addEventListener("keydown", this.onSpace);
     window.addEventListener("keyup", this.onSpace);
     window.addEventListener("keydown", this.onFitKey);
@@ -322,6 +328,7 @@ const PbGraph = {
     this.miniUp();
     this.el.removeEventListener("wheel", this.onWheel);
     window.removeEventListener("resize", this.onResize);
+    this.sized?.disconnect();
     window.removeEventListener("keydown", this.onSpace);
     window.removeEventListener("keyup", this.onSpace);
     window.removeEventListener("keydown", this.onFitKey);
@@ -1288,8 +1295,8 @@ const PbGraph = {
     this.airWas = air;
   },
 
-  // The window resized: the air follows the view's size, so the scroll moves with it and what was
-  // in view stays.
+  // The window or the view resized: the air follows the view's size, so the scroll moves with it
+  // and what was in view stays.
   resized() {
     this.fill();
     const viewport = this.viewport();
