@@ -8,7 +8,8 @@ defmodule MishkaCmsBuilder.KindDraftName do
   (`MishkaCmsBuilderWeb.Live.KindPublish.DraftWindow`).
 
   It keeps nothing, as `MishkaCmsBuilder.SeoSettings` keeps nothing of its own: the resource has
-  no data layer and its `:name` create only checks the name (1 to 80 letters, trimmed). Gervaz
+  no data layer and its `:name` create only checks the name (1 to 60 letters, trimmed). The input
+  stops at 60 (`maxlength`) and the window counts the letters typed. Gervaz
   tells the builder page it was sent (`{:form_saved, :create, record}`), and the page saves the
   draft through the kind (`MishkaCmsBuilderWeb.Live.KindPublish.save_draft/3`), so a refusal, a
   name already taken and the plugin gates are the editor's, said in the window.
@@ -40,7 +41,7 @@ defmodule MishkaCmsBuilder.KindDraftName do
       fields do
         field :name, :text do
           required true
-          max_length 80
+          max_length 60
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Name of the draft") end
@@ -49,7 +50,7 @@ defmodule MishkaCmsBuilder.KindDraftName do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "At most 80 characters. The working draft stays as it is; this keeps a copy you can open later."
+                "At most 60 characters. The working draft stays as it is; this keeps a copy you can open later."
               )
             end
           end
@@ -81,7 +82,7 @@ defmodule MishkaCmsBuilder.KindDraftName do
     attribute :name, :string do
       allow_nil? false
       public? true
-      constraints max_length: 80, trim?: true, allow_empty?: false
+      constraints max_length: 60, trim?: true, allow_empty?: false
     end
   end
 end

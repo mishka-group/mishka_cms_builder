@@ -147,6 +147,33 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       refute has_element?(view, "[data-testid=kind-draft-window]")
     end
 
+    test "the name stops at 60 letters and the window counts them", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      render_hook(view, "shortcut", %{"key" => "save"})
+
+      doc = view |> render() |> LazyHTML.from_fragment()
+
+      [input] =
+        doc
+        |> LazyHTML.query("[data-testid=kind-draft-window] input[maxlength]")
+        |> Enum.to_list()
+
+      assert LazyHTML.attribute(input, "maxlength") == ["60"]
+      assert [name] = LazyHTML.attribute(input, "name")
+      assert String.ends_with?(name, "[name]")
+
+      [count] =
+        doc
+        |> LazyHTML.query("[data-testid=kind-draft-window] [phx-hook=PbCount]")
+        |> Enum.to_list()
+
+      assert LazyHTML.attribute(count, "data-max") == ["60"]
+      assert LazyHTML.attribute(count, "data-field") == ["name"]
+      assert LazyHTML.text(count) =~ "0 / 60"
+      [holder] = LazyHTML.attribute(count, "data-for")
+      assert doc |> LazyHTML.query("##{holder} input[maxlength='60']") |> Enum.count() == 1
+    end
+
     test "a name already taken asks: Update it, or Save as a copy", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
 

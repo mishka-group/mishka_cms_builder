@@ -139,3 +139,30 @@ describe("a tab strip's fit", () => {
     hooks.PbFit.destroyed.call(ctx);
   });
 });
+
+describe("a field's count", () => {
+  it("counts the letters of the named field as they are typed, and marks the end", () => {
+    document.body.innerHTML = `
+      <form id="f"><input name="form[name]" /><input name="form[other]" /></form>
+      <p id="count" data-for="f" data-field="name" data-max="5">0 / 5</p>`;
+    const ctx = { el: document.getElementById("count") };
+    ctx.show = hooks.PbCount.show;
+    hooks.PbCount.mounted.call(ctx);
+
+    const name = document.querySelector('[name="form[name]"]');
+    name.value = "Café";
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(ctx.el.textContent).toBe("4 / 5");
+
+    const other = document.querySelector('[name="form[other]"]');
+    other.value = "ignored text";
+    other.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(ctx.el.textContent).toBe("4 / 5");
+
+    name.value = "Cafés";
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(ctx.el.hasAttribute("data-full")).toBe(true);
+
+    hooks.PbCount.destroyed.call(ctx);
+  });
+});

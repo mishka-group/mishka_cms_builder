@@ -203,7 +203,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish.DraftWindow do
   @moduledoc """
   The window "Save a named draft" opens (`MishkaCmsBuilderWeb.Live.KindPublish`): the Gervaz form
   of `MishkaCmsBuilder.KindDraftName`, and, when the name is taken (`params.clash`), the question
-  the page editor asks: Update it, or Save as a copy (`draft_save_as` `{name, replace}`).
+  the page editor asks: Update it, or Save as a copy (`draft_save_as` `{name, replace}`). Under the
+  name, `PbCount` shows how many of the 60 letters are used, as they are typed (Gervaz draws the
+  `maxlength` but no count).
   """
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -273,12 +275,26 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish.DraftWindow do
         </div>
       </div>
       <div class="px-5 pb-5 pt-3">
-        <.live_component
-          module={MishkaGervaz.Form.Web.Live}
-          id={"#{@id}-form"}
-          resource={MishkaCmsBuilder.KindDraftName}
-          current_user={@current_user}
-        />
+        <div id={"#{@id}-name"}>
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id={"#{@id}-form"}
+            resource={MishkaCmsBuilder.KindDraftName}
+            current_user={@current_user}
+          />
+        </div>
+        <p
+          id={"#{@id}-count"}
+          phx-hook="PbCount"
+          phx-update="ignore"
+          data-for={"#{@id}-name"}
+          data-field="name"
+          data-max="60"
+          aria-live="polite"
+          class="mt-1.5 text-right font-['Space_Grotesk'] text-[11px] font-bold text-[#6d6a63] data-[full]:text-[#c2410c]"
+        >
+          0 / 60
+        </p>
       </div>
     </div>
     """

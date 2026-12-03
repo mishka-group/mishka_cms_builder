@@ -1217,6 +1217,32 @@ const PbShortcuts = {
   },
 };
 
+// Gervaz draws a field's `maxlength` but no count: this shows "used / max" for the field named
+// `data-field` inside the element `data-for`, as it is typed.
+export function countText(value, max) {
+  return `${[...(value || "")].length} / ${max}`;
+}
+
+const PbCount = {
+  mounted() {
+    this.onInput = (event) => {
+      const form = document.getElementById(this.el.dataset.for);
+      const field = event.target;
+      if (!form || !form.contains(field) || !field.name?.endsWith(`[${this.el.dataset.field}]`)) return;
+      this.show(field.value);
+    };
+    document.addEventListener("input", this.onInput);
+  },
+  show(value) {
+    const max = Number(this.el.dataset.max);
+    this.el.textContent = countText(value, max);
+    this.el.toggleAttribute("data-full", [...(value || "")].length >= max);
+  },
+  destroyed() {
+    document.removeEventListener("input", this.onInput);
+  },
+};
+
 // Labels only when they fit the strip's own box; patches ignore `data-fit`, so a stale server guess
 // never comes back over the measure.
 export function fitStrip(el) {
@@ -4224,6 +4250,7 @@ export default {
   PbGrip,
   PbPanes,
   PbFit,
+  PbCount,
   PbZoom,
   PbShortcuts,
   PbTheme,
