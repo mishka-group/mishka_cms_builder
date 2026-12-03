@@ -224,6 +224,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           selection={@session.selection}
           tree={@tree}
           actions={@kind_host.context_actions}
+          findings={@findings}
           editable?={@hold.mine? and not @read_only?}
           class={[@library_drawer, @read_only? && "pointer-events-none opacity-50"]}
         />
@@ -475,6 +476,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   attr(:selection, :any, default: nil)
   attr(:tree, :map, default: %{filter: "", collapsed: []})
   attr(:actions, :list, default: [])
+  attr(:findings, :list, default: [], doc: "the document's findings, drawn as the rows' dots")
   attr(:editable?, :boolean, default: true)
   attr(:class, :any, default: nil)
 
@@ -525,6 +527,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           collapsed={@tree[:collapsed] || []}
           actions={@actions}
           editable?={@editable?}
+          findings={@findings}
         />
       </div>
     </aside>

@@ -292,6 +292,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
     end
   end
 
+  test "the Layers tab draws the document's rows and is kept in the address", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    view |> element("#pb-kind-left-layers") |> render_click()
+
+    assert has_element?(view, "#pb-kind-layers [data-testid=kind-tree-row]")
+    assert has_element?(view, "#pb-kind-layers [data-testid=kind-tree-filter]")
+    refute has_element?(view, "#pb-kind-library-body")
+
+    {:ok, again, _html} = live(conn, @path <> "?left=layers")
+    assert has_element?(again, "#pb-kind-left-layers[aria-selected=true]")
+  end
+
   test "the ••• menu lists the session's steps, the sheet, the palette and the code",
        %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
