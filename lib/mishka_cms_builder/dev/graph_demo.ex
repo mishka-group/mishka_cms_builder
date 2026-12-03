@@ -335,11 +335,12 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo do
   A `:graph` editor kind for development and tests: what the builder's graph editor draws before
   any extension brings a graph of its own. Its document is `MishkaCmsBuilder.Dev.GraphDemo.Document`.
 
-  It is never listed by itself. `MishkaCmsBuilder.Dev.GraphDemo.Kinds` adds it on `builder:kinds`,
-  and the builder's application supervises that plugin only while `on?/0` is true: the
-  `MISHKA_BUILDER_GRAPH_DEMO` environment variable is `"true"` when the host starts. It opens at
-  the builder's own address, `/admin/dashboard/runtime/builder/builder.graph_demo/<any id>`, for an
-  admin who may edit pages. A test registers the plugin itself.
+  It is never listed by itself. `MishkaCmsBuilder.Dev.GraphDemo.Kinds`, one of the plugins the
+  builder's application always supervises, adds it on `builder:kinds` only while `on?/0` is true:
+  the `MISHKA_BUILDER_GRAPH_DEMO` environment variable is `"true"` when the host starts, or the
+  builder's `:graph_demo` config is `true` (its own test suite). It opens at the builder's own
+  address, `/admin/dashboard/runtime/builder/builder.graph_demo/<any id>`, for an admin who may edit
+  pages.
   """
   use MishkaCmsCore.Builder.Kind
 
@@ -372,16 +373,30 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo do
     action :fit, label: "Fit", run: :fit
   end
 
-  @doc "Whether the demo is switched on for this run."
+  @doc "Whether the demo is switched on for this run: the environment variable or the config."
   @spec on?() :: boolean()
-  def on?, do: System.get_env("MISHKA_BUILDER_GRAPH_DEMO") == "true"
+  def on?,
+    do:
+      System.get_env("MISHKA_BUILDER_GRAPH_DEMO") == "true" or
+        Application.get_env(:mishka_cms_builder, :graph_demo, false) == true
 end
 
 defmodule MishkaCmsBuilder.Dev.GraphDemo.Kinds do
-  @moduledoc "Adds `MishkaCmsBuilder.Dev.GraphDemo` on `builder:kinds`."
+  @moduledoc """
+  Adds `MishkaCmsBuilder.Dev.GraphDemo` on `builder:kinds` while the demo is on
+  (`MishkaCmsBuilder.Dev.GraphDemo.on?/0`), and nothing otherwise.
+  """
   use MishkaInstaller.Event.Hook, event: "builder:kinds"
 
+  alias MishkaCmsBuilder.Dev.GraphDemo
+
   @impl true
-  def call(%{kinds: kinds} = payload),
-    do: {:reply, %{payload | kinds: kinds ++ [MishkaCmsBuilder.Dev.GraphDemo]}}
+  def call(%{kinds: kinds} = payload), do: {:reply, %{payload | kinds: kinds ++ shown()}}
+
+  defp shown do
+    case GraphDemo.on?() do
+      true -> [GraphDemo]
+      false -> []
+    end
+  end
 end

@@ -154,6 +154,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
             id={@key}
             phx-hook="PbCodeEditor"
             phx-update="ignore"
+            data-theme="light"
             data-language={@language}
             data-fill="true"
             data-readonly={to_string(not @writable?)}

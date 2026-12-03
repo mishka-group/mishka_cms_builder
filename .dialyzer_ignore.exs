@@ -11,8 +11,6 @@
   {"lib/mishka_cms_builder/editor_session.ex", :call_with_opaque, 2306},
   {"lib/mishka_cms_builder/history.ex", :call_without_opaque, 432},
   {"lib/mishka_cms_builder/marketplace/kits.ex", :call_without_opaque, 62},
-  {"lib/mishka_cms_builder_web/live/panels.ex", :call_without_opaque, 4346},
-  {"lib/mishka_cms_builder_web/live/panels.ex", :call_without_opaque, 4391},
 
   # `Strict.violation!/2` and `Strict.check!/3` are the core's macros that compile to an
   # unconditional `raise` outside :prod (`builder_strict` in config/config.exs) and to nothing in

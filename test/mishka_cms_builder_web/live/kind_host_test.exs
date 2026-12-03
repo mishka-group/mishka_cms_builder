@@ -101,8 +101,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostTest do
   end
 
   test "an address no kind and no page section names is not opened", %{conn: conn} do
-    Event.unregister(:name, GraphDemo.Kinds, false)
-    :ok = EventHandler.do_compile("builder:kinds", :start, false)
+    Application.put_env(:mishka_cms_builder, :graph_demo, false)
+    on_exit(fn -> Application.put_env(:mishka_cms_builder, :graph_demo, true) end)
 
     assert {:error, {:redirect, %{to: "/admin/dashboard"}}} = live(conn, @builder)
     assert {:error, {:redirect, %{to: "/admin/dashboard"}}} = live(conn, @routed)

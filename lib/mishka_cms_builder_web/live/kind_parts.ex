@@ -19,7 +19,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   | Part | Registry | Seed |
   |---|---|---|
   | right rail | `builder:rails` | the kind's `rail` tabs, then Checks |
-  | ⌘K | `builder:commands` | Undo, Redo, one per view |
+  | ⌘K | `builder:commands` | Undo, Redo, one per view, the bars' buttons, Fit, History, Shortcuts, Preview, the publish menu |
   | canvas toolbar | `builder:canvas:toolbar` | the kind's `toolbar` actions |
   | checks | `builder:audit:checks` | the document's `problems/2` |
   | library | `builder:components` | the entries of the kind's `palette` tabs |
@@ -35,20 +35,29 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   alias MishkaCmsCore.Builder.Events
   alias MishkaCmsCore.Builder.Kind.Info
 
-  @doc "The rail tabs of `kind` that `actor` may see, the kind's own first."
+  @doc """
+  The rail tabs of `kind` that `actor` may see, the kind's own first, each with its `icon`.
+
+  A tab that names a `selection` follows what is chosen on the canvas; the rail draws all such tabs
+  as one, named after what is chosen (`MishkaCmsBuilderWeb.Live.KindChrome`). The kind's first tab,
+  when it names no `selection` and a later one does, is what that one tab shows while nothing is
+  chosen, such as a workflow's own settings: its descriptor carries `config.empty: true`. A plugin's
+  tab may say the same with `config: %{empty: true}`.
+  """
   @spec rails(module(), map() | nil) :: [Descriptor.t()]
   def rails(kind, actor) do
     key = Info.editor_key!(kind)
+    tabs = Enum.reject(Info.rail(kind), &(&1.render == :assistant))
+    empty = empty_tab(tabs)
 
     own =
-      kind
-      |> Info.rail()
-      |> Enum.reject(&(&1.render == :assistant))
+      tabs
       |> Enum.with_index(1)
       |> Enum.map(fn {tab, index} ->
         descriptor(key, :rail_tab, tab.name, tab.label, index * 10,
+          icon: tab.icon,
           render: tab.render,
-          config: %{selection: tab.selection}
+          config: %{selection: tab.selection, empty: tab.name == empty}
         )
       end)
 
@@ -59,7 +68,24 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
     |> kept(key, actor)
   end
 
-  @doc "The ⌘K commands of `kind` that `actor` may see."
+  defp empty_tab([%{selection: nil, name: name} | rest]) do
+    case Enum.any?(rest, & &1.selection) do
+      true -> name
+      false -> nil
+    end
+  end
+
+  defp empty_tab(_tabs), do: nil
+
+  @doc """
+  The ⌘K commands of `kind` that `actor` may see: Undo, Redo and one per view, then every button
+  of the toolbar and the top bar with a written label, Fit, the History sheet, the shortcuts, and
+  Preview and the publish menu's items when the kind has them (`Info.preview?/1`, `Info.stage?/1`).
+
+  A command the builder answers through an event it already has carries that event in its
+  `config` (`%{event: "kind_action", value: %{key: "tidy"}}`): the palette pushes it, so running a
+  command does what pressing its button does.
+  """
   @spec commands(module(), map() | nil) :: [Descriptor.t()]
   def commands(kind, actor) do
     key = Info.editor_key!(kind)
@@ -70,7 +96,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
       |> Enum.with_index()
       |> Enum.map(fn {view, index} ->
         descriptor(key, :command, "view_#{view}", view_label(view), 50 + index,
-          icon: "layers",
+          icon: view_icon(view),
           description: gettext_noop("Switch the view")
         )
       end)
@@ -87,11 +113,74 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
           icon: "redo",
           description: gettext_noop("Step forward again")
         )
-      ] ++ views
+      ] ++ views ++ buttons(key, kind) ++ builder_commands(key, kind)
 
     :commands
     |> Events.collect(seed)
     |> kept(key, actor)
+  end
+
+  # Every toolbar and top bar button whose label is written (a `{module, function}` label says
+  # the editor's state, not what the button does, so it is left to the bar).
+  defp buttons(key, kind) do
+    (Info.toolbar(kind) ++ Info.topbar(kind))
+    |> Enum.filter(&is_binary(&1.label))
+    |> Enum.with_index()
+    |> Enum.map(fn {action, index} ->
+      descriptor(key, :command, "action_#{action.name}", action.label, 60 + index,
+        icon: action.icon || "bolt",
+        description: gettext_noop("The same as its button on the editor's bar"),
+        config: %{event: "kind_action", value: %{key: to_string(action.name)}}
+      )
+    end)
+  end
+
+  defp builder_commands(key, kind) do
+    stage =
+      case Info.stage?(kind) do
+        true ->
+          [
+            {:publish, gettext_noop("Publish"), "rocket", nil, "stage_publish", %{},
+             gettext_noop("Make the draft live")},
+            {:save_draft, gettext_noop("Save a named draft"), "draft", "⌘S", "draft_save_as", %{},
+             gettext_noop("Keep this draft under a name")},
+            {:live_again, gettext_noop("Start again from the live version"), "refresh", nil,
+             "snapshot_use", %{ref: "live"}, gettext_noop("The draft becomes what is live now")}
+          ]
+
+        false ->
+          []
+      end
+
+    preview =
+      case Info.preview?(kind) do
+        true ->
+          [
+            {:preview, Info.preview_label!(kind), "eye", "⌘P", "preview_toggle", %{},
+             gettext_noop("Try the draft out on the canvas")}
+          ]
+
+        false ->
+          []
+      end
+
+    ([
+       {:fit, gettext_noop("Fit"), "frames", "⇧1", "shortcut", %{key: "fit"},
+        gettext_noop("Show everything on the canvas")},
+       {:history, gettext_noop("History"), "history", nil, "open_sheet", %{tab: "history"},
+        gettext_noop("The changes of this session")},
+       {:shortcuts, gettext_noop("Shortcuts"), "key", "?", "shortcut", %{key: "help"},
+        gettext_noop("Every key the editor answers")}
+     ] ++ stage ++ preview)
+    |> Enum.with_index()
+    |> Enum.map(fn {{name, label, icon, shortcut, event, value, description}, index} ->
+      descriptor(key, :command, name, label, 80 + index,
+        icon: icon,
+        shortcut: shortcut,
+        description: description,
+        config: %{event: event, value: value}
+      )
+    end)
   end
 
   @doc """
@@ -303,7 +392,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   defp view_name(:outline), do: gettext_noop("Outline")
   defp view_name(:code), do: gettext_noop("Code")
 
-  defp view_icon(:canvas), do: "grid"
+  defp view_icon(:canvas), do: "layout"
   defp view_icon(:outline), do: "list"
   defp view_icon(:code), do: "code"
 

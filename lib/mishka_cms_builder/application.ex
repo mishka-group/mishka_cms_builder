@@ -49,7 +49,8 @@ defmodule MishkaCmsBuilder.Application do
     MishkaCmsBuilder.Plugins.ReleaseDraftHistory.LayoutDraftDestroy,
     MishkaCmsBuilder.Plugins.ReleaseDraftHistory.LayoutDraftMasterDestroy,
     MishkaCmsBuilder.Plugins.ReleaseDraftHistory.ErrorPageDraftDestroy,
-    MishkaCmsBuilder.Plugins.ReleaseDraftHistory.ErrorPageDraftMasterDestroy
+    MishkaCmsBuilder.Plugins.ReleaseDraftHistory.ErrorPageDraftMasterDestroy,
+    MishkaCmsBuilder.Dev.GraphDemo.Kinds
   ]
 
   @doc """
@@ -59,16 +60,12 @@ defmodule MishkaCmsBuilder.Application do
   @spec plugins() :: [module()]
   def plugins, do: @plugins
 
-  # `MishkaCmsBuilder.Dev.GraphDemo` is added on `builder:kinds` only while the demo is on.
-  defp demo(true), do: [MishkaCmsBuilder.Dev.GraphDemo.Kinds]
-  defp demo(false), do: []
-
   @impl true
   def start(_type, _args) do
     opts = [strategy: :one_for_one, name: MishkaCmsBuilder.Supervisor]
 
     Supervisor.start_link(
-      @children ++ @plugins ++ demo(MishkaCmsBuilder.Dev.GraphDemo.on?()),
+      @children ++ @plugins,
       opts
     )
   end

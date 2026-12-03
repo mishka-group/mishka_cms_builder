@@ -64,7 +64,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
     assert flashes(view) =~ "The step is called Fetch now."
   end
 
-  test "an error stays until it is dismissed, an info leaves after five seconds, and choosing keeps both",
+  test "an error leaves after eight seconds, an info after five, and choosing keeps both",
        %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
 
@@ -72,7 +72,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
     send(view.pid, {:kind_flash, :info, "The step is called Fetch now."})
 
     assert view |> has_element?("#flash-error[phx-click]")
-    refute view |> has_element?("#flash-error[data-dismiss-after]")
+    assert view |> has_element?("#flash-error[data-dismiss-after='8000']")
     assert view |> has_element?("#flash-info[data-dismiss-after='5000']")
 
     view |> element("#pb-graph-node-fetch") |> render_click()

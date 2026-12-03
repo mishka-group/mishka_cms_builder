@@ -60,7 +60,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
   alias MishkaCmsBuilderWeb.Live.KindFrameTest.Plugin
   alias MishkaCmsBuilderWeb.Live.KindParts
   alias MishkaCmsBuilderWeb.Live.KindSheet
-  alias MishkaCmsBuilderWeb.Live.Shell
   alias MishkaCmsCore.Builder.Descriptor
 
   @builder "/admin/dashboard/runtime/builder/builder.graph_demo/demo"
@@ -188,14 +187,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
 
   test "the stub parts take their final attributes and draw nothing yet" do
     for {component, assigns} <- [
-          {&Shell.segment/1,
-           %{
-             id: "s",
-             items: [%{key: "canvas", label: "Canvas", icon: "grid"}],
-             value: "canvas",
-             event: "set_view"
-           }},
-          {&Shell.stage/1, %{label: "Publish v3", pill: "v3 draft · v2 live"}},
           {&KindSheet.sheet/1, %{tabs: [], ctx: %{}, kind: @kind}},
           {&KindCode.drawer/1, %{}}
         ] do

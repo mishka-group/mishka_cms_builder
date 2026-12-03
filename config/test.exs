@@ -17,6 +17,9 @@ config :mishka_cms_builder, MishkaCmsBuilder.Repo,
 
 config :mishka_cms_builder, ecto_repos: [MishkaCmsBuilder.Repo]
 
+# The graph demo kind (`MishkaCmsBuilder.Dev.GraphDemo`) is on for the suite: the kind tests open it.
+config :mishka_cms_builder, graph_demo: true
+
 # The editor's own resources reach into accounts and runtime — a review note belongs to a site and is
 # written by a user — so the schema this package tests against has to include those domains, not just
 # its own. Listing them here is what makes `mix ash.codegen` emit their tables into this package's

@@ -300,7 +300,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
   test "the code view shows the graph as data", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path <> "?view=code")
 
-    assert view |> has_element?("#pb-kind-code-text", "Fetch the order")
+    assert view |> has_element?("#pb-kind-code", "Fetch the order")
     refute view |> has_element?("#pb-graph-stage")
   end
 

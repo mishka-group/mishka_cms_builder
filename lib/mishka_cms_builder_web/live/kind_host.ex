@@ -1301,7 +1301,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
         socket
         |> assign(:keeping?, true)
-        |> start_async(:kind_keep, fn -> Keeper.keep(token, write, :infinity, DocumentSession) end)
+        |> MishkaGervaz.Messages.start_async(:kind_keep, fn ->
+          Keeper.keep(token, write, :infinity, DocumentSession)
+        end)
 
       false ->
         socket

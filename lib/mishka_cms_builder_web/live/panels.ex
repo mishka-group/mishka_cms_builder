@@ -253,6 +253,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       {"circle", %{"cx" => "19", "cy" => "12", "r" => "1.8"}}
     ],
     frames: "M3 4h6v16H3zM11 4h5v16h-5zM18 4h3v16h-3z",
+    layout: "M3 4h7v6H3z M14 14h7v6h-7z M10 7h3.5a3 3 0 0 1 3 3v4",
     desktop: "M3 5h18v11H3z M8 20h8M12 16v4",
     tablet: "M6 3h12v18H6z M11 18h2",
     mobile: "M8 2h8v20H8z M11 19h2",
@@ -713,22 +714,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             <%!-- WHAT PUBLISH WOULD REFUSE, BEFORE IT IS PRESSED. Red, with the count, beside the
                   saved dot; it opens the list of them by element. Counted by the same function the
                   publish gate refuses with, so the two cannot disagree. --%>
-            <button
-              :if={@problems != []}
-              type="button"
-              id="pb-problems-dot"
-              phx-click={show_problems()}
-              title={
-                ngettext(
-                  "1 problem stops a publish — show it",
-                  "%{count} problems stop a publish — show them",
-                  length(@problems)
-                )
-              }
-              class="inline-flex h-[14px] min-w-[14px] flex-none items-center justify-center rounded-full bg-[#d64545] px-[3px] font-['Space_Grotesk'] text-[9px] font-bold leading-none text-white hover:bg-[#b93a3a]"
-            >
-              {length(@problems)}
-            </button>
+            <Shell.problems_dot count={length(@problems)} click={show_problems()} />
             <%!-- THE NAME IS THE WAY IN, which is where a reader already looks for it — and it is a
                   button only when there is a record to change and an address to change about it.
                   Before that, the essentials step is asking for exactly these fields one layer up. --%>
@@ -783,176 +769,149 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         </div>
       </div>
 
-      <div
-        data-role="pb-more"
-        class="relative flex-none"
-        phx-click-away={menu_close("#pb-more-menu")}
-      >
-        <button
-          id="pb-more-btn"
-          type="button"
-          phx-click={menu_toggle("#pb-more-menu")}
-          title={gettext("More")}
-          class="grid size-8 place-items-center rounded-[9px] border border-[#ecebe6] bg-white text-[#5c5a54] hover:bg-[#f2f1fc] hover:text-[#4f4bcc]"
-        >
-          <.icon name={:more} size={16} />
-        </button>
-        <%!-- Taller than a short screen, so it scrolls within the height below the 56px header
-              (`h-14`) instead of cutting off its last entries. --%>
-        <div
-          id="pb-more-menu"
-          phx-window-keydown={menu_close("#pb-more-menu")}
-          phx-key="escape"
-          class="absolute left-0 top-[38px] z-[70] hidden max-h-[calc(100vh-56px)] w-[236px] overflow-y-auto rounded-[13px] border border-[#ecebe6] bg-white p-1.5 shadow-[0_18px_46px_rgba(20,18,26,.22)]"
-        >
-          <%!-- Stepped in the browser by `PbZoom`, which tells the server through `zoom_set`. --%>
-          <Shell.zoom_control
-            zoom={@zoom}
-            min={zoom_min(:single)}
-            max={zoom_max(:single)}
-            event="zoom_set"
-          />
-          <span class="mx-1.5 my-1 block h-px bg-[#f0efea]" />
-          <.more_item
-            :if={@drafts_enabled?}
-            id="pb-more-drafts"
-            event="draft_sheet"
-            value={%{}}
-            icon={:layers}
-            label={gettext("Draft history")}
-            description={gettext("Open a saved draft, or save this one under a name")}
-          />
-          <%!-- The draft saves itself on a timer, so this is the "now, please" — kept off the top bar
+      <Shell.more_menu id="pb-more" align={:left}>
+        <%!-- Stepped in the browser by `PbZoom`, which tells the server through `zoom_set`. --%>
+        <Shell.zoom_control
+          zoom={@zoom}
+          min={zoom_min(:single)}
+          max={zoom_max(:single)}
+          event="zoom_set"
+        />
+        <span class="mx-1.5 my-1 block h-px bg-[#f0efea]" />
+        <Shell.more_item
+          :if={@drafts_enabled?}
+          id="pb-more-drafts"
+          event="draft_sheet"
+          value={%{}}
+          icon={:layers}
+          label={gettext("Draft history")}
+          description={gettext("Open a saved draft, or save this one under a name")}
+        />
+        <%!-- The draft saves itself on a timer, so this is the "now, please" — kept off the top bar
                 because the prototype has no Save there and an autosaving editor does not need one. --%>
-          <%!-- Undo and redo lost their buttons when the bar went down to one circular icon — three
+        <%!-- Undo and redo lost their buttons when the bar went down to one circular icon — three
                 near-identical arrows read as three refreshes. The keys still work (⌘Z / ⇧⌘Z) and the
                 capability is here, where a menu can say what it will do and whether it can. --%>
-          <.more_item
-            id="pb-undo"
-            event="undo"
-            value={%{}}
-            icon={:undo}
-            label={gettext("Undo")}
-            hint={"#{@history_position}/#{@history_total}"}
-            badge="⌘Z"
-          />
-          <.more_item
-            id="pb-redo"
-            event="redo"
-            value={%{}}
-            icon={:redo}
-            label={gettext("Redo")}
-            badge="⇧⌘Z"
-          />
-          <span class="mx-1.5 my-1 block h-px bg-[#f0efea]" />
-          <.more_item
-            id="pb-save"
-            event="save"
-            value={%{}}
-            icon={:draft}
-            label={gettext("Save draft now")}
-            badge="⌘S"
-          />
-          <.more_item
-            id="pb-find-open"
-            event="open_find"
-            value={%{}}
-            icon={:search}
-            label={gettext("Find and replace")}
-            badge="⌘F"
-          />
-          <.more_item
-            event="open_sheet"
-            value={%{sheet: "assets"}}
-            icon={:image}
-            label={gettext("Assets")}
-          />
-          <.more_item
-            id="pb-more-translations"
-            event="open_sheet"
-            value={%{sheet: "translations"}}
-            icon={:language}
-            label={gettext("Translations")}
-            description={gettext("The t(…) words on this document, in every language")}
-          />
-          <%!-- The same settings the name opens, landing on their SEO tab. --%>
-          <.more_item
-            :if={settable?(assigns) and SeoSettings.mode(@section)}
-            id="pb-more-seo"
-            event="open_settings"
-            value={%{tab: "seo"}}
-            icon={:sliders}
-            label={gettext("SEO")}
-            description={seo_menu_description(SeoSettings.mode(@section))}
-          />
-          <%!-- The direction toggle has its own pair of buttons in the bar, but that pair is the
+        <Shell.more_item
+          id="pb-undo"
+          event="undo"
+          value={%{}}
+          icon={:undo}
+          label={gettext("Undo")}
+          hint={"#{@history_position}/#{@history_total}"}
+          badge="⌘Z"
+        />
+        <Shell.more_item
+          id="pb-redo"
+          event="redo"
+          value={%{}}
+          icon={:redo}
+          label={gettext("Redo")}
+          badge="⇧⌘Z"
+        />
+        <span class="mx-1.5 my-1 block h-px bg-[#f0efea]" />
+        <Shell.more_item
+          id="pb-save"
+          event="save"
+          value={%{}}
+          icon={:draft}
+          label={gettext("Save draft now")}
+          badge="⌘S"
+        />
+        <Shell.more_item
+          id="pb-find-open"
+          event="open_find"
+          value={%{}}
+          icon={:search}
+          label={gettext("Find and replace")}
+          badge="⌘F"
+        />
+        <Shell.more_item
+          event="open_sheet"
+          value={%{sheet: "assets"}}
+          icon={:image}
+          label={gettext("Assets")}
+        />
+        <Shell.more_item
+          id="pb-more-translations"
+          event="open_sheet"
+          value={%{sheet: "translations"}}
+          icon={:language}
+          label={gettext("Translations")}
+          description={gettext("The t(…) words on this document, in every language")}
+        />
+        <%!-- The same settings the name opens, landing on their SEO tab. --%>
+        <Shell.more_item
+          :if={settable?(assigns) and SeoSettings.mode(@section)}
+          id="pb-more-seo"
+          event="open_settings"
+          value={%{tab: "seo"}}
+          icon={:sliders}
+          label={gettext("SEO")}
+          description={seo_menu_description(SeoSettings.mode(@section))}
+        />
+        <%!-- The direction toggle has its own pair of buttons in the bar, but that pair is the
                 first thing the collapse ladder drops — so it needs a home that survives. --%>
-          <.more_item
-            event="set_dir"
-            value={%{dir: (@dir == "ltr" && "rtl") || "ltr"}}
-            icon={:nav}
-            label={gettext("Text direction")}
-            badge={String.upcase(@dir)}
-            state_badge
-          />
-          <%!-- IT USED TO HANG OFF THE PREVIEW CARET, which is gone from every page that has no
+        <Shell.more_item
+          event="set_dir"
+          value={%{dir: (@dir == "ltr" && "rtl") || "ltr"}}
+          icon={:nav}
+          label={gettext("Text direction")}
+          badge={String.upcase(@dir)}
+          state_badge
+        />
+        <%!-- IT USED TO HANG OFF THE PREVIEW CARET, which is gone from every page that has no
                 draft to share. It belongs here anyway: it is an editor-wide switch like the
                 direction above it, not a way of previewing. --%>
-          <.more_item
-            id="pb-more-dev"
-            event="toggle_dev_mode"
-            value={%{}}
-            icon={:code}
-            label={gettext("Developer mode")}
-            description={
-              (@dev_mode? && gettext("Outlines and node ids are showing")) ||
-                gettext("Show outlines and node ids")
-            }
-            state_badge
-            badge={(@dev_mode? && gettext("On")) || gettext("Off")}
-          />
-          <span class="mx-1.5 my-1 block h-px bg-[#f0efea]" />
-          <.more_item
-            event="toggle_command"
-            value={%{}}
-            icon={:search}
-            accent
-            label={gettext("Command palette")}
-            badge="⌘K"
-          />
-          <.more_item
-            event="zoom_reset"
-            value={%{}}
-            icon={:frames}
-            label={gettext("Fit to screen")}
-            badge="⇧1"
-          />
-          <.more_item
-            event="open_sheet"
-            value={%{sheet: "history"}}
-            icon={:history}
-            label={gettext("Record history")}
-          />
-        </div>
-      </div>
+        <Shell.more_item
+          id="pb-more-dev"
+          event="toggle_dev_mode"
+          value={%{}}
+          icon={:code}
+          label={gettext("Developer mode")}
+          description={
+            (@dev_mode? && gettext("Outlines and node ids are showing")) ||
+              gettext("Show outlines and node ids")
+          }
+          state_badge
+          badge={(@dev_mode? && gettext("On")) || gettext("Off")}
+        />
+        <span class="mx-1.5 my-1 block h-px bg-[#f0efea]" />
+        <Shell.more_item
+          event="toggle_command"
+          value={%{}}
+          icon={:search}
+          accent
+          label={gettext("Command palette")}
+          badge="⌘K"
+        />
+        <Shell.more_item
+          event="zoom_reset"
+          value={%{}}
+          icon={:frames}
+          label={gettext("Fit to screen")}
+          badge="⇧1"
+        />
+        <Shell.more_item
+          event="open_sheet"
+          value={%{sheet: "history"}}
+          icon={:history}
+          label={gettext("Record history")}
+        />
+      </Shell.more_menu>
 
-      <div data-role="pb-devices" class="flex flex-none rounded-[10px] bg-[#f2f1ec] p-[3px]">
-        <button
-          :for={{key, label, _hint} <- devices()}
-          type="button"
-          id={"pb-device-#{key}"}
-          phx-click="set_device"
-          phx-value-device={key}
-          title={translate(label)}
-          class={[
-            "grid h-[30px] w-[34px] place-items-center rounded-lg max-[1060px]:w-[30px]",
-            (@device == key && "bg-white text-[#4f4bcc] shadow-[0_1px_3px_rgba(20,18,26,.12)]") ||
-              "text-[#6d6a63] hover:text-[#4f4bcc]"
-          ]}
-        >
-          <.icon name={key} size={15} />
-        </button>
-      </div>
+      <Shell.segment
+        id="pb-devices"
+        data-role="pb-devices"
+        items={
+          for {key, label, _hint} <- devices(), do: %{key: key, label: translate(label), icon: key}
+        }
+        value={@device}
+        event="set_device"
+        param="device"
+        button_id="pb-device-"
+        labels={:never}
+      />
 
       <span data-role="pb-divider" class="h-6 w-px flex-none bg-[#ecebe6] max-[1000px]:hidden" />
 
@@ -1428,79 +1387,6 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   # prototype gives it the green the rest of the console uses for live/published.
   defp active_tone(:green), do: "border-[#cfe6d8] bg-[#e6f6ee] text-[#177a53]"
   defp active_tone(_violet), do: "border-[#dcdbf5] bg-[#f2f1fc] text-[#4f4bcc]"
-
-  attr(:id, :string, default: nil)
-  attr(:event, :string, required: true)
-  attr(:value, :map, default: %{})
-  attr(:icon, :atom, required: true)
-  attr(:label, :string, required: true)
-  attr(:badge, :string, default: nil)
-
-  attr(:hint, :string,
-    default: nil,
-    doc: "a small state note before the badge — an undo position"
-  )
-
-  attr(:description, :string,
-    default: nil,
-    doc: "a sentence UNDER the label saying what the item does"
-  )
-
-  attr(:accent, :boolean, default: false, doc: "a violet glyph — the palette's own entry")
-  attr(:state_badge, :boolean, default: false, doc: "the badge reports state, not a shortcut")
-
-  # A DESCRIPTION GOES UNDER THE THING IT DESCRIBES. Beside it, the two ran together into one line
-  # that read as neither a title nor a sentence, and the label lost the weight that made it scannable
-  # — the whole point of a menu is that the titles are read first and the rest only when one of them
-  # is the answer.
-  #
-  # `hint` is NOT a description and stays on the title's line: it is a state note the size of a
-  # badge — the undo position, "3/12" — and stacking it would give Undo a second line saying nothing.
-  defp more_item(assigns) do
-    ~H"""
-    <button
-      id={@id}
-      type="button"
-      phx-click={menu_close("#pb-more-menu") |> JS.push(@event)}
-      phx-value-sheet={@value[:sheet]}
-      phx-value-dir={@value[:dir]}
-      phx-value-tab={@value[:tab]}
-      class="flex w-full items-start gap-2.5 rounded-[9px] p-[9px] text-left hover:bg-[#f6f5f2]"
-    >
-      <.icon
-        name={@icon}
-        size={15}
-        class={"mt-[1px] flex-none " <> ((@accent && "text-[#4f4bcc]") || "text-[#6d6a63]")}
-      />
-      <span class="min-w-0 flex-1">
-        <span class="block text-[12px] font-semibold text-[#1b1a18]">{@label}</span>
-        <span
-          :if={@description}
-          class="mt-0.5 block text-[10.5px] font-medium leading-[1.45] text-[#6d6a63]"
-        >
-          {@description}
-        </span>
-      </span>
-      <span
-        :if={@hint}
-        class="mt-[2px] font-['Space_Grotesk'] text-[9.5px] font-medium text-[#a8a5a0]"
-      >
-        {@hint}
-      </span>
-      <%!-- A state badge is violet because it says what the editor is currently doing; a shortcut
-            badge is grey because it says what to press. --%>
-      <span
-        :if={@badge}
-        class={[
-          "mt-[1px] flex-none rounded-[5px] px-1.5 py-0.5 font-['Space_Grotesk'] text-[9.5px] font-bold",
-          (@state_badge && "bg-[#f2f1fc] text-[#4f4bcc]") || "bg-[#f2f1ec] text-[#6d6a63]"
-        ]}
-      >
-        {@badge}
-      </span>
-    </button>
-    """
-  end
 
   @doc "Below 900px both panels collapse into this horizontally scrolling tab strip."
   attr(:mob_panel, :atom, default: :canvas)
@@ -4381,7 +4267,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     declared = declared_names(entry)
 
     for {name, _kind, _value} = row <- attr_rows(node),
-        not MapSet.member?(declared, name),
+        name not in declared,
         do: row
   end
 
@@ -4392,13 +4278,12 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   # AN ELEMENT DECLARES NOTHING. It has no entry, so there is no control above for a row to collide
   # with and `id` is an ordinary row in its own list — excluding it there would take away the only
   # way the panel has of giving an element one.
-  defp declared_names(nil), do: MapSet.new()
+  defp declared_names(nil), do: []
 
-  defp declared_names(entry) do
-    (Inspector.attrs(entry) ++ Inspector.rest_attrs(entry))
-    |> MapSet.new(&Inspector.name/1)
-    |> MapSet.put("id")
-  end
+  defp declared_names(entry),
+    do: [
+      "id" | Enum.map(Inspector.attrs(entry) ++ Inspector.rest_attrs(entry), &Inspector.name/1)
+    ]
 
   @doc """
   Whether a free-text add box may put `name` on this node — asked by Advanced's box and by the
@@ -4426,7 +4311,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     entry = component_entry(Map.put(assigns, :selected_node, node))
 
     is_nil(Node.attr(node, name)) and not String.starts_with?(name, ":") and
-      not MapSet.member?(declared_names(entry), name)
+      name not in declared_names(entry)
   end
 
   def attr_addable?(_assigns, _gone, _name), do: false
@@ -16510,11 +16395,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
 
   # The rail tabs carry a glyph each, like the palette's. A rail contributed by a plugin names its
   # own icon; the core's three are matched by key.
-  defp rail_icon(%{icon: icon}) when is_binary(icon), do: icon_name(icon)
+  defp rail_icon(%{icon: icon}) when is_binary(icon), do: known_icon(icon)
   defp rail_icon(%{key: "layers"}), do: :nav
   defp rail_icon(%{key: "assistant"}), do: :sparkle
   defp rail_icon(%{key: "audit"}), do: :shield
-  defp rail_icon(_rail), do: :chevron
+  defp rail_icon(_rail), do: nil
 
   # What kind of thing a layer row is, at a glance. The prototype gives every row an icon; here it
   # comes from the node's own kind rather than being authored per row.
@@ -17179,6 +17064,17 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   """
   @spec icon_name(String.t() | nil) :: atom()
   def icon_name(name), do: Map.get(@icon_names, name, :chevron)
+
+  @doc """
+  The icon this panel draws for a descriptor's `icon`, or `nil` when it names none or one the set
+  does not hold: a tab or a button without an icon is drawn without one.
+  """
+  @spec known_icon(String.t() | atom() | nil) :: atom() | nil
+  def known_icon(name) when is_atom(name) and not is_nil(name),
+    do: (Map.has_key?(@icons, name) && name) || nil
+
+  def known_icon(name) when is_binary(name), do: Map.get(@icon_names, name)
+  def known_icon(_name), do: nil
 
   defp drawer_source(%{code_tab: :html, tree: tree, selection: nil}),
     do: Serializer.serialize(tree)
