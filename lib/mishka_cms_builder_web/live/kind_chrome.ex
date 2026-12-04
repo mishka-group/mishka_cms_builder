@@ -744,6 +744,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   attr(:current_user, :map, default: nil)
   attr(:overlay, :map, default: %{})
   attr(:layers, :map, default: nil, doc: "what the Layers tab draws, while it is open")
+  attr(:palette, :list, default: [], doc: "the kind's library, whose icons the Audit draws")
 
   defp rail_body(%{tab: %{key: "layers", render: nil}, layers: %{} = layers} = assigns) do
     assigns = assign(assigns, layers)
@@ -780,7 +781,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       findings={@findings}
       current_user={@current_user}
       overlay={@overlay}
-      palette={assigns[:palette] || []}
+      palette={@palette}
     />
     """
   end
