@@ -27,6 +27,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   (`config.empty`), else the first of them. Every tab shows its own icon or none, and Checks
   counts the findings.
 
+  The folded left panel's Library strip is always in the page and only shown or hidden, so folding
+  never adds a node before the canvas: an added node there makes LiveView rebuild the canvas
+  column, which loses its scroll.
+
   The ••• menu holds the steps of this session, the sheet, the palette and the views. The sheet's
   drafts tab is the one whose descriptor says `drafts: true`, else the first a plugin adds after
   History. The Layers rows that stay where they are (`Canvas.fixed/2`) are asked of the canvas
@@ -232,12 +236,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           class={@narrow_only}
         />
         <Shell.collapsed_rail
-          :if={@kind_host.palette != [] and @left_hidden?}
+          :if={@kind_host.palette != []}
           id="pb-kind-library-rail"
           side={:left}
           click="toggle_left"
           label={gettext("Library")}
           title={gettext("Show the library")}
+          class={(@left_hidden? && "flex max-[900px]:hidden") || "hidden"}
         />
         <.left_panel
           :if={@kind_host.palette != []}

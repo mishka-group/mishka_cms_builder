@@ -1291,18 +1291,23 @@ const PbGraph = {
     viewport.scrollLeft = Math.max(0, left);
     viewport.scrollTop = Math.max(0, top);
     this.airWas = air;
+    this.widthWas = vw;
   },
 
-  // The air follows the view's size so what was in view stays; a ResizeObserver calls this too,
-  // since a bar or the code drawer resizes the view with the window still.
+  // The air follows the view's size so what was in view stays: the same middle when the view gets
+  // wider or narrower (a side panel folds), the same top when a bar or the code drawer changes its
+  // height. A ResizeObserver calls this too, since those change the view with the window still.
   resized() {
     this.fill();
     const viewport = this.viewport();
     const was = this.airWas;
     const air = this.air();
+    const width = viewport ? viewport.clientWidth : 0;
+    const widthWas = this.widthWas ?? width;
     this.airWas = air;
+    this.widthWas = width;
     if (!viewport || !was) return;
-    viewport.scrollLeft += air[0] - was[0];
+    viewport.scrollLeft += air[0] - was[0] - (width - widthWas) / 2;
     viewport.scrollTop += air[1] - was[1];
     this.paintFrame();
   },

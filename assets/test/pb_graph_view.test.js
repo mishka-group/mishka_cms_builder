@@ -42,7 +42,7 @@ function markup(zoom = 100) {
     </div>`;
 
   const viewport = document.getElementById("viewport");
-  Object.defineProperty(viewport, "clientWidth", { value: 600 });
+  Object.defineProperty(viewport, "clientWidth", { configurable: true, value: 600 });
   Object.defineProperty(viewport, "clientHeight", { value: 400 });
   viewport.getBoundingClientRect = () => ({ left: 0, top: 0, right: 600, bottom: 400 });
   const stage = document.getElementById("stage");
@@ -157,6 +157,30 @@ describe("PbGraph's view", () => {
     observed();
 
     expect(viewport.scrollTop).toBe(top - 60);
+    delete globalThis.ResizeObserver;
+  });
+
+  it("keeps the middle of the view when the view gets wider, a side panel folded", () => {
+    let observed;
+    globalThis.ResizeObserver = class {
+      constructor(callback) {
+        observed = callback;
+      }
+      observe() {}
+      disconnect() {}
+    };
+    const el = markup();
+    const viewport = $("viewport");
+    let width = 600;
+    Object.defineProperty(viewport, "clientWidth", { configurable: true, get: () => width });
+    mount(el);
+    const middle = viewport.scrollLeft + width / 2 - AIR;
+
+    width = 860;
+    $("air").style.padding = `${AIR}px ${AIR}px ${AIR}px ${AIR + 260}px`;
+    observed();
+
+    expect(viewport.scrollLeft + width / 2 - (AIR + 260)).toBe(middle);
     delete globalThis.ResizeObserver;
   });
 
