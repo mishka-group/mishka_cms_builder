@@ -22,7 +22,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  import MishkaCmsCore.CoreComponents, only: [roadmap_notice: 1, select_chevron: 1]
+  import MishkaCmsCore.CoreComponents, only: [select_chevron: 1]
 
   alias MishkaCmsBuilder.AttrChoices
   alias MishkaCmsBuilder.Collection
@@ -33,6 +33,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   alias MishkaCmsBuilder.PaletteEntry
   alias MishkaCmsBuilder.ShownWhen
   alias Phoenix.LiveView.JS
+  alias MishkaCmsBuilderWeb.Live.KindAssistant
   alias MishkaCmsBuilderWeb.Live.PageAudit
   alias MishkaCmsBuilderWeb.Live.Shell
   alias MishkaCmsCore.Localized
@@ -9583,8 +9584,12 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         section={@section}
         current_user={@current_user}
       />
+      <KindAssistant.empty
+        :if={@right_tab == :assistant and not AiBackend.connected?()}
+        current_user={@current_user}
+      />
       <.assistant
-        :if={@right_tab == :assistant}
+        :if={@right_tab == :assistant and AiBackend.connected?()}
         ai_messages={@ai_messages}
         ai_prompt={@ai_prompt}
         ai_backend={@ai_backend}
@@ -10444,19 +10449,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   end
 
   defp assistant(assigns) do
-    assigns = assign(assigns, :ai_sample?, sample?(ai_thread(assigns.ai_messages)))
-
     ~H"""
     <div class="flex min-h-0 flex-1 flex-col">
-      <div
-        :if={@ai_sample? or not AiBackend.connected?()}
-        class="flex-none px-3.5 pt-3.5"
-      >
-        <.roadmap_notice id="pb-ai-roadmap" title={gettext("The AI Assistant is not available yet")}>
-          {ai_roadmap_text(@ai_sample?)}
-        </.roadmap_notice>
-      </div>
-
       <%!-- Who you are talking to, what it has already done, and how it is connected — the three
             things worth knowing before typing. --%>
       <div data-role="pb-aichrome" class="flex-none border-b border-[#f0efea] px-3.5 pb-2.5 pt-3.5">
@@ -10783,24 +10777,9 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     """
   end
 
-  # An empty thread shows the sample conversation when the demo flag is on; one real message and the
-  # session's own transcript is all that shows.
-  defp ai_thread([]), do: Demo.messages()
+  # The session's own transcript: the assistant is only drawn with a backend connected, and never
+  # with a sample conversation.
   defp ai_thread(messages) when is_list(messages), do: messages
-
-  # `Demo` marks every sample entry `demo?: true`; a message or a finding with a key of its own, or
-  # none, is a real one.
-  defp sample?(%{} = entry), do: Map.get(entry, :demo?) == true
-  defp sample?(entries) when is_list(entries), do: Enum.any?(entries, &sample?/1)
-  defp sample?(_other), do: false
-
-  defp ai_roadmap_text(true),
-    do:
-      gettext(
-        "This part of the editor is on our roadmap. The conversation below is a sample of how it will work."
-      )
-
-  defp ai_roadmap_text(false), do: gettext("This part of the editor is on our roadmap.")
 
   # The prototype's starter phrasings, as things this editor can actually be asked for.
   defp ai_chips do

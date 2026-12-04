@@ -4,16 +4,13 @@
 
 defmodule MishkaCmsBuilderWeb.Live.BuilderLive.RoadmapNoticeTest do
   @moduledoc """
-  The Assistant tab says, in a roadmap notice, when what it shows is sample content or when the
-  part behind it is not connected yet. The Audit tab never does: it lists only what is true of the
-  page, and offers only fixes that can be made.
+  Neither the Assistant nor the Audit tab carries a roadmap notice or sample content. With no AI
+  backend the Assistant says no assistant is connected; the Audit lists only what is true of the
+  page and offers only fixes that can be made.
   """
   use MishkaCmsBuilder.LiveCase
 
   alias MishkaCmsBuilder.Test.AiBackendStub
-
-  @assistant_title "The AI Assistant is not available yet"
-  @assistant_sample "The conversation below is a sample of how it will work."
 
   @unlabelled_link ~s(<div id="root"><h1>T</h1><a href="/x"></a></div>)
 
@@ -40,62 +37,22 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.RoadmapNoticeTest do
     view
   end
 
-  defp notice_text(view, id), do: view |> element("##{id}") |> render() |> text_of()
-
-  defp text_of(html), do: html |> LazyHTML.from_fragment() |> LazyHTML.text()
-
   describe "the Assistant tab" do
-    test "sample messages bring the notice, with the sentence about the sample", %{
+    test "with no backend it says no assistant is connected: no chat, no input, no notice", %{
       conn: conn,
       page: page
     } do
       demo_data(true)
       view = open_assistant(conn, page)
 
-      assert has_element?(view, "#pb-ai-roadmap[role=note]")
-      assert has_element?(view, "#pb-ai-roadmap", @assistant_title)
-      assert notice_text(view, "pb-ai-roadmap") =~ "This part of the editor is on our roadmap."
-      assert notice_text(view, "pb-ai-roadmap") =~ @assistant_sample
-    end
-
-    test "the sample thread names Shahryar Tavakkoli, with ST on the avatar", %{
-      conn: conn,
-      page: page
-    } do
-      demo_data(true)
-      view = open_assistant(conn, page)
-
-      assert has_element?(view, "#pb-ai-msg-1", "Shahryar Tavakkoli")
-      assert has_element?(view, "#pb-ai-msg-3", "Shahryar Tavakkoli")
-      assert view |> element("#pb-ai-msg-1 > span") |> render() |> text_of() =~ "ST"
-
-      refute render(view) =~ "Sara"
-      refute render(view) =~ "Hadid"
-    end
-
-    test "the Echo stub with no sample brings the notice, ending after the roadmap sentence", %{
-      conn: conn,
-      page: page
-    } do
-      demo_data(false)
-      view = open_assistant(conn, page)
-
-      assert has_element?(view, "#pb-ai-roadmap", @assistant_title)
-      assert notice_text(view, "pb-ai-roadmap") =~ "This part of the editor is on our roadmap."
-      refute notice_text(view, "pb-ai-roadmap") =~ "sample"
+      assert has_element?(view, "#pb-kind-assistant", "No assistant is connected")
+      refute has_element?(view, "#pb-ai-form")
+      refute has_element?(view, "#pb-ai-roadmap")
       refute has_element?(view, "#pb-ai-msg-0")
+      refute render(view) =~ "on our roadmap"
     end
 
-    test "a real backend and no sample leave no notice", %{conn: conn, page: page} do
-      demo_data(false)
-      real_backend()
-      view = open_assistant(conn, page)
-
-      refute has_element?(view, "#pb-ai-roadmap")
-      refute render(view) =~ @assistant_title
-    end
-
-    test "a real backend still shows the notice while the sample thread does", %{
+    test "with a backend it is the conversation, with no sample and no notice", %{
       conn: conn,
       page: page
     } do
@@ -103,45 +60,19 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.RoadmapNoticeTest do
       real_backend()
       view = open_assistant(conn, page)
 
-      assert notice_text(view, "pb-ai-roadmap") =~ @assistant_sample
-    end
-
-    test "a real conversation takes the sample and its sentence away, and the notice goes with a real backend",
-         %{conn: conn, page: page} do
-      demo_data(true)
-      real_backend()
-      view = open_assistant(conn, page)
-      assert has_element?(view, "#pb-ai-roadmap")
+      refute has_element?(view, "#pb-kind-assistant")
+      refute has_element?(view, "#pb-ai-roadmap")
+      refute has_element?(view, "#pb-ai-msg-0")
 
       view |> form("#pb-ai-form", %{"prompt" => "tighten the spacing"}) |> render_submit()
-
-      refute has_element?(view, "#pb-ai-roadmap")
-    end
-
-    test "a real conversation on the Echo stub keeps the notice, without the sample sentence", %{
-      conn: conn,
-      page: page
-    } do
-      demo_data(true)
-      view = open_assistant(conn, page)
-      assert notice_text(view, "pb-ai-roadmap") =~ @assistant_sample
-
-      view |> form("#pb-ai-form", %{"prompt" => "tighten the spacing"}) |> render_submit()
-
-      assert has_element?(view, "#pb-ai-roadmap", @assistant_title)
-      refute notice_text(view, "pb-ai-roadmap") =~ "sample"
-    end
-
-    test "the sample is still there: the flag and the entries are untouched", %{
-      conn: conn,
-      page: page
-    } do
-      demo_data(true)
-      view = open_assistant(conn, page)
 
       assert has_element?(view, "#pb-ai-msg-0")
-      assert has_element?(view, "#pb-ai-msg-4")
-      assert render(view) =~ "Make the header sticky and reduce its height a bit"
+    end
+
+    test "the sample entries themselves are untouched", %{conn: conn, page: page} do
+      demo_data(true)
+      _view = open_assistant(conn, page)
+
       assert Enum.all?(MishkaCmsBuilder.Demo.messages(), & &1.demo?)
     end
   end
