@@ -296,7 +296,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
           id={@title_id || "#{@id}-title"}
           phx-click={bar_click(@title_event, @title_value)}
           title={@title_hint || @title}
-          class="group inline-flex min-w-0 items-center gap-1 rounded-[6px] font-['Space_Grotesk'] text-[15px] font-bold leading-tight text-[#17161a] hover:text-[#4f4bcc] focus-visible:text-[#4f4bcc]"
+          class="group inline-flex min-w-0 items-center gap-1 rounded-[6px] font-['Manrope'] text-[15px] font-extrabold leading-tight text-[#17161a] hover:text-[#4f4bcc] focus-visible:text-[#4f4bcc]"
         >
           <span class="truncate">{@title}</span>
           <Panels.icon
@@ -308,7 +308,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         <h1
           :if={is_nil(@title_event)}
           id={@title_id || "#{@id}-title"}
-          class="truncate font-['Space_Grotesk'] text-[15px] font-bold leading-tight text-[#17161a]"
+          class="truncate font-['Manrope'] text-[15px] font-extrabold leading-tight text-[#17161a]"
         >
           {@title}
         </h1>

@@ -183,6 +183,23 @@ defmodule MishkaCmsBuilderWeb.Live.ShellPartsTest do
       assert html |> doc() |> LazyHTML.query("h1#pb-x-block-title") |> Enum.count() == 1
       refute html =~ "mt-0.5"
     end
+
+    test "the title wears the design's 15px Manrope at 800, as a button or a heading" do
+      heading = render_component(&Shell.title_block/1, id: "pb-x-block", title: "Home")
+
+      button =
+        render_component(&Shell.title_block/1,
+          id: "pb-x-block",
+          title: "Walk C",
+          title_event: "kind_action"
+        )
+
+      for html <- [heading, button] do
+        class = attribute(html, "#pb-x-block-title", "class")
+        assert class =~ "Manrope" and class =~ "font-extrabold" and class =~ "text-[15px]"
+        refute class =~ "Space_Grotesk"
+      end
+    end
   end
 
   describe "side_panel/1" do
