@@ -149,6 +149,20 @@ defmodule MishkaCmsBuilder.Activity.EditorHistoryTest do
       assert editor_rows(%{resource: to_string(Component)}) == []
     end
 
+    test "one document's story holds its changes and no other document's", context do
+      record(context, %{})
+      other = create_page!(site_id: context.site.id)
+      record(context, %{id: Ecto.UUID.generate(), source_id: other.id})
+
+      assert Source.scoped?()
+
+      assert [%{source_id: id}] =
+               editor_rows(%{site_id: context.site.id, about_id: context.page.id})
+
+      assert id == context.page.id
+      assert editor_rows(%{recipient: "ada@example.com"}) == []
+    end
+
     test "searching finds a change by what it says", context do
       record(context, %{label: "Set gap (base)"})
       record(context, %{id: Ecto.UUID.generate(), label: "Deleted element", target: "<span>"})

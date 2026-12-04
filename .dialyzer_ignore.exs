@@ -10,6 +10,8 @@
   {"lib/mishka_cms_builder/editor_session.ex", :call_with_opaque, 2303},
   {"lib/mishka_cms_builder/editor_session.ex", :call_with_opaque, 2306},
   {"lib/mishka_cms_builder/history.ex", :call_without_opaque, 432},
+  {"lib/mishka_cms_builder/graph/layout/place.ex", :call_without_opaque, 46},
+  {"lib/mishka_cms_builder/graph/layout/place.ex", :call_with_opaque, 56},
   {"lib/mishka_cms_builder/marketplace/kits.ex", :call_without_opaque, 62},
 
   # `Strict.violation!/2` and `Strict.check!/3` are the core's macros that compile to an

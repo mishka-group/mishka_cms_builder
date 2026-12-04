@@ -113,6 +113,8 @@ defmodule MishkaCmsBuilder.HistoryEvent do
       # The sheet's only read: this anchor, this branch, newest first.
       index [:source_type, :source_id, :draft_id, :inserted_at]
       index [:site_id]
+      # One document's story on the Activity log, and an entry found again by its moment.
+      index [:source_id, :inserted_at]
     end
 
     check_constraints do
