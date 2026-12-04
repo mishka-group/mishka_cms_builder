@@ -1,0 +1,353 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilderWeb.Live.AuditParts do
+  @moduledoc """
+  The small parts the Audit panel (`MishkaCmsBuilderWeb.Live.KindAudit.panel/1`) is drawn from,
+  in the page editor's look, so both editors' Audit tabs read the same:
+
+    * `ring/1`: the passed checks over all checks, with the number left to fix in its middle;
+    * `filter_chip/1`: one of the filter chips over the groups;
+    * `group_head/1`: a group's title and its badge ("2 issues", "healthy");
+    * `row/1`: one finding: how bad it is, the part it is about (icon and name), the message, the
+      reason, the suggestion, and its fix buttons, or "Show me" when it has none;
+    * `passed_row/1`: a check that passed, one quiet green line;
+    * `fix_button/1`: one fix.
+
+  A level is one of `:error`, `:warning`, `:note` and `:ok`.
+  """
+  use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaCmsBuilderWeb.Live.Panels
+
+  @levels [:error, :warning, :note, :ok]
+
+  attr(:id, :string, required: true)
+  attr(:passed, :integer, required: true, doc: "the checks that passed")
+  attr(:checks, :integer, required: true, doc: "every check: passed, errors and warnings")
+  attr(:open, :integer, required: true, doc: "what is left to fix, said in the middle")
+  attr(:level, :atom, default: :ok, values: @levels, doc: "the worst level, the sweep's colour")
+
+  @doc """
+  The ring: its sweep is `passed` over `checks` in the worst level's colour, and its middle says
+  how many things are left to fix, or shows a tick when none is.
+  """
+  def ring(assigns) do
+    assigns = assign(assigns, :sweep, sweep(assigns.passed, assigns.checks, assigns.open))
+
+    ~H"""
+    <span
+      id={@id}
+      data-passed={@passed}
+      data-checks={@checks}
+      class="grid size-[52px] flex-none place-items-center rounded-full"
+      style={"background:conic-gradient(#{sweep_colour(@level, @open)} 0 #{@sweep}%, #ecebe6 #{@sweep}% 100%)"}
+    >
+      <span class="grid size-[42px] place-items-center rounded-full bg-white">
+        <span
+          :if={@open > 0}
+          class="font-['Space_Grotesk'] text-[16px] font-bold leading-none text-[#1b1a18]"
+        >
+          {@open}
+        </span>
+        <Panels.icon :if={@open == 0} name={:check} size={20} class="text-[#1f9d6b]" />
+      </span>
+    </span>
+    """
+  end
+
+  defp sweep(_passed, 0, 0), do: 100
+  defp sweep(_passed, 0, _open), do: 0
+  defp sweep(passed, checks, _open), do: round(passed * 100 / checks)
+
+  defp sweep_colour(_level, 0), do: "#1f9d6b"
+  defp sweep_colour(:error, _open), do: "#c3373c"
+  defp sweep_colour(:warning, _open), do: "#cf8a24"
+  defp sweep_colour(_level, _open), do: "#1f9d6b"
+
+  attr(:id, :string, required: true)
+  attr(:label, :string, required: true)
+  attr(:count, :integer, required: true)
+  attr(:value, :string, required: true, doc: "the filter it turns on, pushed as `filter`")
+  attr(:on, :boolean, default: false)
+  attr(:event, :string, required: true)
+  attr(:target, :any, default: nil, doc: "`phx-target`, for a panel held by a LiveComponent")
+  attr(:tone, :atom, default: :neutral, values: [:neutral | @levels])
+
+  @doc "A filter chip: its words, how many rows it shows, and whether it is on."
+  def filter_chip(assigns) do
+    ~H"""
+    <button
+      type="button"
+      id={@id}
+      data-testid="audit-filter"
+      data-filter={@value}
+      aria-pressed={to_string(@on)}
+      phx-click={@event}
+      phx-value-filter={@value}
+      phx-target={@target}
+      class={[
+        "inline-flex h-[26px] flex-none items-center gap-1.5 rounded-[8px] border px-2 text-[11px] font-semibold transition-colors",
+        (@on && "border-[#d9d7f6] bg-[#f2f1fc] text-[#4f4bcc]") ||
+          "border-[#ecebe6] bg-white text-[#5c5a54] hover:bg-[#f7f6f2]",
+        @count == 0 && !@on && "opacity-55"
+      ]}
+    >
+      <span :if={@tone != :neutral} class={["size-1.5 flex-none rounded-full", dot(@tone)]} />
+      {@label}
+      <span class="font-['Space_Grotesk'] text-[10.5px] font-bold opacity-75">{@count}</span>
+    </button>
+    """
+  end
+
+  attr(:id, :string, required: true)
+  attr(:badge_id, :string, required: true)
+  attr(:title, :string, required: true)
+  attr(:issues, :integer, required: true, doc: "errors and warnings in the group")
+  attr(:notes, :integer, default: 0)
+
+  @doc ~s(A group's head: its title and a badge, "2 issues", "1 note" or "healthy".)
+  def group_head(assigns) do
+    ~H"""
+    <div id={@id} class="mb-2 flex items-center gap-2">
+      <span class="min-w-0 truncate text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#6d6a63]">
+        {@title}
+      </span>
+      <span
+        id={@badge_id}
+        class={[
+          "flex-none rounded-[20px] px-2 py-0.5 font-['Space_Grotesk'] text-[9.5px] font-bold",
+          badge_tone(@issues, @notes)
+        ]}
+      >
+        {badge(@issues, @notes)}
+      </span>
+      <span class="h-px min-w-0 flex-1 bg-[#f0efea]" />
+    </div>
+    """
+  end
+
+  defp badge(0, 0), do: gettext("healthy")
+  defp badge(0, notes), do: ngettext("%{count} note", "%{count} notes", notes)
+  defp badge(issues, _notes), do: ngettext("%{count} issue", "%{count} issues", issues)
+
+  defp badge_tone(0, 0), do: "bg-[#e6f6ee] text-[#177a53]"
+  defp badge_tone(0, _notes), do: "bg-[#f2f1fc] text-[#4f4bcc]"
+  defp badge_tone(_issues, _notes), do: "bg-[#fdf3f1] text-[#a3302f]"
+
+  attr(:id, :string, required: true)
+  attr(:level, :atom, required: true, values: @levels)
+  attr(:message, :string, required: true)
+  attr(:detail, :string, default: nil, doc: "why it matters")
+  attr(:suggestion, :string, default: nil, doc: "what to do about it")
+  attr(:part, :map, default: nil, doc: "the part it is about: `%{label, icon}`")
+  attr(:count, :integer, default: 1, doc: "how many equal findings the row stands for")
+  attr(:at, :integer, default: nil, doc: "which of them is chosen now, from 1")
+  attr(:select, :map, default: nil, doc: "what a press on the row pushes: `%{event, type, id}`")
+  attr(:refused, :string, default: nil, doc: "why the last fix pressed here was not made")
+  slot(:fixes, doc: "the row's `fix_button/1`s")
+
+  @doc """
+  One finding. A press on its words pushes `select` (the row's next part, for a row that stands
+  for several); the fix buttons sit under the words.
+  """
+  def row(assigns) do
+    ~H"""
+    <div
+      id={@id}
+      data-testid="kind-finding"
+      data-level={@level}
+      data-count={@count}
+      class={[
+        "group/finding relative flex gap-2.5 rounded-[12px] border px-3 py-2.5 transition-colors",
+        card(@level),
+        @select && "hover:border-[#d9d7f6] hover:bg-white"
+      ]}
+    >
+      <.level_mark level={@level} />
+      <div class="min-w-0 flex-1">
+        <.go id={"#{@id}-go"} select={@select} title={@count > 1 && position(@at, @count)}>
+          <span :if={@part || @count > 1} class="mb-1 flex min-w-0 items-center gap-1.5">
+            <span
+              :if={@part}
+              data-testid="audit-part"
+              class="inline-flex min-w-0 items-center gap-1 rounded-[6px] bg-white/80 px-1.5 py-0.5 text-[10.5px] font-semibold text-[#5c5a54] ring-1 ring-[#ecebe6]"
+            >
+              <Panels.icon name={@part.icon} size={11} class="flex-none text-[#8a877f]" />
+              <span class="truncate">{@part.label}</span>
+            </span>
+            <span
+              :if={@count > 1}
+              data-testid="audit-repeat"
+              class="flex-none rounded-[6px] bg-[#1b1a18] px-1.5 py-0.5 font-['Space_Grotesk'] text-[10px] font-bold text-white"
+            >
+              ×{@count}
+            </span>
+            <span :if={@count > 1 && @at} class="flex-none text-[10px] font-semibold text-[#8a877f]">
+              {position(@at, @count)}
+            </span>
+          </span>
+          <span class={[
+            "block text-[12px] font-semibold leading-[1.4] text-[#1b1a18]",
+            @select && "group-hover/finding:text-[#4f4bcc]"
+          ]}>
+            {@message}
+          </span>
+          <span
+            :if={@detail}
+            class="mt-0.5 block text-[11px] font-medium leading-[1.5] text-[#6d6a63]"
+          >
+            {@detail}
+          </span>
+          <span
+            :if={@suggestion}
+            data-testid="audit-suggestion"
+            class="mt-1 flex gap-1 text-[11px] font-medium leading-[1.5] text-[#8a877f]"
+          >
+            <Panels.icon name={:arrow_right} size={11} class="mt-[3px] flex-none" />
+            <span>{@suggestion}</span>
+          </span>
+        </.go>
+        <div :if={@fixes != []} class="mt-2 flex flex-wrap items-center gap-1.5">
+          {render_slot(@fixes)}
+        </div>
+        <p
+          :if={@refused}
+          role="alert"
+          data-testid="audit-refused"
+          class="m-0 mt-1.5 text-[11px] font-semibold leading-[1.45] text-[#a3302f]"
+        >
+          {@refused}
+        </p>
+      </div>
+    </div>
+    """
+  end
+
+  attr(:id, :string, required: true)
+  attr(:select, :map, default: nil)
+  attr(:title, :any, default: nil)
+  slot(:inner_block, required: true)
+
+  defp go(%{select: nil} = assigns) do
+    ~H"""
+    <div id={@id} class="block min-w-0">{render_slot(@inner_block)}</div>
+    """
+  end
+
+  defp go(assigns) do
+    ~H"""
+    <button
+      type="button"
+      id={@id}
+      data-testid="audit-go"
+      phx-click={@select.event}
+      phx-value-type={@select.type}
+      phx-value-id={@select.id}
+      title={@title}
+      class="block w-full min-w-0 rounded-[6px] text-left outline-none focus-visible:ring-2 focus-visible:ring-[#8b87ea]"
+    >
+      {render_slot(@inner_block)}
+    </button>
+    """
+  end
+
+  defp position(nil, count), do: ngettext("%{count} like it", "%{count} like it", count)
+  defp position(at, count), do: gettext("%{at} of %{count}", at: at, count: count)
+
+  attr(:id, :string, required: true)
+  attr(:message, :string, required: true)
+  attr(:detail, :string, default: nil)
+
+  @doc "A check that passed: a green tick and its message, the reason on hover."
+  def passed_row(assigns) do
+    ~H"""
+    <div
+      id={@id}
+      data-testid="kind-finding"
+      data-level="ok"
+      title={@detail}
+      class="flex items-center gap-2 rounded-[10px] px-2 py-1.5 text-[11.5px] font-medium text-[#3a382f]"
+    >
+      <span class="grid size-4 flex-none place-items-center rounded-full bg-[#e6f6ee] text-[#1f9d6b]">
+        <Panels.icon name={:check} size={10} />
+      </span>
+      <span class="min-w-0 flex-1 truncate">{@message}</span>
+    </div>
+    """
+  end
+
+  attr(:id, :string, required: true)
+  attr(:label, :string, required: true)
+  attr(:event, :any, required: true, doc: "pushed with `values`")
+  attr(:values, :map, default: %{}, doc: "`phx-value-*` pairs")
+  attr(:target, :any, default: nil)
+  attr(:kind, :atom, default: :fix, values: [:fix, :show], doc: "`:show` is \"Show me\"")
+  attr(:rest, :global)
+
+  @doc "One fix: a violet button for a fix, a quiet one for \"Show me\"."
+  def fix_button(assigns) do
+    pairs = Enum.map(assigns.values, &value_pair/1) ++ Map.to_list(assigns.rest)
+    assigns = assign(assigns, :pairs, pairs)
+
+    ~H"""
+    <button
+      type="button"
+      id={@id}
+      phx-click={@event}
+      phx-target={@target}
+      class={[
+        "inline-flex h-[26px] items-center gap-1 rounded-[8px] px-2.5 text-[11px] font-bold transition-colors",
+        (@kind == :fix &&
+           "border border-[#d9d7f6] bg-white text-[#4f4bcc] shadow-[0_1px_2px_rgba(30,28,24,.06)] hover:bg-[#f2f1fc]") ||
+          "text-[#6d6a63] hover:bg-[#f2f1ec] hover:text-[#1b1a18]"
+      ]}
+      {@pairs}
+    >
+      <Panels.icon :if={@kind == :fix} name={:sparkle} size={11} class="flex-none" />
+      <Panels.icon :if={@kind == :show} name={:eye} size={12} class="flex-none" />
+      {@label}
+    </button>
+    """
+  end
+
+  defp value_pair({key, value}), do: {"phx-value-#{key}", value}
+
+  attr(:level, :atom, required: true)
+
+  defp level_mark(assigns) do
+    ~H"""
+    <span
+      aria-label={level_word(@level)}
+      class={[
+        "mt-px grid size-[18px] flex-none place-items-center rounded-full font-['Space_Grotesk'] text-[11px] font-bold text-white",
+        dot(@level)
+      ]}
+    >
+      <Panels.icon :if={@level == :error} name={:close} size={10} />
+      <span :if={@level == :warning}>!</span>
+      <span :if={@level == :note}>i</span>
+      <Panels.icon :if={@level == :ok} name={:check} size={10} />
+    </span>
+    """
+  end
+
+  @doc "The words a screen reader says for a level."
+  @spec level_word(atom()) :: String.t()
+  def level_word(:error), do: gettext("Stops a publish")
+  def level_word(:warning), do: gettext("Warning")
+  def level_word(:note), do: gettext("Note")
+  def level_word(_ok), do: gettext("Passed")
+
+  defp dot(:error), do: "bg-[#c3373c]"
+  defp dot(:warning), do: "bg-[#cf8a24]"
+  defp dot(:note), do: "bg-[#6d69e6]"
+  defp dot(_ok), do: "bg-[#1f9d6b]"
+
+  defp card(:error), do: "border-[#f5dcd8] bg-[#fdf6f4]"
+  defp card(:warning), do: "border-[#f0e6c8] bg-[#fdfaf0]"
+  defp card(:note), do: "border-[#e4e2f7] bg-[#f8f7ff]"
+  defp card(_ok), do: "border-[#d7eddf] bg-[#f2faf5]"
+end
