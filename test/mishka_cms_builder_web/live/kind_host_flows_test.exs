@@ -233,6 +233,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       refute has_element?(view, "#pb-kind-window")
     end
 
+    test "a finding pinned on a container chooses that container when pressed", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      edit(view, "work", "Broken")
+      render_hook(view, "stage_publish", %{})
+
+      view
+      |> element(~s([data-testid=kind-finding][phx-value-type="container"][phx-value-id="work"]))
+      |> render_click()
+
+      assert session(view).selection == {:container, "work"}
+    end
+
     test "the kind's form opens, and its answer publishes once", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
 

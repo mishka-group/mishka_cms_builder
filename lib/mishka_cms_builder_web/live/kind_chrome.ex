@@ -968,6 +968,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     do: apply(module, function, [Map.delete(assigns, :part)])
 
   defp finding_target(%{node: id}) when is_binary(id), do: {"node", id}
+  defp finding_target(%{container: id}) when is_binary(id), do: {"container", id}
   defp finding_target(%{edge: id}) when is_binary(id), do: {"edge", id}
   defp finding_target(_finding), do: nil
 

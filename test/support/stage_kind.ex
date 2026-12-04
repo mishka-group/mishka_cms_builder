@@ -50,7 +50,7 @@ defmodule MishkaCmsBuilder.Test.StageKind.Document do
   def problems(%{containers: containers} = document, ctx) do
     case Enum.find(containers, &(&1.label == "Broken")) do
       nil -> GraphDemo.Document.problems(document, ctx)
-      _broken -> [%{message: "Broken is broken.", level: :error}]
+      broken -> [%{message: "Broken is broken.", level: :error, container: broken.id}]
     end
   end
 
