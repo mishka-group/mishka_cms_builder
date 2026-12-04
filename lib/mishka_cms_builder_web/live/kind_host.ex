@@ -56,7 +56,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   `@tree`. `tree_rename` and `tree_drop`, like every `graph_*` event, go to the canvas
   (`MishkaCmsBuilderWeb.Canvas.event/5`). `ctx` `{action, type, id}` runs a right-press menu item
   (`kind_host.context_actions`, `KindParts.context_actions/2`): a plugin's `run` is called with
-  `%{target, document, ctx}` and its answer made, `{:ops, ops, label}` as one undo step; a
+  `%{action, target, document, ctx}` (`action` the pressed item's key, so one `run` serves several
+  items) and its answer made: `{:ops, ops, label}` as one undo step, `{:window, module}`,
+  `{:select, {type, id}}` to choose a part, `{:error, sentence}`; a
   builder's own item goes to the canvas as a `ctx` event.
 
   `history_go` `{index}` moves the document to a step of the History tab
@@ -1180,6 +1182,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     answer =
       apply(module, function, [
         %{
+          action: params["action"],
           target: target(params),
           document: plain(session),
           ctx: session_ctx(socket, session)
@@ -1196,6 +1199,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp context_outcome({:ops, ops, label}) when is_list(ops), do: {:apply_all, ops, label}
   defp context_outcome({:window, module}), do: {:window, module}
+
+  defp context_outcome({:select, {type, id}} = select)
+       when type in [:node, :container, :edge] and is_binary(id),
+       do: select
+
   defp context_outcome({:error, reason}), do: {:error, reason}
   defp context_outcome(_ok), do: :none
 
@@ -1341,6 +1349,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp made(socket, {:window, module, params}),
     do: {true, assign(socket, :window, %{module: module, as: :window, params: params})}
 
+  defp made(socket, {:select, selection}) do
+    before = socket.assigns.session.selection
+
+    next =
+      socket
+      |> stored(DocumentSession.select(socket.assigns.session.token, selection, :canvas))
+      |> chosen_after(before)
+
+    {true, next}
+  end
+
   defp made(socket, {:error, reason}), do: {false, put_flash(socket, :error, refused(reason))}
   defp made(socket, :none), do: {true, socket}
 
@@ -1432,6 +1451,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   # A change that chooses what it made (a library entry dropped or added, a quick add) keeps the
   # tab that is open, so several parts are added in a row; the Inspector's tab shows a dot until it
   # is opened.
+  # A change that chose another part afterwards (`{:select, selection}`, a group a splice made)
+  # marks the Inspector and names it in the address, as a change that chose what it made does.
+  defp chosen_after(%{assigns: %{session: %{selection: selection}}} = socket, selection),
+    do: socket
+
+  defp chosen_after(socket, _before),
+    do: socket |> marked(socket.assigns.session.selection) |> patched()
+
   defp marked(%{assigns: %{left_tab: "inspector"}} = socket, _selection), do: socket
   defp marked(socket, nil), do: socket
   defp marked(socket, _selection), do: assign(socket, :inspector_dot?, true)
