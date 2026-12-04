@@ -57,8 +57,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
   @library_drawer "max-[900px]:absolute max-[900px]:inset-y-0 max-[900px]:left-[34px] max-[900px]:z-30 max-[900px]:hidden max-[900px]:shadow-[0_16px_44px_rgba(20,18,26,.2)] max-[900px]:[[data-open-library]_&]:flex"
 
-  @dot "[&_#pb-lefttab-inspector]:relative [&_#pb-lefttab-inspector]:after:absolute [&_#pb-lefttab-inspector]:after:right-1 [&_#pb-lefttab-inspector]:after:top-1 [&_#pb-lefttab-inspector]:after:size-1.5 [&_#pb-lefttab-inspector]:after:rounded-full [&_#pb-lefttab-inspector]:after:bg-[#6f6bf0] [&_#pb-lefttab-inspector]:after:content-['']"
-
   @rail_drawer "max-[900px]:absolute max-[900px]:inset-y-0 max-[900px]:right-[34px] max-[900px]:z-30 max-[900px]:hidden max-[900px]:shadow-[0_16px_44px_rgba(20,18,26,.2)] max-[900px]:[[data-open-rail]_&]:flex"
 
   @doc """
@@ -97,7 +95,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         may_publish?: Map.get(assigns, :may_publish?, true),
         hold_editable?: Map.get(assigns, :holds?, assigns.hold.mine?),
         footer: footer(assigns.kind_host.kind),
-        dot: @dot,
         left_tabs: left_tabs(assigns.kind_host),
         right_tab: right_tab(assigns.kind_host.rails.right, assigns.rail.tab)
       )
@@ -171,10 +168,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           toggle_event="toggle_left"
           rail_label={left_label(@left_tabs)}
           rail_title={gettext("Show the panel")}
-          class={[
-            @library_drawer,
-            assigns[:inspector_dot?] && @left_tab != "inspector" && @dot
-          ]}
+          marked={(assigns[:inspector_dot?] && @left_tab != "inspector" && ["inspector"]) || []}
+          class={@library_drawer}
         >
           <.library
             :if={@left_tab == "library"}

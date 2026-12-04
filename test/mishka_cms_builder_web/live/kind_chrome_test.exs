@@ -113,18 +113,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
     test "a part added from the library keeps the Library open and marks the Inspector's tab",
          %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
-      refute attribute(view, "#pb-left", "class") =~ "pb-lefttab-inspector]:after"
+      refute has_element?(view, "#pb-lefttab-inspector-mark")
 
       view
       |> element("#pb-graph")
       |> render_hook("graph_drop", %{"entry" => "steps:log", "container" => "work"})
 
       assert has_element?(view, "#pb-kind-library-body")
-      assert attribute(view, "#pb-left", "class") =~ "pb-lefttab-inspector]:after"
+      assert has_element?(view, "#pb-lefttab-inspector-mark")
 
       view |> element("#pb-lefttab-inspector") |> render_click()
       assert attribute(view, "#pb-kind-inspector", "data-tab") == "step"
-      refute attribute(view, "#pb-left", "class") =~ "pb-lefttab-inspector]:after"
+      refute has_element?(view, "#pb-lefttab-inspector-mark")
     end
 
     test "picking an entry, then pressing the group it goes in, keeps the Library open",
@@ -136,7 +136,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       view |> element("#pb-graph-container-work") |> render_click()
 
       assert has_element?(view, "#pb-kind-library-body")
-      assert attribute(view, "#pb-left", "class") =~ "pb-lefttab-inspector]:after"
+      assert has_element?(view, "#pb-lefttab-inspector-mark")
     end
 
     test "an undo that takes away the chosen part takes it out of the address", %{conn: conn} do
@@ -151,7 +151,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       render_hook(view, "shortcut", %{"key" => "undo"})
       assert_patch(view, @path <> "?view=canvas")
       refute has_element?(view, "#pb-kind-inspector")
-      refute attribute(view, "#pb-left", "class") =~ "pb-lefttab-inspector]:after"
+      refute has_element?(view, "#pb-lefttab-inspector-mark")
     end
 
     test "the open left tab is kept in the address, its first left out", %{conn: conn} do

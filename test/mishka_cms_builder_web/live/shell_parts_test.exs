@@ -184,4 +184,38 @@ defmodule MishkaCmsBuilderWeb.Live.ShellPartsTest do
       refute html =~ "mt-0.5"
     end
   end
+
+  describe "side_panel/1" do
+    test "a marked key's tab carries a dot, the others none" do
+      assigns = %{}
+
+      html =
+        rendered_to_string(~H"""
+        <Shell.side_panel
+          id="pb-x"
+          panel="left"
+          width={320}
+          var="--pb-x-w"
+          min={260}
+          max={560}
+          tabs={[{"library", "Library", :plus}, {"inspector", "Inspector", :sliders}]}
+          tab="library"
+          tab_event="set_tab"
+          marked={["inspector"]}
+          toggle_event="toggle"
+          rail_label="Library"
+          rail_title="Show the panel"
+        >
+          <p>Body</p>
+        </Shell.side_panel>
+        """)
+
+      assert html
+             |> doc()
+             |> LazyHTML.query("#pb-xtab-inspector #pb-xtab-inspector-mark")
+             |> Enum.count() == 1
+
+      assert html |> doc() |> LazyHTML.query("#pb-xtab-library-mark") |> Enum.count() == 0
+    end
+  end
 end
