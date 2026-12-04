@@ -242,6 +242,12 @@ defmodule MishkaCmsBuilder.DocumentSession do
 
   Each op sees the document the ops before it left. The first one refused refuses the whole run,
   and nothing is stored.
+
+  A run whose ops all touch one field of one part merges into the History row before it when
+  both come within two seconds, as typing does. A run that is one field to the person but several
+  ops to the document (a pipe's condition saved with its kind, tone and words) says so with
+  `field: "condition"`: when every op names the same part, the run is that part's `field` edit and
+  merges with the next one of the same.
   """
   @spec apply_ops(String.t(), [map()], String.t(), keyword()) :: {:ok, t()} | {:error, term()}
   def apply_ops(token, params_list, label, opts \\ []) when is_list(params_list) do
@@ -256,7 +262,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
     with {:ok, document, focus} <- fold(session, params_list, opts) do
       next =
         session
-        |> record(document, run_entry(session, params_list, label, step))
+        |> record(document, run_entry(session, params_list, label, step, opts[:field]))
         |> focus_on(focus)
 
       {:store, next, {:op_applied, :run}}
@@ -381,8 +387,8 @@ defmodule MishkaCmsBuilder.DocumentSession do
     }
   end
 
-  defp run_entry(session, params_list, label, ref) do
-    {node_id, field} = one_field(session, params_list)
+  defp run_entry(session, params_list, label, ref, field) do
+    {node_id, field} = one_field(session, params_list, field)
 
     %{
       id: Ecto.UUID.generate(),
@@ -398,7 +404,24 @@ defmodule MishkaCmsBuilder.DocumentSession do
     }
   end
 
-  defp one_field(%{document_module: module, kind: kind}, params_list) do
+  defp one_field(%{document_module: module}, params_list, field) when is_binary(field) do
+    ids =
+      params_list
+      |> Enum.map(fn params ->
+        case module.op(params) do
+          {:ok, op} -> Map.get(op, :id)
+          _refused -> nil
+        end
+      end)
+      |> Enum.uniq()
+
+    case ids do
+      [id] when is_binary(id) -> {id, field}
+      _many -> {nil, nil}
+    end
+  end
+
+  defp one_field(%{document_module: module, kind: kind}, params_list, nil) do
     touched =
       params_list
       |> Enum.map(fn params ->
