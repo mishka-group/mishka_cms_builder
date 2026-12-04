@@ -1483,8 +1483,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
     socket
     |> kept_notices()
+    |> repatched()
     |> push_patch(to: path <> "?" <> URI.encode_query(query), replace: true)
   end
+
+  # One event may name the address twice (a change chose one part, then the outcome chose
+  # another, as after a splice): the last address is the one the page goes to.
+  defp repatched(%{redirected: {:live, :patch, _to}} = socket), do: %{socket | redirected: nil}
+  defp repatched(socket), do: socket
 
   # A patch from the server keeps only the notices said in the same event, so every notice on
   # the page is said again: a refusal still shows after the card it was about is chosen.

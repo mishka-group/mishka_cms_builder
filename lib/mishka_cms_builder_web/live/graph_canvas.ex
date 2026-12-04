@@ -588,6 +588,22 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   defp revealed(other), do: other
 
+  # A splice chooses the group it put on the line, not the line that was pressed.
+  defp chose_added({:apply_all, ops, _label} = apply) do
+    case Enum.find_value(ops, &added_container/1) do
+      nil ->
+        revealed(apply)
+
+      id ->
+        {:all,
+         [apply, {:select, {:container, id}}, {:push, "pb:graph-reveal", %{selected: true}}]}
+    end
+  end
+
+  defp added_container(%{kind: :add_container, item: %{id: id}}), do: id
+  defp added_container(%{"kind" => "add_container", "item" => %{"id" => id}}), do: id
+  defp added_container(_op), do: nil
+
   defp fresh(session, ctx) do
     document = Info.editor_document!(session.kind)
 
@@ -679,7 +695,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     case answer do
       {:ops, ops, label} ->
         Splice.spliced(session.kind, session.resource_id, edge)
-        revealed({:apply_all, ops, label})
+        chose_added({:apply_all, ops, label})
 
       {:error, sentence} ->
         {:error, sentence}

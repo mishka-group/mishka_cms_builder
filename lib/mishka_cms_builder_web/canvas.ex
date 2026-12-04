@@ -59,6 +59,8 @@ defmodule MishkaCmsBuilderWeb.Canvas do
       a push for the hook that follows it);
     * `{:window, module}` or `{:window, module, params}`: opens one of the kind's windows, handed
       `params` (a form filled in ahead, such as the two ends of a line the admin dragged);
+    * `{:select, selection}`: chooses a part (`{:container, id}`, `{:node, id}`, `{:edge, id}`)
+      once a change before it has made it, such as the group a splice put on a line;
     * `{:reply, map}`, from `event/5` only: the map is the answer to the hook's `pushEvent`, and
       nothing else changes;
     * `{:clip, kept, outcome}`, from `event/5` only: the host keeps `kept` as the page's
@@ -85,6 +87,7 @@ defmodule MishkaCmsBuilderWeb.Canvas do
           | {:window, module()}
           | {:window, module(), map()}
           | {:all, [outcome()]}
+          | {:select, MishkaCmsBuilder.DocumentSession.selection()}
           | {:reply, map()}
           | {:clip, term(), outcome()}
           | {:error, String.t()}
