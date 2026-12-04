@@ -277,6 +277,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
         "Loose"
       )
 
+    view |> element("#pb-rail-audit") |> render_click()
     assert render(view) =~ "cannot be drawn"
     refute view |> has_element?("#pb-graph-edge-lost")
   end
@@ -304,17 +305,22 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
     refute view |> has_element?("#pb-graph-stage")
   end
 
-  test "the edge strips a tablet presses open the library and the rail, even a rail collapsed before",
+  test "the edge strips a tablet presses open both panels as drawers, even ones folded before",
        %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
 
-    assert view |> has_element?("#pb-kind-library-strip")
+    assert view |> element("#pb-left") |> render() =~ "max-[900px]:absolute"
     render_click(view, "toggle_rail", %{})
+    render_click(view, "toggle_left", %{})
     refute view |> has_element?("#pb-kind-rail")
+    refute view |> has_element?("#pb-left")
 
     view |> element("#pb-kind-rail-strip") |> render_click()
-
     assert view |> has_element?("#pb-kind-rail")
+
+    view |> element("#pb-kind-left-strip") |> render_click()
+    assert view |> has_element?("#pb-left")
+    assert view |> element("#pb-kind-left-strip") |> render() =~ "data-open-library"
   end
 
   test "a kind whose save writes nowhere says its change is kept in the session, never saved",

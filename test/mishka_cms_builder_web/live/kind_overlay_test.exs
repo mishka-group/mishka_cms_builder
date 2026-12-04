@@ -151,12 +151,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
     refute view |> has_element?("#pb-graph-node-fetch", "Named")
   end
 
-  test "the frame is drawn as the kind says: library width, window box, edge colours", %{
+  test "the frame is drawn as the kind says: left panel width, window box, edge colours", %{
     conn: conn
   } do
     {:ok, view, _html} = live(conn, @path)
 
-    assert view |> has_element?("#pb-kind-library[style*='width:292px']")
+    assert view |> has_element?("#pb-left[style*='292px']")
     assert view |> has_element?("#pb-graph-arrow-loop path[fill='#e0a23a']")
     assert view |> has_element?("#pb-graph-arrow-ok path[fill='#1f9d6b']")
 

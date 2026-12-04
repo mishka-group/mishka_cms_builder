@@ -15,6 +15,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindPartsTest do
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.Test.Plugins.BuilderKindCommandProbe
   alias MishkaCmsBuilder.Test.Plugins.BuilderKindRailProbe
+  alias MishkaCmsBuilderWeb.Live.KindParts
   alias MishkaCmsBuilder.Test.Plugins.BuilderGatedRailProbe, as: BuilderRailProbe
 
   @builder "/admin/dashboard/runtime/builder/builder.graph_demo/demo"
@@ -45,12 +46,20 @@ defmodule MishkaCmsBuilderWeb.Live.KindPartsTest do
     {:ok, view, _html} = live(conn, @builder)
 
     assert view |> has_element?("#pb-rail-probe-kind")
-    assert view |> has_element?("#pb-rail-checks")
+    assert view |> has_element?("#pb-rail-audit")
 
     view |> element("#pb-rail-probe-kind") |> render_click()
 
     assert view
            |> has_element?("#pb-probe-kind-body", "the probe rail drew on builder.graph_demo")
+  end
+
+  test "a kind with no tabs of its own has Layers, Assistant and Audit on the right, nothing on the left" do
+    %{left: left, right: right} = KindParts.rails(GraphDemo, nil)
+
+    assert left == []
+    assert Enum.map(right, & &1.key) == ["layers", "assistant", "audit", "probe-kind"]
+    assert Enum.all?(Enum.take(right, 3), &is_nil(&1.render))
   end
 
   test "its ⌘K command is offered in the kind's editor and called with the session", %{conn: conn} do
@@ -86,10 +95,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindPartsTest do
     assert view |> has_element?("#pb-rail-probe-kind")
   end
 
-  test "the Checks tab lists the document's problems", %{conn: conn} do
+  test "the Audit tab lists the document's problems", %{conn: conn} do
     {:ok, view, _html} = live(conn, @builder)
 
-    view |> element("#pb-rail-checks") |> render_click()
+    view |> element("#pb-rail-audit") |> render_click()
     assert view |> has_element?("#pb-kind-checks", "Nothing to fix.")
   end
 end
