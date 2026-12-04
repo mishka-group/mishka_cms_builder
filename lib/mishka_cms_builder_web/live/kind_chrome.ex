@@ -935,7 +935,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   end
 
   defp left_label([%{label: label} | _rest]), do: label
-  defp left_label([]), do: gettext("Panel")
 
   defp right_tab([], _open), do: ""
 
