@@ -43,7 +43,7 @@ defmodule MishkaCmsBuilderWeb.Live.AuditParts do
       data-passed={@passed}
       data-checks={@checks}
       class="grid size-[52px] flex-none place-items-center rounded-full"
-      style={"background:conic-gradient(#{sweep_colour(@level, @open)} 0 #{@sweep}%, #ecebe6 #{@sweep}% 100%)"}
+      style={"background:conic-gradient(#{sweep_colour(@level, @open)} 0 #{@sweep}%, #{track(@level, @open)} #{@sweep}% 100%)"}
     >
       <span class="grid size-[42px] place-items-center rounded-full bg-white">
         <span
@@ -61,6 +61,11 @@ defmodule MishkaCmsBuilderWeb.Live.AuditParts do
   defp sweep(_passed, 0, 0), do: 100
   defp sweep(_passed, 0, _open), do: 0
   defp sweep(passed, checks, _open), do: round(passed * 100 / checks)
+
+  defp track(_level, 0), do: "#ecebe6"
+  defp track(:error, _open), do: "#f5dcd8"
+  defp track(:warning, _open), do: "#f0e6c8"
+  defp track(_level, _open), do: "#ecebe6"
 
   defp sweep_colour(_level, 0), do: "#1f9d6b"
   defp sweep_colour(:error, _open), do: "#c3373c"

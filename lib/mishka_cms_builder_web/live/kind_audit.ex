@@ -462,8 +462,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
   attr(:insight_assigns, :map, default: %{}, doc: "what each insight card is handed")
 
   @doc """
-  The panel: the summary, the insight cards, the filter chips, the findings in their groups with
-  their fixes, and the all-clear state.
+  The panel: the summary, the insight cards, the filter chips (a chip with nothing to show is left
+  out, unless it is on), the findings in their groups with their fixes, and the all-clear state.
   """
   def panel(assigns) do
     rows = folded(assigns.findings, assigns.parts)
@@ -512,24 +512,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
               id={"#{@id}-summary"}
               class="mt-0.5 text-[11px] font-medium leading-[1.45] text-[#6d6a63]"
             >
-              {summary(@counts, @publish_event)}<span :if={@note}>{@note}</span>
+              {summary(@counts, @publish_event)}
+            </div>
+            <div
+              :if={@note}
+              id={"#{@id}-note"}
+              class="mt-0.5 text-[11px] font-medium leading-[1.45] text-[#8a877f]"
+            >
+              {@note}
             </div>
           </div>
-          <button
-            :if={@rerun_event}
-            type="button"
-            id={"#{@id}-rerun"}
-            phx-click={@rerun_event}
-            title={gettext("Check the document again")}
-            class="inline-flex h-7 flex-none items-center gap-1 self-start rounded-[8px] border border-[#ecebe6] bg-white px-2 text-[11px] font-semibold text-[#5c5a54] hover:bg-[#f2f1fc] hover:text-[#4f4bcc]"
-          >
-            <Panels.icon name={:refresh} size={12} />{gettext("Re-run")}
-          </button>
         </div>
-        <div
-          :if={@counts.ok + @open > 0 or !@rerun_event}
-          class="mt-2.5 flex items-center gap-2 border-t border-[#ecebe6]/70 pt-2 text-[10.5px] font-medium text-[#8a877f]"
-        >
+        <div class="mt-2.5 flex items-center gap-2 border-t border-[#ecebe6]/70 pt-2 text-[10.5px] font-medium text-[#8a877f]">
           <span :if={@counts.ok + @open > 0} id={"#{@id}-passed"}>
             {gettext("%{passed} of %{checks} checks pass",
               passed: @counts.ok,
@@ -537,6 +531,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
             )}
           </span>
           <span class="flex-1" />
+          <button
+            :if={@rerun_event}
+            type="button"
+            id={"#{@id}-rerun"}
+            phx-click={@rerun_event}
+            title={gettext("Check the document again")}
+            class="-my-1 inline-flex h-6 flex-none items-center gap-1 rounded-[7px] border border-[#ecebe6] bg-white px-2 text-[10.5px] font-semibold text-[#5c5a54] hover:bg-[#f2f1fc] hover:text-[#4f4bcc]"
+          >
+            <Panels.icon name={:refresh} size={11} />{gettext("Re-run")}
+          </button>
           <span :if={!@rerun_event} class="inline-flex items-center gap-1">
             <span class="size-1.5 rounded-full bg-[#1f9d6b]" />{gettext("Checked as you edit")}
           </span>
@@ -564,7 +568,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
         class="flex flex-none flex-wrap gap-1.5"
       >
         <AuditParts.filter_chip
-          :for={{value, label, tone, count} <- chips(@counts)}
+          :for={{value, label, tone, count} <- chips(@counts, @filter)}
           id={"#{@id}-filter-#{value}"}
           label={label}
           value={value}
@@ -692,13 +696,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
     |> Enum.join(" · ")
   end
 
-  defp chips(counts) do
+  defp chips(counts, filter) do
     [
       {"all", gettext("All"), :neutral, counts.error + counts.warning + counts.note + counts.ok},
       {"errors", gettext("Stops a publish"), :error, counts.error},
       {"warnings", gettext("Warnings"), :warning, counts.warning},
       {"passed", gettext("Passed"), :ok, counts.ok}
     ]
+    |> Enum.filter(fn {value, _label, _tone, count} ->
+      value == "all" or value == filter or count > 0
+    end)
   end
 
   defp empty_filter("errors"), do: gettext("Nothing stops a publish.")
