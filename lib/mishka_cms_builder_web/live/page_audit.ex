@@ -326,6 +326,5 @@ defmodule MishkaCmsBuilderWeb.Live.PageAudit do
   defp sample?(%{} = entry), do: Map.get(entry, :demo?) == true
   defp sample?(entries) when is_list(entries), do: Enum.any?(entries, &sample?/1)
 
-  defp translate(text) when is_binary(text), do: Gettext.gettext(MishkaCmsCore.Gettext, text)
-  defp translate(other), do: other
+  defp translate(text), do: Gettext.gettext(MishkaCmsCore.Gettext, text)
 end
