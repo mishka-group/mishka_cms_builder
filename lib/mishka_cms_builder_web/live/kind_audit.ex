@@ -222,9 +222,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
 
   The fix is the finding's own `run`, else a `builder:audit:fixes` plugin's whose key is `fix`,
   else the kind's `fix/5`; `run` functions are handed
-  `%{rule, fix, targets, findings, document, ctx}`. The answer is the `fix/5` one, the label
-  turned into the History row's "Fixed: …". A refusal is told to the panel, which says it under
-  the row, and answers `:refused`.
+  `%{rule, fix, targets, findings, document, ctx}`. The answer is the `fix/5` one; its label is
+  the History row as it is ("Fixed: removed 2 empty groups"). A refusal is told to the panel,
+  which says it under the row, and answers `:refused`.
   """
   @spec fix(map(), map()) :: {:ops, [map()], String.t()} | {:window, module()} | :refused
   def fix(%{"rule" => rule} = params, %{kind_host: %{kind: kind}, session: session} = assigns)
@@ -294,7 +294,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
 
   defp told({:ops, ops, label}, editor, asked, _key) when is_list(ops) do
     fixed(editor, asked, :ops)
-    {:ops, ops, gettext("Fixed: %{what}", what: label)}
+    {:ops, ops, label}
   end
 
   defp told({:window, module}, editor, asked, _key) do

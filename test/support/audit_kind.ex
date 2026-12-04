@@ -91,12 +91,12 @@ defmodule MishkaCmsBuilder.Test.AuditKind.Document do
   @impl true
   def fix("empty_group", "remove", targets, _document, _ctx) do
     ops = for {:container, id} <- targets, do: %{"kind" => "remove_container", "id" => id}
-    {:ops, ops, "removed #{length(ops)} empty groups"}
+    {:ops, ops, "Fixed: removed #{length(ops)} empty groups"}
   end
 
   def fix("twin", "rename", targets, _document, _ctx) do
     ops = for {:node, id} <- targets, do: %{"kind" => "rename", "id" => id, "label" => "Named"}
-    {:ops, ops, "renamed the twins"}
+    {:ops, ops, "Fixed: renamed the twins"}
   end
 
   def fix(_rule, _fix, _targets, _document, _ctx), do: {:error, "Not that one."}

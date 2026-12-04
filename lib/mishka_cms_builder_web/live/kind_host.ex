@@ -1030,6 +1030,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_event("tree_toggle", %{"id" => id}, socket),
     do: {:halt, update(socket, :tree, &%{&1 | collapsed: toggled(&1.collapsed, id)})}
 
+  def handle_event("audit_fix", params, socket),
+    do: {:halt, outcome(socket, context_outcome(KindAudit.fix(params, socket.assigns)))}
+
   def handle_event("ctx", %{"action" => action} = params, socket) do
     case Enum.find(socket.assigns.kind_host.context_actions, &(&1.key == action)) do
       %{run: {module, function}} -> {:halt, context_run(socket, module, function, params)}

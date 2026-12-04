@@ -86,7 +86,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest.OtherFix do
       for {:container, id} <- targets,
           do: %{"kind" => "rename", "id" => id, "label" => "Placeholder"}
 
-    {:ops, ops, "kept the groups as placeholders"}
+    {:ops, ops, "Fixed: kept the groups as placeholders"}
   end
 end
 
@@ -472,6 +472,57 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
 
       {:ok, undone} = DocumentSession.undo(session.token)
       assert Enum.count(undone.document.containers, &(&1.id in ["empty1", "empty2"])) == 2
+    end
+
+    test "pressing Fix all in the editor applies it to every folded part as one History row, and one undo brings it back",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @builder)
+      open_kind_audit(view)
+      before = length(DocumentSession.entries(session()))
+
+      assert has_element?(view, "#pb-kind-checks-fix-twin-twin1", "Rename it · all 2")
+      view |> element("#pb-kind-checks-fix-twin-twin1") |> render_click()
+
+      fixed = session()
+      assert length(DocumentSession.entries(fixed)) == before + 1
+      assert hd(DocumentSession.entries(fixed)).label == "Fixed: renamed the twins"
+
+      assert fixed.document.nodes
+             |> Enum.filter(&(&1.id in ["twin1", "twin2"]))
+             |> Enum.all?(&(&1.label == "Named"))
+
+      refute has_element?(view, "#pb-kind-checks-group-steps")
+
+      {:ok, undone} = DocumentSession.undo(fixed.token)
+
+      assert undone.document.nodes
+             |> Enum.filter(&(&1.id in ["twin1", "twin2"]))
+             |> Enum.all?(&(&1.label == "Twin"))
+    end
+
+    test "a fix on one row changes only that row's part", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @builder)
+      open_kind_audit(view)
+
+      view |> element("#pb-kind-checks-fix-empty_group-empty1") |> render_click()
+
+      ids = Enum.map(session().document.containers, & &1.id)
+      refute "empty1" in ids
+      assert "empty2" in ids
+      assert hd(DocumentSession.entries(session())).label == "Fixed: removed 1 empty groups"
+    end
+
+    test "a refused fix pressed in the editor is said under its row", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @builder)
+      open_kind_audit(view)
+
+      render_click(view, "audit_fix", %{
+        "rule" => "twin",
+        "fix" => "nope",
+        "targets" => "node:twin1,node:twin2"
+      })
+
+      assert has_element?(view, "#pb-kind-checks [data-testid=audit-refused]", "Not that one.")
     end
 
     test "a third extension's fix on another's rule is offered and run (T-X4)", %{conn: conn} do
