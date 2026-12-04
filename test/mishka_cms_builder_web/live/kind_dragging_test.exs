@@ -150,7 +150,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindDraggingTest do
 
       assert view |> has_element?("#pb-graph-port-start-right[data-port-of=start]")
       assert view |> has_element?("#pb-graph-port-done-top")
-      assert view |> has_element?("#pb-graph-port-start-right.opacity-100")
+      assert view |> has_element?("#pb-graph-port-start-right [data-port-dot].opacity-100")
     end
 
     test "the start is answered with the cards the kind takes, and changes nothing",

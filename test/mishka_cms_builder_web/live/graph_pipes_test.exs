@@ -1,0 +1,171 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilderWeb.Live.GraphPipesTest do
+  @moduledoc """
+  How the graph canvas draws an edge from the kind's `graph edge` and `edge_colours`: the width,
+  the ends (an arrowhead, or a ringed port at each end), the badge's tint, the chosen edge's ring,
+  caret and ghost badge; the ports' press area; a fixed Layers row's sentence; and the canvas's
+  own window before a many-delete. `MishkaCmsBuilder.Test.PipeKind` draws pipes as a workflow
+  does; the graph demo keeps the builder's defaults.
+  """
+  use MishkaCmsBuilder.LiveCase
+
+  alias MishkaCmsBuilder.Dev.GraphDemo
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.Test.PipeKind
+
+  @pipes "/admin/dashboard/runtime/builder/test.pipes/demo"
+  @demo "/admin/dashboard/runtime/builder/builder.graph_demo/demo"
+
+  setup do
+    for plugin <- [PipeKind.Plugin, GraphDemo.Kinds] do
+      {:ok, _} =
+        Event.write(%{
+          name: plugin,
+          event: "builder:kinds",
+          extension: :mishka_installer,
+          status: :started
+        })
+
+      on_exit(fn -> Event.unregister(:name, plugin, false) end)
+    end
+
+    :ok = EventHandler.do_compile("builder:kinds", :start, false)
+
+    on_exit(fn ->
+      for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
+          match?({:ok, _session}, DocumentSession.fetch(token)),
+          do: DocumentSession.close(token)
+    end)
+
+    :ok
+  end
+
+  defp choose(view, id), do: view |> element("#pb-graph-edge-hit-#{id}") |> render_click()
+
+  describe "a kind with ringed ends" do
+    test "a line is as wide as the kind says, with no arrowhead and a ring in its colour at each end",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @pipes)
+
+      assert has_element?(view, "#pb-graph-edge-p1[stroke-width='3'][stroke='#8a877f']")
+      refute has_element?(view, "#pb-graph-edge-p1[marker-end]")
+      refute has_element?(view, "marker")
+
+      for side <- ~w(from to) do
+        assert has_element?(view, "#pb-graph-edge-dot-p1-#{side}[stroke='#8a877f']")
+        assert has_element?(view, "#pb-graph-edge-dot-p3-#{side}[stroke='#c8546d']")
+      end
+    end
+
+    test "a badge takes its tone's fill, border and words colour; a line with no name has none",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @pipes)
+
+      badge = view |> element("#pb-graph-edge-label-p2") |> render()
+      assert badge =~ "background-color:#f3f8f4"
+      assert badge =~ "border-color:#bfe0cd"
+      assert badge =~ "color:#177a53"
+      assert has_element?(view, "#pb-graph-edge-label-p2[phx-click=select]", "saved")
+      refute has_element?(view, "#pb-graph-edge-label-p1")
+    end
+
+    test "the chosen line is a pixel wider, its badge ringed with a caret, and its ends are handles",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @pipes)
+      choose(view, "p2")
+
+      assert has_element?(view, "#pb-graph-edge-p2[stroke-width='4']")
+      assert has_element?(view, "#pb-graph-edge-label-p2[data-chosen][aria-haspopup=menu]")
+      assert has_element?(view, "#pb-graph-edge-label-p2 [data-badge-caret]")
+      refute has_element?(view, "#pb-graph-edge-label-p2[phx-click]")
+      assert has_element?(view, "#pb-graph-edge-end-p2-from")
+      refute has_element?(view, "#pb-graph-edge-dot-p2-from")
+    end
+
+    test "a chosen line with no name shows a ghost badge in the kind's words, gone when let go",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @pipes)
+      choose(view, "p1")
+
+      assert has_element?(view, "#pb-graph-edge-label-p1[data-ghost][data-chosen]", "Always")
+
+      view |> element("#pb-graph-stage") |> render_click()
+      refute has_element?(view, "#pb-graph-edge-label-p1")
+    end
+
+    test "a joined port is not lit: the ring stands for it", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @pipes)
+
+      [port | _ports] =
+        view
+        |> render()
+        |> LazyHTML.from_document()
+        |> LazyHTML.query("[data-port] [data-port-dot]")
+        |> Enum.to_list()
+
+      refute LazyHTML.attribute(port, "class") |> hd() =~ "bg-[#8b87ea] opacity-100"
+    end
+  end
+
+  describe "the builder's own look" do
+    test "a line keeps its arrowhead and width, and a badge its white fill", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @demo)
+
+      assert has_element?(
+               view,
+               "#pb-graph-edge-p2[stroke-width='1.75'][marker-end='url(#pb-graph-arrow-ok)']"
+             )
+
+      assert has_element?(view, "#pb-graph-arrow-ok path[fill='#1f9d6b']")
+      refute has_element?(view, "[data-edge-dot]")
+      assert view |> element("#pb-graph-edge-label-p2") |> render() =~ "background-color:#ffffff"
+
+      choose(view, "p2")
+      assert has_element?(view, "#pb-graph-edge-p2[stroke-width='3']")
+    end
+
+    test "a port is a 24 px press area round its dot, lit on the chosen card", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @demo)
+
+      assert has_element?(view, "#pb-graph-port-done-right.size-6 [data-port-dot].size-3")
+      html = view |> element("#pb-graph-port-done-right") |> render()
+      assert html =~ "group-data-[selected]/card:opacity-100"
+    end
+
+    test "a dragged fixed Layers row is told why in the kind's words, and nothing moves",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @demo)
+      before = session_graph()
+
+      view |> element("#pb-graph") |> render_hook("tree_fixed", %{"id" => "trigger"})
+      assert_reply(view, %{note: "The trigger stays at the start."})
+
+      view |> element("#pb-graph") |> render_hook("tree_fixed", %{"id" => "log"})
+      assert_reply(view, %{note: nil})
+      assert session_graph() == before
+    end
+
+    test "a many-delete asks in the canvas's own window, with the kind's words", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @demo)
+
+      assert has_element?(view, "#pb-graph-ask[role=alertdialog][hidden]")
+      html = view |> element("#pb-graph") |> render()
+
+      assert html =~
+               ~s(data-ask-remove-many="Remove these {count} containers? Undo brings them back.")
+    end
+  end
+
+  defp session_graph do
+    [token] =
+      for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
+          match?({:ok, %DocumentSession{}}, DocumentSession.fetch(token)),
+          do: token
+
+    {:ok, session} = DocumentSession.fetch(token)
+    session.document
+  end
+end

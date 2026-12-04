@@ -29,9 +29,17 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   through the `graph` section's `node_component`, `container_component` and
   `edge_label_component`; each is called with the item and `selected?`, and a node with the
   kind's `overlay` too (`MishkaCmsBuilderWeb.Live.KindHost`), so it can draw a live state on it.
-  An edge's line, arrow and label take its tone's colour from the kind's `edge_colours`.
-  Without them the builder
-  draws its plain ones.
+  An edge is drawn as the kind's `graph edge` says: its `width` (one more when chosen), and its
+  `ends` — `:arrow`, an arrowhead where it enters, or `:dots`, no arrowhead and an 11 px ringed
+  port at each end, always shown, above the cards. Its line, ends and badge take its tone's
+  colours (`MishkaCmsCore.Builder.Kind.Info.edge_tones/1`: `line`, and the badge's `fill`,
+  `border` and `ink`); without `edge_colours` the builder draws its plain ones. The badge is a
+  24 px pill; the chosen edge's badge has a violet ring and a caret, and a press on it opens the
+  edge's right-press menu under it. An editor's chosen edge with no label shows a ghost badge
+  (dashed), worded by the kind's `edge_label_component`, so there is always something to press.
+  A port is a 24 px press area round its dot; a free port shows on hover and on the chosen card.
+  Delete on several chosen containers asks in the canvas's own window (`#pb-graph-ask`), and a
+  Layers row the kind keeps where it is says why when it is dragged (`tree_fixed`).
 
   The keyboard does what the pointer does: every container is a named `group`, and every port,
   line and chosen line's end is a focusable button named for what it joins. Enter on a port draws a
@@ -226,7 +234,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       they may not add, is refused with a sentence; `graph_remove` (`ids`) removes them, steps
       first; `graph_duplicate` (`ids`) pastes a copy 24 px off;
     * `tree_rename` (`id`, `value`) and `tree_drop` (`type`, `id`, `parent`, `index`) — the Layers
-      tab's rename and drag: one `rename`, `move_node` or `nest`.
+      tab's rename and drag: one `rename`, `move_node` or `nest`; `tree_fixed` (`id`) — a row the
+      kind keeps where it is was dragged: answers the `note` the kind's `check/3` refuses its move
+      with (`nil` when it gave no words), and changes nothing.
   """
   @impl MishkaCmsBuilderWeb.Canvas
   def event("graph_drag", %{"ids" => ids, "dx" => dx, "dy" => dy} = params, session, scene, _ctx)
@@ -516,6 +526,20 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     end
   end
 
+  def event("tree_fixed", %{"id" => id}, %{document: %Graph{nodes: nodes}} = session, _scene, ctx)
+      when is_binary(id) do
+    note =
+      with {node, index} <- Enum.find(placed_nodes(nodes), fn {node, _index} -> node.id == id end),
+           op = %{kind: :move_node, id: id, container: node.container, index: index},
+           {:refused, sentence} when is_binary(sentence) <- tried(session, [op], ctx) do
+        sentence
+      else
+        _none -> nil
+      end
+
+    {:reply, %{note: note}}
+  end
+
   def event(_event, _params, _session, _scene, _ctx), do: :unhandled
 
   defp context("rename", {_type, id}, %{"value" => value}, session, ctx),
@@ -769,22 +793,29 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     end
   end
 
-  defp dry?(session, ops, ctx) do
+  defp dry?(session, ops, ctx), do: tried(session, ops, ctx) == :ok
+
+  # The ops tried on the document without changing it: `:ok`, or `{:refused, sentence}` with the
+  # kind's own words when it gave them (`nil` otherwise).
+  defp tried(session, ops, ctx) do
     %{document_module: module, kind: kind} = session
     document = Info.editor_document!(kind)
 
-    tried =
-      Enum.reduce_while(ops, {:ok, session.document}, fn params, {:ok, graph} ->
-        with {:ok, op} <- module.op(params),
-             :ok <- document.check(op, module.dump(graph), ctx),
-             {:ok, next} <- applied(module.apply_op(op, graph)) do
-          {:cont, {:ok, next}}
-        else
-          _refused -> {:halt, :refused}
-        end
-      end)
-
-    match?({:ok, _graph}, tried)
+    ops
+    |> Enum.reduce_while({:ok, session.document}, fn params, {:ok, graph} ->
+      with {:ok, op} <- module.op(params),
+           :ok <- document.check(op, module.dump(graph), ctx),
+           {:ok, next} <- applied(module.apply_op(op, graph)) do
+        {:cont, {:ok, next}}
+      else
+        {:error, sentence} when is_binary(sentence) -> {:halt, {:refused, sentence}}
+        _refused -> {:halt, {:refused, nil}}
+      end
+    end)
+    |> case do
+      {:ok, _graph} -> :ok
+      refused -> refused
+    end
   end
 
   defp applied({:ok, graph}), do: {:ok, graph}
@@ -943,9 +974,11 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         flagged: flagged(assigns.problems),
         edge_flags: flagged(assigns.problems, :edge),
         minimap?: Info.graph_minimap!(assigns.kind),
-        tones: Map.new(Info.graph_edge_colours!(assigns.kind)),
+        tones: Info.edge_tones(assigns.kind),
+        line: Info.graph_edge!(assigns.kind),
         snap: Info.graph_snap!(assigns.kind),
         edge_ends: edge_ends(assigns.editable?, session.selection, scene, session.document),
+        badges: badges(session.document.edges, session.selection, assigns.editable?),
         connect?: assigns.editable? and Info.graph_connect!(assigns.kind),
         join: Info.graph_edges_join!(assigns.kind),
         sides: Info.graph_ports!(assigns.kind)[:sides],
@@ -977,6 +1010,15 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       }
       data-note-wire-none={gettext("No card here can take a line from this one.")}
       data-note-wire-stopped={gettext("No line was drawn.")}
+      data-note-tree-fixed={
+        gettext("This %{node} stays where it is: it cannot be moved.", node: @words.node)
+      }
+      data-ask-remove-many={
+        gettext("Remove these %{count} %{containers}? Undo brings them back.",
+          count: "{count}",
+          containers: @words.containers
+        )
+      }
       class="@container/graph relative flex min-h-0 flex-1 flex-col"
     >
       <div
@@ -996,6 +1038,18 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         phx-update="ignore"
         hidden
         class="fixed z-[95] w-[216px] rounded-[13px] border border-[#ecebe6] bg-white p-1.5 shadow-[0_18px_46px_rgba(20,18,26,.22)]"
+      >
+      </div>
+      <div
+        id="pb-graph-ask"
+        data-graph-ask
+        role="alertdialog"
+        aria-modal="true"
+        data-keep={gettext("Keep them")}
+        data-remove={gettext("Remove")}
+        phx-update="ignore"
+        hidden
+        class="absolute left-1/2 top-16 z-[96] w-[300px] -translate-x-1/2 rounded-[14px] border border-[#ecebe6] bg-white p-4 shadow-[0_18px_46px_rgba(20,18,26,.22)]"
       >
       </div>
       <p
@@ -1038,9 +1092,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               width={@bounds.w + 160}
               height={@bounds.h + 160}
             >
-              <defs aria-hidden="true">
+              <defs :if={@line[:ends] == :arrow} aria-hidden="true">
                 <marker
-                  :for={{tone, colour} <- @tones}
+                  :for={{tone, colours} <- @tones}
                   id={"pb-graph-arrow-#{tone}"}
                   viewBox="0 0 8 8"
                   refX="7"
@@ -1049,7 +1103,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   markerHeight="7"
                   orient="auto"
                 >
-                  <path d="M0 0 L8 4 L0 8 z" fill={colour} />
+                  <path d="M0 0 L8 4 L0 8 z" fill={colours.line} />
                 </marker>
               </defs>
               <path
@@ -1066,10 +1120,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 d={route.d}
                 aria-hidden="true"
                 fill="none"
-                stroke={tone(@tones, edge.tone)}
-                stroke-width={if selected?(@selection, :edge, edge.id), do: 3, else: 1.75}
+                stroke={tone(@tones, edge.tone).line}
+                stroke-width={stroke(@line[:width], selected?(@selection, :edge, edge.id))}
                 stroke-dasharray={if edge.tone == :loop, do: "5 4"}
-                marker-end={"url(#pb-graph-arrow-#{edge.tone})"}
+                marker-end={@line[:ends] == :arrow && "url(#pb-graph-arrow-#{edge.tone})"}
                 class="transition-[stroke-width,opacity] data-[splice]:[stroke-width:4] data-[walked=yes]:[stroke-width:3] data-[walked=no]:opacity-30"
               />
               <g :for={{edge, route} <- @routes} class="group/edge">
@@ -1104,7 +1158,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   role="button"
                   tabindex="0"
                   aria-label={gettext("Add a step on this line")}
-                  transform={plus_at(route, edge.label)}
+                  transform={plus_at(route, @badges[edge.id])}
                   pointer-events="all"
                   class={[
                     "cursor-pointer opacity-0 transition-opacity hover:opacity-100 focus:opacity-100 focus:outline-none group-hover/edge:opacity-100",
@@ -1121,38 +1175,6 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   />
                 </g>
               </g>
-              <circle
-                :for={{edge, side, {x, y}} <- @edge_ends}
-                id={"pb-graph-edge-end-hit-#{edge.id}-#{side}"}
-                data-edge-end={side}
-                data-edge-of={edge.id}
-                cx={x}
-                cy={y}
-                r="14"
-                fill="transparent"
-                pointer-events="all"
-                class="cursor-grab"
-                style="touch-action:none"
-              />
-              <circle
-                :for={{edge, side, {x, y}} <- @edge_ends}
-                id={"pb-graph-edge-end-#{edge.id}-#{side}"}
-                data-testid="graph-edge-end"
-                data-edge-end={side}
-                data-edge-of={edge.id}
-                role="button"
-                tabindex="0"
-                aria-label={end_label(side)}
-                cx={x}
-                cy={y}
-                r="6"
-                fill="#fff"
-                stroke="#4f4bcc"
-                stroke-width="2"
-                pointer-events="all"
-                class="cursor-grab outline-none focus-visible:[stroke-width:4]"
-                style="touch-action:none"
-              />
             </svg>
 
             <span
@@ -1173,27 +1195,51 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
             <button
               :for={{edge, route} <- @routes}
-              :if={edge.label}
+              :if={@badges[edge.id]}
               type="button"
               id={"pb-graph-edge-label-#{edge.id}"}
               data-testid="graph-edge-label"
               data-label-for={edge.id}
-              phx-click="select"
+              data-ghost={@badges[edge.id] == :ghost && "true"}
+              data-chosen={selected?(@selection, :edge, edge.id) && "true"}
+              aria-haspopup={selected?(@selection, :edge, edge.id) && @editable? && "menu"}
+              title={
+                selected?(@selection, :edge, edge.id) && @editable? && gettext("Change this line")
+              }
+              phx-click={!selected?(@selection, :edge, edge.id) && "select"}
               phx-value-type="edge"
               phx-value-id={edge.id}
               class={[
-                "absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border bg-white px-2 py-0.5 text-[10.5px] font-semibold",
+                "absolute z-[12] inline-flex h-6 -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 whitespace-nowrap rounded-[12px] border px-2.5 text-[11px] font-bold shadow-[0_1px_2px_rgba(30,28,24,.08)] outline-none focus-visible:ring-2 focus-visible:ring-[#8b87ea] data-[ghost]:border-dashed",
                 selected?(@selection, :edge, edge.id) && "ring-2 ring-[#4f4bcc]"
               ]}
-              style={"left:#{elem(route.label, 0)}px; top:#{elem(route.label, 1)}px; color:#{tone(@tones, edge.tone)}; border-color:#{tone(@tones, edge.tone)}"}
+              style={badge_style(route, tone(@tones, edge.tone))}
             >
               <.part
                 component={@edge_label_component}
                 edge={edge}
                 selected?={selected?(@selection, :edge, edge.id)}
               >
-                {edge.label}
+                {edge.label || @words.edge}
               </.part>
+              <svg
+                :if={selected?(@selection, :edge, edge.id) and @editable?}
+                data-badge-caret
+                width="9"
+                height="9"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                class="-mr-0.5 flex-none"
+              >
+                <path
+                  d="M6 9l6 6 6-6"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="3"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
             </button>
 
             <section
@@ -1306,43 +1352,29 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               >
                 {container.note || gettext("Drop a %{node} here", node: @words.node)}
               </div>
-              <span
+              <.port
                 :for={
                   {node, side} <- node_ports(@connect? and @join == :nodes, @graph, container, @sides)
                 }
-                id={"pb-graph-port-#{node.id}-#{side}"}
-                data-testid="graph-port"
-                data-port={side}
-                data-port-of={node.id}
-                data-port-y={div(@boxes[node.id].h, 2)}
-                role="button"
-                tabindex="0"
-                aria-label={port_label(node.label, side)}
+                of={node.id}
+                side={side}
+                y={div(@boxes[node.id].h, 2)}
+                label={port_label(node.label, side)}
                 title={gettext("Drag to another node to connect")}
-                class={[
-                  "absolute z-20 size-3 -translate-x-1/2 -translate-y-1/2 cursor-crosshair rounded-full border-2 border-white shadow-[0_0_0_1px_#8b87ea] outline-none transition-opacity focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[#4f4bcc]",
-                  (side in Map.get(@joined, node.id, []) && "bg-[#8b87ea] opacity-100") ||
-                    "bg-[#4f4bcc] opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100"
-                ]}
+                joined?={side in Map.get(@joined, node.id, [])}
+                dots?={@line[:ends] == :dots}
                 style={node_port_style(side, @boxes[node.id], @boxes[container.id])}
               />
-              <span
+              <.port
                 :for={side <- @sides}
                 :if={@connect? and @join == :containers}
-                id={"pb-graph-port-#{container.id}-#{side}"}
-                data-testid="graph-port"
-                data-port={side}
-                data-port-of={container.id}
-                data-port-y={@port_y}
-                role="button"
-                tabindex="0"
-                aria-label={port_label(container.label, side)}
+                of={container.id}
+                side={side}
+                y={@port_y}
+                label={port_label(container.label, side)}
                 title={gettext("Drag to another card to connect")}
-                class={[
-                  "absolute z-20 size-3 -translate-x-1/2 -translate-y-1/2 cursor-crosshair rounded-full border-2 border-white shadow-[0_0_0_1px_#8b87ea] outline-none transition-opacity focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[#4f4bcc]",
-                  (side in Map.get(@joined, container.id, []) && "bg-[#8b87ea] opacity-100") ||
-                    "bg-[#4f4bcc] opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100"
-                ]}
+                joined?={side in Map.get(@joined, container.id, [])}
+                dots?={@line[:ends] == :dots}
                 style={port_style(side, @port_y)}
               />
               <button
@@ -1359,6 +1391,61 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 +
               </button>
             </section>
+
+            <svg
+              id="pb-graph-ends"
+              class="pointer-events-none absolute left-0 top-0 z-[15] overflow-visible"
+              width={@bounds.w + 160}
+              height={@bounds.h + 160}
+            >
+              <g :if={@line[:ends] == :dots} data-graph-dots>
+                <circle
+                  :for={{edge, side, {x, y}} <- dots(@routes, @edge_ends)}
+                  id={"pb-graph-edge-dot-#{edge.id}-#{side}"}
+                  data-testid="graph-edge-dot"
+                  data-edge-dot={edge.id}
+                  data-dot-end={side}
+                  cx={x}
+                  cy={y}
+                  r="4.5"
+                  fill="#fff"
+                  stroke={tone(@tones, edge.tone).line}
+                  stroke-width="2"
+                />
+              </g>
+              <circle
+                :for={{edge, side, {x, y}} <- @edge_ends}
+                id={"pb-graph-edge-end-hit-#{edge.id}-#{side}"}
+                data-edge-end={side}
+                data-edge-of={edge.id}
+                cx={x}
+                cy={y}
+                r="14"
+                fill="transparent"
+                pointer-events="all"
+                class="cursor-grab"
+                style="touch-action:none"
+              />
+              <circle
+                :for={{edge, side, {x, y}} <- @edge_ends}
+                id={"pb-graph-edge-end-#{edge.id}-#{side}"}
+                data-testid="graph-edge-end"
+                data-edge-end={side}
+                data-edge-of={edge.id}
+                role="button"
+                tabindex="0"
+                aria-label={end_label(side)}
+                cx={x}
+                cy={y}
+                r="6"
+                fill="#fff"
+                stroke="#4f4bcc"
+                stroke-width="2"
+                pointer-events="all"
+                class="cursor-grab outline-none focus-visible:[stroke-width:4]"
+                style="touch-action:none"
+              />
+            </svg>
           </div>
         </div>
       </div>
@@ -1372,6 +1459,46 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         range={@range}
       />
     </div>
+    """
+  end
+
+  attr(:of, :string, required: true)
+  attr(:side, :atom, required: true)
+  attr(:y, :any, default: nil)
+  attr(:label, :string, required: true)
+  attr(:title, :string, required: true)
+  attr(:joined?, :boolean, default: false)
+  attr(:dots?, :boolean, default: false)
+  attr(:style, :string, required: true)
+
+  # A PORT a line is drawn out of: a 24 px press area round its 12 px dot, so a press beside the
+  # dot still starts a line rather than a pan. A free port shows on hover and on the chosen card;
+  # a joined one always, unless the kind rings its lines' ends (`ends: :dots`), whose ring stands
+  # for it.
+  defp port(assigns) do
+    ~H"""
+    <span
+      id={"pb-graph-port-#{@of}-#{@side}"}
+      data-testid="graph-port"
+      data-port={@side}
+      data-port-of={@of}
+      data-port-y={@y}
+      role="button"
+      tabindex="0"
+      aria-label={@label}
+      title={@title}
+      class="group/port absolute z-20 grid size-6 -translate-x-1/2 -translate-y-1/2 cursor-crosshair place-items-center rounded-full outline-none"
+      style={@style}
+    >
+      <span
+        data-port-dot
+        class={[
+          "size-3 rounded-full border-2 border-white shadow-[0_0_0_1px_#8b87ea] transition-opacity group-hover/port:opacity-100 group-focus-visible/port:opacity-100 group-focus-visible/port:ring-2 group-focus-visible/port:ring-[#4f4bcc]",
+          ((@joined? and not @dots?) && "bg-[#8b87ea] opacity-100") ||
+            "bg-[#4f4bcc] opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 group-data-[selected]/card:opacity-100"
+        ]}
+      />
+    </span>
     """
   end
 
@@ -1591,7 +1718,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   defp walked(_overlay, _id), do: nil
 
-  defp plus_at(%{label: {lx, ly}} = route, label) when is_binary(label) and label != "" do
+  defp plus_at(%{label: {lx, ly}} = route, badge) when badge in [:label, :ghost] do
     {x, y} =
       route.points
       |> Enum.chunk_every(2, 1, :discard)
@@ -1602,7 +1729,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     "translate(#{x} #{y})"
   end
 
-  defp plus_at(%{label: {x, y}}, _label), do: "translate(#{x} #{y})"
+  defp plus_at(%{label: {x, y}}, _badge), do: "translate(#{x} #{y})"
 
   defp on_leg?({x, y}, {ax, ay}, {bx, by}),
     do: x >= min(ax, bx) and x <= max(ax, bx) and y >= min(ay, by) and y <= max(ay, by)
@@ -1678,8 +1805,38 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     |> Map.new(&{Map.fetch!(&1, on), &1})
   end
 
-  # The colour of an edge's tone, from the kind's `edge_colours`.
+  # The four colours of an edge's tone (`line`, `fill`, `border`, `ink`), from the kind's
+  # `edge_colours` (`MishkaCmsCore.Builder.Kind.Info.edge_tones/1`).
   defp tone(tones, tone), do: Map.get(tones, tone, tones.plain)
+
+  # A line's width, one more when it is chosen, never thinner than 3 px then.
+  defp stroke(width, true), do: max(width + 1, 3)
+  defp stroke(width, false), do: width
+
+  # Which edges show a badge: those with a label, and the chosen one for an editor even without
+  # one (a ghost badge, worded by the kind's `edge_label_component`), so there is something to
+  # press for its menu.
+  defp badges(edges, selection, editable?),
+    do: Map.new(edges, &{&1.id, badge(&1, editable? and selected?(selection, :edge, &1.id))})
+
+  defp badge(%{label: label}, _chosen?) when is_binary(label) and label != "", do: :label
+  defp badge(_edge, true), do: :ghost
+  defp badge(_edge, false), do: nil
+
+  defp badge_style(%{label: {x, y}}, colours),
+    do:
+      "left:#{x}px; top:#{y}px; color:#{colours.ink}; " <>
+        "background-color:#{colours.fill}; border-color:#{colours.border}"
+
+  # The ringed port at each end of every line, but the chosen one's, whose ends are handles.
+  defp dots(routes, edge_ends) do
+    handled = MapSet.new(edge_ends, fn {edge, _side, _at} -> edge.id end)
+
+    for {edge, route} <- routes,
+        not MapSet.member?(handled, edge.id),
+        {side, at} <- [{"from", hd(route.points)}, {"to", List.last(route.points)}],
+        do: {edge, side, at}
+  end
 
   defp selected?({type, id}, type, id), do: true
   defp selected?(_selection, _type, _id), do: false
