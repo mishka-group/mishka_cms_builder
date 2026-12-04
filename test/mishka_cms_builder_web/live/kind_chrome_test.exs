@@ -121,11 +121,95 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       assert attribute(view, "#pb-kind-rail-tabs", "data-fit") == "labels"
     end
 
+    test "the strip measures its own box in the browser, and a patch keeps what it measured",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert attribute(view, "#pb-kind-rail-tabs", "phx-hook") == "PbFit"
+      assert attribute(view, "#pb-kind-rail-tabs", "phx-mounted") =~ "ignore_attrs"
+      assert attribute(view, "#pb-kind-rail-tabs", "phx-mounted") =~ "data-fit"
+
+      assert attribute(view, "#pb-kind-rail-tabs [role=tab] span", "class") =~
+               "group-data-[fit=icons]/strip:sr-only"
+    end
+
+    test "the grip sizes the rail from its left edge, by drag or by key, and the width is kept",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert attribute(view, "#pb-grip-kind-rail", "data-target") == "pb-kind-rail"
+      assert attribute(view, "#pb-grip-kind-rail", "data-side") == "right"
+      assert attribute(view, "#pb-grip-kind-rail", "role") == "separator"
+      assert attribute(view, "#pb-grip-kind-rail", "tabindex") == "0"
+      assert attribute(view, "#pb-grip-kind-rail", "aria-valuenow") == "320"
+
+      render_hook(view, "resize", %{"panel" => "kind-rail", "value" => 900})
+      assert_push_event(view, "pb:panes", %{rail_width: 560, rail_hidden: false})
+      assert attribute(view, "#pb-kind-rail", "style") =~ "560px"
+
+      render_hook(view, "resize", %{"panel" => "kind-rail", "value" => 100})
+      assert_push_event(view, "pb:panes", %{rail_width: 260})
+
+      {:ok, again, _html} = live(conn, @path)
+      render_hook(again, "panes", %{"rail_width" => 410, "rail_hidden" => "no"})
+
+      assert attribute(again, "#pb-kind-rail", "style") =~ "410px"
+      assert has_element?(again, "#pb-kind-rail")
+    end
+
+    test "the kept copy is handed back from an empty element of its own, not the page's root",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert attribute(view, "#pb-kind-clip", "phx-hook") == "PbClip"
+      assert view |> query("#pb-kind-clip > *") |> Enum.count() == 0
+      assert attribute(view, "#pb-root", "phx-hook") == "PbShortcuts"
+    end
+
+    test "the left panel folds into its strip and opens again, and the choice is kept",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      before = view |> query("#pb-kind-body > *") |> Enum.count()
+      assert attribute(view, "#pb-kind-library-rail", "class") =~ "hidden"
+      refute attribute(view, "#pb-kind-library-rail", "class") =~ ~r/(^|\s)flex(\s|$)/
+
+      view |> element("#pb-kind-library-collapse") |> render_click()
+
+      assert attribute(view, "#pb-kind-library-rail", "class") =~ ~r/(^|\s)flex(\s|$)/
+      assert attribute(view, "#pb-kind-library", "class") =~ "min-[900px]:hidden"
+      assert view |> query("#pb-kind-body > *") |> Enum.count() == before
+      assert_push_event(view, "pb:panes", %{left_hidden: true})
+
+      view |> element("#pb-kind-library-rail") |> render_click()
+      refute attribute(view, "#pb-kind-library-rail", "class") =~ ~r/(^|\s)flex(\s|$)/
+      assert_push_event(view, "pb:panes", %{left_hidden: false})
+
+      {:ok, again, _html} = live(conn, @path)
+      render_hook(again, "panes", %{"left_hidden" => true})
+      assert attribute(again, "#pb-kind-library-rail", "class") =~ ~r/(^|\s)flex(\s|$)/
+    end
+
     test "the strip's fit follows the labels' lengths" do
       tabs = [%{label: "Workflow", icon: :box}, %{label: "Publish"}, %{label: "Checks", count: 3}]
 
       assert Shell.strip_fit(tabs, 320) == :labels
       assert Shell.strip_fit(tabs, 200) == :icons
+    end
+  end
+
+  describe "the toolbar" do
+    test "a button with an icon folds to its icon on a narrow canvas, named by its title",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert attribute(view, "#pb-kind-center", "class") =~ "@container/canvas"
+      assert attribute(view, "#pb-kind-tool-add_group", "title") == "+ Group"
+      assert attribute(view, "#pb-kind-tool-add_group", "aria-label") == "+ Group"
+
+      assert attribute(view, "#pb-kind-tool-add_group span", "class") =~
+               "@max-[720px]/canvas:sr-only"
+
+      assert attribute(view, "#pb-kind-tool-tidy span", "class") in [nil, ""]
     end
   end
 
@@ -136,7 +220,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       for key <- ~w(canvas outline code) do
         assert view |> query("#pb-kind-view-#{key} svg") |> Enum.count() == 1
         assert attribute(view, "#pb-kind-view-#{key}", "title") == String.capitalize(key)
+        assert attribute(view, "#pb-kind-view-#{key}", "aria-label") == String.capitalize(key)
+
+        assert attribute(view, "#pb-kind-view-#{key} span", "class") =~
+                 "@min-[1280px]/topbar:inline"
       end
+
+      assert attribute(view, "header", "class") =~ "@container/topbar"
 
       assert attribute(view, "#pb-kind-view-canvas", "aria-pressed") == "true"
 
@@ -179,10 +269,34 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       assert render(view) =~ "Drop a step here"
       assert has_element?(view, "#pb-redo-button[disabled]")
 
-      view |> element("#pb-undo-button") |> render_click()
+      render_hook(view, "shortcut", %{"key" => "undo"})
 
       assert has_element?(view, "#pb-undo-button[disabled]")
       assert attribute(view, "#pb-redo-button", "title") =~ "Added a group"
+    end
+
+    test "each press of Redo is one step, however quick: the buttons hand the press to the hook",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      for button <- ~w(undo redo) do
+        click = attribute(view, "#pb-#{button}-button", "phx-click")
+        assert click =~ "pb:step"
+        assert click =~ ~s("step":"#{button}")
+        refute click =~ "push"
+      end
+
+      view |> element("#pb-kind-tool-add_group") |> render_click()
+      view |> element("#pb-kind-tool-add_group") |> render_click()
+      render_hook(view, "shortcut", %{"key" => "undo"})
+      render_hook(view, "shortcut", %{"key" => "undo"})
+      assert has_element?(view, "#pb-undo-button[disabled]")
+
+      render_hook(view, "shortcut", %{"key" => "redo"})
+      render_hook(view, "shortcut", %{"key" => "redo"})
+
+      assert has_element?(view, "#pb-redo-button[disabled]")
+      assert view |> query("#pb-kind-problems-dot") |> LazyHTML.text() |> String.trim() == "2"
     end
 
     test "the dot counts what stops a publish and opens Checks", %{conn: conn} do

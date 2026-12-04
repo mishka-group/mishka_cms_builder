@@ -13,6 +13,7 @@ defmodule MishkaCmsBuilder.Graph.RouteCasesTest do
 
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Layout
+  alias MishkaCmsBuilder.Graph.Route
   alias MishkaCmsBuilder.Graph.Scene
 
   @moduletag :unit
@@ -95,6 +96,30 @@ defmodule MishkaCmsBuilder.Graph.RouteCasesTest do
     assert apart(go, back) >= 16
     assert on_line?(go) and on_line?(back)
     assert go.label != back.label
+  end
+
+  test "a loop back into the side a pipe leaves by lands on its own slot, a lane off that pipe" do
+    boxes = %{
+      "start" => %{x: 20, y: 22, w: 200, h: 150},
+      "wait" => %{x: 165, y: 210, w: 207, h: 113},
+      "ask" => %{x: 312, y: 22, w: 207, h: 113},
+      "later" => %{x: 605, y: 22, w: 205, h: 113}
+    }
+
+    edges = [
+      %{id: "go", from: "start", to: "wait"},
+      %{id: "next", from: "wait", to: "ask"},
+      %{id: "on", from: "ask", to: "later"},
+      %{id: "back", from: "later", to: "start", tone: :loop, max_visits: 3, label: "Go back"}
+    ]
+
+    opts = [ports: [sides: [:left, :right, :top, :bottom], anchor: :header], edge: [lane: 8]]
+    %{"go" => go, "back" => back} = Route.routes(%{boxes: boxes, edges: edges}, opts)
+
+    assert {go.from_side, back.to_side} == {:bottom, :bottom}
+    assert hd(go.points) != List.last(back.points)
+    refute hd(legs(go)) == List.last(legs(back))
+    assert apart(go, back) >= 8
   end
 
   test "a loop down a column and the pipe back up are two lines apart" do

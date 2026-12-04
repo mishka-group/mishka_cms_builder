@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// THE RIGHT-PRESS MENU AND THE CLIPBOARD of the graph canvas. `PbGraph` (`../pb_graph.js`) mixes
+// The right-press menu and the clipboard of the graph canvas. `PbGraph` (`../pb_graph.js`) mixes
 // these in.
 //
 //   * A right press on a card, a node, an arrow (its wide line or its label), a row of the Layers
@@ -24,7 +24,6 @@
 
 const TEXT_FIELD = /^(INPUT|TEXTAREA|SELECT)$/;
 
-// What a press landed on: `{type, id}`, or the bare canvas.
 function targetOf(el, root) {
   const row = el.closest?.("[data-tree-row]");
   if (row) return { type: row.dataset.treeType, id: row.dataset.treeRow, row };
@@ -98,7 +97,7 @@ export const Menu = {
     pop.querySelector("button")?.focus({ preventScroll: true });
   },
 
-  // The items for a kind of target, asked of the server once a page.
+  // Asked of the server once a page per kind of target.
   async menuItems(type) {
     this.menus ||= {};
     if (this.menus[type]) return this.menus[type];
@@ -138,7 +137,6 @@ export const Menu = {
     }
   },
 
-  // Rename: the menu becomes a field holding the part's name.
   renameIn(menu) {
     const { pop, target } = menu;
     const input = document.createElement("input");
@@ -208,7 +206,7 @@ export const Menu = {
     items[next].focus();
   },
 
-  // THE CLIPBOARD: the server keeps the parts; the page keeps the id it answered and the counts.
+  // The server keeps the parts; the page keeps only the id it answered and the counts.
   async copy(ids) {
     if (ids.length === 0) return null;
     const reply = await Promise.resolve(this.pushEvent("graph_copy", { ids })).catch(() => null);
@@ -229,7 +227,6 @@ export const Menu = {
     this.pushEvent("graph_paste", params);
   },
 
-  // The stage point the pointer was last over, or the middle of the view.
   pointed() {
     const viewport = this.viewport();
     let client = this.lastPointer;
@@ -249,7 +246,6 @@ export const Menu = {
     );
   },
 
-  // What the keys act on: the containers chosen together, or the part selected.
   chosenIds() {
     if (this.chosen.size > 0) return [...this.chosen];
     const node = this.el.querySelector("[data-graph-node][data-selected]")?.dataset.graphNode;

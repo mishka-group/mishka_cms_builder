@@ -120,8 +120,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
     |> kept(key, actor)
   end
 
-  # Every toolbar and top bar button whose label is written (a `{module, function}` label says
-  # the editor's state, not what the button does, so it is left to the bar).
   defp buttons(key, kind) do
     (Info.toolbar(kind) ++ Info.topbar(kind))
     |> Enum.filter(&is_binary(&1.label))

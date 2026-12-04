@@ -43,26 +43,38 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
     conn: conn
   } do
     {:ok, view, _html} = live(conn, @path)
-    assert view |> has_element?("#live-fetch[data-marked=false]")
+    assert view |> has_element?("[data-live=fetch][data-marked=false]")
 
     Phoenix.PubSub.broadcast(MishkaCmsCore.PubSub, LiveKind.Document.topic(), {:mark, "fetch"})
 
-    assert view |> has_element?("#live-fetch[data-marked=true]")
+    assert view |> has_element?("[data-live=fetch][data-marked=true]")
     assert view |> has_element?("#pb-kind-tool-run", "Hide the run")
 
     view |> element("#pb-kind-tool-run") |> render_click()
 
-    assert view |> has_element?("#live-fetch[data-marked=false]")
+    assert view |> has_element?("[data-live=fetch][data-marked=false]")
     assert view |> has_element?("#pb-kind-tool-run", "Show the run")
   end
 
   test "the Outline draws each row with the kind's own component, overlay and all", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path <> "?view=outline")
-    assert view |> has_element?("#pb-outline-node-fetch #live-fetch[data-marked=false]")
+    assert view |> has_element?("#pb-outline-node-fetch [data-live=fetch][data-marked=false]")
 
     Phoenix.PubSub.broadcast(MishkaCmsCore.PubSub, LiveKind.Document.topic(), {:mark, "fetch"})
 
-    assert view |> has_element?("#pb-outline-node-fetch #live-fetch[data-marked=true]")
+    assert view |> has_element?("#pb-outline-node-fetch [data-live=fetch][data-marked=true]")
+  end
+
+  test "a Layers row is drawn with the kind's node component, its run state following the overlay",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path <> "?left=layers")
+    row = "#pb-kind-tree-node-fetch [data-tree-pick]"
+    assert view |> has_element?("#{row} [data-live=fetch][data-marked=false]")
+
+    Phoenix.PubSub.broadcast(MishkaCmsCore.PubSub, LiveKind.Document.topic(), {:mark, "fetch"})
+
+    assert view |> has_element?("#{row} [data-live=fetch][data-marked=true]")
+    assert view |> has_element?("#pb-graph [data-live=fetch][data-marked=true]")
   end
 
   test "a kind's part says a sentence as a toast on the builder page", %{conn: conn} do

@@ -105,7 +105,7 @@ defmodule MishkaCmsBuilder.Test.ChromeKind do
   end
 
   toolbar do
-    action :add_group, label: "+ Group", run: {:op, :add_container}
+    action :add_group, label: "+ Group", icon: "plus", run: {:op, :add_container}
     action :tidy, label: "Tidy up", run: :tidy
   end
 

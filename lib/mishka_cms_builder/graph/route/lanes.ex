@@ -10,8 +10,10 @@ defmodule MishkaCmsBuilder.Graph.Route.Lanes do
   A leg of a line that is neither its first nor its last (those leave and enter a port, on their
   own slot) may move across itself: its two corners move together, and the legs on either side
   stretch to meet it, so every leg stays horizontal or vertical. Legs of different lines that
-  lie on one line and overlap are spread the kind's `edge lane` (8 px) apart, centred on where
-  they were, in the order of where their lines start.
+  overlap along one channel, on one line or less than a lane across from each other (a pipe and a
+  loop back that turn at nearly the same height), are spread the kind's `edge lane` (8 px) apart,
+  centred on where they were, in the order they lay across the channel (then of where their lines
+  start), so two lines near one port never read as one.
   """
   alias MishkaCmsBuilder.Graph.Route.Search
   alias MishkaCmsBuilder.Graph.Route.Sides
@@ -28,8 +30,8 @@ defmodule MishkaCmsBuilder.Graph.Route.Lanes do
 
     lines
     |> Enum.flat_map(&movable/1)
-    |> Enum.group_by(fn leg -> {leg.axis, leg.at} end)
-    |> Enum.flat_map(fn {_channel, legs} -> clusters(legs) end)
+    |> Enum.group_by(& &1.axis)
+    |> Enum.flat_map(fn {_axis, legs} -> clusters(legs, lane) end)
     |> Enum.filter(fn cluster -> cluster |> Enum.map(& &1.id) |> Enum.uniq() |> length() > 1 end)
     |> Enum.flat_map(&shifts(&1, lane, rects))
     |> Enum.reduce(lines, fn {id, index, axis, by}, acc ->
@@ -77,29 +79,44 @@ defmodule MishkaCmsBuilder.Graph.Route.Lanes do
     end)
   end
 
-  # The legs of one channel in groups whose stretches overlap.
-  defp clusters(legs) do
-    legs
-    |> Enum.sort_by(&{&1.from, &1.to})
-    |> Enum.reduce([], fn
-      leg, [%{to: reach, legs: group} | rest] when leg.from < reach ->
-        [%{to: max(reach, leg.to), legs: [leg | group]} | rest]
+  defp clusters(legs, lane) do
+    sorted = legs |> Enum.sort_by(&{&1.at, &1.from}) |> Enum.with_index()
 
-      leg, groups ->
-        [%{to: leg.to, legs: [leg]} | groups]
+    sorted
+    |> Enum.reduce(Map.new(sorted, fn {_leg, i} -> {i, i} end), fn {leg, i}, roots ->
+      sorted
+      |> Enum.drop(i + 1)
+      |> Enum.take_while(fn {other, _j} -> other.at - leg.at < lane end)
+      |> Enum.filter(fn {other, _j} -> overlap?(leg, other) end)
+      |> Enum.reduce(roots, fn {_other, j}, acc -> join(acc, i, j) end)
     end)
-    |> Enum.map(&Enum.reverse(&1.legs))
+    |> then(fn roots -> Enum.group_by(sorted, fn {_leg, i} -> root(roots, i) end) end)
+    |> Enum.map(fn {_root, members} -> Enum.map(members, &elem(&1, 0)) end)
   end
 
+  defp overlap?(a, b), do: a.from < b.to and b.from < a.to
+
+  defp root(roots, i) do
+    case Map.fetch!(roots, i) do
+      ^i -> i
+      parent -> root(roots, parent)
+    end
+  end
+
+  defp join(roots, i, j), do: Map.put(roots, root(roots, j), root(roots, i))
+
   defp shifts(cluster, lane, rects) do
-    sorted = Enum.sort_by(cluster, &{elem(&1.key, 1), elem(&1.key, 0), &1.id})
+    sorted = Enum.sort_by(cluster, &{&1.at, elem(&1.key, 1), elem(&1.key, 0), &1.id})
     count = length(sorted)
+    centre = Enum.sum_by(sorted, & &1.at) / count
 
     sorted
     |> Enum.with_index()
     |> Enum.map(fn {leg, i} ->
-      by = round((i - (count - 1) / 2) * lane)
-      {leg.id, leg.index, leg.axis, Enum.find([by, -by, 0], &clear?(leg, &1, rects))}
+      offset = (i - (count - 1) / 2) * lane
+      by = round(centre + offset - leg.at)
+      mirrored = round(centre - offset - leg.at)
+      {leg.id, leg.index, leg.axis, Enum.find([by, mirrored, 0], &clear?(leg, &1, rects))}
     end)
   end
 

@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// QUICK ADD: a small search of the library, opened where a step is wanted. `PbGraph`
+// Quick add: a small search of the library, opened where a step is wanted. `PbGraph`
 // (`../pb_graph.js`) mixes these in.
 //
 //   * A double press on the bare canvas opens it at the pointer; a pick there is a new container
@@ -63,7 +63,6 @@ export const Quick = {
     if (this.quick === quick) this.drawQuick(quick);
   },
 
-  // The library's entries, asked of the server once.
   async quickEntries() {
     if (this.entries) return this.entries;
     const reply = await Promise.resolve(this.pushEvent("graph_quick_entries", {})).catch(
@@ -161,7 +160,6 @@ export const Quick = {
     if (this.quick && !this.quick.pop.contains(event.target)) this.closeQuick();
   },
 
-  // A double press on the bare canvas opens the search at that point.
   quickDouble(event) {
     if (!this.background(event)) return;
     const at = this.stagePoint(event.clientX, event.clientY);
@@ -171,7 +169,6 @@ export const Quick = {
     });
   },
 
-  // A press on an arrow's "+" or a card's out-port "+".
   quickPlus(event) {
     const plus = event.target.closest?.("[data-edge-plus], [data-port-plus]");
     if (!plus || !this.el.contains(plus)) return false;
@@ -185,8 +182,7 @@ export const Quick = {
     return true;
   },
 
-  // Tab with the canvas in hand (nothing focused, or a card on it): the search beside the chosen
-  // container, or in the middle of the view.
+  // Only with the canvas in hand (nothing focused, or a card on it), so Tab still moves focus.
   quickTab(event) {
     if (event.key !== "Tab" || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey)
       return;

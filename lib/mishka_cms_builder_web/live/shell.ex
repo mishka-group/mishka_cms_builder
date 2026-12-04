@@ -30,7 +30,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   """
   def top_bar(assigns) do
     ~H"""
-    <header class="flex h-14 flex-none items-center gap-3.5 border-b border-[#e6e4de] bg-white px-4 max-[1060px]:gap-2 max-[1060px]:px-2.5">
+    <header class="@container/topbar flex h-14 flex-none items-center gap-3.5 border-b border-[#e6e4de] bg-white px-4 max-[1060px]:gap-2 max-[1060px]:px-2.5">
       {render_slot(@inner_block)}
     </header>
     """
@@ -187,12 +187,30 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   attr(:var, :string, required: true, doc: "the CSS custom property the drag writes to")
   attr(:class, :string, default: nil)
 
+  attr(:target, :string,
+    default: nil,
+    doc: "the id of the panel it sizes, when it is not the page editor's `left` or `right`"
+  )
+
+  attr(:side, :atom,
+    values: [nil, :left, :right],
+    default: nil,
+    doc: "the screen edge the panel sits on, when `panel` does not say it"
+  )
+
+  attr(:value, :integer,
+    default: nil,
+    doc: "the panel's stored width, read out to a screen reader"
+  )
+
   @doc """
   The 6px drag handle between a panel and the canvas.
 
   The `PbGrip` hook writes the width to `var` on `<html>` while dragging, stops at `min`/`max`,
-  and tells the server the final size; the panel renders the stored size as the fallback of the
-  same variable, so a render mid-drag never snaps it back.
+  and tells the server the final size (`resize` `{panel, value}`); the panel renders the stored
+  size as the fallback of the same variable, so a render mid-drag never snaps it back. The grip is
+  a focusable separator: the arrow keys move it 16px (64px with Shift), Home and End to `min` and
+  `max`.
   """
   def grip(assigns) do
     ~H"""
@@ -204,7 +222,21 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       data-min={@min}
       data-max={@max}
       data-var={@var}
-      class={["w-1.5 flex-none cursor-col-resize", @class, "hover:bg-[#e4e2f7] max-[900px]:hidden"]}
+      data-target={@target}
+      data-side={@side}
+      role="separator"
+      tabindex="0"
+      aria-orientation="vertical"
+      aria-label={gettext("Resize the panel")}
+      aria-valuemin={@min}
+      aria-valuemax={@max}
+      aria-valuenow={@value}
+      title={gettext("Drag to resize")}
+      class={[
+        "w-1.5 flex-none cursor-col-resize focus-visible:bg-[#c9c6f2] focus-visible:outline-none",
+        @class,
+        "hover:bg-[#e4e2f7] max-[900px]:hidden"
+      ]}
     />
     """
   end
@@ -366,6 +398,9 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       min={@min}
       max={@max}
       var={@var}
+      target={@id}
+      side={:right}
+      value={@width}
     />
 
     <aside
@@ -420,9 +455,16 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
 
   @doc """
   A strip of tabs in a grey pill, the open one white: the right rail's, and a kind's left panel's.
-  With `fit` `:labels` each tab shows its icon and its label at their own width, the spare room
-  shared out; with `:icons` each shows its icon alone and names itself in its title (a tab without
-  an icon keeps its label). A `count` on a tab draws a small badge, such as the problems on Checks.
+  With `data-fit="labels"` each tab shows its icon and its label at their own width, the spare
+  room shared out; with `data-fit="icons"` each shows its icon alone and names itself in its title
+  (a tab without an icon keeps its label). A `count` on a tab draws a small badge, such as the
+  problems on Checks.
+
+  `fit` is the server's first guess, from the labels' lengths. The `PbFit` hook then measures the
+  strip itself: on mount, whenever its own box changes size (a `ResizeObserver`) and after each
+  patch, it tries the labels and keeps them only when nothing overflows. The attribute is the
+  browser's from then on (`JS.ignore_attributes/1`), so a patch, such as a sheet closing, never
+  puts back a stale guess. The look follows the attribute alone (`group-data-[fit=…]`).
   """
   def tab_strip(assigns) do
     ~H"""
@@ -430,7 +472,9 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       id={@id}
       role="tablist"
       data-fit={@fit}
-      class="flex min-w-0 flex-1 gap-0.5 overflow-hidden rounded-[10px] bg-[#f2f1ec] p-[3px]"
+      phx-hook="PbFit"
+      phx-mounted={JS.ignore_attributes(["data-fit"])}
+      class="group/strip flex min-w-0 flex-1 gap-0.5 overflow-hidden rounded-[10px] bg-[#f2f1ec] p-[3px]"
     >
       <button
         :for={tab <- @tabs}
@@ -443,20 +487,19 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         title={tab.label}
         aria-selected={to_string(@tab == tab.key)}
         class={[
-          "relative flex h-[30px] min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[8px] text-[10.5px] font-bold",
-          (@fit == :labels && "min-w-fit flex-1 basis-0 px-2") || "flex-1 px-1",
+          "relative flex h-[30px] min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[8px] px-1 text-[10.5px] font-bold group-data-[fit=labels]/strip:min-w-fit group-data-[fit=labels]/strip:basis-0 group-data-[fit=labels]/strip:px-2",
           (@tab == tab.key && "bg-white text-[#4f4bcc] shadow-[0_1px_3px_rgba(30,28,24,.12)]") ||
             "text-[#6d6a63] hover:text-[#4f4bcc]"
         ]}
       >
         <Panels.icon :if={tab[:icon]} name={tab.icon} size={13} class="flex-none" />
-        <span class={(@fit == :icons && tab[:icon] && "sr-only") || nil}>{tab.label}</span>
+        <span class={tab[:icon] && "group-data-[fit=icons]/strip:sr-only"}>{tab.label}</span>
         <span
           :if={(tab[:count] || 0) > 0}
           data-testid={"rail-tab-count-#{tab.key}"}
           class={[
             "inline-flex h-[15px] min-w-[15px] flex-none items-center justify-center rounded-full bg-[#d64545] px-[4px] font-['Space_Grotesk'] text-[9px] font-bold leading-none text-white",
-            @fit == :icons && "absolute -right-0.5 -top-0.5"
+            "group-data-[fit=icons]/strip:absolute group-data-[fit=icons]/strip:-right-0.5 group-data-[fit=icons]/strip:-top-0.5"
           ]}
         >
           {tab.count}
@@ -466,17 +509,19 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
     """
   end
 
-  # THE WIDTH THE LABELS NEED, worked out from their lengths: the strip's own font (10.5px bold) is
-  # about 6.3px a letter; each tab adds its padding, its icon and gap, and its badge. The room is
-  # the rail's width less its padding, the collapse button, the pill's own padding and gaps, and 8px
-  # so a label is never drawn against the pill's edge.
   @letter 6.3
   @tab_padding 16
   @icon_room 19.5
   @badge_room 21
   @strip_chrome 28 + 20 + 4 + 6 + 8
 
-  @doc false
+  @doc """
+  The server's first guess for a tab strip of `width` pixels: `:labels` when the labels fit,
+  `:icons` otherwise (`tab_strip/1`'s `PbFit` then measures the strip itself). The strip's font
+  (10.5px bold) is about 6.3px a letter; each tab adds its padding, its icon and gap, and its
+  badge. The room is the width less the rail's padding, the collapse button, the pill's padding
+  and gaps, and 8px so a label is never drawn against the pill's edge.
+  """
   @spec strip_fit([map()], number()) :: :labels | :icons
   def strip_fit(tabs, width) do
     needed =
@@ -561,16 +606,19 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   attr(:labels, :atom,
     values: [:wide, :never],
     default: :wide,
-    doc: "`:wide` shows each label beside its icon from 1280px up; `:never` keeps the icons alone"
+    doc:
+      "`:wide` shows each label beside its icon while the top bar is 1280px wide or more; `:never` keeps the icons alone"
   )
 
   attr(:rest, :global)
 
   @doc """
   A row of icon buttons of which one is pressed (`aria-pressed`): a kind's view switch and the
-  page editor's device switcher. Each button has its label as its title, and shows it beside the
-  icon on a wide screen. A key in `marked` carries an amber dot, such as a view with work not
-  applied yet.
+  page editor's device switcher. Each button has its label as its title and its `aria-label`. With
+  `labels` `:wide` the label shows beside the icon while the top bar (`top_bar/1`, a CSS container
+  named `topbar`) is at least 1280px wide, and the buttons are icons alone below that: the top
+  bar's own width decides, not the window's. A key in `marked` carries an amber dot, such as a
+  view with work not applied yet.
   """
   def segment(assigns) do
     ~H"""
@@ -591,14 +639,14 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         aria-pressed={to_string(to_string(@value) == to_string(item.key))}
         class={[
           "relative inline-flex h-[30px] min-w-[34px] items-center justify-center gap-1.5 rounded-lg text-[12px] font-semibold max-[1060px]:min-w-[30px]",
-          (@labels == :wide && "px-2 min-[1280px]:px-2.5") || "px-0",
+          (@labels == :wide && "px-2 @min-[1280px]/topbar:px-2.5") || "px-0",
           (to_string(@value) == to_string(item.key) &&
              "bg-white text-[#4f4bcc] shadow-[0_1px_3px_rgba(20,18,26,.12)]") ||
             "text-[#6d6a63] hover:text-[#4f4bcc]"
         ]}
       >
         <Panels.icon name={segment_icon(item.icon)} size={15} class="flex-none" />
-        <span :if={@labels == :wide} class="hidden min-[1280px]:inline">{item.label}</span>
+        <span :if={@labels == :wide} class="hidden @min-[1280px]/topbar:inline">{item.label}</span>
         <span
           :if={to_string(item.key) in Enum.map(@marked, &to_string/1)}
           data-testid={"segment-marked-#{item.key}"}
@@ -632,11 +680,17 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
     doc: "why this page may not publish, such as \"Only the editor publishes\"; dulls the button"
   )
 
+  attr(:publish?, :boolean,
+    default: true,
+    doc: "whether this person may publish; without it the main button is not drawn"
+  )
+
   @doc """
   The top bar's main button that publishes, its menu and the version pill beside it: the page
   editor's look (a violet split button, the menu under its caret) for an editor kind
   (`MishkaCmsCore.Builder.Kind.Info.stage?/1`). With `problems` the button carries their count
-  and says on hover that they stop a publish; with a `refusal` it is dulled and says why.
+  and says on hover that they stop a publish; with a `refusal` it is dulled and says why. With
+  `publish?` false only the pill and the menu's caret are drawn.
   """
   def stage(assigns) do
     assigns = assign(assigns, :menu, "##{assigns.id}-menu")
@@ -655,6 +709,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       </button>
       <div id={@id} class="relative flex flex-none" phx-click-away={Panels.menu_close(@menu)}>
         <button
+          :if={@publish?}
           type="button"
           id={"#{@id}-main"}
           phx-click={@event}
@@ -682,7 +737,10 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
           phx-click={Panels.menu_toggle(@menu)}
           title={gettext("More ways")}
           aria-haspopup="menu"
-          class="grid h-[30px] w-7 place-items-center rounded-r-[9px] border-0 border-l border-l-white/[.28] bg-[linear-gradient(140deg,#6d69e6,#4f4bcc)] text-white shadow-[0_4px_12px_rgba(79,75,204,.28)]"
+          class={[
+            "grid h-[30px] w-7 place-items-center border-0 bg-[linear-gradient(140deg,#6d69e6,#4f4bcc)] text-white shadow-[0_4px_12px_rgba(79,75,204,.28)]",
+            (@publish? && "rounded-r-[9px] border-l border-l-white/[.28]") || "rounded-[9px]"
+          ]}
         >
           <Panels.icon name={:chevron} size={13} class="rotate-90" />
         </button>
@@ -779,8 +837,13 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   )
 
   @doc """
-  The Undo and Redo icon buttons, pushing `undo` and `redo`. Each names on hover the change it
-  steps over, and is dulled when there is none.
+  The Undo and Redo icon buttons. Each names on hover the change it steps over, and is dulled when
+  there is none.
+
+  A press dispatches `pb:step` (`%{step: "undo" | "redo"}`), which the page's `PbShortcuts` hook
+  pushes as a `shortcut`. A `phx-click` push would lose a quick second press: LiveView ignores a
+  click on an element still waiting for the answer to its last one. Each press is one step from
+  the document as the server holds it.
   """
   def history_buttons(assigns) do
     ~H"""
@@ -788,7 +851,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       <button
         type="button"
         id="pb-undo-button"
-        phx-click="undo"
+        phx-click={JS.dispatch("pb:step", detail: %{step: "undo"})}
         disabled={is_nil(@undo)}
         title={(@undo && gettext("Undo: %{change}", change: @undo)) || gettext("Nothing to undo")}
         aria-label={gettext("Undo")}
@@ -799,7 +862,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       <button
         type="button"
         id="pb-redo-button"
-        phx-click="redo"
+        phx-click={JS.dispatch("pb:step", detail: %{step: "redo"})}
         disabled={is_nil(@redo)}
         title={(@redo && gettext("Redo: %{change}", change: @redo)) || gettext("Nothing to redo")}
         aria-label={gettext("Redo")}
@@ -952,7 +1015,11 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       "the event Enter in the search sends with the typed `value`; a page that runs the first match (`first_match/3`) names its own"
   )
 
-  @doc "⌘K — actions first, then the admin routes to jump to."
+  @doc """
+  ⌘K — actions first, then the admin routes to jump to. A command is pushed as its key, which the
+  editor answers by that name; one whose `config` names an `event` is pushed as that event with
+  its `value` and closes the palette, so it does what the button it stands for does.
+  """
   def command_palette(assigns) do
     ~H"""
     <div
@@ -1117,9 +1184,6 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   defp goto_icon(%{icon: icon}) when is_binary(icon), do: Map.get(@goto_icons, icon, :chevron)
   defp goto_icon(_target), do: :chevron
 
-  # A command is pushed as its key, which the editor answers by that name; one whose `config`
-  # names an `event` is pushed as that event with its `value`, and closes the palette after it, so
-  # it does what the button it stands for does.
   defp command_click(%{config: %{event: event} = config}) when is_binary(event),
     do: event |> JS.push(value: config[:value] || %{}) |> JS.push("toggle_command")
 

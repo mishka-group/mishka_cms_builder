@@ -13,6 +13,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
 
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Clipboard
   alias MishkaCmsBuilder.KindDraftName
   alias MishkaCmsBuilderWeb.Live.KindCode
   alias MishkaCmsBuilderWeb.Live.KindHost
@@ -146,6 +147,33 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       refute has_element?(view, "[data-testid=kind-draft-window]")
     end
 
+    test "the name stops at 60 letters and the window counts them", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      render_hook(view, "shortcut", %{"key" => "save"})
+
+      doc = view |> render() |> LazyHTML.from_fragment()
+
+      [input] =
+        doc
+        |> LazyHTML.query("[data-testid=kind-draft-window] input[maxlength]")
+        |> Enum.to_list()
+
+      assert LazyHTML.attribute(input, "maxlength") == ["60"]
+      assert [name] = LazyHTML.attribute(input, "name")
+      assert String.ends_with?(name, "[name]")
+
+      [count] =
+        doc
+        |> LazyHTML.query("[data-testid=kind-draft-window] [phx-hook=PbCount]")
+        |> Enum.to_list()
+
+      assert LazyHTML.attribute(count, "data-max") == ["60"]
+      assert LazyHTML.attribute(count, "data-field") == ["name"]
+      assert LazyHTML.text(count) =~ "0 / 60"
+      [holder] = LazyHTML.attribute(count, "data-for")
+      assert doc |> LazyHTML.query("##{holder} input[maxlength='60']") |> Enum.count() == 1
+    end
+
     test "a name already taken asks: Update it, or Save as a copy", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
 
@@ -205,6 +233,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       refute has_element?(view, "#pb-kind-window")
     end
 
+    test "a finding pinned on a container chooses that container when pressed", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      edit(view, "work", "Broken")
+      render_hook(view, "stage_publish", %{})
+
+      view
+      |> element(~s([data-testid=kind-finding][phx-value-type="container"][phx-value-id="work"]))
+      |> render_click()
+
+      assert session(view).selection == {:container, "work"}
+    end
+
     test "the kind's form opens, and its answer publishes once", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
 
@@ -245,6 +285,50 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
                       %{outcome: :refused, reason: "The gate refuses to publish."}}
 
       refute_received {:published, _document, _params}
+    end
+
+    test "a refused publish keeps the window open with what was typed", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      render_hook(view, "stage_publish", %{})
+      send(view.pid, {:kind_publish, %{"note" => "no"}})
+
+      assert render(view) =~ "Say what changed."
+      assert has_element?(view, "#pb-kind-window-body [data-typed]", "no")
+      assert held(view, :window).params.refused == "Say what changed."
+      refute_received {:published, _document, _params}
+    end
+
+    test "someone the kind's stage may refuses sees no publish, and a publish is refused",
+         %{conn: conn} do
+      StageKind.Document.may(false, :set)
+      on_exit(fn -> StageKind.Document.may(true, :set) end)
+      {:ok, view, _html} = live(conn, @path)
+
+      refute has_element?(view, "#pb-kind-stage-main")
+      refute has_element?(view, "#pb-kind-stage-publish")
+      assert has_element?(view, "#pb-kind-stage-caret")
+
+      refute Enum.any?(
+               held(view, :kind_host).commands,
+               &(&1.config[:event] == "stage_publish")
+             )
+
+      html = render_hook(view, "stage_publish", %{})
+      assert html =~ "You may change this draft, but not publish it."
+      refute has_element?(view, "#pb-kind-window")
+
+      send(view.pid, {:kind_publish, %{"note" => "Sneaky"}})
+      assert render(view) =~ "not publish it"
+      refute_received {:published, _document, _params}
+    end
+
+    test "everyone may publish while the stage may says yes", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert has_element?(view, "#pb-kind-stage-main")
+      assert has_element?(view, "#pb-kind-stage-publish")
+      assert Enum.any?(held(view, :kind_host).commands, &(&1.config[:event] == "stage_publish"))
     end
 
     test "a window that renamed the record puts the new title in place", %{conn: conn} do
@@ -482,6 +566,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       render_hook(view, "preview_toggle", %{})
       assert_receive {:preview, :stop, %{"source" => "gate"}}
       refute has_element?(view, "[data-testid=kind-preview-bar]")
+      refute has_element?(view, "#flash-error", "The preview is running.")
 
       Phoenix.PubSub.broadcast(MishkaCmsCore.PubSub, StageKind.Document.topic(), {:line, "Later"})
       render(view)
@@ -497,6 +582,211 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
 
       assert render_hook(view, "preview_toggle", %{}) =~ "Fix 1 thing first."
       refute_received {:preview, :start, _params}
+    end
+  end
+
+  describe "a refused open" do
+    test "lands where the kind's load says, with its sentence", %{conn: conn} do
+      assert {:error, {:redirect, %{to: "/admin/dashboard/list", flash: flash}}} =
+               live(conn, "/admin/dashboard/runtime/builder/test.stage/elsewhere")
+
+      assert flash["error"] == "Not one you may open."
+    end
+
+    test "a back that leaves the site lands on the dashboard", %{conn: conn} do
+      assert {:error, {:redirect, %{to: "/admin/dashboard"}}} =
+               live(conn, "/admin/dashboard/runtime/builder/test.stage/away")
+    end
+  end
+
+  describe "the mount-time events" do
+    test "the kept copy and the kept panes touch only their own state, the overlay stays",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      send(view.pid, {:line, "Fetch"})
+      render(view)
+
+      token =
+        Clipboard.sign(
+          MishkaCmsBuilder.TestEndpoint,
+          {"clip_kept", %{containers: [], nodes: [], edges: []}},
+          %{
+            user_id: held(view, :current_user).id,
+            kind: "test.stage"
+          }
+        )
+
+      render_hook(view, "clip_restore", %{"token" => token})
+      render_hook(view, "panes", %{"rail_width" => 400, "left_hidden" => true})
+
+      assert held(view, :overlay)[:line] == "Fetch"
+      assert {"clip_kept", _clip} = held(view, :clip)
+      assert held(view, :rail).width == 400
+    end
+  end
+
+  describe "the clipboard kept in the browser" do
+    @demo "/admin/dashboard/runtime/builder/builder.graph_demo/demo"
+    @other "/admin/dashboard/runtime/builder/builder.graph_demo/other"
+
+    setup do
+      register!(MishkaCmsBuilder.Dev.GraphDemo.Kinds, "builder:kinds")
+    end
+
+    defp copied_token(view) do
+      render_click(view, "select", %{"type" => "container", "id" => "check"})
+      render_hook(view, "shortcut", %{"key" => "copy"})
+      assert_push_event(view, "pb:clip", %{token: token})
+      token
+    end
+
+    defp checks(view), do: Enum.count(stored(view).document.containers, &(&1.label =~ "Check"))
+
+    test "a copy pastes after a fresh mount, into another document of the same kind",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @demo)
+      token = copied_token(view)
+
+      {:ok, other, _html} = live(conn, @other)
+      before = checks(other)
+      render_hook(other, "clip_restore", %{"token" => token})
+      render_hook(other, "shortcut", %{"key" => "paste"})
+
+      assert checks(other) == before + 1
+    end
+
+    test "the token handed with ⌘V pastes on its own", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @demo)
+      token = copied_token(view)
+
+      {:ok, other, _html} = live(conn, @other)
+      before = checks(other)
+      render_hook(other, "shortcut", %{"key" => "paste", "clip_token" => token})
+
+      assert checks(other) == before + 1
+    end
+
+    test "a tampered token, or one signed for someone else or another kind, pastes nothing",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @demo)
+      token = copied_token(view)
+      kept = held(view, :clip)
+
+      {:ok, other, _html} = live(conn, @other)
+      before = checks(other)
+
+      tampered = String.slice(token, 0..-3//1) <> "xx"
+      render_hook(other, "clip_restore", %{"token" => tampered})
+      assert held(other, :clip) == nil
+
+      someone =
+        Clipboard.sign(MishkaCmsBuilder.TestEndpoint, kept, %{
+          user_id: Ecto.UUID.generate(),
+          kind: "builder.graph_demo"
+        })
+
+      render_hook(other, "clip_restore", %{"token" => someone})
+      assert held(other, :clip) == nil
+
+      other_kind =
+        Clipboard.sign(MishkaCmsBuilder.TestEndpoint, kept, %{
+          user_id: held(other, :current_user).id,
+          kind: "test.stage"
+        })
+
+      html = render_hook(other, "shortcut", %{"key" => "paste", "clip_token" => other_kind})
+      assert html =~ "There is nothing to paste."
+      assert checks(other) == before
+    end
+  end
+
+  describe "telemetry" do
+    test "a code apply is a span with its outcome", %{conn: conn} do
+      events = [[:mishka_cms, :builder, :code, :apply, :stop]]
+      ref = :telemetry_test.attach_event_handlers(self(), events)
+      {:ok, view, _html} = live(conn, @path)
+      id = session(view).resource_id
+
+      render_hook(view, "set_view", %{"view" => "code"})
+      render_hook(view, "code_apply", %{"text" => "not json"})
+
+      assert_received {[:mishka_cms, :builder, :code, :apply, :stop], ^ref, %{duration: _},
+                       %{kind: "test.stage", resource_id: ^id, outcome: :refused}}
+
+      text = Jason.encode!(%{"labels" => %{"fetch" => "Fetched"}})
+      render_hook(view, "code_apply", %{"text" => text})
+
+      assert_received {[:mishka_cms, :builder, :code, :apply, :stop], ^ref, _measure,
+                       %{kind: "test.stage", resource_id: ^id, outcome: :applied}}
+    end
+
+    test "a preview tells when it started and how long it ran", %{conn: conn} do
+      events = [
+        [:mishka_cms, :builder, :preview, :started],
+        [:mishka_cms, :builder, :preview, :stopped]
+      ]
+
+      ref = :telemetry_test.attach_event_handlers(self(), events)
+      {:ok, view, _html} = live(conn, @path)
+      id = session(view).resource_id
+
+      render_hook(view, "preview_toggle", %{})
+
+      assert_received {[:mishka_cms, :builder, :preview, :started], ^ref, %{system_time: _},
+                       %{kind: "test.stage", resource_id: ^id, outcome: :started}}
+
+      render_hook(view, "preview_toggle", %{})
+
+      assert_received {[:mishka_cms, :builder, :preview, :stopped], ^ref, %{duration: duration},
+                       %{kind: "test.stage", resource_id: ^id, outcome: :stopped}}
+
+      assert duration >= 0
+    end
+
+    test "a named draft's save is told with its outcome", %{conn: conn} do
+      ref =
+        :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :builder, :draft, :saved]])
+
+      {:ok, view, _html} = live(conn, @path)
+      id = session(view).resource_id
+
+      send(view.pid, {:form_saved, :create, %KindDraftName{name: "Told"}})
+      render(view)
+
+      assert_received {[:mishka_cms, :builder, :draft, :saved], ^ref, %{count: 1},
+                       %{kind: "test.stage", resource_id: ^id, outcome: :saved}}
+
+      send(view.pid, {:form_saved, :create, %KindDraftName{name: "Taken"}})
+      render(view)
+
+      assert_received {[:mishka_cms, :builder, :draft, :saved], ^ref, _measure,
+                       %{kind: "test.stage", resource_id: ^id, outcome: :clash}}
+    end
+
+    test "a paste is told with what it added", %{conn: conn} do
+      register!(MishkaCmsBuilder.Dev.GraphDemo.Kinds, "builder:kinds")
+
+      ref =
+        :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :builder, :graph, :pasted]])
+
+      {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/builder.graph_demo/told")
+      id = session(view).resource_id
+
+      html = render_hook(view, "shortcut", %{"key" => "paste"})
+      assert html =~ "There is nothing to paste."
+
+      assert_received {[:mishka_cms, :builder, :graph, :pasted], ^ref, %{nodes: 0},
+                       %{kind: "builder.graph_demo", resource_id: ^id, outcome: :refused}}
+
+      render_click(view, "select", %{"type" => "container", "id" => "check"})
+      render_hook(view, "shortcut", %{"key" => "copy"})
+      render_hook(view, "shortcut", %{"key" => "paste"})
+
+      assert_received {[:mishka_cms, :builder, :graph, :pasted], ^ref,
+                       %{containers: 1, nodes: nodes},
+                       %{kind: "builder.graph_demo", resource_id: ^id, outcome: :pasted}}
+
+      assert nodes > 0
     end
   end
 

@@ -17,6 +17,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish do
   (a plugin refuses with its sentence), the kind's `publish/3` and `builder:publish:after`, the
   kind's `said` is shown, and the stage's words (`stage/2`) are read again.
 
+  ## Who publishes
+
+  A kind's `stage may` (`may?/2`) answers, with the editor's ctx, whether this person may publish.
+  When it does not, the page draws no publish button and no publish entry in the stage menu or
+  ⌘K, and a `stage_publish` or a window's `publish/1` that reaches the page anyway is refused with
+  `not_yours/0`.
+
+  ## A refused publish keeps the window
+
+  When a publish the kind's window asked for is refused (the checks, a plugin, the kind's own
+  `publish/3`), the window stays open, and is handed what it sent as `params.typed` (with
+  `params.refused`, the sentence), so it can draw the form again with what was typed.
+
   ## Named drafts
 
   A kind keeps named drafts when one of its sheet tabs (`builder:sheet:tabs`) says
@@ -32,6 +45,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish do
     * `[:mishka_cms, :builder, :publish, :start | :stop | :exception]`, a span around `publish/4`.
       Metadata `%{section, resource_id}`; `:stop` adds `outcome: :published | :refused` and
       `reason` when refused.
+    * `[:mishka_cms, :builder, :draft, :saved]` once `save_draft/3` is answered. Measurement
+      `%{count: 1}`, metadata `%{kind, resource_id, outcome}` (`kind` the editor kind's key,
+      `outcome` `:saved`, `:clash` or `:refused`).
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -71,6 +87,22 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish do
   end
 
   defp words(_none, _ctx), do: nil
+
+  @doc """
+  Whether the person `ctx` names may publish: the kind's `stage may` `{module, function}` called
+  with `ctx`, which must answer `true`; everyone may when the kind names none.
+  """
+  @spec may?(module(), map()) :: boolean()
+  def may?(kind, ctx) do
+    case Info.stage_may(kind) do
+      {:ok, {module, function}} -> apply(module, function, [ctx]) == true
+      :error -> true
+    end
+  end
+
+  @doc "What a person who may not publish is told when a publish reaches the page anyway."
+  @spec not_yours() :: String.t()
+  def not_yours, do: gettext("You may change this draft, but not publish it.")
 
   @doc """
   Why a press of the stage is refused before anything is asked, or `nil`: the page only watches,
@@ -135,19 +167,32 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish do
   def save_draft(%{run: {module, function}}, {name, replace}, {document, ctx, meta}) do
     payload = Map.merge(meta, %{document: document, name: name})
 
-    with :ok <- Events.before_draft_save(payload),
-         {:ok, %{id: id} = saved} <-
-           apply(module, function, [
-             %{name: name, replace: replace, document: document, ctx: ctx}
-           ]) do
-      Events.after_draft_save(Map.merge(meta, %{record_id: id, name: saved[:name] || name}))
-      {:ok, Map.put_new(saved, :name, name)}
-    else
-      {:clash, %{} = taken} -> {:clash, Map.put_new(taken, :name, name)}
-      {:error, reason} when is_binary(reason) -> {:error, reason}
-      _other -> {:error, gettext("The draft could not be saved.")}
-    end
+    saved =
+      with :ok <- Events.before_draft_save(payload),
+           {:ok, %{id: id} = saved} <-
+             apply(module, function, [
+               %{name: name, replace: replace, document: document, ctx: ctx}
+             ]) do
+        Events.after_draft_save(Map.merge(meta, %{record_id: id, name: saved[:name] || name}))
+        {:ok, Map.put_new(saved, :name, name)}
+      else
+        {:clash, %{} = taken} -> {:clash, Map.put_new(taken, :name, name)}
+        {:error, reason} when is_binary(reason) -> {:error, reason}
+        _other -> {:error, gettext("The draft could not be saved.")}
+      end
+
+    :telemetry.execute([:mishka_cms, :builder, :draft, :saved], %{count: 1}, %{
+      kind: meta.section,
+      resource_id: meta.resource_id,
+      outcome: draft_outcome(saved)
+    })
+
+    saved
   end
+
+  defp draft_outcome({:ok, _saved}), do: :saved
+  defp draft_outcome({:clash, _taken}), do: :clash
+  defp draft_outcome({:error, _reason}), do: :refused
 
   @doc "The name a copy of the draft `name` takes when that name is taken."
   @spec copy_name(String.t()) :: String.t()
@@ -158,7 +203,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish.DraftWindow do
   @moduledoc """
   The window "Save a named draft" opens (`MishkaCmsBuilderWeb.Live.KindPublish`): the Gervaz form
   of `MishkaCmsBuilder.KindDraftName`, and, when the name is taken (`params.clash`), the question
-  the page editor asks: Update it, or Save as a copy (`draft_save_as` `{name, replace}`).
+  the page editor asks: Update it, or Save as a copy (`draft_save_as` `{name, replace}`). Under the
+  name, `PbCount` shows how many of the 60 letters are used, as they are typed (Gervaz draws the
+  `maxlength` but no count).
   """
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -228,12 +275,26 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish.DraftWindow do
         </div>
       </div>
       <div class="px-5 pb-5 pt-3">
-        <.live_component
-          module={MishkaGervaz.Form.Web.Live}
-          id={"#{@id}-form"}
-          resource={MishkaCmsBuilder.KindDraftName}
-          current_user={@current_user}
-        />
+        <div id={"#{@id}-name"}>
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id={"#{@id}-form"}
+            resource={MishkaCmsBuilder.KindDraftName}
+            current_user={@current_user}
+          />
+        </div>
+        <p
+          id={"#{@id}-count"}
+          phx-hook="PbCount"
+          phx-update="ignore"
+          data-for={"#{@id}-name"}
+          data-field="name"
+          data-max="60"
+          aria-live="polite"
+          class="mt-1.5 text-right font-['Space_Grotesk'] text-[11px] font-bold text-[#6d6a63] data-[full]:text-[#c2410c]"
+        >
+          0 / 60
+        </p>
       </div>
     </div>
     """

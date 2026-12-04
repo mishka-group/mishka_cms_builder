@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import hooks, { PB_KIND_SHORTCUTS, lineStart, viewOf } from "../js/hooks.js";
+import hooks, { PB_KIND_SHORTCUTS, clipKey, keptClip, lineStart, viewOf } from "../js/hooks.js";
 
 // THE KEYS AN EDITOR KIND ADDS (a workflow, not a page): ⌘A, ⌘F and `?`. The page editor does not
 // hear them, so its ⌘F stays the browser's find; a text field keeps each of them.
@@ -146,5 +146,67 @@ describe("a file the server hands over", () => {
     expect(URL.createObjectURL.mock.calls[0][0].type).toBe("application/json");
     expect(document.querySelector("a[download]")).toBe(null);
     clicked.mockRestore();
+  });
+});
+
+describe("the Undo and Redo buttons", () => {
+  it("push one step per press, even while an answer is awaited", () => {
+    const ctx = chrome({ inner: '<button id="redo"></button>' });
+    const press = () =>
+      document
+        .getElementById("redo")
+        .dispatchEvent(new CustomEvent("pb:step", { bubbles: true, detail: { step: "redo" } }));
+
+    press();
+    press();
+
+    expect(ctx.pushEvent).toHaveBeenCalledTimes(2);
+    expect(ctx.pushEvent).toHaveBeenNthCalledWith(2, "shortcut", { key: "redo" });
+  });
+
+  it("ignores a step it does not know", () => {
+    const ctx = chrome();
+
+    ctx.el.dispatchEvent(new CustomEvent("pb:step", { detail: { step: "drop" } }));
+
+    expect(ctx.pushEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe("the copy kept for the tab", () => {
+  afterEach(() => window.sessionStorage.clear());
+
+  it("keeps the server's signed copy, hands it back on mount from its own element and with ⌘V", () => {
+    window.sessionStorage.setItem(clipKey("test.stage"), "signed-1");
+    const ctx = chrome();
+    const clip = {
+      el: Object.assign(document.createElement("span"), { id: "pb-kind-clip" }),
+      pushEvent: vi.fn(),
+      handleEvent: vi.fn(),
+    };
+    clip.el.dataset.kind = "test.stage";
+    hooks.PbClip.mounted.call(clip);
+
+    expect(ctx.pushEvent).not.toHaveBeenCalledWith("clip_restore", expect.anything());
+    expect(clip.pushEvent).toHaveBeenCalledWith("clip_restore", { token: "signed-1" });
+
+    const [, onClip] = clip.handleEvent.mock.calls.find(([name]) => name === "pb:clip");
+    onClip({ token: "signed-2" });
+    expect(keptClip("test.stage")).toBe("signed-2");
+
+    key(document.body, { metaKey: true, key: "v", code: "KeyV" });
+    expect(ctx.pushEvent).toHaveBeenLastCalledWith("shortcut", {
+      key: "paste",
+      node_id: null,
+      clip_token: "signed-2",
+    });
+  });
+
+  it("sends nothing extra when nothing was copied", () => {
+    const ctx = chrome();
+
+    key(document.body, { metaKey: true, key: "v", code: "KeyV" });
+    expect(ctx.pushEvent).toHaveBeenCalledTimes(1);
+    expect(ctx.pushEvent).toHaveBeenCalledWith("shortcut", { key: "paste", node_id: null });
   });
 });

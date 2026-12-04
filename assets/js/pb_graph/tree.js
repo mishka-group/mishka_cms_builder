@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// THE LAYERS TREE'S HANDS (`MishkaCmsBuilderWeb.Live.KindTree`, rows marked `data-tree-row`).
+// The Layers tree's hands (`MishkaCmsBuilderWeb.Live.KindTree`, rows marked `data-tree-row`).
 // `PbGraph` (`../pb_graph.js`) mixes these in and listens for them on the page, since the tree
 // sits in the left panel, outside the canvas.
 //
@@ -62,7 +62,6 @@ export const Tree = {
     this.treeTo(drag, event.clientX, event.clientY);
   },
 
-  // Where the carried row would go with the pointer at `y` over the tree.
   treeTo(drag, x, y) {
     const over = rowOf(document.elementFromPoint?.(x, y));
     const rows = Array.from(drag.tree.querySelectorAll("[data-tree-row]"));
@@ -157,7 +156,6 @@ export const Tree = {
     window.removeEventListener("keydown", this.onTreeKeyCancel, true);
   },
 
-  // A press on a row's name brings its card into view on the canvas.
   treeClick(event) {
     const pick = event.target.closest?.("[data-tree-pick]");
     const row = rowOf(pick);
@@ -172,7 +170,8 @@ export const Tree = {
     if (card) this.reveal(card.dataset.id);
   },
 
-  // RENAMING A ROW: its name becomes a field.
+  // The name goes back a turn after the blur, never during it: a patch that removes the focused
+  // field fires blur inside morphdom's removeChild, and taking the field out there throws.
   treeRename(row) {
     if (!row || row.dataset.treeType === "edge") return;
     const tree = row.closest("[data-graph-tree]");
@@ -217,7 +216,7 @@ export const Tree = {
         finish(false);
       }
     });
-    input.addEventListener("blur", () => finish(false));
+    input.addEventListener("blur", () => setTimeout(() => finish(false), 0));
   },
 
   treeDouble(event) {
@@ -225,7 +224,6 @@ export const Tree = {
     if (row && !event.target.closest("[data-tree-toggle]")) this.treeRename(row);
   },
 
-  // The keys of the focused row, and ⌘F.
   treeKey(event) {
     if ((event.metaKey || event.ctrlKey) && (event.code === "KeyF" || event.key === "f")) {
       const filter = document.querySelector("[data-graph-tree] [data-tree-filter]");

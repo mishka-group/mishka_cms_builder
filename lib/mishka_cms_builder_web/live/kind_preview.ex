@@ -29,6 +29,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindPreview do
   `snapshot_look` `{ref}` draws a named draft or a version (`snapshot/2`) on the canvas in place of
   the working draft, read-only, under `looking_bar/1`: "You are looking at v2", with "Use it as the
   draft" and "Back to the draft".
+
+  ## Telemetry
+
+    * `[:mishka_cms, :builder, :preview, :started]` once `start/4` is answered. Measurement
+      `%{system_time}`, metadata `%{kind, resource_id, outcome}` (`kind` the editor kind's key,
+      `outcome` `:started` or `:refused`).
+    * `[:mishka_cms, :builder, :preview, :stopped]` once `stop/4` is answered. Measurement
+      `%{duration}` (native time since the preview started), metadata `%{kind, resource_id,
+      outcome}` (`:stopped` or `:refused`).
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -40,30 +49,61 @@ defmodule MishkaCmsBuilderWeb.Live.KindPreview do
   @doc """
   Starts the kind's preview of `document` (plain maps) with `params`, through
   `builder:preview:document`. Answers what the page keeps while it lasts: the topics to follow,
-  the sentence and the params it started with.
+  the sentence and the params it started with, and when and on what it started (`told`,
+  `started_at`) for the telemetry `stop/4` sends.
   """
-  @spec start(module(), map(), map(), {map(), map()}) ::
-          {:ok, %{topics: [String.t()], said: String.t(), params: map()}} | {:error, String.t()}
+  @spec start(module(), map(), map(), {map(), map()}) :: {:ok, map()} | {:error, String.t()}
   def start(kind, document, params, {ctx, meta}) do
-    with {:ok, params} <-
-           Events.before_preview(Map.merge(meta, %{params: params, document: document})),
-         {:ok, %{topics: topics, said: said}} <-
-           Info.editor_document!(kind).preview(:start, params, document, ctx) do
-      {:ok, %{topics: topics, said: said, params: params}}
-    else
-      {:error, reason} when is_binary(reason) -> {:error, reason}
-      _other -> {:error, gettext("The preview could not start.")}
-    end
+    told = %{kind: meta.section, resource_id: meta.resource_id}
+
+    started =
+      with {:ok, params} <-
+             Events.before_preview(Map.merge(meta, %{params: params, document: document})),
+           {:ok, %{topics: topics, said: said}} <-
+             Info.editor_document!(kind).preview(:start, params, document, ctx) do
+        {:ok,
+         %{
+           topics: topics,
+           said: said,
+           params: params,
+           told: told,
+           started_at: System.monotonic_time()
+         }}
+      else
+        {:error, reason} when is_binary(reason) -> {:error, reason}
+        _other -> {:error, gettext("The preview could not start.")}
+      end
+
+    :telemetry.execute(
+      [:mishka_cms, :builder, :preview, :started],
+      %{system_time: System.system_time()},
+      Map.put(told, :outcome, (match?({:ok, _preview}, started) && :started) || :refused)
+    )
+
+    started
   end
 
   @doc "Stops the kind's preview, as `preview(:stop, …)` answers it; a refusal is its sentence."
   @spec stop(module(), map(), map(), map()) :: {:ok, String.t()} | {:error, String.t()}
   def stop(kind, document, preview, ctx) do
-    case Info.editor_document!(kind).preview(:stop, preview.params, document, ctx) do
-      {:ok, %{said: said}} -> {:ok, said}
-      {:error, reason} when is_binary(reason) -> {:error, reason}
-      _other -> {:error, gettext("The preview could not be stopped.")}
-    end
+    stopped =
+      case Info.editor_document!(kind).preview(:stop, preview.params, document, ctx) do
+        {:ok, %{said: said}} -> {:ok, said}
+        {:error, reason} when is_binary(reason) -> {:error, reason}
+        _other -> {:error, gettext("The preview could not be stopped.")}
+      end
+
+    :telemetry.execute(
+      [:mishka_cms, :builder, :preview, :stopped],
+      %{
+        duration: System.monotonic_time() - Map.get(preview, :started_at, System.monotonic_time())
+      },
+      Map.merge(Map.get(preview, :told, %{}), %{
+        outcome: (match?({:ok, _said}, stopped) && :stopped) || :refused
+      })
+    )
+
+    stopped
   end
 
   @doc "Follows (`:on`) or stops following (`:off`) the topics a preview answered."

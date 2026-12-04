@@ -10,7 +10,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   open; the toolbar over the canvas, with the kind's hint at its end when its document's `load/1`
   answers one (`hint: "Drag a group by its title."`, a sentence on how to use the canvas); the
   canvas type's drawing of the document; the right rail; the ⌘K palette; and a kind's window or
-  drawer.
+  drawer. The canvas column is a CSS container (`canvas`): while it is narrower than 720px a
+  toolbar button with an icon shows the icon alone, named by its title and `aria-label`, so the
+  toolbar never cuts a label.
 
   The rail draws a tab by its descriptor's `render`: a LiveComponent module, handed `session`,
   `kind`, `id`, `current_user` (who acts, for the tab's own reads and writes) and `overlay` (the
@@ -19,6 +21,20 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   (`MishkaCmsCore.Builder.Descriptor.render/2`). A kind's window or drawer is handed the same, and `params`: what the
   change that opened it filled in ahead (`%{}` for a button). `checks` is the builder's own: the document's
   problems and what `builder:audit:checks` adds for the kind.
+
+  In the rail's tab strip the tabs that follow the selection are one tab, standing where the first
+  of them stands: the one for what is chosen, or, with nothing chosen, the kind's tab for that
+  (`config.empty`), else the first of them. Every tab shows its own icon or none, and Checks
+  counts the findings.
+
+  The folded left panel's Library strip is always in the page and only shown or hidden, so folding
+  never adds a node before the canvas: an added node there makes LiveView rebuild the canvas
+  column, which loses its scroll.
+
+  The ••• menu holds the steps of this session, the sheet, the palette and the views. The sheet's
+  drafts tab is the one whose descriptor says `drafts: true`, else the first a plugin adds after
+  History. The Layers rows that stay where they are (`Canvas.fixed/2`) are asked of the canvas
+  only while Layers is open.
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -74,6 +90,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         rail_drawer: @rail_drawer,
         errors: Enum.count(assigns.findings, &(&1[:level] == :error)),
         read_only?: read_only?(assigns),
+        left_hidden?: Map.get(assigns, :left_hidden?, false),
+        may_publish?: Map.get(assigns, :may_publish?, true),
         hold_editable?: Map.get(assigns, :holds?, assigns.hold.mine?),
         footer: footer(assigns.kind_host.kind),
         stage_words: stage_words(assigns)
@@ -87,6 +105,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       data-selection={selection_key(@session.selection)}
       class="flex h-screen flex-col overflow-hidden bg-[#f6f5f2] font-[Manrope,ui-sans-serif,system-ui,sans-serif] text-[#1b1a18] antialiased [&_button]:cursor-pointer [&_button:disabled]:cursor-not-allowed [[data-theme=dark]_&]:[filter:invert(0.92)_hue-rotate(180deg)]"
     >
+      <span id="pb-kind-clip" phx-hook="PbClip" data-kind={@session.section} hidden></span>
       <Shell.top_bar>
         <Shell.back_link link={%{href: Map.get(@kind_host.loaded, :back, "/admin/dashboard")}} />
         <div class="min-w-0 flex-1">
@@ -184,7 +203,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           label={@stage_words.label}
           pill={@stage_words.pill}
           pill_value={%{tab: drafts_tab(@kind_host.sheet_tabs) || "history"}}
-          items={stage_items(@kind_host.kind, @kind_host.sheet_tabs)}
+          items={stage_items(@kind_host.kind, @kind_host.sheet_tabs, @may_publish?)}
+          publish?={@may_publish?}
           problems={@errors}
           refusal={(not @hold.mine? && gettext("Only the editor publishes")) || nil}
         />
@@ -193,6 +213,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
       <div
         id="pb-kind-body"
+        phx-hook="PbPanes"
+        data-keep={@session.section}
         data-role="pb-body"
         data-readonly={@read_only? && "true"}
         class="relative flex min-h-0 flex-1"
@@ -214,6 +236,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           title={gettext("Show the library")}
           class={@narrow_only}
         />
+        <Shell.collapsed_rail
+          :if={@kind_host.palette != []}
+          id="pb-kind-library-rail"
+          side={:left}
+          click="toggle_left"
+          label={gettext("Library")}
+          title={gettext("Show the library")}
+          class={(@left_hidden? && "flex max-[900px]:hidden") || "hidden"}
+        />
         <.left_panel
           :if={@kind_host.palette != []}
           kind={@kind_host.kind}
@@ -228,11 +259,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           tree={@tree}
           actions={@kind_host.context_actions}
           findings={@findings}
+          overlay={@overlay}
           fixed={fixed_rows(assigns)}
           editable?={@hold.mine? and not @read_only?}
-          class={[@library_drawer, @read_only? && "pointer-events-none opacity-50"]}
+          class={[
+            @library_drawer,
+            @left_hidden? && "min-[900px]:hidden",
+            @read_only? && "pointer-events-none opacity-50"
+          ]}
         />
-        <main id="pb-kind-center" class="relative flex min-w-0 flex-1 flex-col">
+        <main id="pb-kind-center" class="@container/canvas relative flex min-w-0 flex-1 flex-col">
           <div
             :if={@session.view == :canvas}
             id="pb-kind-toolbar"
@@ -252,6 +288,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               session={@session}
               overlay={@overlay}
               id={"pb-kind-tool-#{action.key}"}
+              fold={:canvas}
             />
             <span
               :if={is_binary(@kind_host.loaded[:hint])}
@@ -402,8 +439,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     """
   end
 
-  # The canvas, the library and the toolbar are read-only while a preview runs or an older draft
-  # or version is looked at.
   defp read_only?(assigns), do: assigns[:preview] != nil or assigns[:looking] != nil
 
   attr(:view, :map, required: true)
@@ -412,7 +447,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   attr(:current_user, :map, default: nil)
   attr(:overlay, :map, default: %{})
 
-  # A `builder:views` plugin's view, drawn in place of the canvas by its descriptor's `render`.
   defp plugin_view(%{view: %{render: module}} = assigns)
        when is_atom(module) and not is_nil(module) do
     ~H"""
@@ -508,6 +542,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   attr(:actions, :list, default: [])
   attr(:findings, :list, default: [], doc: "the document's findings, drawn as the rows' dots")
   attr(:fixed, :list, default: [], doc: "the rows the kind keeps where they are")
+  attr(:overlay, :map, default: %{}, doc: "the kind's live state, drawn on the Layers rows")
   attr(:editable?, :boolean, default: true)
   attr(:class, :any, default: nil)
 
@@ -515,7 +550,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   The left panel: the library, and beside it the Layers tab when the kind offers it
   (`MishkaCmsCore.Builder.Kind.Info.tree?/1`), switched by the same tab strip as the rail's
   (`Shell.tab_strip/1`), which pushes `set_left_tab` `{tab}`. The Layers tab is
-  `MishkaCmsBuilderWeb.Live.KindTree`, fed by the canvas's `tree/1`.
+  `MishkaCmsBuilderWeb.Live.KindTree`, fed by the canvas's `tree/1`. The chevron at its top
+  pushes `toggle_left`: folded, the page draws the 34px Library strip in its place, which opens it
+  again, so a narrow window gives the canvas the room.
   """
   def left_panel(assigns) do
     assigns =
@@ -531,8 +568,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       style={"width:#{@width}px"}
       class={["flex flex-none flex-col border-r border-[#e6e4de] bg-white", @class]}
     >
-      <div :if={@tree?} class="flex flex-none px-3.5 pt-3">
+      <div class="flex flex-none items-center gap-1 px-3.5 pt-3">
         <Shell.tab_strip
+          :if={@tree?}
           id="pb-kind-left-tabs"
           button_id="pb-kind-left-"
           tabs={[
@@ -542,6 +580,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           tab={@left_tab}
           tab_event="set_left_tab"
         />
+        <button
+          type="button"
+          id="pb-kind-library-collapse"
+          phx-click="toggle_left"
+          title={gettext("Collapse panel")}
+          aria-label={gettext("Collapse panel")}
+          class="ml-auto grid h-[30px] w-5 flex-none place-items-center text-[#a8a5a0] hover:text-[#4f4bcc] max-[900px]:hidden"
+        >
+          <Panels.icon name={:chevron} size={13} class="rotate-180" />
+        </button>
       </div>
       <.library
         :if={not @tree? or @left_tab != "layers"}
@@ -560,13 +608,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           editable?={@editable?}
           findings={@findings}
           fixed={@fixed}
+          kind={@kind}
+          overlay={@overlay}
         />
       </div>
     </aside>
     """
   end
 
-  # The Layers rows that stay where they are, asked of the canvas only while Layers is open.
   defp fixed_rows(%{left_tab: "layers", kind_host: %{canvas: canvas}, session: session} = assigns) do
     case function_exported?(canvas, :fixed, 2) do
       true ->
@@ -750,14 +799,24 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   attr(:overlay, :map, default: %{})
   attr(:id, :string, required: true)
 
-  # One button of the toolbar or the top bar, pressed as `kind_action` with its key.
+  attr(:fold, :atom,
+    values: [nil, :canvas],
+    default: nil,
+    doc: "`:canvas` shows the icon alone while the canvas column is narrower than 720px"
+  )
+
   defp action(assigns) do
+    assigns =
+      assign(assigns, :label, action_label(assigns.action, assigns.session, assigns.overlay))
+
     ~H"""
     <button
       type="button"
       id={@id}
       phx-click="kind_action"
       phx-value-key={@action.key}
+      title={@label}
+      aria-label={@label}
       class={[
         "inline-flex h-[30px] flex-none items-center gap-1.5 rounded-[9px] border px-[11px] text-[11.5px] font-bold",
         (@action.config[:primary] && "border-[#4f4bcc] bg-[#4f4bcc] text-white hover:bg-[#3f3bb8]") ||
@@ -765,10 +824,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       ]}
     >
       <Panels.icon :if={@action.icon} name={Panels.icon_name(@action.icon)} size={13} />
-      {action_label(@action, @session, @overlay)}
+      <span class={folded(@fold, @action.icon)}>{@label}</span>
     </button>
     """
   end
+
+  defp folded(:canvas, icon) when not is_nil(icon), do: "@max-[720px]/canvas:sr-only"
+  defp folded(_fold, _icon), do: nil
 
   attr(:tab, :map, required: true)
   attr(:session, :map, required: true)
@@ -900,8 +962,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     """
   end
 
-  # The kind's `chrome footer`: drawn along the foot of the canvas, handed the session, the kind,
-  # the overlay and who looks.
   defp footer(kind) do
     case Info.chrome_footer(kind) do
       {:ok, {module, function}} -> {module, function}
@@ -914,6 +974,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     do: apply(module, function, [Map.delete(assigns, :part)])
 
   defp finding_target(%{node: id}) when is_binary(id), do: {"node", id}
+  defp finding_target(%{container: id}) when is_binary(id), do: {"container", id}
   defp finding_target(%{edge: id}) when is_binary(id), do: {"edge", id}
   defp finding_target(_finding), do: nil
 
@@ -971,10 +1032,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   defp action_label(%{key: key}, _session, _overlay),
     do: key |> String.replace("_", " ") |> String.capitalize()
 
-  # THE RAIL'S STRIP. The tabs that follow the selection are one tab: the one for what is chosen,
-  # or, with nothing chosen, the kind's tab for that (`config.empty`), else the first of them. It
-  # stands where the first of them stands. Every tab shows its own icon or none, and Checks counts
-  # the findings.
   defp rail_strip(rails, selection, findings) do
     chosen = chosen_tab(rails, selection)
 
@@ -1010,8 +1067,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       Enum.find(rails, &(&1.config[:selection] != nil))
   end
 
-  # The open tab: the host's, except that a tab following the selection opens as the one for
-  # what is chosen now.
   defp open_tab(rails, open, selection) do
     case Enum.find(rails, &(&1.key == open)) do
       nil -> open || ""
@@ -1019,7 +1074,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     end
   end
 
-  # THE ••• MENU of a kind: the steps of this session, the sheet, the palette, the view.
   defp more_items(assigns) do
     %{session: session, kind_host: %{kind: kind, sheet_tabs: tabs}} = assigns
     past = length(session.past)
@@ -1109,8 +1163,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           ]) || [])
   end
 
-  # The sheet's tab for named drafts and versions: the one whose descriptor says `drafts: true`,
-  # else the first a plugin adds after History; `nil` when there is none.
   defp drafts_tab(tabs) do
     case Enum.find(tabs, &(&1.config[:drafts] == true)) ||
            Enum.find(tabs, &(&1.key != "history")) do
@@ -1119,18 +1171,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     end
   end
 
-  defp stage_items(kind, tabs) do
+  defp stage_items(kind, tabs, may_publish?) do
     drafts = drafts_tab(tabs)
 
-    [
-      %{
-        key: "publish",
-        label: gettext("Publish"),
-        event: "stage_publish",
-        icon: :rocket,
-        description: gettext("Make the draft live, with a note on what changed.")
-      }
-    ] ++
+    ((may_publish? &&
+        [
+          %{
+            key: "publish",
+            label: gettext("Publish"),
+            event: "stage_publish",
+            icon: :rocket,
+            description: gettext("Make the draft live, with a note on what changed.")
+          }
+        ]) || []) ++
       ((drafts &&
           [
             %{
@@ -1167,8 +1220,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     Code.ensure_loaded?(document) and function_exported?(document, :snapshot, 2)
   end
 
-  # THE PUBLISH BUTTON'S WORDS: what the host keeps in `@stage` (`%{label, pill}`, `nil` for a kind
-  # that does not publish) when it keeps them, else read here from the kind's `stage` section.
   defp stage_words(%{stage: stage}), do: stage
 
   defp stage_words(%{kind_host: %{kind: kind}, session: session} = assigns) do
@@ -1190,7 +1241,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   defp worded({:ok, {module, function}}, ctx), do: apply(module, function, [ctx])
   defp worded(:error, _ctx), do: nil
 
-  # Undo and Redo name the change they step over.
   defp undo_line(%{past: [%{label: label} | _rest]}), do: label
   defp undo_line(_session), do: nil
 

@@ -44,6 +44,8 @@
 //   * The arrow keys move the chosen container (or the containers chosen together) 8 px, 40 px
 //     with Shift; its lines follow as in a drag, and once the keys rest for 500 ms the hook pushes
 //     the place once, so a burst of presses is one undo step.
+//   * A line is drawn, a chosen arrow's end carried and an arrow chosen with the keyboard alone
+//     (`./pb_graph/wire.js`).
 //   * A chosen arrow shows a handle on each end. Pressing one carries that end: the arrow is drawn
 //     from its other end to the pointer, snaps to a card within 24 px, and on release over another
 //     card the hook pushes `graph_reconnect` once (`id`, `end`, `to`); let go anywhere else, or
@@ -80,6 +82,7 @@ import { Menu } from "./pb_graph/menu.js";
 import { Pieces } from "./pb_graph/pieces.js";
 import { Quick } from "./pb_graph/quick.js";
 import { Tree } from "./pb_graph/tree.js";
+import { Wire } from "./pb_graph/wire.js";
 import {
   fitZoom,
   labelAt,
@@ -161,7 +164,6 @@ const HANDLE_REACH = 14;
 const FOREGROUND =
   "[data-card], [data-port], [data-edge-end], [data-label-for], [data-edge-hit], [data-edge-plus], button, a, input, textarea, select";
 
-// Whether two boxes overlap.
 const touches = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 const PbGraph = {
@@ -192,7 +194,6 @@ const PbGraph = {
     this.onDeleteKey = (event) => this.deleteChosen(event);
     this.onNudgeKey = (event) => this.nudge(event);
     this.onDragStart = (event) => this.dragStart(event);
-    // While a hand gesture runs the browser selects no page text under it.
     this.onSelectStart = (event) => {
       if (this.drag || this.pan || this.marquee || this.connecting || this.piece)
         event.preventDefault();
@@ -253,8 +254,12 @@ const PbGraph = {
     this.onConnectUp = (event) => this.connectUp(event);
     this.onConnectCancel = () => this.endConnect();
     this.onConnectKey = (event) => event.key === "Escape" && this.endConnect();
+    this.onWireKey = (event) => this.wireKey(event);
+    this.onWireAway = () => this.wireAway();
 
     this.el.addEventListener("pointerdown", this.onDown);
+    window.addEventListener("keydown", this.onWireKey, true);
+    document.addEventListener("pointerdown", this.onWireAway, true);
     window.addEventListener("keydown", this.onDeleteKey, true);
     window.addEventListener("keydown", this.onNudgeKey);
     this.el.addEventListener("click", this.onClickCapture, true);
@@ -265,8 +270,6 @@ const PbGraph = {
     this.el.addEventListener("wheel", this.onWheel, { passive: false });
     this.viewport()?.addEventListener("scroll", this.onScroll);
     window.addEventListener("resize", this.onResize);
-    // The view's own size changes too, with the window still: a bar opens over the canvas, the
-    // code drawer under it. The air follows the view, so the scroll has to follow the air.
     if (typeof ResizeObserver !== "undefined" && this.viewport()) {
       this.sized = new ResizeObserver(() => this.resized());
       this.sized.observe(this.viewport());
@@ -315,6 +318,8 @@ const PbGraph = {
 
   destroyed() {
     this.el.removeEventListener("pointerdown", this.onDown);
+    window.removeEventListener("keydown", this.onWireKey, true);
+    document.removeEventListener("pointerdown", this.onWireAway, true);
     window.removeEventListener("keydown", this.onDeleteKey, true);
     window.removeEventListener("keydown", this.onNudgeKey);
     clearTimeout(this.drag?.rest);
@@ -354,6 +359,7 @@ const PbGraph = {
   },
 
   // THE CARD FOLLOWS, ITS LINES STRETCH, THE SERVER ROUTES THEM AS IT GOES AND PLACES IT ONCE.
+  // A drag whose release never came (let go outside the window) is put back before a new one.
   down(event) {
     const handle =
       (event.target.closest && event.target.closest("[data-edge-end]")) || this.endNear(event);
@@ -374,7 +380,6 @@ const PbGraph = {
     const card = grip && grip.closest("[data-card]");
     if (!card || !this.el.contains(card)) return;
 
-    // A drag whose release never came (let go outside the window) is put back first.
     this.cancel();
 
     const id = card.dataset.id;
@@ -445,7 +450,6 @@ const PbGraph = {
     };
   },
 
-  // The container `id` and every container inside it, at any depth.
   carried(id) {
     const ids = [id];
     for (let i = 0; i < ids.length; i++) {
@@ -579,7 +583,6 @@ const PbGraph = {
     return snapTo({ box, others: drag.others, near, grid });
   },
 
-  // The boxes of the cards a drag does not carry.
   others(cards) {
     return Array.from(this.el.querySelectorAll("[data-card]"))
       .filter((card) => !cards.includes(card.dataset.id))
@@ -609,7 +612,6 @@ const PbGraph = {
     }
   },
 
-  // A screen point as a point on the stage, in stage pixels.
   stagePoint(clientX, clientY) {
     const stage = this.stage();
     const rect = stage ? stage.getBoundingClientRect() : { left: 0, top: 0 };
@@ -642,7 +644,6 @@ const PbGraph = {
     state.scrolling = requestAnimationFrame(step);
   },
 
-  // Whether `state` is a drag the pointer still carries.
   following(state) {
     if (this.connecting === state) return true;
     if (this.piece === state) return state.moved;
@@ -871,7 +872,6 @@ const PbGraph = {
     drag.rest = setTimeout(() => this.release(drag), NUDGE_REST);
   },
 
-  // Where each of the containers a drag carries lands.
   places(drag) {
     return drag.ids.map((id) => {
       const card = this.card(id);
@@ -1161,7 +1161,6 @@ const PbGraph = {
     return line;
   },
 
-  // The cards the kind takes are lit, the rest dulled.
   lit(connect, targets) {
     if (this.connecting !== connect) return;
     connect.targets = new Set(targets);
@@ -1228,7 +1227,6 @@ const PbGraph = {
     return boxes;
   },
 
-  // Every card's box, by id.
   cardBoxes() {
     const boxes = {};
     this.el.querySelectorAll("[data-card]").forEach((card) => {
@@ -1270,7 +1268,7 @@ const PbGraph = {
     window.removeEventListener("keydown", this.onConnectKey);
   },
 
-  // THE AIR ROUND THE STAGE: the screen px the stage sits in from the scroll area's left and top,
+  // The air round the stage: the screen px the stage sits in from the scroll area's left and top,
   // as CSS padded it (the viewport's own width and height).
   air() {
     const air = this.el.querySelector("[data-graph-air]");
@@ -1293,23 +1291,27 @@ const PbGraph = {
     viewport.scrollLeft = Math.max(0, left);
     viewport.scrollTop = Math.max(0, top);
     this.airWas = air;
+    this.widthWas = vw;
   },
 
-  // The window or the view resized: the air follows the view's size, so the scroll moves with it
-  // and what was in view stays.
+  // The air follows the view's size so what was in view stays: the same middle when the view gets
+  // wider or narrower (a side panel folds), the same top when a bar or the code drawer changes its
+  // height. A ResizeObserver calls this too, since those change the view with the window still.
   resized() {
     this.fill();
     const viewport = this.viewport();
     const was = this.airWas;
     const air = this.air();
+    const width = viewport ? viewport.clientWidth : 0;
+    const widthWas = this.widthWas ?? width;
     this.airWas = air;
+    this.widthWas = width;
     if (!viewport || !was) return;
-    viewport.scrollLeft += air[0] - was[0];
+    viewport.scrollLeft += air[0] - was[0] - (width - widthWas) / 2;
     viewport.scrollTop += air[1] - was[1];
     this.paintFrame();
   },
 
-  // The boxes of the containers on the stage (not inside another), by id.
   topBoxes() {
     const boxes = {};
     this.el.querySelectorAll("[data-card]:not([data-parent])").forEach((card) => {
@@ -1318,8 +1320,7 @@ const PbGraph = {
     return boxes;
   },
 
-  // SPACE HELD PANS. While it is down the viewport shows the open hand and a press anywhere in it
-  // pans; it stays the field's own in a text field.
+  // Space held pans (the open hand); in a text field it stays the field's.
   space(event) {
     if (event.code !== "Space" && event.key !== " ") return;
     const target = event.target;
@@ -1338,14 +1339,12 @@ const PbGraph = {
     }
   },
 
-  // Space held or the middle button pans from anywhere in the viewport, a card included.
   panAnywhere(event) {
     const viewport = this.viewport();
     if (!viewport || !event.target.closest || !viewport.contains(event.target)) return false;
     return event.button === 1 || (this.spaceHeld && event.button === 0);
   },
 
-  // ⇧2 fits the chosen containers, or the selected one.
   fitKey(event) {
     if (!event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.code !== "Digit2" && event.key !== "@") return;
@@ -1543,7 +1542,6 @@ const PbGraph = {
     if (Number(stage.dataset.zoom) !== this.zoomWanted) this.drawZoom(this.zoomWanted);
   },
 
-  // The card that is selected, or holds the selected node.
   selectedCard() {
     return (
       this.el.querySelector("[data-card][data-selected]")?.dataset.id ||
@@ -1623,8 +1621,7 @@ const PbGraph = {
     this.paintFrame();
   },
 
-  // THE MINIMAP: a press, or a drag, scrolls the view there as it goes; the frame shows what is
-  // in view.
+  // A press or a drag on the minimap scrolls the view there as it goes.
   miniDown(event) {
     const map = event.target.closest && event.target.closest("[data-minimap]");
     if (!map || event.button !== 0) return;
@@ -1694,6 +1691,6 @@ const PbGraph = {
   },
 };
 
-Object.assign(PbGraph, Pieces, Quick, Menu, Tree);
+Object.assign(PbGraph, Pieces, Quick, Menu, Tree, Wire);
 
 export default PbGraph;

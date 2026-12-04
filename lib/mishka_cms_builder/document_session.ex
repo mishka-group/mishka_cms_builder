@@ -46,6 +46,14 @@ defmodule MishkaCmsBuilder.DocumentSession do
 
   A kind keeps no durable editor history: undo and redo are the journal alone.
 
+  ## Typing is one step
+
+  Edits of one field of one item that follow each other, each within two seconds of the one
+  before, merge into one undo step and one History row: typing a pipe's condition is one change,
+  not one per pause. An op names its field through the document module's `entry/2`; a run from
+  `apply_ops/4` names one when every op in it touches the same item's same field. Another item,
+  another field, an undo or a pause longer than the window starts a new step.
+
   ## Telemetry
 
     * `[:mishka_cms, :document_session, :apply, :start | :stop | :exception]` — a span around
@@ -76,6 +84,8 @@ defmodule MishkaCmsBuilder.DocumentSession do
   alias MishkaCmsBuilder.EditorSession.Journal.Stack
   alias MishkaCmsBuilder.States.EditorHistoryState
   alias MishkaCmsBuilder.States.EditorSessionState
+
+  @typing_ms 2_000
 
   guardedstruct do
     field(:token, String.t(), enforce: true, derives: "validate(string, regex=^[a-z0-9]{32}$)")
@@ -246,7 +256,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
     with {:ok, document, focus} <- fold(session, params_list, opts) do
       next =
         session
-        |> record(document, run_entry(session, label, step))
+        |> record(document, run_entry(session, params_list, label, step))
         |> focus_on(focus)
 
       {:store, next, {:op_applied, :run}}
@@ -371,19 +381,38 @@ defmodule MishkaCmsBuilder.DocumentSession do
     }
   end
 
-  defp run_entry(session, label, ref) do
+  defp run_entry(session, params_list, label, ref) do
+    {node_id, field} = one_field(session, params_list)
+
     %{
       id: Ecto.UUID.generate(),
       label: label,
       kind: :run,
-      node_id: nil,
-      field: nil,
+      node_id: node_id,
+      field: field,
       target: nil,
       actor_id: session.actor_id,
       ref: ref,
       at: DateTime.utc_now(),
       monotonic: System.monotonic_time(:millisecond)
     }
+  end
+
+  defp one_field(%{document_module: module, kind: kind}, params_list) do
+    touched =
+      params_list
+      |> Enum.map(fn params ->
+        case module.op(params) do
+          {:ok, op} -> {Map.get(op, :id), module.entry(op, kind).field}
+          _refused -> {nil, nil}
+        end
+      end)
+      |> Enum.uniq()
+
+    case touched do
+      [{id, field}] when is_binary(id) and is_binary(field) -> {id, field}
+      _many -> {nil, nil}
+    end
   end
 
   # A change that leaves the document as it was is not an edit, for the reason
@@ -395,7 +424,15 @@ defmodule MishkaCmsBuilder.DocumentSession do
       session
       | document: document,
         revision: session.revision + 1,
-        past: Stack.push(session, session.document, entry, document, session.document_module),
+        past:
+          Stack.push(
+            session,
+            session.document,
+            entry,
+            document,
+            session.document_module,
+            @typing_ms
+          ),
         future: [],
         last_entry: entry,
         dirty?: true

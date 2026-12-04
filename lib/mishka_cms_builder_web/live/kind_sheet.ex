@@ -5,7 +5,8 @@
 defmodule MishkaCmsBuilderWeb.Live.KindSheet do
   @moduledoc """
   The History sheet of an editor kind: its History tab (the session's undo steps, newest first,
-  each with "Go back to here") and the tabs `builder:sheet:tabs` plugins add, such as a kind's
+  each with "Go back to here"; the row the document stands at is marked "Now", and the rows above
+  it, undone, are drawn faded because a redo brings them back) and the tabs `builder:sheet:tabs` plugins add, such as a kind's
   named drafts and versions (`MishkaCmsBuilderWeb.Live.KindParts.sheet_tabs/2`). It is the page
   editor's sheet (`MishkaCmsBuilderWeb.Live.Panels.sheet/1`): the same side panel over a dimmed
   page, the same header, the same tab strip.
@@ -142,9 +143,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
   attr(:editable?, :boolean, required: true)
   attr(:ctx, :map, required: true)
 
-  # THE SESSION'S STEPS, newest first. The row the document stands at is marked "Now"; the rows
-  # above it were undone and a redo brings them back, so they are drawn faded rather than hidden.
-  # "Go back to here" moves the document there in one press; nothing is lost, as with undo.
   defp history(assigns) do
     ~H"""
     <p class="-mt-1 mb-3 text-[11px] font-medium leading-[1.5] text-[#6d6a63]">
@@ -226,7 +224,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
     """
   end
 
-  # "Renamed a node · Fetch": the step's sentence, and the part it changed when it names one.
   defp sentence(%{label: label, target: target}) when is_binary(target) and target != "",
     do: gettext("%{change} · %{part}", change: label, part: target)
 

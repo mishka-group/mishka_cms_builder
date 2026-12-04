@@ -30,6 +30,19 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
 
   The ops go through the kind's `check/3` like any other change, so a part the kind allows only
   once (a workflow's trigger) is refused with the kind's sentence.
+
+  ## Kept in the browser
+
+  `sign/3` turns the page's copy into a `Phoenix.Token` bound to the person and the editor kind,
+  which the page keeps in the browser tab's `sessionStorage`, so a copy survives a reload and
+  pastes into another document of the same kind. `verify/3` takes it back only when the signature
+  holds, it is at most #{div(12 * 60 * 60, 3600)} hours old, and it names the same person and
+  kind; the paste then runs every check a paste on the page runs. Nothing unsigned the browser
+  sends is ever pasted.
+
+  A pasted node keeps the id it was given unless the canvas or another node of the same paste
+  already has it (a kind's `new_node/3` answers each copy alone, so two copies of one type can be
+  handed one id); then it takes that id with the first free number after it.
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -38,6 +51,34 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
 
   @typedoc "A copy: the containers, nodes and edges taken, as plain maps."
   @type clip :: %{containers: [map()], nodes: [map()], edges: [map()]}
+
+  @typedoc "Who a kept copy belongs to: the person's id and the editor kind's key."
+  @type owner :: %{user_id: String.t(), kind: String.t()}
+
+  @salt "builder graph clipboard"
+  @max_age 12 * 60 * 60
+
+  @doc "The page's copy (`{id, clip}`) as a signed token for `owner`, to keep in the browser."
+  @spec sign(module(), {String.t(), clip()}, owner()) :: String.t()
+  def sign(endpoint, {id, clip}, %{user_id: user_id, kind: kind}),
+    do: Phoenix.Token.sign(endpoint, @salt, %{id: id, clip: clip, user_id: user_id, kind: kind})
+
+  @doc """
+  The copy a token from `sign/3` holds, when its signature holds, it is not too old, and it was
+  signed for `owner`; `:error` otherwise.
+  """
+  @spec verify(module(), term(), owner()) :: {:ok, {String.t(), clip()}} | :error
+  def verify(endpoint, token, %{user_id: user_id, kind: kind}) when is_binary(token) do
+    case Phoenix.Token.verify(endpoint, @salt, token, max_age: @max_age) do
+      {:ok, %{id: id, clip: %{} = clip, user_id: ^user_id, kind: ^kind}} when is_binary(id) ->
+        {:ok, {id, clip}}
+
+      _refused ->
+        :error
+    end
+  end
+
+  def verify(_endpoint, _token, _owner), do: :error
 
   @doc "The parts `ids` names, with what they hold and the edges among them."
   @spec copy(Graph.t(), [String.t()]) :: clip()
@@ -62,7 +103,6 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
     |> Map.take([:containers, :nodes, :edges])
   end
 
-  # The containers and every one inside them, parents first.
   defp inner(taken, graph) do
     kids = Enum.group_by(graph.containers, & &1.parent)
     walk(taken, kids, %{}, [])
@@ -128,7 +168,6 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
 
   defp top?(%{item: item}), do: is_nil(item["parent"])
 
-  # The undo step's words: what was pasted or duplicated, how many, in the kind's words.
   defp said(opts, count, one, many) do
     words = opts[:words] || Op.words(nil)
     bindings = [one: words[one], many: words[many]]
@@ -151,7 +190,6 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
     end
   end
 
-  # The container steps alone are pasted into: the one `:into` names, or a new one at `:at`.
   defp holder(graph, nodes, opts) do
     case opts[:into] && Graph.get(graph, opts[:into]) do
       %Graph.Container{id: into} ->
@@ -188,8 +226,6 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
     end
   end
 
-  # A node as it is pasted, once `allowed` takes it: as it was when its id is free again (a cut),
-  # else what `fresh` makes of it; or the sentence either refuses it with.
   defp pasted_node(graph, node, fresh, allowed) do
     plain = Map.delete(node, "container")
 
@@ -199,9 +235,6 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
   defp as_pasted(nil, plain, _fresh), do: plain
   defp as_pasted(_taken, plain, fresh), do: with(%{} = made <- fresh.(plain), do: plain_map(made))
 
-  # The id a pasted node takes: the one it was given, unless the canvas or another node of the
-  # same paste already has it (a kind's `new_node/3` answers each copy alone, so two copies of one
-  # type can be handed one id), then that id with the first free number after it.
   defp free(_graph, nil, _used), do: Op.new_id("n")
 
   defp free(graph, id, used) do
@@ -234,7 +267,6 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
     end
   end
 
-  # How far the containers on the stage move: their box's corner to `:at`, or by `:shift`.
   defp shift(containers, ids, opts) do
     tops = Enum.filter(containers, &is_nil(ids[&1["parent"]]))
 
@@ -254,7 +286,6 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
 
   defp moved(item, _parent, _dx, _dy), do: item
 
-  # A part's id when it is free on the canvas again (a cut), a new one when it is taken (a copy).
   defp new_id(graph, id, prefix) do
     case is_binary(id) and Graph.get(graph, id) == nil do
       true -> id
@@ -274,7 +305,6 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
 
   defp copied(_label), do: gettext("Copy")
 
-  # A copy as the hook sends it back: string keys, each list there.
   defp plain(clip) do
     clip = plain_map(clip)
 
