@@ -239,7 +239,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       render_hook(view, "stage_publish", %{})
 
       view
-      |> element(~s([data-testid=kind-finding][phx-value-type="container"][phx-value-id="work"]))
+      |> element(~s([data-testid=audit-go][phx-value-type="container"][phx-value-id="work"]))
       |> render_click()
 
       assert session(view).selection == {:container, "work"}

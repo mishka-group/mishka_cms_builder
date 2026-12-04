@@ -700,6 +700,22 @@ defmodule MishkaCmsBuilder.LiveCase do
   @doc false
   def open_audit(view), do: view |> element("#pb-rail-audit") |> render_click()
 
+  @doc """
+  A setup that connects `MishkaCmsBuilder.Test.AiBackendStub`, answering with no ops: the page
+  editor's Assistant draws its conversation only with a backend connected.
+  """
+  def stub_ai_backend(_context) do
+    Application.put_env(:mishka_cms_builder, :ai_backend, MishkaCmsBuilder.Test.AiBackendStub)
+    MishkaCmsBuilder.Test.AiBackendStub.answer([])
+
+    ExUnit.Callbacks.on_exit(fn ->
+      Application.delete_env(:mishka_cms_builder, :ai_backend)
+      Application.delete_env(:mishka_cms_core, :test_ai_answer)
+    end)
+
+    :ok
+  end
+
   @doc false
   def note_fix(view, form),
     do: view |> element("#pb-audit-fix-form-no-destination-#{form.id}") |> render_click()

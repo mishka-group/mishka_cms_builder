@@ -29,6 +29,67 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest.FixPlugin do
   end
 end
 
+defmodule MishkaCmsBuilderWeb.Live.KindAuditTest.InsightPlugin do
+  @moduledoc false
+  use Phoenix.Component
+  use MishkaInstaller.Event.Hook, event: "builder:audit:insights"
+
+  alias MishkaCmsCore.Builder.Descriptor
+
+  @impl MishkaInstaller.Event.Hook
+  def call(%{panels: panels} = payload) do
+    {:ok, card} =
+      Descriptor.builder(%{
+        key: "test-insight",
+        kind: :audit_insight,
+        label: "Test insight",
+        render: {__MODULE__, :card},
+        editors: ["test.audit"]
+      })
+
+    {:reply, %{payload | panels: panels ++ [card]}}
+  end
+
+  def card(assigns) do
+    ~H"""
+    <div id="pb-test-insight">the insight read {length(@findings)} findings</div>
+    """
+  end
+end
+
+defmodule MishkaCmsBuilderWeb.Live.KindAuditTest.OtherFix do
+  @moduledoc """
+  A third extension's fix on the `empty_group` rule another extension's kind owns: it renames the
+  group instead of removing it.
+  """
+  use MishkaInstaller.Event.Hook, event: "builder:audit:fixes"
+
+  alias MishkaCmsCore.Builder.Descriptor
+
+  @impl MishkaInstaller.Event.Hook
+  def call(%{fixes: fixes} = payload) do
+    {:ok, fix} =
+      Descriptor.builder(%{
+        key: "keep-it",
+        kind: :audit_fix,
+        label: "Keep it as a placeholder",
+        run: {__MODULE__, :run},
+        config: %{rules: ["empty_group"]},
+        editors: ["test.audit"]
+      })
+
+    {:reply, %{payload | fixes: fixes ++ [fix]}}
+  end
+
+  def run(%{targets: targets}) do
+    ops =
+      for {:container, id} <- targets,
+          do: %{"kind" => "rename", "id" => id, "label" => "Placeholder"}
+
+    {:ops, ops, "Fixed: kept the groups as placeholders"}
+  end
+end
+
 defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
   @moduledoc """
   The Audit panel both editors share (`MishkaCmsBuilderWeb.Live.KindAudit`) reads a kind's
@@ -37,9 +98,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
   """
   use MishkaCmsBuilder.LiveCase
 
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.Test.AuditKind
   alias MishkaCmsBuilder.Test.LiveKind
   alias MishkaCmsBuilderWeb.Live.KindAudit
   alias MishkaCmsBuilderWeb.Live.KindAuditTest.FixPlugin
+  alias MishkaCmsBuilderWeb.Live.KindAuditTest.InsightPlugin
+  alias MishkaCmsBuilderWeb.Live.KindAuditTest.OtherFix
 
   defp register!(plugin, event) do
     {:ok, _} =
@@ -111,13 +176,411 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
     assert KindAudit.fixes("page", nil, "answers") == []
   end
 
-  test "panel/1 draws a row per finding and says when there is nothing to fix" do
-    html =
-      render_component(&KindAudit.panel/1,
-        findings: [%{message: "Nobody answers", level: :error, node: "a"}]
-      )
+  describe "panel/1" do
+    test "draws a row per finding and, with none, says there is nothing to fix" do
+      html =
+        render_component(&KindAudit.panel/1,
+          findings: [%{message: "Nobody answers", level: :error, node: "a"}]
+        )
 
-    assert html =~ "Nobody answers"
-    assert render_component(&KindAudit.panel/1, findings: []) =~ "Nothing to fix."
+      assert html =~ "Nobody answers"
+      assert html =~ "1 stops a publish"
+
+      clear = render_component(&KindAudit.panel/1, findings: [], publish_event: "stage_publish")
+      assert clear =~ "Nothing to fix."
+      assert clear =~ "Ready to publish."
+      assert clear =~ ~s(phx-click="stage_publish")
+    end
+
+    test "two equal findings fold into one row with ×2, and its fix is handed both parts" do
+      fix = %{fix: "remove", label: "Remove the group"}
+
+      findings =
+        for id <- ["a", "b"],
+            do: %{rule: "empty", level: :error, message: "Empty.", container: id, fixes: [fix]}
+
+      parts = %{{:container, "a"} => %{label: "Same", icon: :frame}}
+      parts = Map.put(parts, {:container, "b"}, %{label: "Same", icon: :frame})
+
+      assert [%{count: 2, targets: [{:container, "a"}, {:container, "b"}]}] =
+               KindAudit.folded(findings, parts)
+
+      html = render_component(&KindAudit.panel/1, findings: findings, parts: parts)
+      doc = LazyHTML.from_fragment(html)
+
+      assert doc |> LazyHTML.query("[data-testid=kind-finding]") |> Enum.count() == 1
+      assert html =~ "×2"
+      assert html =~ "Remove the group · all 2"
+
+      assert doc
+             |> LazyHTML.query(~s([phx-value-targets="container:a,container:b"]))
+             |> Enum.any?()
+    end
+
+    test "equal messages on parts with different names stay two rows" do
+      findings =
+        for id <- ["a", "b"],
+            do: %{rule: "empty", level: :error, message: "Empty.", container: id}
+
+      parts = %{
+        {:container, "a"} => %{label: "One", icon: :frame},
+        {:container, "b"} => %{label: "Two", icon: :frame}
+      }
+
+      assert [%{count: 1}, %{count: 1}] = KindAudit.folded(findings, parts)
+    end
+
+    test "a folded row's press chooses the part after the one chosen, and says which it is" do
+      findings =
+        for id <- ["a", "b"], do: %{rule: "r", level: :warning, message: "Same.", node: id}
+
+      parts = Map.new(["a", "b"], &{{:node, &1}, %{label: "Approve", icon: :box}})
+
+      first = render_component(&KindAudit.panel/1, findings: findings, parts: parts)
+      assert first =~ ~s(phx-value-id="a")
+      refute first =~ ~s(phx-value-id="b")
+
+      second =
+        render_component(&KindAudit.panel/1,
+          findings: findings,
+          parts: parts,
+          selection: {:node, "a"}
+        )
+
+      assert second =~ ~s(phx-value-id="b")
+      assert second =~ "1 of 2"
+    end
+
+    test "a finding with no group sits under Other, after the named ones" do
+      html =
+        render_component(&KindAudit.panel/1,
+          findings: [
+            %{message: "Loose.", level: :warning},
+            %{message: "Named.", level: :warning, group: "People"}
+          ]
+        )
+
+      assert html =~ ~s(id="pb-kind-checks-group-other")
+      assert html =~ ~s(id="pb-kind-checks-group-people")
+      {people, _} = :binary.match(html, "pb-kind-checks-group-people")
+      {other, _} = :binary.match(html, "pb-kind-checks-group-other")
+      assert people < other
+    end
+
+    test "a listed group stands even when it holds nothing, and is healthy" do
+      html =
+        render_component(&KindAudit.panel/1,
+          findings: [%{message: "Loose.", level: :warning}],
+          groups: [{"publish", "Before you publish"}]
+        )
+
+      assert html =~ "Before you publish"
+      assert html =~ "healthy"
+    end
+
+    test "the filter chips show only their rows" do
+      findings = [
+        %{message: "Broken.", level: :error, group: "A"},
+        %{message: "Careful.", level: :warning, group: "A"},
+        %{message: "Fine.", level: :ok, group: "B"}
+      ]
+
+      passed = render_component(&KindAudit.panel/1, findings: findings, filter: "passed")
+      assert passed =~ "Fine."
+      refute passed =~ "Broken."
+      refute passed =~ "Careful."
+
+      errors = render_component(&KindAudit.panel/1, findings: findings, filter: "errors")
+      assert errors =~ "Broken."
+      refute errors =~ "Fine."
+
+      warnings =
+        render_component(&KindAudit.panel/1, findings: [hd(findings)], filter: "warnings")
+
+      assert warnings =~ "No warnings."
+    end
+
+    test "a finding with a part and no fix offers Show me; one with a fix does not" do
+      html =
+        render_component(&KindAudit.panel/1,
+          findings: [%{rule: "r", message: "Look.", level: :warning, node: "n1"}]
+        )
+
+      assert html =~ "Show me"
+      assert html =~ ~s(id="pb-kind-checks-row-r-n1-show")
+      assert html =~ ~s(phx-value-id="n1")
+
+      fixed =
+        render_component(&KindAudit.panel/1,
+          findings: [
+            %{
+              rule: "r",
+              message: "Look.",
+              level: :warning,
+              node: "n1",
+              fixes: [%{fix: "f", label: "Do it"}]
+            }
+          ]
+        )
+
+      refute fixed =~ "Show me"
+      assert fixed =~ ~s(id="pb-kind-checks-fix-r-n1")
+    end
+
+    test "with no insight there is no card and no empty box where one would be" do
+      html = render_component(&KindAudit.panel/1, findings: [])
+      refute html =~ "pb-kind-checks-insights"
+    end
+
+    test "a page finding reads in the page's ids" do
+      html =
+        render_component(&KindAudit.panel/1,
+          id: "pb-audit",
+          findings: [
+            %{
+              node_id: "n1",
+              group: :forms,
+              severity: :blocker,
+              rule: "form-x",
+              message: "M",
+              fixes: [%{fix: nil, label: "Fix"}]
+            }
+          ],
+          groups: [{:forms, "Forms"}]
+        )
+
+      assert html =~ ~s(id="pb-audit-group-forms")
+      assert html =~ ~s(id="pb-audit-badge-forms")
+      assert html =~ ~s(id="pb-audit-fix-form-x-n1")
+    end
+  end
+
+  describe "in the editor" do
+    @builder "/admin/dashboard/runtime/builder/test.audit/a1"
+
+    setup do
+      register!(AuditKind.Plugin, "builder:kinds")
+
+      on_exit(fn ->
+        for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
+            match?({:ok, _session}, DocumentSession.fetch(token)),
+            do: DocumentSession.close(token)
+      end)
+
+      :ok
+    end
+
+    defp open_kind_audit(view) do
+      tab = (has_element?(view, "#pb-rail-audit") && "#pb-rail-audit") || "#pb-rail-checks"
+      view |> element(tab) |> render_click()
+      view
+    end
+
+    defp session do
+      [token] =
+        for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
+            match?({:ok, %{kind: AuditKind}}, DocumentSession.fetch(token)),
+            do: token
+
+      {:ok, session} = DocumentSession.fetch(token)
+      session
+    end
+
+    defp host(session) do
+      problems = AuditKind.Document.problems(session.document, %{})
+
+      %{
+        kind_host: %{kind: AuditKind},
+        session: session,
+        findings: KindAudit.findings(AuditKind, problems),
+        current_user: nil
+      }
+    end
+
+    test "lists every finding: the summary, the groups, the parts, and the folded twins", %{
+      conn: conn
+    } do
+      {:ok, view, _html} = live(conn, @builder)
+      open_kind_audit(view)
+
+      assert has_element?(view, "#pb-kind-checks-title", "4 things to fix")
+      assert has_element?(view, "#pb-kind-checks-summary", "2 stop a publish · 2 warnings")
+
+      assert has_element?(
+               view,
+               "#pb-kind-checks-group-groups [data-testid=audit-part]",
+               "Empty one"
+             )
+
+      assert has_element?(
+               view,
+               "#pb-kind-checks-group-groups [data-testid=audit-part]",
+               "Empty two"
+             )
+
+      assert has_element?(view, "#pb-kind-checks-group-steps [data-testid=audit-repeat]", "×2")
+      assert has_element?(view, "#pb-kind-checks-group-before-you-publish", "It has a trigger.")
+      assert has_element?(view, "#pb-kind-checks-group-other", "A loose note.")
+    end
+
+    test "a filter chip is held by the panel itself", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @builder)
+      open_kind_audit(view)
+
+      view |> element("#pb-kind-checks-filter-passed") |> render_click()
+
+      assert has_element?(view, "#pb-kind-checks[data-filter=passed]")
+      assert has_element?(view, "#pb-kind-checks", "It has a trigger.")
+      refute has_element?(view, "#pb-kind-checks", "This group has no step.")
+    end
+
+    test "a row's press chooses its part", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @builder)
+      open_kind_audit(view)
+
+      view |> element("#pb-kind-checks-row-empty-group-empty1-go") |> render_click()
+      assert session().selection == {:container, "empty1"}
+    end
+
+    test "fix/2 answers the kind's ops for every folded part, as one History row", %{conn: conn} do
+      {:ok, _view, _html} = live(conn, @builder)
+
+      ref =
+        :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :builder, :audit, :fixed]])
+
+      session = session()
+      before = length(DocumentSession.entries(session))
+
+      assert {:ops, ops, "Fixed: removed 2 empty groups"} =
+               KindAudit.fix(
+                 %{
+                   "rule" => "empty_group",
+                   "fix" => "remove",
+                   "targets" => "container:empty1,container:empty2"
+                 },
+                 host(session)
+               )
+
+      assert_receive {[:mishka_cms, :builder, :audit, :fixed], ^ref, %{count: 2},
+                      %{rule: "empty_group", fix: "remove", outcome: :ops}}
+
+      {:ok, fixed} =
+        DocumentSession.apply_ops(session.token, ops, "Fixed: removed 2 empty groups")
+
+      assert length(DocumentSession.entries(fixed)) == before + 1
+      refute Enum.any?(fixed.document.containers, &(&1.id in ["empty1", "empty2"]))
+
+      {:ok, undone} = DocumentSession.undo(session.token)
+      assert Enum.count(undone.document.containers, &(&1.id in ["empty1", "empty2"])) == 2
+    end
+
+    test "pressing Fix all in the editor applies it to every folded part as one History row, and one undo brings it back",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @builder)
+      open_kind_audit(view)
+      before = length(DocumentSession.entries(session()))
+
+      assert has_element?(view, "#pb-kind-checks-fix-twin-twin1", "Rename it · all 2")
+      view |> element("#pb-kind-checks-fix-twin-twin1") |> render_click()
+
+      fixed = session()
+      assert length(DocumentSession.entries(fixed)) == before + 1
+      assert hd(DocumentSession.entries(fixed)).label == "Fixed: renamed the twins"
+
+      assert fixed.document.nodes
+             |> Enum.filter(&(&1.id in ["twin1", "twin2"]))
+             |> Enum.all?(&(&1.label == "Named"))
+
+      refute has_element?(view, "#pb-kind-checks-group-steps")
+
+      {:ok, undone} = DocumentSession.undo(fixed.token)
+
+      assert undone.document.nodes
+             |> Enum.filter(&(&1.id in ["twin1", "twin2"]))
+             |> Enum.all?(&(&1.label == "Twin"))
+    end
+
+    test "a fix on one row changes only that row's part", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @builder)
+      open_kind_audit(view)
+
+      view |> element("#pb-kind-checks-fix-empty_group-empty1") |> render_click()
+
+      ids = Enum.map(session().document.containers, & &1.id)
+      refute "empty1" in ids
+      assert "empty2" in ids
+      assert hd(DocumentSession.entries(session())).label == "Fixed: removed 1 empty groups"
+    end
+
+    test "a refused fix pressed in the editor is said under its row", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @builder)
+      open_kind_audit(view)
+
+      render_click(view, "audit_fix", %{
+        "rule" => "twin",
+        "fix" => "nope",
+        "targets" => "node:twin1,node:twin2"
+      })
+
+      assert has_element?(view, "#pb-kind-checks [data-testid=audit-refused]", "Not that one.")
+    end
+
+    test "a third extension's fix on another's rule is offered and run (T-X4)", %{conn: conn} do
+      register!(OtherFix, "builder:audit:fixes")
+      {:ok, view, _html} = live(conn, @builder)
+      open_kind_audit(view)
+
+      assert has_element?(
+               view,
+               "#pb-kind-checks-fix-empty_group-empty1-keep-it",
+               "Keep it as a placeholder"
+             )
+
+      refute has_element?(view, "#pb-kind-checks-group-steps", "Keep it as a placeholder")
+
+      assert {:ops, [%{"kind" => "rename", "label" => "Placeholder"}],
+              "Fixed: kept the groups as placeholders"} =
+               KindAudit.fix(
+                 %{"rule" => "empty_group", "fix" => "keep-it", "targets" => "container:empty1"},
+                 host(session())
+               )
+    end
+
+    test "a refused fix is said under its row", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @builder)
+      open_kind_audit(view)
+
+      assert :refused =
+               KindAudit.fix(
+                 %{"rule" => "twin", "fix" => "nope", "targets" => "node:twin1,node:twin2"},
+                 host(session())
+               )
+
+      assert_received {:phoenix, :send_update,
+                       {{KindAudit.Live, "pb-kind-audit"},
+                        %{refused: {"twin|node:twin1,node:twin2", "Not that one."}}}} = told
+
+      send(view.pid, told)
+      assert has_element?(view, "#pb-kind-checks [data-testid=audit-refused]", "Not that one.")
+    end
+
+    test "a third extension's insight card is drawn over the findings (T-X5)", %{conn: conn} do
+      register!(InsightPlugin, "builder:audit:insights")
+      {:ok, view, _html} = live(conn, @builder)
+      open_kind_audit(view)
+
+      assert has_element?(
+               view,
+               "#pb-kind-checks-insights #pb-test-insight",
+               "the insight read 6 findings"
+             )
+    end
+
+    test "with no insight plugin no card is drawn (L-36)", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @builder)
+      open_kind_audit(view)
+
+      refute has_element?(view, "#pb-kind-checks-insights")
+    end
   end
 end
