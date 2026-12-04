@@ -1065,6 +1065,20 @@ function keepClip(kind, token) {
   }
 }
 
+// An editor kind's copy, signed by the server, kept for the browser tab and handed back once on
+// mount, so it pastes after a reload and into another document of the same kind. It sits on an
+// empty element of its own: a hook's push holds back the patches of its element until the answer
+// comes, and on the page's root that held back the first overlay the kind draws.
+const PbClip = {
+  mounted() {
+    const kind = this.el.dataset.kind;
+    const kept = keptClip(kind);
+    if (kept) this.pushEvent("clip_restore", { token: kept });
+
+    this.handleEvent("pb:clip", ({ token }) => keepClip(kind, token));
+  },
+};
+
 const PbShortcuts = {
   mounted() {
     // Reload the CANVAS, not the editor: the frame's own location, so the panels, the drawer and the
@@ -1130,15 +1144,6 @@ const PbShortcuts = {
         ...(kept ? { clip_token: kept } : {}),
       });
     };
-
-    // An editor kind's copy, signed by the server, kept for the browser tab and handed back once
-    // on mount, so it pastes after a reload and into another document of the same kind.
-    if (this.el.dataset.kind) {
-      const kept = keptClip(this.el.dataset.kind);
-      if (kept) this.pushEvent("clip_restore", { token: kept });
-
-      this.handleEvent("pb:clip", ({ token }) => keepClip(this.el.dataset.kind, token));
-    }
 
     // The canvas cannot push to this LiveView, so it posts here instead.
     this.onMessage = (event) => {
@@ -4252,6 +4257,7 @@ export default {
   PbCount,
   PbZoom,
   PbShortcuts,
+  PbClip,
   PbTheme,
   PbLeaveGuard,
   PbCodeGuard,

@@ -176,13 +176,21 @@ describe("the Undo and Redo buttons", () => {
 describe("the copy kept for the tab", () => {
   afterEach(() => window.sessionStorage.clear());
 
-  it("keeps the server's signed copy, hands it back on mount and with ⌘V", () => {
+  it("keeps the server's signed copy, hands it back on mount from its own element and with ⌘V", () => {
     window.sessionStorage.setItem(clipKey("test.stage"), "signed-1");
     const ctx = chrome();
+    const clip = {
+      el: Object.assign(document.createElement("span"), { id: "pb-kind-clip" }),
+      pushEvent: vi.fn(),
+      handleEvent: vi.fn(),
+    };
+    clip.el.dataset.kind = "test.stage";
+    hooks.PbClip.mounted.call(clip);
 
-    expect(ctx.pushEvent).toHaveBeenCalledWith("clip_restore", { token: "signed-1" });
+    expect(ctx.pushEvent).not.toHaveBeenCalledWith("clip_restore", expect.anything());
+    expect(clip.pushEvent).toHaveBeenCalledWith("clip_restore", { token: "signed-1" });
 
-    const [, onClip] = ctx.handleEvent.mock.calls.find(([name]) => name === "pb:clip");
+    const [, onClip] = clip.handleEvent.mock.calls.find(([name]) => name === "pb:clip");
     onClip({ token: "signed-2" });
     expect(keptClip("test.stage")).toBe("signed-2");
 

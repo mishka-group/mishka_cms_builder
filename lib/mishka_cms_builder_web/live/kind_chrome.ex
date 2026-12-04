@@ -105,6 +105,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       data-selection={selection_key(@session.selection)}
       class="flex h-screen flex-col overflow-hidden bg-[#f6f5f2] font-[Manrope,ui-sans-serif,system-ui,sans-serif] text-[#1b1a18] antialiased [&_button]:cursor-pointer [&_button:disabled]:cursor-not-allowed [[data-theme=dark]_&]:[filter:invert(0.92)_hue-rotate(180deg)]"
     >
+      <span id="pb-kind-clip" phx-hook="PbClip" data-kind={@session.section} hidden></span>
       <Shell.top_bar>
         <Shell.back_link link={%{href: Map.get(@kind_host.loaded, :back, "/admin/dashboard")}} />
         <div class="min-w-0 flex-1">

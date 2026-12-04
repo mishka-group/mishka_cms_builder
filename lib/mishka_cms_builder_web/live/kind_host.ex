@@ -88,7 +88,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   The canvas keeps a copy as the page's `@clip` (`{:clip, kept, outcome}`); the page signs it
   for this person and kind (`MishkaCmsBuilder.Graph.Clipboard.sign/3`) and pushes it as
-  `pb:clip` `{token}`, which `PbShortcuts` keeps in `sessionStorage`. After a reload, or in
+  `pb:clip` `{token}`, which `PbClip` (an empty element of the chrome's own) keeps in `sessionStorage`. After a reload, or in
   another document of the same kind, the hook hands it back as `clip_restore` `{token}`, and with
   each ⌘V as the `shortcut`'s `clip_token`; only a token that verifies becomes `@clip`, and the
   paste runs the canvas's checks as any paste does.

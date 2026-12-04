@@ -157,6 +157,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       assert has_element?(again, "#pb-kind-rail")
     end
 
+    test "the kept copy is handed back from an empty element of its own, not the page's root",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert attribute(view, "#pb-kind-clip", "phx-hook") == "PbClip"
+      assert view |> query("#pb-kind-clip > *") |> Enum.count() == 0
+      assert attribute(view, "#pb-root", "phx-hook") == "PbShortcuts"
+    end
+
     test "the left panel folds into its strip and opens again, and the choice is kept",
          %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
