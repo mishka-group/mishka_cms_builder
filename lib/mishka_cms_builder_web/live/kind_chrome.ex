@@ -18,8 +18,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   live state the kind draws over its document, `MishkaCmsBuilderWeb.Live.KindHost`), or a
   `{module, function}` component handed the same assigns
   (`MishkaCmsCore.Builder.Descriptor.render/2`). A kind's window or drawer is handed the same, and `params`: what the
-  change that opened it filled in ahead (`%{}` for a button). `checks` is the builder's own: the document's
-  problems and what `builder:audit:checks` adds for the kind.
+  change that opened it filled in ahead (`%{}` for a button). `checks` is the builder's own:
+  `MishkaCmsBuilderWeb.Live.KindAudit.panel/1` over the document's problems and what
+  `builder:audit:checks` adds for the kind.
 
   In the rail's tab strip the tabs that follow the selection are one tab, standing where the first
   of them stands: the one for what is chosen, or, with nothing chosen, the kind's tab for that
@@ -36,6 +37,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsBuilderWeb.Live.KindAudit
   alias MishkaCmsBuilderWeb.Live.KindCode
   alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsBuilderWeb.Live.KindPreview
@@ -707,26 +709,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
   defp rail_body(%{tab: %{key: "checks", editors: [_ | _]}} = assigns) do
     ~H"""
-    <div id="pb-kind-checks" class="space-y-2 p-3.5">
-      <p :if={@findings == []} class="text-[12px] font-medium text-[#6d6a63]">
-        {gettext("Nothing to fix.")}
-      </p>
-      <button
-        :for={finding <- @findings}
-        type="button"
-        data-testid="kind-finding"
-        phx-click={finding_target(finding) && "select"}
-        phx-value-type={finding_target(finding) && elem(finding_target(finding), 0)}
-        phx-value-id={finding_target(finding) && elem(finding_target(finding), 1)}
-        class={[
-          "flex w-full items-start gap-2 rounded-[10px] border px-3 py-2 text-left text-[12px] font-semibold",
-          (finding[:level] == :error && "border-[#f1c4b4] bg-[#fdf3ef] text-[#9a3412]") ||
-            "border-[#efe1bd] bg-[#fdf8ea] text-[#7a5200]"
-        ]}
-      >
-        {finding[:message]}
-      </button>
-    </div>
+    <KindAudit.panel findings={@findings} />
     """
   end
 
@@ -838,11 +821,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   # The canvas type's component for the view, handed the session, the kind and its scene.
   defp drawn(%{part: {module, function}} = assigns),
     do: apply(module, function, [Map.delete(assigns, :part)])
-
-  defp finding_target(%{node: id}) when is_binary(id), do: {"node", id}
-  defp finding_target(%{container: id}) when is_binary(id), do: {"container", id}
-  defp finding_target(%{edge: id}) when is_binary(id), do: {"edge", id}
-  defp finding_target(_finding), do: nil
 
   defp selection_key({type, id}), do: "#{type}:#{id}"
   defp selection_key(nil), do: nil
