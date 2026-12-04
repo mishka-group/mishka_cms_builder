@@ -48,7 +48,10 @@ function markup({ chosen = true } = {}) {
       <li id="row-trigger" data-tree-row="trigger" data-tree-type="node" data-tree-fixed="true">Trigger</li>
     </ul>`;
 
-  document.getElementById("stage").getBoundingClientRect = () => ({ left: 0, top: 0 });
+  document.getElementById("stage").getBoundingClientRect = () => ({
+    left: 0,
+    top: 0,
+  });
   document.getElementById("viewport").scrollTo = () => {};
   document.getElementById("badge").getBoundingClientRect = () => ({
     left: 360,
@@ -69,7 +72,9 @@ function mount(el, replies = {}) {
   hook.el = el;
   hook.pushEvent = (event, payload) => {
     pushed.push([event, payload]);
-    return Promise.resolve(replies[event] ? replies[event](payload) : { ok: true });
+    return Promise.resolve(
+      replies[event] ? replies[event](payload) : { ok: true },
+    );
   };
   hook.handleEvent = () => {};
   hook.mounted();
@@ -105,7 +110,9 @@ describe("the chosen pipe's badge", () => {
     $("badge").click();
     await settle();
 
-    expect(named(pushed, "graph_ctx_menu")).toEqual([["graph_ctx_menu", { type: "edge" }]]);
+    expect(named(pushed, "graph_ctx_menu")).toEqual([
+      ["graph_ctx_menu", { type: "edge", id: "p1" }],
+    ]);
     expect(menu().hidden).toBe(false);
     expect(menu().style.left).toBe("360px");
     expect(menu().style.top).toBe("220px");
@@ -113,7 +120,10 @@ describe("the chosen pipe's badge", () => {
 
     menu().querySelector("[data-graph-menu-item='pipe_kind:failure']").click();
     expect(named(pushed, "ctx")).toEqual([
-      ["ctx", { action: "pipe_kind:failure", type: "edge", id: "p1", x: 400, y: 202 }],
+      [
+        "ctx",
+        { action: "pipe_kind:failure", type: "edge", id: "p1", x: 400, y: 202 },
+      ],
     ]);
     expect(menu().hidden).toBe(true);
   });
@@ -164,12 +174,16 @@ describe("the ringed ends", () => {
 
 describe("a port", () => {
   it("a press anywhere in its area, off the dot, starts a line rather than a pan", async () => {
-    const { hook, pushed } = mount(markup(), { graph_connect_start: () => ({ targets: ["done"] }) });
+    const { hook, pushed } = mount(markup(), {
+      graph_connect_start: () => ({ targets: ["done"] }),
+    });
 
     $("port").dispatchEvent(pointer("pointerdown", 378, 70));
     await settle();
 
-    expect(named(pushed, "graph_connect_start")).toEqual([["graph_connect_start", { from: "work" }]]);
+    expect(named(pushed, "graph_connect_start")).toEqual([
+      ["graph_connect_start", { from: "work" }],
+    ]);
     expect(hook.pan).toBeFalsy();
   });
 });
@@ -184,7 +198,9 @@ describe("a fixed Layers row", () => {
     window.dispatchEvent(pointer("pointermove", 10, 30));
     await settle();
 
-    expect(named(pushed, "tree_fixed")).toEqual([["tree_fixed", { id: "trigger" }]]);
+    expect(named(pushed, "tree_fixed")).toEqual([
+      ["tree_fixed", { id: "trigger" }],
+    ]);
     expect(document.querySelector("[data-graph-note]").textContent).toBe(
       "The trigger stays at the start.",
     );
@@ -210,7 +226,11 @@ describe("a fixed Layers row", () => {
 describe("Delete on several chosen groups", () => {
   const del = () =>
     window.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }),
+      new KeyboardEvent("keydown", {
+        key: "Delete",
+        bubbles: true,
+        cancelable: true,
+      }),
     );
 
   it("asks in the canvas's own window, never the browser's, and Remove removes them", () => {
@@ -224,7 +244,9 @@ describe("Delete on several chosen groups", () => {
     del();
 
     expect($("ask").hidden).toBe(false);
-    expect($("ask").textContent).toContain("Remove these 2 groups? Undo brings them back.");
+    expect($("ask").textContent).toContain(
+      "Remove these 2 groups? Undo brings them back.",
+    );
     expect(document.activeElement.dataset.graphAsk).toBe("keep");
     expect(named(pushed, "graph_remove_many")).toEqual([]);
 
@@ -241,7 +263,9 @@ describe("Delete on several chosen groups", () => {
     hook.chosen = new Set(["work", "done"]);
 
     del();
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
     expect($("ask").hidden).toBe(true);
 
     del();

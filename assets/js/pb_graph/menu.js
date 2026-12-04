@@ -8,8 +8,8 @@
 //   * A right press on a card, a node, an arrow (its wide line or its label), a row of the Layers
 //     tree or the bare canvas opens the menu for it, and so does a press on the chosen arrow's
 //     badge: the builder's items and those plugins add on
-//     `builder:context:actions`, asked of the server once per kind of target
-//     (`graph_ctx_menu`, `type`). The page's own menu never shows over the canvas.
+//     `builder:context:actions`, asked of the server for the part pressed
+//     (`graph_ctx_menu`, `type` and the part's `id`). The page's own menu never shows over the canvas.
 //   * Copy, Cut, Paste and "Add a step here" are the hook's: Copy asks the server to keep the parts
 //     (`graph_copy`, `ids`); the server keeps them and answers an opaque `clip` id with the counts,
 //     which is all the page holds. Cut does the same, then removes them (`graph_remove`); Paste
@@ -33,11 +33,14 @@ function targetOf(el, root) {
   if (node) return { type: "node", id: node.dataset.graphNode };
   const head = el.closest("[data-card]");
   if (head) return { type: "container", id: head.dataset.id };
-  const edge = el.closest("[data-edge-hit], [data-label-for], [data-edge-plus]");
+  const edge = el.closest(
+    "[data-edge-hit], [data-label-for], [data-edge-plus]",
+  );
   if (edge)
     return {
       type: "edge",
-      id: edge.dataset.edgeHit || edge.dataset.labelFor || edge.dataset.edgePlus,
+      id:
+        edge.dataset.edgeHit || edge.dataset.labelFor || edge.dataset.edgePlus,
     };
   if (el.closest("[data-graph-viewport]")) return { type: "canvas", id: null };
   return null;
@@ -70,7 +73,7 @@ export const Menu = {
     window.addEventListener("pointerdown", this.onMenuAway, true);
     window.addEventListener("keydown", this.onMenuKey, true);
 
-    const items = await this.menuItems(target.type);
+    const items = await this.menuItems(target);
     if (this.menu !== menu) return;
     for (const item of items) {
       if (item.key === "paste" && !this.clip) continue;
@@ -103,7 +106,12 @@ export const Menu = {
   // `phx-click`).
   badgeMenu(event) {
     const badge = event.target.closest?.("[data-label-for][data-chosen]");
-    if (!badge || !this.el.contains(badge) || this.el.dataset.editable !== "true") return false;
+    if (
+      !badge ||
+      !this.el.contains(badge) ||
+      this.el.dataset.editable !== "true"
+    )
+      return false;
     event.preventDefault();
     event.stopPropagation();
     if (this.menu?.target.id === badge.dataset.labelFor) {
@@ -113,7 +121,10 @@ export const Menu = {
     this.closeMenu();
     this.closeQuick?.();
     const rect = badge.getBoundingClientRect();
-    const at = this.stagePoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    const at = this.stagePoint(
+      rect.left + rect.width / 2,
+      rect.top + rect.height / 2,
+    );
     this.openMenu(
       rect.left,
       rect.bottom + 6,
@@ -123,15 +134,18 @@ export const Menu = {
     return true;
   },
 
-  // Asked of the server once a page per kind of target.
-  async menuItems(type) {
+  // Asked of the server with the part pressed, since an item may show for one part and not
+  // another (a kind's "Make it Always" on a line that is Always already). The bare canvas has no
+  // part, so its items are asked once a page.
+  async menuItems({ type, id }) {
     this.menus ||= {};
-    if (this.menus[type]) return this.menus[type];
-    const reply = await Promise.resolve(this.pushEvent("graph_ctx_menu", { type })).catch(
-      () => null,
-    );
+    if (!id && this.menus[type]) return this.menus[type];
+    const params = id ? { type, id } : { type };
+    const reply = await Promise.resolve(
+      this.pushEvent("graph_ctx_menu", params),
+    ).catch(() => null);
     const items = Array.isArray(reply?.items) ? reply.items : [];
-    this.menus[type] = items;
+    if (!id) this.menus[type] = items;
     return items;
   },
 
@@ -147,9 +161,14 @@ export const Menu = {
       case "cut":
         return this.cut(ids);
       case "paste":
-        return this.paste(point, target.type === "container" ? target.id : null);
+        return this.paste(
+          point,
+          target.type === "container" ? target.id : null,
+        );
       case "insert":
-        return this.openQuick(menu.client[0], menu.client[1], { edge: target.id });
+        return this.openQuick(menu.client[0], menu.client[1], {
+          edge: target.id,
+        });
       case "condition":
         return this.pushEvent("select", { type: "edge", id: target.id });
       case "code":
@@ -157,7 +176,8 @@ export const Menu = {
         return this.pushEvent("toggle_code", {});
       default: {
         const params = { action, ...point };
-        if (target.id) Object.assign(params, { type: target.type, id: target.id });
+        if (target.id)
+          Object.assign(params, { type: target.type, id: target.id });
         return this.pushEvent("ctx", params);
       }
     }
@@ -180,7 +200,12 @@ export const Menu = {
         event.preventDefault();
         const value = input.value;
         this.closeMenu();
-        this.pushEvent("ctx", { action: "rename", type: target.type, id: target.id, value });
+        this.pushEvent("ctx", {
+          action: "rename",
+          type: target.type,
+          id: target.id,
+          value,
+        });
       } else if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
@@ -193,8 +218,11 @@ export const Menu = {
     if (row) return row.dataset.treeLabel || "";
     if (type === "node")
       return (
-        this.el.querySelector(`[data-graph-node="${CSS.escape(id)}"]`)?.dataset.label ||
-        this.el.querySelector(`[data-graph-node="${CSS.escape(id)}"]`)?.textContent.trim() ||
+        this.el.querySelector(`[data-graph-node="${CSS.escape(id)}"]`)?.dataset
+          .label ||
+        this.el
+          .querySelector(`[data-graph-node="${CSS.escape(id)}"]`)
+          ?.textContent.trim() ||
         ""
       );
     if (type === "container") return this.card(id)?.dataset.label || "";
@@ -227,18 +255,23 @@ export const Menu = {
       return;
     }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    const items = Array.from(this.menu.pop.querySelectorAll("[data-graph-menu-item]"));
+    const items = Array.from(
+      this.menu.pop.querySelectorAll("[data-graph-menu-item]"),
+    );
     if (items.length === 0) return;
     event.preventDefault();
     const at = items.indexOf(document.activeElement);
-    const next = (at + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length;
+    const next =
+      (at + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length;
     items[next].focus();
   },
 
   // The server keeps the parts; the page keeps only the id it answered and the counts.
   async copy(ids) {
     if (ids.length === 0) return null;
-    const reply = await Promise.resolve(this.pushEvent("graph_copy", { ids })).catch(() => null);
+    const reply = await Promise.resolve(
+      this.pushEvent("graph_copy", { ids }),
+    ).catch(() => null);
     if (reply?.clip) this.clip = reply;
     return reply?.clip ? reply : null;
   },
@@ -264,31 +297,42 @@ export const Menu = {
       client = [rect.left + rect.width / 2, rect.top + rect.height / 2];
     }
     const at = this.stagePoint(...(client || [0, 0]));
-    return { x: Math.max(8, Math.round(at.x)), y: Math.max(8, Math.round(at.y)) };
+    return {
+      x: Math.max(8, Math.round(at.x)),
+      y: Math.max(8, Math.round(at.y)),
+    };
   },
 
   chosenContainer() {
     return (
       this.el.querySelector("[data-card][data-selected]")?.dataset.id ||
-      this.el.querySelector("[data-graph-node][data-selected]")?.closest("[data-card]")?.dataset.id ||
+      this.el
+        .querySelector("[data-graph-node][data-selected]")
+        ?.closest("[data-card]")?.dataset.id ||
       null
     );
   },
 
   chosenIds() {
     if (this.chosen.size > 0) return [...this.chosen];
-    const node = this.el.querySelector("[data-graph-node][data-selected]")?.dataset.graphNode;
-    const card = this.el.querySelector("[data-card][data-selected]")?.dataset.id;
+    const node = this.el.querySelector("[data-graph-node][data-selected]")
+      ?.dataset.graphNode;
+    const card = this.el.querySelector("[data-card][data-selected]")?.dataset
+      .id;
     return [node || card].filter(Boolean);
   },
 
   clipKey(event) {
-    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey)
+      return;
     if (this.el.dataset.editable !== "true" || event.repeat) return;
     const target = event.target;
-    if (target && (target.isContentEditable || TEXT_FIELD.test(target.tagName))) return;
+    if (target && (target.isContentEditable || TEXT_FIELD.test(target.tagName)))
+      return;
     if (document.querySelector("[data-pb-modal]")) return;
-    const key = (event.code || "").replace(/^Key/, "").toLowerCase() || event.key.toLowerCase();
+    const key =
+      (event.code || "").replace(/^Key/, "").toLowerCase() ||
+      event.key.toLowerCase();
     if (!["c", "x", "v", "d"].includes(key)) return;
     if (key !== "v" && this.chosenIds().length === 0) return;
 

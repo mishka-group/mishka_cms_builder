@@ -30,7 +30,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest.Plugin do
         priority: 900,
         run: {__MODULE__, :run},
         render: (kind == :view && {__MODULE__, :body}) || nil,
-        config: %{on: [:node]},
+        config: %{on: [:node], shown: {__MODULE__, :shown?}},
         editors: ["builder.graph_demo"]
       })
 
@@ -43,6 +43,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest.Plugin do
     <p id="probe-view-body">Probe view of {@session.section}</p>
     """
   end
+
+  @doc "Whether the context action shows: on any node of the document but `log`."
+  def shown?(%{id: "log"}), do: false
+  def shown?(%{id: id, document: %{nodes: nodes}}), do: Enum.any?(nodes, &(&1.id == id))
 
   @doc "The context action's run: tells the waiting test what it was pressed on."
   def run(%{target: {:node, "refused"}}), do: {:error, "The probe refuses this one."}
@@ -176,6 +180,25 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
         })
 
       assert html =~ "The probe refuses this one."
+    end
+
+    test "a context action shows only on the parts its shown? lets it, asked with the part",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @builder)
+
+      keys = fn id ->
+        view
+        |> element("#pb-graph")
+        |> render_hook("graph_ctx_menu", %{"type" => "node", "id" => id})
+
+        assert_reply(view, %{items: items})
+        Enum.map(items, & &1.key)
+      end
+
+      assert "probe-context_action" in keys.("fetch")
+      refute "probe-context_action" in keys.("log")
+      refute "probe-context_action" in keys.("gone")
+      assert "rename" in keys.("log")
     end
 
     test "a context action that chooses a part puts it in the address", %{conn: conn} do

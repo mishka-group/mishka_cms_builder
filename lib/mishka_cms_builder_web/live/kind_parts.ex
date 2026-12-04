@@ -334,7 +334,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   where each one shows (on a `:node`, a `:container`, an `:edge` or the `:canvas`). The
   builder's own items have no `run`: the canvas answers them as a `ctx` event
   (`MishkaCmsBuilderWeb.Canvas.event/5`). A `builder:context:actions` plugin's item carries its
-  `run`, which the host calls (`MishkaCmsCore.Builder.Descriptor`).
+  `run`, which the host calls (`MishkaCmsCore.Builder.Descriptor`). An item with
+  `config.shown` `{module, function}` shows only where that function, handed
+  `%{type, id, document, ctx}` (the pressed part and the document as plain data), answers `true`,
+  such as an item that would change a line into the kind it already is (`shown_for?/2`).
 
   | Where | The builder's own items, by `key` |
   |---|---|
@@ -356,6 +359,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   @spec on?(Descriptor.t() | map(), :node | :container | :edge | :canvas) :: boolean()
   def on?(%{config: %{on: on}}, where) when is_list(on), do: where in on
   def on?(_action, _where), do: true
+
+  @doc """
+  Whether a context action shows for the part pressed: its `config.shown` `{module, function}`
+  called with `target` (`%{type, id, document, ctx}`), which must answer `true`; every action
+  without one shows.
+  """
+  @spec shown_for?(Descriptor.t() | map(), map()) :: boolean()
+  def shown_for?(%{config: %{shown: {module, function}}}, target),
+    do: apply(module, function, [target]) == true
+
+  def shown_for?(_action, _target), do: true
 
   @cards [:node, :container]
 
