@@ -5,7 +5,7 @@
 defmodule MishkaCmsBuilderWeb.Live.Shell do
   @moduledoc """
   The editor's chrome that does not depend on what is being edited: the top bar's frame and its
-  back link, saved state, zoom control and avatars; the resizable side panel and rail frames with
+  back link, title block, buttons, dividers, status chips, saved state, zoom control and avatars; the resizable side panel and rail frames with
   their tabs, collapse rails and `PbGrip` handles; and the ⌘K command palette.
 
   Every part takes what it shows as attributes and sends plain events, so any editor can draw it
@@ -65,6 +65,234 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         (@dirty? && "bg-[#cf8a24]") || "bg-[#1f9d6b]"
       ]}
     />
+    """
+  end
+
+  attr(:id, :string, required: true)
+  attr(:label, :string, required: true, doc: "the button's words, and its title unless `title`")
+  attr(:icon, :atom, default: nil, doc: "a `MishkaCmsBuilderWeb.Live.Panels.icon/1` name")
+
+  attr(:event, :any,
+    required: true,
+    doc: "the event a press pushes, with `value`, or a `Phoenix.LiveView.JS`"
+  )
+
+  attr(:value, :map, default: %{}, doc: "the map pushed with a string `event`")
+  attr(:title, :string, default: nil, doc: "the hover title, when it says more than the label")
+  attr(:active, :boolean, default: false, doc: "drawn pressed, in `tone`")
+  attr(:tone, :atom, default: :violet, values: [:violet, :green], doc: "the pressed look")
+  attr(:count, :integer, default: 0, doc: "a red count after the label; none at 0")
+  attr(:disabled, :boolean, default: false)
+
+  attr(:joined, :boolean,
+    default: false,
+    doc: "square the right edge: the left half of a split control"
+  )
+
+  attr(:fold, :atom,
+    default: :bar,
+    values: [:bar, :canvas, :never],
+    doc:
+      "when the label gives way to the icon: `:bar` below a 1000px screen, `:canvas` while the canvas column is narrower than 720px, `:never` keeps it"
+  )
+
+  attr(:rest, :global)
+
+  @doc """
+  One button of a top bar or a toolbar, the one recipe every editor's bar shares: 32px high,
+  radius 9, 12px words at weight 600 and a 15px icon. A pressed one (`active`) takes the violet
+  or, for a running preview, the green look. The label folds to the icon by `fold`, with the
+  words kept as its title and `aria-label`.
+  """
+  def bar_button(assigns) do
+    ~H"""
+    <button
+      id={@id}
+      type="button"
+      phx-click={bar_click(@event, @value)}
+      title={@title || @label}
+      aria-label={@label}
+      aria-pressed={@active && "true"}
+      disabled={@disabled}
+      class={[
+        "inline-flex h-8 flex-none items-center gap-1.5 border px-3 text-[12px] font-semibold disabled:opacity-50",
+        (@joined && "rounded-l-[9px] border-r-0") || "rounded-[9px]",
+        (@active && bar_active(@tone)) ||
+          "border-[#ecebe6] bg-white text-[#5c5a54] hover:bg-[#f2f1fc] hover:text-[#4f4bcc]"
+      ]}
+      {@rest}
+    >
+      <Panels.icon :if={@icon} name={@icon} size={15} />
+      <span data-role="pb-lbl" class={bar_fold(@fold, @icon)}>{@label}</span>
+      <span
+        :if={@count > 0}
+        id={"#{@id}-count"}
+        class="flex h-4 min-w-4 items-center justify-center rounded-[9px] bg-[#c3373c] px-1 text-[10px] font-bold text-white"
+      >
+        {@count}
+      </span>
+    </button>
+    """
+  end
+
+  defp bar_click(event, value) when is_binary(event), do: JS.push(event, value: value)
+  defp bar_click(%JS{} = js, _value), do: js
+
+  defp bar_active(:green), do: "border-[#cfe6d8] bg-[#e6f6ee] text-[#177a53]"
+  defp bar_active(_violet), do: "border-[#dcdbf5] bg-[#f2f1fc] text-[#4f4bcc]"
+
+  defp bar_fold(_fold, nil), do: nil
+  defp bar_fold(:bar, _icon), do: "max-[1000px]:sr-only"
+  defp bar_fold(:canvas, _icon), do: "@max-[720px]/canvas:sr-only"
+  defp bar_fold(:never, _icon), do: nil
+
+  attr(:class, :any, default: nil)
+
+  @doc "The 1px by 20px line between two groups of a bar, with 12px of air on each side."
+  def divider(assigns) do
+    ~H"""
+    <span aria-hidden="true" class={["mx-1.5 h-5 w-px flex-none bg-[#ecebe6]", @class]} />
+    """
+  end
+
+  attr(:id, :string, required: true)
+  attr(:label, :string, required: true)
+  attr(:title, :string, default: nil, doc: "read on hover")
+
+  attr(:tone, :atom,
+    default: :neutral,
+    values: [:neutral, :info, :ok, :warning, :error],
+    doc:
+      "the tint: `:info` is the violet of a draft and a version, `:ok`, `:warning` and `:error` the green, amber and red of a state"
+  )
+
+  attr(:event, :any, default: nil, doc: "a press pushes it with `value`; a plain chip without")
+  attr(:value, :map, default: %{})
+  attr(:icon, :atom, default: nil, doc: "an icon before the words")
+  attr(:dot, :boolean, default: false, doc: "a dot in the tone's colour before the words")
+  attr(:caret, :boolean, default: false, doc: "a caret after the words: the press opens a menu")
+  attr(:class, :any, default: nil)
+  attr(:rest, :global)
+
+  @doc """
+  A small pill on a title block's status line or beside its title: the version ("v4 draft · v3
+  live"), a level ("L1 · asks every time"), the count of what to fix ("● 4 to fix"), a scope
+  ("site-b"). With an `event` it is a button, else a plain label.
+  """
+  def status_chip(%{event: nil} = assigns) do
+    ~H"""
+    <span id={@id} title={@title} class={[chip_class(@tone), @class]} {@rest}>
+      <.chip_face label={@label} tone={@tone} icon={@icon} dot={@dot} caret={false} />
+    </span>
+    """
+  end
+
+  def status_chip(assigns) do
+    ~H"""
+    <button
+      id={@id}
+      type="button"
+      phx-click={bar_click(@event, @value)}
+      title={@title || @label}
+      class={[chip_class(@tone), "hover:brightness-[.97]", @class]}
+      {@rest}
+    >
+      <.chip_face label={@label} tone={@tone} icon={@icon} dot={@dot} caret={@caret} />
+    </button>
+    """
+  end
+
+  attr(:label, :string, required: true)
+  attr(:tone, :atom, required: true)
+  attr(:icon, :atom, default: nil)
+  attr(:dot, :boolean, default: false)
+  attr(:caret, :boolean, default: false)
+
+  defp chip_face(assigns) do
+    ~H"""
+    <span :if={@dot} class={["size-[6px] flex-none rounded-full", chip_dot(@tone)]} />
+    <Panels.icon :if={@icon} name={@icon} size={10} class="flex-none" />
+    <span class="truncate">{@label}</span>
+    <Panels.icon :if={@caret} name={:chevron} size={9} class="flex-none rotate-90" />
+    """
+  end
+
+  defp chip_class(tone),
+    do: [
+      "inline-flex min-w-0 max-w-[220px] flex-none items-center gap-1 rounded-full border px-2 py-[1px] font-['Space_Grotesk'] text-[10px] font-bold",
+      chip_tone(tone)
+    ]
+
+  defp chip_tone(:info), do: "border-[#dcdbf5] bg-[#f2f1fc] text-[#4f4bcc]"
+  defp chip_tone(:ok), do: "border-[#cfe6d8] bg-[#e6f6ee] text-[#177a53]"
+  defp chip_tone(:warning), do: "border-[#f0e1b8] bg-[#fdf8ea] text-[#7a5200]"
+  defp chip_tone(:error), do: "border-[#f0d5dc] bg-[#fdf4f6] text-[#a23a52]"
+  defp chip_tone(_neutral), do: "border-[#ecebe6] bg-[#f2f1ec] text-[#5c5a54]"
+
+  defp chip_dot(:info), do: "bg-[#4f4bcc]"
+  defp chip_dot(:ok), do: "bg-[#1f9d6b]"
+  defp chip_dot(:warning), do: "bg-[#cf8a24]"
+  defp chip_dot(:error), do: "bg-[#d64545]"
+  defp chip_dot(_neutral), do: "bg-[#8a877f]"
+
+  attr(:id, :string, default: "pb-title-block")
+  attr(:title, :string, required: true, doc: "the document's name")
+
+  attr(:title_event, :any,
+    default: nil,
+    doc:
+      "a press on the title pushes it with `title_value`, and a pencil shows on hover; plain text without"
+  )
+
+  attr(:title_value, :map, default: %{})
+  attr(:title_hint, :string, default: nil, doc: "the title's hover words, such as \"Rename\"")
+
+  slot(:lead, doc: "before the title on its line: the muted crumb link, such as \"Workflows ›\"")
+  slot(:chips, doc: "after the title on its line: the scope chips")
+  slot(:status, doc: "the second line: the saved dot and words, then the status chips")
+
+  @doc """
+  The title block at the start of a top bar, the one shape both editors share: line 1 is the
+  crumb `lead`, the title (15px Space Grotesk, a button when `title_event` is set) and its
+  `chips`; line 2 is the `status` line. It is the child of the bar that gives way: it takes what
+  is left and truncates, so the controls on its right stay whole.
+  """
+  def title_block(assigns) do
+    ~H"""
+    <div id={@id} data-role="pb-identity" class="flex min-w-0 flex-1 flex-col justify-center">
+      <div class="flex min-w-0 items-center gap-1.5">
+        {render_slot(@lead)}
+        <button
+          :if={@title_event}
+          type="button"
+          id={"#{@id}-title"}
+          phx-click={bar_click(@title_event, @title_value)}
+          title={@title_hint || @title}
+          class="group inline-flex min-w-0 items-center gap-1 rounded-[6px] font-['Space_Grotesk'] text-[15px] font-bold leading-tight text-[#17161a] hover:text-[#4f4bcc] focus-visible:text-[#4f4bcc]"
+        >
+          <span class="truncate">{@title}</span>
+          <Panels.icon
+            name={:edit}
+            size={12}
+            class="flex-none opacity-0 group-hover:opacity-70 group-focus-visible:opacity-70"
+          />
+        </button>
+        <h1
+          :if={is_nil(@title_event)}
+          id={"#{@id}-title"}
+          class="truncate font-['Space_Grotesk'] text-[15px] font-bold leading-tight text-[#17161a]"
+        >
+          {@title}
+        </h1>
+        {render_slot(@chips)}
+      </div>
+      <div
+        :if={@status != []}
+        class="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-[#6d6a63]"
+      >
+        {render_slot(@status)}
+      </div>
+    </div>
     """
   end
 
