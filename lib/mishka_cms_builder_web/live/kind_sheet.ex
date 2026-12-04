@@ -160,9 +160,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
     <ol :if={@entries != []} id={"#{@id}-history"} class="flex flex-col gap-1.5">
       <li
         :for={entry <- @entries}
-        id={"#{@id}-history-#{entry.index}"}
+        id={"#{@id}-history-#{entry.index || "note-#{entry[:id]}"}"}
         data-testid="kind-history-row"
         data-index={entry.index}
+        data-note={entry.index == nil}
         data-current={to_string(entry.current?)}
         data-undone={to_string(entry.undone?)}
         class={[
@@ -175,7 +176,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
           "mt-0.5 grid size-[22px] flex-none place-items-center rounded-[7px] font-['Space_Grotesk'] text-[10px] font-bold",
           (entry.current? && "bg-[#4f4bcc] text-white") || "bg-[#f2f1ec] text-[#6d6a63]"
         ]}>
-          {entry.index}
+          {entry.index || "·"}
         </span>
         <span class="min-w-0 flex-1">
           <span class="block truncate text-[12.5px] font-semibold text-[#1b1a18]">
@@ -184,7 +185,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
           <span class="mt-0.5 block truncate text-[10.5px] font-medium text-[#7a776f]">
             {who(entry, @ctx)} ·
             <time
-              id={"#{@id}-history-#{entry.index}-at"}
+              id={"#{@id}-history-#{entry.index || "note-#{entry[:id]}"}-at"}
               phx-hook="PbLocalTime"
               datetime={DateTime.to_iso8601(entry.at)}
               data-utc={Localized.time(entry.at, :Hms)}
@@ -199,7 +200,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
           {gettext("Now")}
         </span>
         <button
-          :if={not entry.current? and @editable?}
+          :if={not entry.current? and entry.index != nil and @editable?}
           type="button"
           id={"#{@id}-go-#{entry.index}"}
           phx-click="history_go"
