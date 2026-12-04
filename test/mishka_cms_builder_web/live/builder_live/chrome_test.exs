@@ -35,8 +35,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
       assert studio =~ "2"
     end
 
-    # The sample findings render through the SAME card as a measured one, so a missing key crashes
-    # the rail — which is exactly what happened, and only with the flag on.
+    # With the flag on the rail still draws, and lists only what is true of the page: a sample
+    # finding is never drawn.
     test "the audit rail renders with sample findings switched on", %{conn: conn, page: page} do
       Application.put_env(:mishka_cms_builder, :demo_data, true)
       on_exit(fn -> Application.delete_env(:mishka_cms_builder, :demo_data) end)
@@ -45,8 +45,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
       view |> element("#pb-rail-audit") |> render_click()
 
       html = render(view)
-      assert html =~ "Low contrast on muted text"
-      assert html =~ "Page score"
+      refute html =~ "Low contrast on muted text"
+      assert html =~ "Page audit"
     end
 
     # Sample content must never stand in for real content, and must never claim to be a record you
