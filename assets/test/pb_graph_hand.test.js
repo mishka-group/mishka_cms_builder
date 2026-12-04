@@ -934,21 +934,31 @@ describe("PbGraph chooses several containers and moves them as one", () => {
     expect($("viewport").scrollLeft).toBe(0);
   });
 
-  it("asks once, then removes all of them with Delete", () => {
-    const { pushed } = mount(markup());
-    const asked = vi.spyOn(window, "confirm").mockReturnValue(true);
+  it("asks once in the canvas's own window, then removes all of them with Delete", () => {
+    const el = markup();
+    el.insertAdjacentHTML(
+      "afterbegin",
+      '<div data-graph-ask data-keep="Keep them" data-remove="Remove" hidden></div>',
+    );
+    el.dataset.askRemoveMany = "Remove these {count} groups?";
+    const { pushed } = mount(el);
+    const browser = vi.spyOn(window, "confirm");
     click($("grip"), { shiftKey: true });
     click($("done").querySelector("[data-grip]"), { shiftKey: true });
 
     const key = new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true });
     document.body.dispatchEvent(key);
 
-    expect(asked).toHaveBeenCalledTimes(1);
+    expect(browser).not.toHaveBeenCalled();
     expect(key.defaultPrevented).toBe(true);
+    expect(el.querySelector("[data-graph-ask]").textContent).toContain("Remove these 2 groups?");
+    expect(sent(pushed, "graph_remove_many")).toEqual([]);
+
+    el.querySelector("[data-graph-ask='remove']").click();
     expect(sent(pushed, "graph_remove_many")).toEqual([
       ["graph_remove_many", { ids: ["work", "done"] }],
     ]);
-    asked.mockRestore();
+    browser.mockRestore();
   });
 });
 

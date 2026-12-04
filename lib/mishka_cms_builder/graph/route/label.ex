@@ -17,9 +17,9 @@ defmodule MishkaCmsBuilder.Graph.Route.Label do
   alias MishkaCmsBuilder.Graph.Route.Search
 
   @step 8
-  @height 22
+  @height 24
   @char 7
-  @pad 22
+  @pad 38
   @gap 4
 
   @doc """
