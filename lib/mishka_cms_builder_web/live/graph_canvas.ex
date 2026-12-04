@@ -222,8 +222,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       point, holding the step; `graph_add_after` (`container`, `entry`) — a new container beside
       `container`, joined from it by a plain edge; `graph_quick_entries` — answers the library's
       entries this person may add, for quick add's search;
-    * `graph_ctx_menu` (`type`) — answers the right-press menu's items for a node, a container,
-      an edge or the canvas: the builder's and those on `builder:context:actions`; `ctx` with a
+    * `graph_ctx_menu` (`type`, and `id` for a part) — answers the right-press menu's items for a
+      node, a container, an edge or the canvas: the builder's and those on
+      `builder:context:actions` whose `config.shown` lets them show for that part
+      (`MishkaCmsBuilderWeb.Live.KindParts.shown_for?/2`); `ctx` with a
       builder item (`rename`, `duplicate`, `remove`, `tidy`, `fit`, `add_container`) makes it;
     * `graph_copy` (`ids`) — hands the host the parts, what they hold and the edges among them
       to keep as the page's clipboard (`{:clip, kept, outcome}`) and answers only an opaque `clip`
@@ -397,13 +399,18 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     {:reply, %{entries: entries}}
   end
 
-  def event("graph_ctx_menu", %{"type" => where}, session, _scene, ctx)
+  def event("graph_ctx_menu", %{"type" => where} = params, session, _scene, ctx)
       when where in ~w(node container edge canvas) do
     where = String.to_existing_atom(where)
 
+    actions =
+      Enum.filter(KindParts.context_actions(session.kind, ctx.actor), &KindParts.on?(&1, where))
+
+    target = menu_target(actions, where, params["id"], session, ctx)
+
     items =
-      for action <- KindParts.context_actions(session.kind, ctx.actor),
-          KindParts.on?(action, where),
+      for action <- actions,
+          KindParts.shown_for?(action, target),
           do: %{
             key: action.key,
             label: translate(action.label),
@@ -582,6 +589,17 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   defp pasted({:ops, ops, label}), do: revealed({:apply_all, ops, label})
   defp pasted({:error, sentence}), do: {:error, sentence}
+
+  # The pressed part, with the document as plain data, read only when an item asks for it.
+  defp menu_target(actions, where, id, session, ctx) do
+    case Enum.any?(actions, &match?(%{config: %{shown: {_module, _function}}}, &1)) do
+      true ->
+        %{type: where, id: id, document: session.document_module.dump(session.document), ctx: ctx}
+
+      false ->
+        %{type: where, id: id, document: nil, ctx: ctx}
+    end
+  end
 
   defp revealed({:apply_all, _ops, _label} = apply),
     do: {:all, [apply, {:push, "pb:graph-reveal", %{selected: true}}]}

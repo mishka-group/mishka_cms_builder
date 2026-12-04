@@ -474,6 +474,22 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
 
       view |> element("#pb-kind-checks-row-empty-group-empty1-go") |> render_click()
       assert session().selection == {:container, "empty1"}
+      refute_push_event(view, "pb:focus", _any)
+    end
+
+    test "a row about a field chooses its part and puts the cursor in that field", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @builder)
+      open_kind_audit(view)
+
+      view |> element("[data-testid=audit-go][phx-value-field=label]") |> render_click()
+
+      assert {:node, "twin" <> _n} = session().selection
+      assert_push_event(view, "pb:focus", %{to: ~s(#pb-kind-inspector [id$="-field-label"])})
+    end
+
+    test "a field name that is not a plain name is not handed to the page" do
+      assert %{field: "url"} = KindAudit.normalize(%{message: "x", level: :error, field: "url"})
+      assert %{field: nil} = KindAudit.normalize(%{message: "x", level: :error, field: "a\"]x"})
     end
 
     test "fix/2 answers the kind's ops for every folded part, as one History row", %{conn: conn} do

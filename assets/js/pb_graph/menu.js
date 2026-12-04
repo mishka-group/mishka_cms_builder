@@ -8,8 +8,8 @@
 //   * A right press on a card, a node, an arrow (its wide line or its label), a row of the Layers
 //     tree or the bare canvas opens the menu for it, and so does a press on the chosen arrow's
 //     badge: the builder's items and those plugins add on
-//     `builder:context:actions`, asked of the server once per kind of target
-//     (`graph_ctx_menu`, `type`). The page's own menu never shows over the canvas.
+//     `builder:context:actions`, asked of the server for the part pressed
+//     (`graph_ctx_menu`, `type` and `id`). The page's own menu never shows over the canvas.
 //   * Copy, Cut, Paste and "Add a step here" are the hook's: Copy asks the server to keep the parts
 //     (`graph_copy`, `ids`); the server keeps them and answers an opaque `clip` id with the counts,
 //     which is all the page holds. Cut does the same, then removes them (`graph_remove`); Paste
@@ -70,7 +70,7 @@ export const Menu = {
     window.addEventListener("pointerdown", this.onMenuAway, true);
     window.addEventListener("keydown", this.onMenuKey, true);
 
-    const items = await this.menuItems(target.type);
+    const items = await this.menuItems(target);
     if (this.menu !== menu) return;
     for (const item of items) {
       if (item.key === "paste" && !this.clip) continue;
@@ -123,15 +123,18 @@ export const Menu = {
     return true;
   },
 
-  // Asked of the server once a page per kind of target.
-  async menuItems(type) {
+  // Asked of the server with the part pressed, since an item may show for one part and not
+  // another (a kind's "Make it Always" on a line that is Always already). The bare canvas has no
+  // part, so its items are asked once a page.
+  async menuItems({ type, id }) {
     this.menus ||= {};
-    if (this.menus[type]) return this.menus[type];
-    const reply = await Promise.resolve(this.pushEvent("graph_ctx_menu", { type })).catch(
+    if (!id && this.menus[type]) return this.menus[type];
+    const params = id ? { type, id } : { type };
+    const reply = await Promise.resolve(this.pushEvent("graph_ctx_menu", params)).catch(
       () => null,
     );
     const items = Array.isArray(reply?.items) ? reply.items : [];
-    this.menus[type] = items;
+    if (!id) this.menus[type] = items;
     return items;
   },
 

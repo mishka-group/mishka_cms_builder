@@ -155,7 +155,12 @@ defmodule MishkaCmsBuilderWeb.Live.AuditParts do
 
   attr(:count, :integer, default: 1, doc: "how many equal findings the row stands for")
   attr(:at, :integer, default: nil, doc: "which of them is chosen now, from 1")
-  attr(:select, :map, default: nil, doc: "what a press on the row pushes: `%{event, type, id}`")
+
+  attr(:select, :map,
+    default: nil,
+    doc: "what a press on the row pushes: `%{event, type, id}`, and `field` to focus"
+  )
+
   attr(:refused, :string, default: nil, doc: "why the last fix pressed here was not made")
   slot(:fixes, doc: "the row's `fix_button/1`s")
 
@@ -277,6 +282,7 @@ defmodule MishkaCmsBuilderWeb.Live.AuditParts do
       phx-click={@select.event}
       phx-value-type={@select.type}
       phx-value-id={@select.id}
+      phx-value-field={@select[:field]}
       title={@title}
       class="block w-full min-w-0 rounded-[6px] text-left outline-none focus-visible:ring-2 focus-visible:ring-[#8b87ea]"
     >

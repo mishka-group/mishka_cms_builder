@@ -104,6 +104,24 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       assert label(view, "save") == "Two"
     end
 
+    test "a note is a row with no number and no Go back to here", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      edit(view, "fetch", "One")
+      {:ok, _session} = DocumentSession.note(session(view).token, "Renamed to Demo two")
+      render(view)
+
+      render_hook(view, "open_sheet", %{"tab" => "history"})
+
+      assert has_element?(
+               view,
+               "[data-testid=kind-history-row][data-note]",
+               "Renamed to Demo two"
+             )
+
+      assert has_element?(view, "#pb-kind-sheet-history-1")
+      refute has_element?(view, "[data-note] button")
+    end
+
     test "a plugin's tab is drawn with what it is handed", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
 

@@ -133,6 +133,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
       detail: finding[:detail],
       suggestion: finding[:suggestion],
       target: target(finding),
+      field: field(finding),
       fixes: finding[:fixes] || [],
       finding: finding
     }
@@ -148,6 +149,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
   defp target(%{edge: id}) when is_binary(id), do: {:edge, id}
   defp target(%{node_id: id}) when is_binary(id), do: {:node, id}
   defp target(_finding), do: nil
+
+  # Only a plain name reaches the page's selector.
+  defp field(%{field: field}) when is_binary(field) do
+    case Regex.match?(~r/\A[a-zA-Z0-9_]+\z/, field) do
+      true -> field
+      false -> nil
+    end
+  end
+
+  defp field(_finding), do: nil
 
   @typedoc """
   A row as the panel draws it: a `t:row/0` that stands for `count` equal findings, about the parts
@@ -852,12 +863,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
 
   defp select(row, selection, event) do
     {type, id} = next(row.targets, selection)
-    %{event: event, type: type, id: id}
+    %{event: event, type: type, id: id, field: row[:field]}
   end
 
   defp select_values(row, selection) do
     {type, id} = next(row.targets, selection)
-    %{type: type, id: id}
+
+    case row[:field] do
+      nil -> %{type: type, id: id}
+      field -> %{type: type, id: id, field: field}
+    end
   end
 
   defp next([first | _rest] = targets, selection) do
@@ -943,7 +958,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit.Live do
       parts: KindAudit.parts(session.document, findings, socket.assigns[:palette] || []),
       insights: KindAudit.insights(editor, actor),
       publish_event: (Info.stage?(kind) && "stage_publish") || nil,
-      note: note(socket.assigns.may_publish?),
+      note:
+        note(
+          socket.assigns.may_publish?,
+          kind,
+          KindHost.ctx(actor, %{"id" => session.resource_id}, session.token)
+        ),
       insight_assigns: %{
         session: session,
         kind: kind,
@@ -955,8 +975,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit.Live do
     )
   end
 
-  defp note(true), do: nil
-  defp note(false), do: KindPublish.not_yours()
+  # A person who may not publish reads the kind's own `stage locked` sentence, as on the bar's
+  # dulled button, else the builder's.
+  defp note(true, _kind, _ctx), do: nil
+
+  defp note(false, kind, ctx),
+    do: KindPublish.stage(kind, ctx)[:locked] || KindPublish.not_yours()
 
   defp with_plugin_fixes(%{rule: rule} = finding, editor, actor) when not is_nil(rule) do
     added =

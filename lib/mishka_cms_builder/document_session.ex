@@ -71,6 +71,10 @@ defmodule MishkaCmsBuilder.DocumentSession do
   the steps that can be undone, the current one marked, and above them the ones undone that a
   redo brings back. `go_to/2` moves the document to the step an index names, as that many undo or
   redo steps, so a later redo still works; `0` is the document before the first step.
+
+  A change made outside the document, such as a rename written to the record at once, is told
+  with `note/3`: a row among the others by its time, with no index, which undo, redo and
+  `go_to/2` pass over.
   """
   use GuardedStruct
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -105,6 +109,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
     field(:overlay?, boolean(), default: true)
     field(:past, list(), default: [])
     field(:future, list(), default: [])
+    field(:notes, list(), default: [])
     field(:revision, integer(), default: 0)
     field(:last_entry, any())
     field(:step_run, any())
@@ -534,14 +539,35 @@ defmodule MishkaCmsBuilder.DocumentSession do
     )
   end
 
+  @doc """
+  Adds a row to the history list for a change that is not a step of the document, such as a
+  rename the record took at once: `label` is its sentence, `opts[:target]` the part it names and
+  `opts[:actor_id]` who made it (the session's actor when left out). Undo and redo never reach
+  it. Announced as `{:noted, :history}`.
+  """
+  @spec note(String.t(), String.t(), keyword()) :: {:ok, t()} | {:error, term()}
+  def note(token, label, opts \\ []) when is_binary(label) do
+    commit(token, fn session ->
+      note = %{
+        id: Ecto.UUID.generate(),
+        label: label,
+        target: opts[:target],
+        at: DateTime.utc_now(),
+        actor_id: Keyword.get(opts, :actor_id, session.actor_id)
+      }
+
+      {:store, %{session | notes: [note | session.notes]}, {:noted, :history}}
+    end)
+  end
+
   @typedoc """
-  One row of the history list: its `index` (the oldest step is `1`), the sentence that names it
+  One row of the history list: its `index` (the oldest step is `1`; `nil` for a `note/3`), the sentence that names it
   (`label`, and `target` the name of the part it changed, when it has one), when it was made, who
   made it, whether it is the step the document stands at now (`current?`) and whether it was
   undone (`undone?`, a redo brings it back).
   """
   @type entry :: %{
-          index: pos_integer(),
+          index: pos_integer() | nil,
           label: String.t(),
           target: String.t() | nil,
           at: DateTime.t(),
@@ -552,7 +578,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
 
   @doc "The session's history, newest first: see \"The history list\" above."
   @spec entries(t()) :: [entry()]
-  def entries(%__MODULE__{past: past, future: future}) do
+  def entries(%__MODULE__{past: past, future: future, notes: notes}) do
     done = length(past)
 
     undone =
@@ -566,7 +592,28 @@ defmodule MishkaCmsBuilder.DocumentSession do
       |> Enum.with_index()
       |> Enum.map(fn {entry, offset} -> row(entry, done - offset, done) end)
 
-    undone ++ kept
+    noted(undone ++ kept, notes)
+  end
+
+  # A note goes above the first step made before it; rows are newest first.
+  defp noted(rows, notes) do
+    notes
+    |> Enum.reverse()
+    |> Enum.reduce(rows, fn note, acc ->
+      row = %{
+        index: nil,
+        id: note.id,
+        label: note.label,
+        target: note.target,
+        at: note.at,
+        actor_id: note.actor_id,
+        current?: false,
+        undone?: false
+      }
+
+      {newer, older} = Enum.split_while(acc, &(DateTime.compare(&1.at, note.at) == :gt))
+      newer ++ [row | older]
+    end)
   end
 
   defp row(entry, index, done) do
@@ -720,6 +767,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
             revision: session.revision + 1,
             past: [],
             future: [],
+            notes: [],
             last_entry: nil,
             dirty?: false,
             selection: valid(session, document, session.selection)

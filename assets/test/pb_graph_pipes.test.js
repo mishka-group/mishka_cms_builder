@@ -105,7 +105,9 @@ describe("the chosen pipe's badge", () => {
     $("badge").click();
     await settle();
 
-    expect(named(pushed, "graph_ctx_menu")).toEqual([["graph_ctx_menu", { type: "edge" }]]);
+    expect(named(pushed, "graph_ctx_menu")).toEqual([
+      ["graph_ctx_menu", { type: "edge", id: "p1" }],
+    ]);
     expect(menu().hidden).toBe(false);
     expect(menu().style.left).toBe("360px");
     expect(menu().style.top).toBe("220px");

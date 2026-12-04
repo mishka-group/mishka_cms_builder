@@ -320,6 +320,37 @@ defmodule MishkaCmsBuilder.DocumentSessionTest do
     end
   end
 
+  describe "note/3" do
+    test "a note is a row among the steps by its time, which undo, redo and go_to pass over",
+         %{token: token} do
+      {:ok, _session} =
+        DocumentSession.apply_op(token, %{"kind" => "rename", "id" => "fetch", "label" => "One"})
+
+      {:ok, _session} = DocumentSession.note(token, "Renamed to Walk D")
+
+      {:ok, session} =
+        DocumentSession.apply_op(token, %{"kind" => "rename", "id" => "save", "label" => "Two"})
+
+      assert [
+               %{index: 2, label: _, current?: true},
+               %{index: nil, label: "Renamed to Walk D", current?: false, undone?: false},
+               %{index: 1}
+             ] = DocumentSession.entries(session)
+
+      {:ok, _undone} = DocumentSession.undo(token)
+      {:ok, undone} = DocumentSession.undo(token)
+      assert undone.past == []
+      assert Graph.get(undone.document, "fetch").label != "One"
+
+      assert [%{index: 2, undone?: true}, %{index: nil}, %{index: 1, undone?: true}] =
+               DocumentSession.entries(undone)
+
+      {:ok, back} = DocumentSession.go_to(token, 2)
+      assert length(back.past) == 2
+      assert Enum.count(DocumentSession.entries(back), &is_nil(&1.index)) == 1
+    end
+  end
+
   describe "entries/1 and go_to/2" do
     defp three_edits(token) do
       for {id, label} <- [{"fetch", "One"}, {"save", "Two"}, {"mail", "Three"}] do

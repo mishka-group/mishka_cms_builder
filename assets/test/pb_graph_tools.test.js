@@ -253,6 +253,21 @@ describe("the right-press menu and the clipboard", () => {
     expect(await menu($("grip"))).toEqual(["rename", "copy", "remove"]);
   });
 
+  it("asks the items with the part pressed, each time, and the bare canvas's once", async () => {
+    const { pushed } = mount(markup(), replies);
+
+    await menu($("grip"));
+    await menu($("grip"));
+    await menu($("viewport"), 600, 500);
+    await menu($("viewport"), 600, 500);
+
+    const asks = named(pushed, "graph_ctx_menu").map(([, params]) => params);
+    expect(asks.filter((params) => params.type === "canvas")).toEqual([{ type: "canvas" }]);
+    const parts = asks.filter((params) => params.type !== "canvas");
+    expect(parts).toHaveLength(2);
+    expect(parts.every((params) => typeof params.id === "string" && params.id !== "")).toBe(true);
+  });
+
   it("copies, then pastes at the point the canvas was pressed", async () => {
     const { pushed } = mount(markup(), replies);
 

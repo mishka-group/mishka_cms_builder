@@ -783,8 +783,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   end
 
   @doc false
-  def handle_event("select", %{"type" => type, "id" => id}, socket) when type in @selectable,
-    do: select(socket, {String.to_existing_atom(type), id})
+  def handle_event("select", %{"type" => type, "id" => id} = params, socket)
+      when type in @selectable do
+    {:halt, next} = select(socket, {String.to_existing_atom(type), id})
+    {:halt, focused(next, params["field"])}
+  end
 
   def handle_event("select", _params, socket), do: select(socket, nil)
 
@@ -1438,6 +1441,20 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       selection: session.selection
     }
   end
+
+  # A press that names a field (an Audit row) puts the cursor in it once the Inspector shows the
+  # part: the field's gervaz cell id ends in `-field-<name>`.
+  defp focused(socket, field) when is_binary(field) and field != "" do
+    case Regex.match?(~r/\A[a-zA-Z0-9_]+\z/, field) do
+      true ->
+        push_event(socket, "pb:focus", %{to: ~s(#pb-kind-inspector [id$="-field-#{field}"])})
+
+      false ->
+        socket
+    end
+  end
+
+  defp focused(socket, _field), do: socket
 
   defp select(socket, selection) do
     next =
