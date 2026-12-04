@@ -5,7 +5,7 @@
 defmodule MishkaCmsBuilder.MixProject do
   use Mix.Project
 
-  @version "0.0.2"
+  @version "0.0.3"
   @source_url "https://github.com/mishka-group/mishka_cms_builder"
 
   def project do
@@ -68,7 +68,7 @@ defmodule MishkaCmsBuilder.MixProject do
        compile: false,
        depth: 1,
        only: [:dev, :test]},
-      {:ash, "~> 3.37"},
+      {:ash, "~> 3.39 and >= 3.39.1"},
       {:ash_postgres, "~> 2.15"},
       {:ash_phoenix, "~> 2.3"},
       # 1.2.10 brought `navigation_type/2`, which the editor asks before it leaves.
