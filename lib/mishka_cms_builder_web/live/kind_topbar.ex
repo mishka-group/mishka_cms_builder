@@ -19,7 +19,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
       (`Info.stage?/1`, `Shell.stage/1`), then everyone with the record open.
 
   The page hands it what the host keeps; the bar reads nothing else. `stage` is the host's
-  `%{label, pill, state}` (`MishkaCmsBuilderWeb.Live.KindPublish.stage/2`), `nil` for a kind with
+  `%{label, pill, locked, state}` (`MishkaCmsBuilderWeb.Live.KindPublish.stage/2`), `nil` for a kind with
   no stage, or `:read` to read the kind's `stage` section here.
 
   The ••• menu holds the steps of this session, the sheet, the palette and the views, and the
@@ -217,6 +217,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
         state={Map.get(@stage_words, :state, :changes)}
         items={stage_items(@kind_host.kind, @kind_host.sheet_tabs, @may_publish?)}
         publish?={@may_publish?}
+        locked={@stage_words[:locked]}
         problems={@errors}
         refusal={(not @hold.mine? && gettext("Only the editor publishes")) || nil}
       />
@@ -562,8 +563,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
     ctx = KindHost.ctx(assigns[:current_user], %{"id" => session.resource_id}, session.token)
 
     case KindPublish.stage(kind, ctx) do
-      nil -> nil
-      stage -> %{stage | label: translate(stage.label), pill: translate(stage.pill)}
+      nil ->
+        nil
+
+      stage ->
+        %{
+          stage
+          | label: translate(stage.label),
+            pill: translate(stage.pill),
+            locked: translate(stage.locked)
+        }
     end
   end
 

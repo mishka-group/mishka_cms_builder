@@ -185,9 +185,12 @@ defmodule MishkaCmsBuilder.Test.StageKind.Document do
     :ok
   end
 
-  @doc "Sets the stage's words the next `label/1` and `pill/1` read; `nil` puts them back."
-  def say(label, pill) do
-    for {key, value} <- [label: label, pill: pill] do
+  @doc "What the dulled button says to a person who may not publish: the builder's own words unless a test set them with `say/3`."
+  def locked(%{id: _id} = _ctx), do: :persistent_term.get({__MODULE__, :locked}, nil)
+
+  @doc "Sets the stage's words the next `label/1`, `pill/1` and `locked/1` read; `nil` puts them back."
+  def say(label, pill, locked \\ nil) do
+    for {key, value} <- [label: label, pill: pill, locked: locked] do
       case value do
         nil -> :persistent_term.erase({__MODULE__, key})
         text -> :persistent_term.put({__MODULE__, key}, text)
@@ -236,6 +239,7 @@ defmodule MishkaCmsBuilder.Test.StageKind do
     label({Document, :label})
     pill({Document, :pill})
     may({Document, :may})
+    locked({Document, :locked})
     state({Document, :state})
   end
 

@@ -64,18 +64,27 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish do
 
   @doc """
   The stage for `kind`: `label` ("Publish v3", the kind's `stage label`, "Publish" without one),
-  `pill` (the version pill's words, `nil` without one) and `state`, the look the button takes
+  `pill` (the version pill's words, `nil` without one), `locked` (what the dulled button says on
+  hover to a person `stage may` refuses, the kind's `stage locked`; `nil` keeps the builder's own
+  sentence) and `state`, the look the button takes
   (the kind's `stage state`: `:changes`, `:blocked` or `:live`; `:changes` without one, or when it
   answers anything else). `nil` when the kind does not publish.
   """
   @spec stage(module(), map()) ::
-          %{label: String.t(), pill: String.t() | nil, state: :changes | :blocked | :live} | nil
+          %{
+            label: String.t(),
+            pill: String.t() | nil,
+            locked: String.t() | nil,
+            state: :changes | :blocked | :live
+          }
+          | nil
   def stage(kind, ctx) do
     case Info.stage?(kind) do
       true ->
         %{
           label: label(kind, ctx),
           pill: words(Info.stage_pill(kind), ctx),
+          locked: words(Info.stage_locked(kind), ctx),
           state: state(Info.stage_state(kind), ctx)
         }
 
