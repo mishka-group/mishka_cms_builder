@@ -4,8 +4,9 @@
 
 defmodule MishkaCmsBuilderWeb.Live.BuilderLive.RoadmapNoticeTest do
   @moduledoc """
-  The Assistant and Audit tabs say, in a roadmap notice, when what they show is sample content or
-  when the part behind them is not connected yet.
+  The Assistant tab says, in a roadmap notice, when what it shows is sample content or when the
+  part behind it is not connected yet. The Audit tab never does: it lists only what is true of the
+  page, and offers only fixes that can be made.
   """
   use MishkaCmsBuilder.LiveCase
 
@@ -13,11 +14,6 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.RoadmapNoticeTest do
 
   @assistant_title "The AI Assistant is not available yet"
   @assistant_sample "The conversation below is a sample of how it will work."
-  @audit_title "Some checks are not available yet"
-  @audit_title_no_assistant "Some checks and automatic fixes are not available yet"
-  @audit_fix_sentence "Fix hands a finding to the AI Assistant, which is on our roadmap."
-  @audit_sample_sentence "Findings marked Sample show how they will look; they are on our roadmap."
-  @fix_hint "Needs the AI Assistant, which is on our roadmap"
 
   @unlabelled_link ~s(<div id="root"><h1>T</h1><a href="/x"></a></div>)
 
@@ -151,100 +147,31 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.RoadmapNoticeTest do
   end
 
   describe "the Audit tab" do
-    test "sample findings and no backend bring the notice with both sentences", %{
-      conn: conn,
-      page: page
-    } do
+    test "carries no roadmap notice and draws no sample finding", %{conn: conn, page: page} do
       demo_data(true)
-      {:ok, view, _html} = open_builder(conn, page)
-      open_audit(view)
-
-      assert has_element?(view, "#pb-audit-roadmap[role=note]")
-      assert has_element?(view, "#pb-audit-roadmap", @audit_title_no_assistant)
-      assert notice_text(view, "pb-audit-roadmap") =~ @audit_fix_sentence
-      assert notice_text(view, "pb-audit-roadmap") =~ @audit_sample_sentence
-    end
-
-    test "no backend and no sample bring the notice with the Fix sentence only", %{
-      conn: conn,
-      page: page
-    } do
-      demo_data(false)
-      {:ok, view, _html} = open_builder(conn, page)
-      open_audit(view)
-
-      assert has_element?(view, "#pb-audit-roadmap", @audit_title_no_assistant)
-      assert notice_text(view, "pb-audit-roadmap") =~ @audit_fix_sentence
-      refute notice_text(view, "pb-audit-roadmap") =~ "Sample"
-      refute has_element?(view, "[data-role=pb-sample-badge]")
-    end
-
-    test "a real backend with sample findings brings the notice about the samples only", %{
-      conn: conn,
-      page: page
-    } do
-      demo_data(true)
-      real_backend()
-      {:ok, view, _html} = open_builder(conn, page)
-      open_audit(view)
-
-      assert has_element?(view, "#pb-audit-roadmap", @audit_title)
-      refute has_element?(view, "#pb-audit-roadmap", "automatic fixes")
-      assert notice_text(view, "pb-audit-roadmap") =~ @audit_sample_sentence
-      refute notice_text(view, "pb-audit-roadmap") =~ @audit_fix_sentence
-    end
-
-    test "a real backend and no sample leave no notice", %{conn: conn, page: page} do
-      demo_data(false)
-      real_backend()
       {:ok, view, _html} = open_builder(conn, page)
       open_audit(view)
 
       refute has_element?(view, "#pb-audit-roadmap")
-      refute render(view) =~ @audit_title
+      refute has_element?(view, "[data-role=pb-sample-badge]")
+      refute render(view) =~ "on our roadmap"
+      refute render(view) =~ "Low contrast on muted text"
     end
 
-    test "the sample finding wears a Sample badge and its Fix is disabled", %{
-      conn: conn,
-      page: page
-    } do
-      demo_data(true)
-      real_backend()
-      {:ok, view, _html} = open_builder(conn, page)
-      open_audit(view)
-
-      assert has_element?(view, "#pb-audit-sample-contrast", "Sample")
-      assert has_element?(view, "#pb-audit-fix-contrast[disabled]")
-      refute has_element?(view, "#pb-audit-fix-contrast[phx-click]")
-
-      assert_raise ArgumentError, ~r/because it is disabled/, fn ->
-        view |> element("#pb-audit-fix-contrast") |> render_click()
-      end
-
-      assert render(view) =~ "Low contrast on muted text"
-    end
-
-    test "with no backend a Fix that would reach the assistant is disabled and says why", %{
-      conn: conn,
-      site: site
-    } do
+    test "with no backend a finding the assistant would mend offers Show me, never a disabled Fix",
+         %{conn: conn, site: site} do
       demo_data(false)
       page = create_page!(site_id: site.id, template: @unlabelled_link)
       {:ok, view, _html} = open_builder(conn, page)
       open_audit(view)
-
-      fix = ~s|button[data-rule="link-text"]|
 
       assert render(view) =~ "Link has no visible text"
-      assert has_element?(view, "#{fix}[disabled][title=\"#{@fix_hint}\"]")
-      refute has_element?(view, "#{fix}[phx-click]")
-
-      assert_raise ArgumentError, ~r/because it is disabled/, fn ->
-        view |> element(fix) |> render_click()
-      end
+      refute has_element?(view, ~s|button[data-rule="link-text"]|)
+      refute has_element?(view, "#pb-audit button[disabled]")
+      assert has_element?(view, "#pb-audit [id$=-show]", "Show me")
     end
 
-    test "with a backend the same Fix is enabled and hands the finding to the assistant", %{
+    test "with a backend the same finding offers Ask the assistant, which hands it over", %{
       conn: conn,
       site: site
     } do
@@ -256,8 +183,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.RoadmapNoticeTest do
 
       fix = ~s|button[data-rule="link-text"]|
 
-      assert has_element?(view, "#{fix}[phx-click=audit_fix]:not([disabled])")
-      refute has_element?(view, "#{fix}[title]")
+      assert has_element?(view, "#{fix}[phx-click=audit_fix]", "Ask the assistant")
 
       view |> element(fix) |> render_click()
 
@@ -277,33 +203,12 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.RoadmapNoticeTest do
       fix = ~s|button[data-rule="form-no-submit"]|
 
       assert has_element?(view, "#{fix}[phx-click=audit_fix]:not([disabled])")
-      refute has_element?(view, "#{fix}[title]")
       refute node_with_tag(view, "button")
 
       view |> element(fix) |> render_click()
 
       assert node_with_tag(view, "button")
       refute has_element?(view, "#pb-ai-form")
-    end
-
-    test "a real finding has no badge, and the one sample finding has", %{conn: conn, site: site} do
-      demo_data(true)
-      real_backend()
-      page = create_page!(site_id: site.id, template: @unlabelled_link)
-      {:ok, view, _html} = open_builder(conn, page)
-      open_audit(view)
-
-      assert render(view) =~ "Link has no visible text"
-      assert has_element?(view, ~s|button[data-rule="link-text"]:not([disabled])|)
-
-      badges =
-        view
-        |> render()
-        |> LazyHTML.from_fragment()
-        |> LazyHTML.query("[data-role=pb-sample-badge]")
-
-      assert Enum.count(badges) == 1
-      assert has_element?(view, "#pb-audit-sample-contrast")
     end
   end
 end
