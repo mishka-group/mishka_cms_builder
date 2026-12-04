@@ -41,6 +41,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbarTest do
       TopbarKind.Document.level(nil, :set)
       StageKind.Document.state(nil, :set)
       StageKind.Document.may(true, :set)
+      StageKind.Document.say(nil, nil, nil)
 
       for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
           match?({:ok, _session}, DocumentSession.fetch(token)),
@@ -172,6 +173,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbarTest do
       assert has_element?(view, "#pb-kind-stage-caret")
       refute has_element?(view, "#pb-kind-stage-publish")
       assert has_element?(view, "#pb-kind-stage-drafts")
+    end
+
+    test "for a person who may not publish says the kind's own stage locked sentence", %{
+      conn: conn
+    } do
+      :ok = StageKind.Document.may(false, :set)
+      :ok = StageKind.Document.say(nil, nil, "A project publisher publishes it.")
+      {:ok, view, _html} = live(conn, @stage)
+
+      assert has_element?(view, "#pb-kind-stage[data-state=locked]")
+
+      assert attribute(view, "#pb-kind-stage-main", "title") ==
+               "A project publisher publishes it."
     end
   end
 

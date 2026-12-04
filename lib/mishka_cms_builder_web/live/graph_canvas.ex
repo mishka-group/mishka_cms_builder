@@ -588,6 +588,22 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   defp revealed(other), do: other
 
+  # A splice chooses the group it put on the line, not the line that was pressed.
+  defp chose_added({:apply_all, ops, _label} = apply) do
+    case Enum.find_value(ops, &added_container/1) do
+      nil ->
+        revealed(apply)
+
+      id ->
+        {:all,
+         [apply, {:select, {:container, id}}, {:push, "pb:graph-reveal", %{selected: true}}]}
+    end
+  end
+
+  defp added_container(%{kind: :add_container, item: %{id: id}}), do: id
+  defp added_container(%{"kind" => "add_container", "item" => %{"id" => id}}), do: id
+  defp added_container(_op), do: nil
+
   defp fresh(session, ctx) do
     document = Info.editor_document!(session.kind)
 
@@ -679,7 +695,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     case answer do
       {:ops, ops, label} ->
         Splice.spliced(session.kind, session.resource_id, edge)
-        revealed({:apply_all, ops, label})
+        chose_added({:apply_all, ops, label})
 
       {:error, sentence} ->
         {:error, sentence}
@@ -1124,7 +1140,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 stroke-width={stroke(@line[:width], selected?(@selection, :edge, edge.id))}
                 stroke-dasharray={if edge.tone == :loop, do: "5 4"}
                 marker-end={@line[:ends] == :arrow && "url(#pb-graph-arrow-#{edge.tone})"}
-                class="transition-[stroke-width,opacity] data-[splice]:[stroke-width:4] data-[walked=yes]:[stroke-width:3] data-[walked=no]:opacity-30"
+                style={"--pb-edge-w:#{@line[:width]}px"}
+                class="transition-[stroke-width,opacity] data-[splice]:[stroke-width:calc(var(--pb-edge-w)+2.25px)] data-[walked=yes]:[stroke-width:calc(var(--pb-edge-w)+1.25px)] data-[walked=no]:opacity-55"
               />
               <g :for={{edge, route} <- @routes} class="group/edge">
                 <path

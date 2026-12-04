@@ -64,7 +64,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       assert has_element?(view, "[data-edge-plus=p1][role=button][tabindex='0']")
     end
 
-    test "a pick from its quick add goes between the two cards: the arrow keeps its id, one undo step",
+    test "a pick from its quick add goes between the two cards, chosen: the arrow keeps its id, one undo step",
          %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
       before = graph()
@@ -77,7 +77,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       new = Graph.get(after_insert, p2.to)
       assert [%{type: "delay"}] = Graph.nodes_of(after_insert, new.id)
       assert Enum.any?(after_insert.edges, &(&1.from == new.id and &1.to == "check"))
-      assert {:node, _id} = session().selection
+      assert session().selection == {:container, new.id}
 
       undo(view)
       assert graph().edges == before.edges
@@ -504,5 +504,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
            )
            |> Map.new(fn {[id], [state]} -> {id, state} end) ==
              %{"p1" => "yes", "p2" => "no", "p3" => "no", "p4" => "no"}
+
+    for path <- walked do
+      assert [style] = LazyHTML.attribute(path, "style")
+      assert style =~ "--pb-edge-w:1.75px"
+      assert [class] = LazyHTML.attribute(path, "class")
+      assert class =~ "var(--pb-edge-w)"
+    end
   end
 end

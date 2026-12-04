@@ -24,7 +24,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublishStageTest do
   end
 
   test "a kind's stage state is the button's look" do
-    assert %{state: :changes, label: "Publish v3"} = KindPublish.stage(StageKind, @ctx)
+    assert %{state: :changes, label: "Publish v3", locked: nil} =
+             KindPublish.stage(StageKind, @ctx)
 
     :ok = StageKind.Document.state(:blocked, :set)
     assert %{state: :blocked} = KindPublish.stage(StageKind, @ctx)

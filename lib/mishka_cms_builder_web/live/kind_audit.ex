@@ -195,6 +195,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
   attr(:current_user, :map, default: nil)
   attr(:overlay, :map, default: %{})
 
+  attr(:palette, :list,
+    default: [],
+    doc: "the kind's library (`KindParts.palette/2`), whose entries' `svg` draw a part's own icon"
+  )
+
   @doc """
   An editor kind's Audit tab in its right rail, handed what every rail tab is
   (`MishkaCmsBuilderWeb.Live.KindChrome`). Its `KindAudit.Live` component reads the rest itself
@@ -210,6 +215,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
       kind={@kind}
       findings={@findings}
       current_user={@current_user}
+      palette={@palette}
     />
     """
   end
@@ -350,28 +356,53 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
   The name and icon of each part `findings` name in the graph `document`: a node's label and its
   icon, a group's, and a pipe's "From → To" when it has no name. A document that is not a graph
   names nothing.
+
+  A node's icon the builder's set does not hold is drawn the way the kind's library draws it: the
+  `svg` path of the `palette` entry (`MishkaCmsBuilderWeb.Live.KindParts.palette/2`) whose `icon`
+  has that name, so a kind's own icons show in the Audit as on its cards. Else the box.
   """
-  @spec parts(term(), [map()]) :: %{{atom(), String.t()} => %{label: String.t(), icon: atom()}}
-  def parts(%Graph{} = graph, findings) do
+  @spec parts(term(), [map()], [{String.t(), String.t(), [map()]}]) :: %{
+          {atom(), String.t()} => %{label: String.t(), icon: atom(), svg: String.t() | nil}
+        }
+  def parts(document, findings, palette \\ [])
+
+  def parts(%Graph{} = graph, findings, palette) do
+    glyphs = glyphs(palette)
+
     for finding <- findings,
         target = normalize(finding).target,
         target != nil,
-        part = part(graph, target),
+        part = part(graph, target, glyphs),
         into: %{},
         do: {target, part}
   end
 
-  def parts(_document, _findings), do: %{}
+  def parts(_document, _findings, _palette), do: %{}
 
-  defp part(graph, {:node, id}) do
+  defp glyphs(palette) do
+    for {_name, _label, entries} <- palette,
+        %{icon: icon, config: %{svg: svg}} when is_binary(svg) and not is_nil(icon) <- entries,
+        into: %{},
+        do: {to_string(icon), svg}
+  end
+
+  defp part(graph, {:node, id}, glyphs) do
     case Graph.get(graph, id) do
       %Graph.Node{} = node ->
-        %{label: named(node.label, id), icon: Panels.known_icon(node.icon) || :box}
+        known = Panels.known_icon(node.icon)
+
+        %{
+          label: named(node.label, id),
+          icon: known || :box,
+          svg: (is_nil(known) && glyphs[to_string(node.icon)]) || nil
+        }
 
       _gone ->
         nil
     end
   end
+
+  defp part(graph, target, _glyphs), do: part(graph, target)
 
   defp part(graph, {:container, id}) do
     case Graph.get(graph, id) do
@@ -417,7 +448,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
 
   attr(:parts, :map,
     default: %{},
-    doc: "the name and icon of each part a finding names: `%{{:node, id} => %{label, icon}}`"
+    doc:
+      "the name and icon of each part a finding names: `%{{:node, id} => %{label, icon, svg}}`, `svg` a kind's own icon path drawn in place of `icon`"
   )
 
   attr(:heading, :string, default: nil, doc: "the small line over the summary's title")
@@ -908,7 +940,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit.Live do
 
     assign(socket,
       panel_findings: Enum.map(findings, &with_plugin_fixes(&1, editor, actor)),
-      parts: KindAudit.parts(session.document, findings),
+      parts: KindAudit.parts(session.document, findings, socket.assigns[:palette] || []),
       insights: KindAudit.insights(editor, actor),
       publish_event: (Info.stage?(kind) && "stage_publish") || nil,
       note: note(socket.assigns.may_publish?),

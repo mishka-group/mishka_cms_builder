@@ -296,7 +296,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
           id={@title_id || "#{@id}-title"}
           phx-click={bar_click(@title_event, @title_value)}
           title={@title_hint || @title}
-          class="group inline-flex min-w-0 items-center gap-1 rounded-[6px] font-['Space_Grotesk'] text-[15px] font-bold leading-tight text-[#17161a] hover:text-[#4f4bcc] focus-visible:text-[#4f4bcc]"
+          class="group inline-flex min-w-0 items-center gap-1 rounded-[6px] font-['Manrope'] text-[15px] font-extrabold leading-tight text-[#17161a] hover:text-[#4f4bcc] focus-visible:text-[#4f4bcc]"
         >
           <span class="truncate">{@title}</span>
           <Panels.icon
@@ -308,7 +308,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         <h1
           :if={is_nil(@title_event)}
           id={@title_id || "#{@id}-title"}
-          class="truncate font-['Space_Grotesk'] text-[15px] font-bold leading-tight text-[#17161a]"
+          class="truncate font-['Manrope'] text-[15px] font-extrabold leading-tight text-[#17161a]"
         >
           {@title}
         </h1>
@@ -511,6 +511,12 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   attr(:tabs, :list, required: true, doc: "`{key, label, icon}` for each tab")
   attr(:tab, :any, required: true, doc: "the key of the open tab")
   attr(:tab_event, :string, required: true, doc: "pushed with `tab` when a tab is pressed")
+
+  attr(:marked, :list,
+    default: [],
+    doc: "keys whose tab carries a violet dot, such as an Inspector with something new to show"
+  )
+
   attr(:toggle_event, :string, required: true, doc: "collapses and opens the panel")
   attr(:rail_label, :string, required: true, doc: "the word on the collapsed rail")
   attr(:rail_title, :string, required: true)
@@ -524,7 +530,8 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
 
   @doc """
   The left side panel: a tab strip with a collapse chevron on the outside edge, the open tab's
-  content, and a grip on the canvas side. Collapsed, it is a 34px rail that opens it again.
+  content, and a grip on the canvas side. Collapsed, it is a 34px rail that opens it again. A key
+  in `marked` carries a violet dot on its tab (`#<id>tab-<key>-mark`).
 
   The rail and the panel swap inside one wrapper that is always in the DOM, so the number of nodes
   before the canvas never changes. When it did, every sibling after them shifted position, LiveView
@@ -571,13 +578,19 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
               phx-value-tab={key}
               title={label}
               class={[
-                "flex h-[30px] min-w-0 flex-1 items-center justify-center gap-1 overflow-hidden rounded-[8px] px-1 text-[10.5px] font-bold",
+                "relative flex h-[30px] min-w-0 flex-1 items-center justify-center gap-1 overflow-hidden rounded-[8px] px-1 text-[10.5px] font-bold",
                 (@tab == key && "bg-white text-[#4f4bcc] shadow-[0_1px_3px_rgba(30,28,24,.12)]") ||
                   "text-[#6d6a63]"
               ]}
             >
               <Panels.icon name={icon} size={12} class="flex-none" />
               <span class="min-w-0 truncate">{label}</span>
+              <span
+                :if={to_string(key) in Enum.map(@marked, &to_string/1)}
+                id={"#{@id}tab-#{key}-mark"}
+                aria-hidden="true"
+                class="absolute right-1 top-1 size-1.5 rounded-full bg-[#6f6bf0]"
+              />
             </button>
           </div>
           <button
