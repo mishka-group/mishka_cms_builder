@@ -8,38 +8,41 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   the same `MishkaCmsBuilderWeb.Live.Shell` parts as the page editor: the top bar
   (`MishkaCmsBuilderWeb.Live.KindTopbar`); the toolbar over the canvas, with the kind's hint at its end when its document's `load/1`
   answers one (`hint: "Drag a group by its title."`, a sentence on how to use the canvas); the
-  canvas type's drawing of the document; the right rail; the ⌘K palette; and a kind's window or
+  canvas type's drawing of the document; the two panels; the ⌘K palette; and a kind's window or
   drawer. The canvas column is a CSS container (`canvas`): while it is narrower than 720px a
   toolbar button with an icon shows the icon alone, named by its title and `aria-label`, so the
   toolbar never cuts a label.
 
-  The rail draws a tab by its descriptor's `render`: a LiveComponent module, handed `session`,
+  The panels are laid out as the page editor's. The left panel (`Shell.side_panel/1`, the kind's
+  `chrome left_width` wide, 260 to 560 pixels by its grip) holds the Library and the Inspector:
+  the kind's tabs that follow the selection, shown as one tab for what is chosen
+  (`inspector/1`), and a plugin's tab that asks for the left. The right rail (`Shell.rail/1`)
+  holds Layers, Assistant and Audit, then the kind's other tabs and a plugin's
+  (`MishkaCmsBuilderWeb.Live.KindParts.rails/2`).
+
+  A panel draws a tab by its descriptor's `render`: a LiveComponent module, handed `session`,
   `kind`, `id`, `current_user` (who acts, for the tab's own reads and writes) and `overlay` (the
   live state the kind draws over its document, `MishkaCmsBuilderWeb.Live.KindHost`), or a
   `{module, function}` component handed the same assigns
-  (`MishkaCmsCore.Builder.Descriptor.render/2`). A kind's window or drawer is handed the same, and `params`: what the
-  change that opened it filled in ahead (`%{}` for a button). `checks` is the builder's own:
-  `MishkaCmsBuilderWeb.Live.KindAudit.panel/1` over the document's problems and what
-  `builder:audit:checks` adds for the kind.
+  (`MishkaCmsCore.Builder.Descriptor.render/2`). A kind's window or drawer is handed the same, and
+  `params`: what the change that opened it filled in ahead (`%{}` for a button). Layers,
+  Assistant and Audit are the builder's own: `MishkaCmsBuilderWeb.Live.KindTree` over the canvas's
+  `tree/1`, `MishkaCmsBuilderWeb.Live.KindAssistant.empty/1`, and
+  `MishkaCmsBuilderWeb.Live.KindAudit.tab/1`, whose tab counts the findings.
 
-  In the rail's tab strip the tabs that follow the selection are one tab, standing where the first
-  of them stands: the one for what is chosen, or, with nothing chosen, the kind's tab for that
-  (`config.empty`), else the first of them. Every tab shows its own icon or none, and Checks
-  counts the findings.
-
-  The folded left panel's Library strip is always in the page and only shown or hidden, so folding
-  never adds a node before the canvas: an added node there makes LiveView rebuild the canvas
-  column, which loses its scroll.
-
-  The Layers rows that stay where they are (`Canvas.fixed/2`) are asked of the canvas
+  Both panels sit in one wrapper each that is always in the page, so folding one never adds a node
+  before the canvas: an added node there makes LiveView rebuild the canvas column, which loses its
+  scroll. The Layers rows that stay where they are (`Canvas.fixed/2`) are asked of the canvas
   only while Layers is open.
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsBuilderWeb.Live.KindAssistant
   alias MishkaCmsBuilderWeb.Live.KindAudit
   alias MishkaCmsBuilderWeb.Live.KindCode
   alias MishkaCmsBuilderWeb.Live.KindHost
+  alias MishkaCmsBuilderWeb.Live.KindParts
   alias MishkaCmsBuilderWeb.Live.KindPreview
   alias MishkaCmsBuilderWeb.Live.KindTopbar
   alias MishkaCmsBuilderWeb.Live.KindTree
@@ -54,6 +57,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
   @library_drawer "max-[900px]:absolute max-[900px]:inset-y-0 max-[900px]:left-[34px] max-[900px]:z-30 max-[900px]:hidden max-[900px]:shadow-[0_16px_44px_rgba(20,18,26,.2)] max-[900px]:[[data-open-library]_&]:flex"
 
+  @dot "[&_#pb-lefttab-inspector]:relative [&_#pb-lefttab-inspector]:after:absolute [&_#pb-lefttab-inspector]:after:right-1 [&_#pb-lefttab-inspector]:after:top-1 [&_#pb-lefttab-inspector]:after:size-1.5 [&_#pb-lefttab-inspector]:after:rounded-full [&_#pb-lefttab-inspector]:after:bg-[#6f6bf0] [&_#pb-lefttab-inspector]:after:content-['']"
+
   @rail_drawer "max-[900px]:absolute max-[900px]:inset-y-0 max-[900px]:right-[34px] max-[900px]:z-30 max-[900px]:hidden max-[900px]:shadow-[0_16px_44px_rgba(20,18,26,.2)] max-[900px]:[[data-open-rail]_&]:flex"
 
   @doc """
@@ -61,20 +66,22 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
   Below 560px, a phone's width, the editor is not offered: a notice in the kind's words
   (`chrome` `narrow_notice`) covers it, with the way back. Below 900px, a tablet's width, the
-  canvas keeps the screen: the library and the right rail
-  leave the row and become drawers over it, each opened and closed by pressing its 34px strip on
-  the screen's edge (`Phoenix.LiveView.JS` sets `data-open-library` or `data-open-rail` on the
-  body), and the toolbar stays one row that scrolls sideways. One drawer is open at a time: opening
-  one closes the other, and Escape closes both. Picking a library entry closes the library, so the
-  group it goes into can be pressed.
+  canvas keeps the screen: the two panels leave the row and become drawers over it, each opened
+  and closed by pressing its 34px strip on the screen's edge (`Phoenix.LiveView.JS` sets
+  `data-open-library` or `data-open-rail` on the body, and the press opens the panel if it was
+  folded), and the toolbar stays one row that scrolls sideways. One drawer is open at a time:
+  opening one closes the other, and Escape closes both. Picking a library entry closes the
+  drawer, so the group it goes into can be pressed.
 
   The top bar is `MishkaCmsBuilderWeb.Live.KindTopbar.bar/1`. The toolbar starts with Undo and
   Redo, then the kind's `toolbar` buttons (`KindTopbar.action/1`).
 
   What the host keeps and this page only draws: `@preview` and `@looking` (while either is set the
   library and the toolbar are dulled and the canvas is read-only), `@code_drawer?` and `@tree`, and,
-  when the host assigns them, `@left_tab` (`"library"` or `"layers"`), `@stage` (`%{label, pill}`,
-  else read here from the kind's `stage` section), `@code_view` (the Code view's
+  when the host assigns them, `@left_tab` (`"library"`, `"inspector"` or a plugin's left tab; the
+  first the panel has when unset), `@left_width`, `@inspector_dot?` (a dot on the Inspector's tab
+  while it is not open: a part was just added and chosen), `@stage` (`%{label, pill}`, else read
+  here from the kind's `stage` section), `@code_view` (the Code view's
   `MishkaCmsBuilderWeb.Live.KindCode.editor/1`; without it the text is shown as it is) and
   `@part_code` (the drawer under the canvas). The host draws the History sheet, the shortcut sheet
   and the preview and snapshot bars over this page.
@@ -89,8 +96,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         left_hidden?: Map.get(assigns, :left_hidden?, false),
         may_publish?: Map.get(assigns, :may_publish?, true),
         hold_editable?: Map.get(assigns, :holds?, assigns.hold.mine?),
-        footer: footer(assigns.kind_host.kind)
+        footer: footer(assigns.kind_host.kind),
+        dot: @dot,
+        left_tabs: left_tabs(assigns.kind_host),
+        right_tab: right_tab(assigns.kind_host.rails.right, assigns.rail.tab)
       )
+
+    assigns =
+      assign(assigns, :left_tab, left_tab(assigns.left_tabs, assigns[:left_tab]))
 
     ~H"""
     <div
@@ -131,49 +144,74 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         phx-key="Escape"
       >
         <Shell.collapsed_rail
-          :if={@kind_host.palette != []}
-          id="pb-kind-library-strip"
+          :if={@left_tabs != []}
+          id="pb-kind-left-strip"
           side={:left}
           click={
-            JS.toggle_attribute({"data-open-library", "true"}, to: "#pb-kind-body")
+            JS.push("set_left_tab", value: %{tab: @left_tab})
+            |> JS.toggle_attribute({"data-open-library", "true"}, to: "#pb-kind-body")
             |> JS.remove_attribute("data-open-rail", to: "#pb-kind-body")
           }
-          label={gettext("Library")}
-          title={gettext("Show the library")}
+          label={left_label(@left_tabs)}
+          title={gettext("Show the panel")}
           class={@narrow_only}
         />
-        <Shell.collapsed_rail
-          :if={@kind_host.palette != []}
-          id="pb-kind-library-rail"
-          side={:left}
-          click="toggle_left"
-          label={gettext("Library")}
-          title={gettext("Show the library")}
-          class={(@left_hidden? && "flex max-[900px]:hidden") || "hidden"}
-        />
-        <.left_panel
-          :if={@kind_host.palette != []}
-          kind={@kind_host.kind}
-          canvas={@kind_host.canvas}
-          scene={@scene}
-          left_tab={assigns[:left_tab] || "library"}
-          palette={@kind_host.palette}
-          tab={@palette_tab || elem(hd(@kind_host.palette), 0)}
-          query={@palette_query}
-          picked={@picked}
-          selection={@session.selection}
-          tree={@tree}
-          actions={@kind_host.context_actions}
-          findings={@findings}
-          overlay={@overlay}
-          fixed={fixed_rows(assigns)}
-          editable?={@hold.mine? and not @read_only?}
+        <Shell.side_panel
+          :if={@left_tabs != []}
+          id="pb-left"
+          panel="left"
+          hidden={@left_hidden?}
+          width={assigns[:left_width] || Info.chrome_left_width!(@kind_host.kind)}
+          var="--pb-kind-left-w"
+          min={260}
+          max={560}
+          tabs={Enum.map(@left_tabs, &{&1.key, &1.label, &1.icon})}
+          tab={@left_tab}
+          tab_event="set_left_tab"
+          toggle_event="toggle_left"
+          rail_label={left_label(@left_tabs)}
+          rail_title={gettext("Show the panel")}
           class={[
             @library_drawer,
-            @left_hidden? && "min-[900px]:hidden",
-            @read_only? && "pointer-events-none opacity-50"
+            assigns[:inspector_dot?] && @left_tab != "inspector" && @dot
           ]}
-        />
+        >
+          <.library
+            :if={@left_tab == "library"}
+            palette={@kind_host.palette}
+            tab={@palette_tab || elem(hd(@kind_host.palette), 0)}
+            query={@palette_query}
+            picked={@picked}
+            class={@read_only? && "pointer-events-none opacity-50"}
+          />
+          <.inspector
+            :if={@left_tab == "inspector"}
+            rails={@kind_host.rails.left}
+            session={@session}
+            kind={@kind_host.kind}
+            canvas={@kind_host.canvas}
+            scene={@scene}
+            title={@kind_host.loaded.title}
+            findings={@findings}
+            current_user={@current_user}
+            overlay={@overlay}
+          />
+          <div
+            :for={tab <- @kind_host.rails.left}
+            :if={tab.key == @left_tab}
+            id={"pb-kind-left-#{tab.key}"}
+            class="min-h-0 flex-1 overflow-y-auto"
+          >
+            <.rail_body
+              tab={tab}
+              session={@session}
+              kind={@kind_host.kind}
+              findings={@findings}
+              current_user={@current_user}
+              overlay={@overlay}
+            />
+          </div>
+        </Shell.side_panel>
         <main id="pb-kind-center" class="@container/canvas relative flex min-w-0 flex-1 flex-col">
           <div
             :if={@session.view == :canvas}
@@ -275,7 +313,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         </main>
 
         <Shell.rail
-          :if={@kind_host.rails != []}
+          :if={@kind_host.rails.right != []}
           id="pb-kind-rail"
           panel="kind-rail"
           hidden={@rail.hidden?}
@@ -283,8 +321,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           var="--pb-kind-rail-w"
           min={260}
           max={560}
-          tabs={rail_strip(@kind_host.rails, @session.selection, @findings)}
-          tab={open_tab(@kind_host.rails, @rail.tab, @session.selection)}
+          tabs={Enum.map(@kind_host.rails.right, &strip_tab(&1, @findings))}
+          tab={@right_tab}
           tab_event="set_rail_tab"
           toggle_event={
             JS.push("toggle_rail") |> JS.remove_attribute("data-open-rail", to: "#pb-kind-body")
@@ -295,19 +333,20 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         >
           <div class="min-h-0 flex-1 overflow-y-auto">
             <.rail_body
-              :for={tab <- @kind_host.rails}
-              :if={tab.key == open_tab(@kind_host.rails, @rail.tab, @session.selection)}
+              :for={tab <- @kind_host.rails.right}
+              :if={tab.key == @right_tab}
               tab={tab}
               session={@session}
               kind={@kind_host.kind}
               findings={@findings}
               current_user={@current_user}
               overlay={@overlay}
+              layers={layers(assigns)}
             />
           </div>
         </Shell.rail>
         <Shell.collapsed_rail
-          :if={@kind_host.rails != []}
+          :if={@kind_host.rails.right != []}
           id="pb-kind-rail-strip"
           side={:right}
           click={
@@ -430,115 +469,116 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     """
   end
 
+  attr(:rails, :list, required: true, doc: "the left panel's tabs, `KindParts.rails/2`'s `left`")
+  attr(:session, :map, required: true)
   attr(:kind, :atom, required: true)
-
-  attr(:canvas, :atom,
-    required: true,
-    doc: "the canvas type, whose `tree/1` gives the Layers rows"
-  )
-
+  attr(:title, :string, default: nil, doc: "the document's name, named while nothing is chosen")
+  attr(:canvas, :atom, default: nil, doc: "the canvas type, whose `tree/1` names an unnamed edge")
   attr(:scene, :any, default: nil)
-  attr(:left_tab, :string, default: "library", doc: "`\"library\"` or `\"layers\"`")
-  attr(:palette, :list, required: true)
-  attr(:tab, :string, required: true)
-  attr(:query, :string, default: "")
-  attr(:picked, :string, default: nil)
-  attr(:selection, :any, default: nil)
-  attr(:tree, :map, default: %{filter: "", collapsed: []})
-  attr(:actions, :list, default: [])
-  attr(:findings, :list, default: [], doc: "the document's findings, drawn as the rows' dots")
-  attr(:fixed, :list, default: [], doc: "the rows the kind keeps where they are")
-  attr(:overlay, :map, default: %{}, doc: "the kind's live state, drawn on the Layers rows")
-  attr(:editable?, :boolean, default: true)
-  attr(:class, :any, default: nil)
+  attr(:findings, :list, default: [])
+  attr(:current_user, :map, default: nil)
+  attr(:overlay, :map, default: %{})
 
   @doc """
-  The left panel: the library, and beside it the Layers tab when the kind offers it
-  (`MishkaCmsCore.Builder.Kind.Info.tree?/1`), switched by the same tab strip as the rail's
-  (`Shell.tab_strip/1`), which pushes `set_left_tab` `{tab}`. The Layers tab is
-  `MishkaCmsBuilderWeb.Live.KindTree`, fed by the canvas's `tree/1`. The chevron at its top
-  pushes `toggle_left`: folded, the page draws the 34px Library strip in its place, which opens it
-  again, so a narrow window gives the canvas the room.
+  The Inspector: the tab that follows what is chosen (`MishkaCmsBuilderWeb.Live.KindParts.follows?/1`),
+  the one whose `selection` names the chosen part's type, or, with nothing chosen, the kind's tab
+  for that (`config.empty`), else the first of them. A head names what it shows: the tab's icon,
+  the part's kind in the tab's words ("Step") and the part's name (the document's `label/2`; an
+  edge with no name is named by the parts it joins, "Collect → Decide", from the canvas's
+  `tree/1`), or the document's own name while nothing is chosen.
   """
-  def left_panel(assigns) do
+  def inspector(assigns) do
+    tab = chosen_tab(Enum.filter(assigns.rails, &KindParts.follows?/1), assigns.session.selection)
+
     assigns =
       assign(assigns,
-        tree?: Info.tree?(assigns.kind),
-        width: Info.chrome_left_width!(assigns.kind)
+        tab: tab,
+        name: part_name(assigns)
       )
 
     ~H"""
-    <aside
-      id="pb-kind-library"
-      aria-label={gettext("Library")}
-      style={"width:#{@width}px"}
-      class={["flex flex-none flex-col border-r border-[#e6e4de] bg-white", @class]}
-    >
-      <div class="flex flex-none items-center gap-1 px-3.5 pt-3">
-        <Shell.tab_strip
-          :if={@tree?}
-          id="pb-kind-left-tabs"
-          button_id="pb-kind-left-"
-          tabs={[
-            %{key: "library", label: gettext("Library"), icon: :grid},
-            %{key: "layers", label: gettext("Layers"), icon: :layers}
-          ]}
-          tab={@left_tab}
-          tab_event="set_left_tab"
-        />
-        <button
-          type="button"
-          id="pb-kind-library-collapse"
-          phx-click="toggle_left"
-          title={gettext("Collapse panel")}
-          aria-label={gettext("Collapse panel")}
-          class="ml-auto grid h-[30px] w-5 flex-none place-items-center text-[#a8a5a0] hover:text-[#4f4bcc] max-[900px]:hidden"
-        >
-          <Panels.icon name={:chevron} size={13} class="rotate-180" />
-        </button>
-      </div>
-      <.library
-        :if={not @tree? or @left_tab != "layers"}
-        palette={@palette}
-        tab={@tab}
-        query={@query}
-        picked={@picked}
-      />
-      <div :if={@tree? and @left_tab == "layers"} id="pb-kind-layers" class="min-h-0 flex-1">
-        <KindTree.tree
-          rows={tree_rows(@canvas, @scene)}
-          selection={@selection}
-          filter={@tree[:filter] || ""}
-          collapsed={@tree[:collapsed] || []}
-          actions={@actions}
-          editable?={@editable?}
-          findings={@findings}
-          fixed={@fixed}
+    <div id="pb-kind-inspector" data-tab={@tab.key} class="flex min-h-0 flex-1 flex-col">
+      <header
+        id="pb-kind-inspector-head"
+        class="mx-3.5 mt-3 flex flex-none items-center gap-2.5 rounded-[11px] border border-[#ecebe6] bg-[#faf9f6] px-2.5 py-2"
+      >
+        <span class="grid size-[26px] flex-none place-items-center rounded-[8px] bg-[#f2f1fc] text-[#4f4bcc]">
+          <Panels.icon name={Panels.known_icon(@tab.icon) || :sliders} size={14} />
+        </span>
+        <span class="flex min-w-0 flex-col">
+          <span class="text-[10px] font-bold uppercase tracking-[0.06em] text-[#7a776f]">
+            {translate(@tab.label)}
+          </span>
+          <span
+            :if={@name}
+            id="pb-kind-inspector-name"
+            class="truncate text-[13px] font-bold text-[#1b1a18]"
+            title={@name}
+          >
+            {@name}
+          </span>
+        </span>
+      </header>
+      <div class="min-h-0 flex-1 overflow-y-auto">
+        <.rail_body
+          tab={@tab}
+          session={@session}
           kind={@kind}
+          findings={@findings}
+          current_user={@current_user}
           overlay={@overlay}
         />
       </div>
-    </aside>
+    </div>
     """
   end
 
-  defp fixed_rows(%{left_tab: "layers", kind_host: %{canvas: canvas}, session: session} = assigns) do
+  defp part_name(%{session: %{selection: {type, id}} = session} = assigns) do
+    case session.document_module.label(session.document, id) do
+      label when label in [nil, ""] and type == :edge -> joined(assigns, id)
+      label -> label
+    end
+  end
+
+  defp part_name(assigns), do: assigns.title
+
+  defp joined(assigns, id) do
+    assigns.canvas
+    |> tree_rows(assigns.scene)
+    |> Enum.find_value(fn row ->
+      Enum.find_value(row[:targets] || [], fn
+        %{edge: ^id, label: to} -> "#{row.label} → #{to}"
+        _other -> nil
+      end)
+    end)
+  end
+
+  # The Layers tab's rows and what it needs, worked out only while it is open.
+  defp layers(%{right_tab: "layers", kind_host: kind_host, session: session} = assigns) do
+    %{
+      canvas: kind_host.canvas,
+      rows: tree_rows(kind_host.canvas, assigns.scene),
+      tree: assigns.tree,
+      actions: kind_host.context_actions,
+      editable?: assigns.hold.mine? and not assigns.read_only?,
+      fixed: fixed_rows(kind_host.canvas, session, assigns.current_user)
+    }
+  end
+
+  defp layers(_assigns), do: nil
+
+  defp fixed_rows(canvas, session, actor) do
     case function_exported?(canvas, :fixed, 2) do
       true ->
-        canvas.fixed(
-          session,
-          KindHost.ctx(assigns.current_user, %{"id" => session.resource_id}, session.token)
-        )
+        canvas.fixed(session, KindHost.ctx(actor, %{"id" => session.resource_id}, session.token))
 
       false ->
         []
     end
   end
 
-  defp fixed_rows(_assigns), do: []
-
   defp tree_rows(canvas, scene) do
-    case scene != nil and function_exported?(canvas, :tree, 1) do
+    case scene != nil and canvas != nil and function_exported?(canvas, :tree, 1) do
       true -> canvas.tree(scene)
       false -> []
     end
@@ -548,6 +588,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   attr(:tab, :string, required: true)
   attr(:query, :string, default: "")
   attr(:picked, :string, default: nil)
+  attr(:class, :any, default: nil)
 
   # THE LIBRARY: the kind's palette tabs, a search, and the entries in their groups. Pressing an
   # entry picks it (a press on a container then puts it there); dragging it onto a container puts
@@ -563,7 +604,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       )
 
     ~H"""
-    <div id="pb-kind-library-body" class="flex min-h-0 flex-1 flex-col">
+    <div id="pb-kind-library-body" class={["flex min-h-0 flex-1 flex-col", @class]}>
       <div :if={length(@palette) > 1} class="flex flex-none gap-0.5 px-3.5 pt-3">
         <div class="flex min-w-0 flex-1 gap-0.5 rounded-[10px] bg-[#f2f1ec] p-[3px]">
           <button
@@ -706,8 +747,36 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   attr(:findings, :list, default: [])
   attr(:current_user, :map, default: nil)
   attr(:overlay, :map, default: %{})
+  attr(:layers, :map, default: nil, doc: "what the Layers tab draws, while it is open")
 
-  defp rail_body(%{tab: %{key: "checks", editors: [_ | _]}} = assigns) do
+  defp rail_body(%{tab: %{key: "layers", render: nil}, layers: %{} = layers} = assigns) do
+    assigns = assign(assigns, layers)
+
+    ~H"""
+    <div id="pb-kind-layers" class="flex h-full min-h-0 flex-col">
+      <KindTree.tree
+        rows={@rows}
+        selection={@session.selection}
+        filter={@tree[:filter] || ""}
+        collapsed={@tree[:collapsed] || []}
+        actions={@actions}
+        editable?={@editable?}
+        findings={@findings}
+        fixed={@fixed}
+        kind={@kind}
+        overlay={@overlay}
+      />
+    </div>
+    """
+  end
+
+  defp rail_body(%{tab: %{key: "assistant", render: nil}} = assigns) do
+    ~H"""
+    <KindAssistant.empty kind={@kind} current_user={@current_user} />
+    """
+  end
+
+  defp rail_body(%{tab: %{key: "audit", render: nil}} = assigns) do
     ~H"""
     <KindAudit.tab
       session={@session}
@@ -831,47 +900,56 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   defp selection_key({type, id}), do: "#{type}:#{id}"
   defp selection_key(nil), do: nil
 
-  defp rail_strip(rails, selection, findings) do
-    chosen = chosen_tab(rails, selection)
-
-    rails
-    |> Enum.reduce({[], false}, fn tab, {acc, placed?} ->
-      case {follows?(tab), placed?} do
-        {true, false} -> {[strip_tab(chosen, findings) | acc], true}
-        {true, true} -> {acc, true}
-        {false, _placed} -> {[strip_tab(tab, findings) | acc], placed?}
-      end
-    end)
-    |> elem(0)
-    |> Enum.reverse()
-  end
-
   defp strip_tab(tab, findings) do
     %{
       key: tab.key,
       label: translate(tab.label),
       icon: Panels.known_icon(tab.icon),
-      count: (tab.key == "checks" && length(findings)) || nil
+      count: (tab.key == "audit" && length(findings)) || nil
     }
   end
 
-  defp follows?(%{config: config}), do: config[:selection] != nil or config[:empty] == true
+  # The left panel's tabs: the Library, the Inspector, then a plugin's own left tabs.
+  defp left_tabs(%{palette: palette, rails: %{left: left} = rails}) do
+    named = Map.new(left, &{&1.key, &1})
 
-  defp chosen_tab(rails, {type, _id}) do
-    Enum.find(rails, &(&1.config[:selection] == type)) || chosen_tab(rails, nil)
-  end
-
-  defp chosen_tab(rails, nil) do
-    Enum.find(rails, &(&1.config[:empty] == true)) ||
-      Enum.find(rails, &(&1.config[:selection] != nil))
-  end
-
-  defp open_tab(rails, open, selection) do
-    case Enum.find(rails, &(&1.key == open)) do
-      nil -> open || ""
-      tab -> (follows?(tab) && chosen_tab(rails, selection).key) || tab.key
+    for key <- KindParts.left_keys(palette, rails) do
+      case key do
+        "library" -> %{key: key, label: gettext("Library"), icon: :grid}
+        "inspector" -> %{key: key, label: gettext("Inspector"), icon: :sliders}
+        _plugin -> left_tab_of(named[key])
+      end
     end
   end
+
+  defp left_tab_of(tab),
+    do: %{key: tab.key, label: translate(tab.label), icon: Panels.known_icon(tab.icon) || :box}
+
+  defp left_tab([], _open), do: nil
+
+  defp left_tab(tabs, open) do
+    case Enum.any?(tabs, &(&1.key == open)) do
+      true -> open
+      false -> hd(tabs).key
+    end
+  end
+
+  defp left_label([%{label: label} | _rest]), do: label
+
+  defp right_tab([], _open), do: ""
+
+  defp right_tab(tabs, open) do
+    case Enum.find(tabs, &(&1.key == open)) do
+      nil -> hd(tabs).key
+      tab -> tab.key
+    end
+  end
+
+  defp chosen_tab(tabs, {type, _id}),
+    do: Enum.find(tabs, &(&1.config[:selection] == type)) || chosen_tab(tabs, nil)
+
+  defp chosen_tab(tabs, nil),
+    do: Enum.find(tabs, &(&1.config[:empty] == true)) || hd(tabs)
 
   defp undo_line(%{past: [%{label: label} | _rest]}), do: label
   defp undo_line(_session), do: nil

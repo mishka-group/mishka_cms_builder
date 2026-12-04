@@ -19,7 +19,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
 
   | Part | Registry | Seed |
   |---|---|---|
-  | right rail | `builder:rails` | the kind's `rail` tabs, then Checks |
+  | left panel and right rail | `builder:rails` | Layers, Assistant and Audit, then the kind's `rail` tabs (`rails/2`) |
   | ⌘K | `builder:commands` | Undo, Redo, one per view, the bars' buttons, Fit, History, Shortcuts, Preview, the publish menu |
   | canvas toolbar | `builder:canvas:toolbar` | the kind's `toolbar` actions |
   | Audit | `builder:audit:checks`, `builder:audit:fixes`, `builder:audit:insights` | the document's `problems/2` (collected by `MishkaCmsBuilderWeb.Live.KindAudit`) |
@@ -37,15 +37,25 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   alias MishkaCmsCore.Builder.Kind.Info
 
   @doc """
-  The rail tabs of `kind` that `actor` may see, the kind's own first, each with its `icon`.
+  The panel tabs of `kind` that `actor` may see, split between the two sides: `%{left:, right:}`.
 
-  A tab that names a `selection` follows what is chosen on the canvas; the rail draws all such tabs
-  as one, named after what is chosen (`MishkaCmsBuilderWeb.Live.KindChrome`). The kind's first tab,
-  when it names no `selection` and a later one does, is what that one tab shows while nothing is
-  chosen, such as a workflow's own settings: its descriptor carries `config.empty: true`. A plugin's
-  tab may say the same with `config: %{empty: true}`.
+  The left panel holds the Inspector: the tabs that follow what is chosen on the canvas (a tab
+  that names a `selection`), drawn as one tab, Inspector, that shows the one for what is chosen
+  (`MishkaCmsBuilderWeb.Live.KindChrome`). The kind's first tab, when it names no `selection` and a
+  later one does, is what the Inspector shows while nothing is chosen, such as a workflow's own
+  settings: its descriptor carries `config.empty: true`. A plugin's tab may say the same with
+  `config: %{empty: true}`, or follow a selection with `config: %{selection: :node}`. A plugin's
+  tab that says `config: %{side: :left}` gets a left tab of its own.
+
+  The right rail is the page editor's: Layers (when `MishkaCmsCore.Builder.Kind.Info.tree?/1`),
+  Assistant and Audit, the builder's own (their `render` is `nil`), then the kind's tabs that follow
+  no selection and every other plugin tab. A `builder:rails` plugin that hands a tab with the key
+  `assistant` for the kind draws the Assistant in place of the builder's empty state
+  (`MishkaCmsBuilderWeb.Live.KindAssistant`); any other seeded key stays the builder's
+  (`MishkaCmsCore.Builder.Events.collect/2`). A tab with `config.chip_of` is drawn by the tab it
+  names, as a chip, and is on neither side.
   """
-  @spec rails(module(), map() | nil) :: [Descriptor.t()]
+  @spec rails(module(), map() | nil) :: %{left: [Descriptor.t()], right: [Descriptor.t()]}
   def rails(kind, actor) do
     key = Info.editor_key!(kind)
     tabs = Enum.reject(Info.rail(kind), &(&1.render == :assistant))
@@ -55,18 +65,77 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
       tabs
       |> Enum.with_index(1)
       |> Enum.map(fn {tab, index} ->
-        descriptor(key, :rail_tab, tab.name, tab.label, index * 10,
+        descriptor(key, :rail_tab, tab.name, tab.label, 100 + index * 10,
           icon: tab.icon,
           render: tab.render,
           config: %{selection: tab.selection, empty: tab.name == empty}
         )
       end)
 
-    checks = descriptor(key, :rail_tab, :checks, gettext_noop("Checks"), 90, icon: "shield")
+    collected =
+      :rails
+      |> Events.collect(seeded(key, kind) ++ own)
+      |> kept(key, actor)
 
-    :rails
-    |> Events.collect(own ++ [checks])
-    |> kept(key, actor)
+    {left, right} =
+      collected
+      |> with_assistant(key, actor)
+      |> Enum.reject(& &1.config[:chip_of])
+      |> Enum.split_with(&left?/1)
+
+    %{left: left, right: right}
+  end
+
+  defp seeded(key, kind) do
+    layers =
+      case Info.tree?(kind) do
+        true -> [descriptor(key, :rail_tab, :layers, gettext_noop("Layers"), 10, icon: "layers")]
+        false -> []
+      end
+
+    layers ++ [descriptor(key, :rail_tab, :audit, gettext_noop("Audit"), 30, icon: "shield")]
+  end
+
+  defp with_assistant(tabs, key, actor) do
+    case Enum.any?(tabs, &(&1.key == "assistant")) do
+      true ->
+        tabs
+
+      false ->
+        assistant =
+          descriptor(key, :rail_tab, :assistant, gettext_noop("Assistant"), 20, icon: "sparkle")
+
+        [assistant]
+        |> kept(key, actor)
+        |> Enum.concat(tabs)
+        |> Enum.sort_by(&{Descriptor.priority(&1), Descriptor.key(&1)})
+    end
+  end
+
+  @doc """
+  Whether a panel tab stands in the left panel: it follows the selection (so it is the
+  Inspector), or it asks for the left with `config.side`.
+  """
+  @spec left?(Descriptor.t()) :: boolean()
+  def left?(%{config: config} = tab), do: follows?(tab) or config[:side] in [:left, "left"]
+
+  @doc """
+  Whether a panel tab follows what is chosen: it is one of the Inspector's, shown for its
+  `selection`, or while nothing is chosen when it says `empty`.
+  """
+  @spec follows?(Descriptor.t()) :: boolean()
+  def follows?(%{config: config}), do: config[:selection] != nil or config[:empty] == true
+
+  @doc """
+  The keys of the left panel's tabs, in order: `"library"` when the kind has a library,
+  `"inspector"` when a tab follows the selection, then each plugin tab asking for the left.
+  """
+  @spec left_keys(list(), %{left: [Descriptor.t()]}) :: [String.t()]
+  def left_keys(palette, %{left: left}) do
+    library = (palette != [] && ["library"]) || []
+    inspector = (Enum.any?(left, &follows?/1) && ["inspector"]) || []
+
+    library ++ inspector ++ for(tab <- left, not follows?(tab), do: tab.key)
   end
 
   defp empty_tab([%{selection: nil, name: name} | rest]) do

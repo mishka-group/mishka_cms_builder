@@ -15,7 +15,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
   alias MishkaCmsBuilder.Dev.GraphDemo
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.Test.ChromeKind
-  alias MishkaCmsBuilderWeb.Live.KindChrome
   alias MishkaCmsBuilderWeb.Live.KindCode
   alias MishkaCmsBuilderWeb.Live.KindParts
   alias MishkaCmsBuilderWeb.Live.Shell
@@ -55,70 +54,167 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
   defp tab_keys(view),
     do: view |> query("#pb-kind-rail-tabs [role=tab]") |> LazyHTML.attribute("id")
 
-  describe "the rail's tabs" do
-    test "with nothing chosen, one tab stands for the selection: the kind's own", %{conn: conn} do
-      {:ok, view, _html} = live(conn, @path)
+  defp ahead_of_canvas(view),
+    do:
+      Enum.count(query(view, "#pb-kind-body > *")) -
+        Enum.count(query(view, "#pb-kind-center, #pb-kind-center ~ *"))
 
-      assert tab_keys(view) == ["pb-rail-record", "pb-rail-publish", "pb-rail-checks"]
-      assert attribute(view, "#pb-rail-record", "aria-selected") == "true"
-      assert has_element?(view, "#chrome-kind-body")
-    end
+  defp left_keys(view),
+    do: view |> query("#pb-left [data-role=pb-lefttabs] button") |> LazyHTML.attribute("id")
 
-    test "choosing a node, a container and an edge names that one tab Step, Group, Pipe",
+  describe "the panels" do
+    test "the left panel holds the Library and the Inspector, the right rail Layers, Assistant, Audit and the kind's other tabs",
          %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
 
+      assert left_keys(view) == ["pb-lefttab-library", "pb-lefttab-inspector"]
+
+      assert tab_keys(view) ==
+               ["pb-rail-layers", "pb-rail-assistant", "pb-rail-audit", "pb-rail-publish"]
+
+      assert attribute(view, "#pb-rail-layers", "aria-selected") == "true"
+      assert has_element?(view, "#pb-kind-library-body")
+      assert has_element?(view, "#pb-kind-layers [data-testid=kind-tree-row]")
+    end
+
+    test "with nothing chosen the Inspector shows the kind's tab for that, headed by the document's name",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      view |> element("#pb-lefttab-inspector") |> render_click()
+
+      assert attribute(view, "#pb-kind-inspector", "data-tab") == "record"
+      assert has_element?(view, "#pb-kind-inspector-head", "Workflow")
+      assert has_element?(view, "#chrome-kind-body")
+      refute has_element?(view, "#pb-kind-library-body")
+    end
+
+    test "choosing a node, a container or an edge opens the Inspector on its tab and leaves the right rail",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      view |> element("#pb-rail-audit") |> render_click()
+
       for {type, id, tab} <-
-            [{"node", "fetch", "step"}, {"container", "work", "group"}] ++
-              [{"edge", "p1", "pipe"}] do
+            [{"node", "fetch", "step"}, {"container", "work", "group"}, {"edge", "p1", "pipe"}] do
         render_click(view, "select", %{"type" => type, "id" => id})
 
-        assert tab_keys(view) == ["pb-rail-#{tab}", "pb-rail-publish", "pb-rail-checks"]
-        assert attribute(view, "#pb-rail-#{tab}", "aria-selected") == "true"
+        assert attribute(view, "#pb-lefttab-inspector", "class") =~ "bg-white"
+
+        assert attribute(view, "#pb-kind-inspector", "data-tab") == tab
+        assert attribute(view, "#pb-rail-audit", "aria-selected") == "true"
+        assert has_element?(view, "#pb-kind-inspector-name")
       end
 
+      assert view |> element("#pb-kind-inspector-name") |> render() =~ "→"
+
       render_click(view, "select", %{})
-      assert tab_keys(view) == ["pb-rail-record", "pb-rail-publish", "pb-rail-checks"]
+      assert attribute(view, "#pb-kind-inspector", "data-tab") == "record"
     end
 
-    test "a tab with an icon draws it, one without draws none", %{conn: conn} do
+    test "a part added from the library keeps the Library open and marks the Inspector's tab",
+         %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
+      refute attribute(view, "#pb-left", "class") =~ "pb-lefttab-inspector]:after"
 
-      assert view |> query("#pb-rail-record svg") |> Enum.count() == 1
-      assert view |> query("#pb-rail-publish svg") |> Enum.count() == 0
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_drop", %{"entry" => "steps:log", "container" => "work"})
+
+      assert has_element?(view, "#pb-kind-library-body")
+      assert attribute(view, "#pb-left", "class") =~ "pb-lefttab-inspector]:after"
+
+      view |> element("#pb-lefttab-inspector") |> render_click()
+      assert attribute(view, "#pb-kind-inspector", "data-tab") == "step"
+      refute attribute(view, "#pb-left", "class") =~ "pb-lefttab-inspector]:after"
     end
 
-    test "Checks counts the findings", %{conn: conn} do
+    test "picking an entry, then pressing the group it goes in, keeps the Library open",
+         %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
-      refute has_element?(view, "[data-testid=rail-tab-count-checks]")
+
+      view |> element("#pb-kind-entry-steps-log") |> render_click()
+      render_click(view, "select", %{"type" => "container", "id" => "work"})
+      view |> element("#pb-graph-container-work") |> render_click()
+
+      assert has_element?(view, "#pb-kind-library-body")
+      assert attribute(view, "#pb-left", "class") =~ "pb-lefttab-inspector]:after"
+    end
+
+    test "an undo that takes away the chosen part takes it out of the address", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_drop", %{"entry" => "steps:log", "container" => "work"})
+
+      assert assert_patch(view) =~ "node="
+
+      render_hook(view, "shortcut", %{"key" => "undo"})
+      assert_patch(view, @path <> "?view=canvas")
+      refute has_element?(view, "#pb-kind-inspector")
+      refute attribute(view, "#pb-left", "class") =~ "pb-lefttab-inspector]:after"
+    end
+
+    test "the open left tab is kept in the address, its first left out", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      view |> element("#pb-lefttab-inspector") |> render_click()
+      assert_patch(view, @path <> "?left=inspector&view=canvas")
+
+      view |> element("#pb-lefttab-library") |> render_click()
+      assert_patch(view, @path <> "?view=canvas")
+
+      {:ok, again, _html} = live(conn, @path <> "?left=inspector")
+      assert has_element?(again, "#pb-kind-inspector")
+
+      {:ok, chosen, _html} = live(conn, @path <> "?node=fetch")
+      assert attribute(chosen, "#pb-kind-inspector", "data-tab") == "step"
+
+      {:ok, unknown, _html} = live(conn, @path <> "?left=layers")
+      assert has_element?(unknown, "#pb-kind-library-body")
+    end
+
+    test "Audit counts the findings and Assistant says no assistant is connected",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      refute has_element?(view, "[data-testid=rail-tab-count-audit]")
 
       view |> element("#pb-kind-tool-add_group") |> render_click()
-      view |> element("#pb-rail-checks") |> render_click()
-      findings = view |> query("[data-testid=kind-finding]") |> Enum.count()
+      view |> element("#pb-rail-audit") |> render_click()
 
-      assert findings == 1
+      assert view |> query("[data-testid=kind-finding]") |> Enum.count() == 1
 
       assert view
-             |> query("[data-testid=rail-tab-count-checks]")
+             |> query("[data-testid=rail-tab-count-audit]")
              |> LazyHTML.text()
-             |> String.trim() ==
-               "1"
+             |> String.trim() == "1"
+
+      view |> element("#pb-rail-assistant") |> render_click()
+      assert has_element?(view, "#pb-kind-assistant")
+      refute has_element?(view, "#pb-kind-rail form")
+    end
+
+    test "a refused publish opens Audit, and ⌘F opens Layers with the cursor in its filter",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      view |> element("#pb-rail-assistant") |> render_click()
+
+      render_hook(view, "shortcut", %{"key" => "find"})
+      assert attribute(view, "#pb-rail-layers", "aria-selected") == "true"
+      assert_push_event(view, "pb:focus", %{to: "[data-kind-find]"})
     end
 
     test "too narrow for the labels, the strip shows the icons, each tab named by its title",
          %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
+      render_hook(view, "resize", %{"panel" => "kind-rail", "value" => 560})
       assert attribute(view, "#pb-kind-rail-tabs", "data-fit") == "labels"
 
-      render_hook(view, "resize", %{"value" => 260})
+      render_hook(view, "resize", %{"panel" => "kind-rail", "value" => 260})
       assert attribute(view, "#pb-kind-rail-tabs", "data-fit") == "icons"
 
       for id <- tab_keys(view) do
         assert attribute(view, "##{id}", "title") not in [nil, ""]
       end
-
-      render_hook(view, "resize", %{"value" => 560})
-      assert attribute(view, "#pb-kind-rail-tabs", "data-fit") == "labels"
     end
 
     test "the strip measures its own box in the browser, and a patch keeps what it measured",
@@ -141,7 +237,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       assert attribute(view, "#pb-grip-kind-rail", "data-side") == "right"
       assert attribute(view, "#pb-grip-kind-rail", "role") == "separator"
       assert attribute(view, "#pb-grip-kind-rail", "tabindex") == "0"
-      assert attribute(view, "#pb-grip-kind-rail", "aria-valuenow") == "320"
+      assert attribute(view, "#pb-grip-kind-rail", "aria-valuenow") == "300"
 
       render_hook(view, "resize", %{"panel" => "kind-rail", "value" => 900})
       assert_push_event(view, "pb:panes", %{rail_width: 560, rail_hidden: false})
@@ -157,6 +253,31 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       assert has_element?(again, "#pb-kind-rail")
     end
 
+    test "the left grip sizes the left panel from 260 to 560 pixels, and the width is kept",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert attribute(view, "#pb-grip-left", "data-panel") == "left"
+      assert attribute(view, "#pb-left", "style") =~ "var(--pb-kind-left-w, 320px)"
+
+      render_hook(view, "resize", %{"panel" => "left", "value" => 900})
+      assert_push_event(view, "pb:panes", %{left_width: 560})
+      assert attribute(view, "#pb-left", "style") =~ "560px"
+      assert attribute(view, "#pb-kind-rail", "style") =~ "300px"
+
+      render_hook(view, "resize", %{"panel" => "left", "value" => 10})
+      assert_push_event(view, "pb:panes", %{left_width: 260})
+
+      {:ok, again, _html} = live(conn, @path)
+      render_hook(again, "panes", %{"left_width" => 410, "rail_tab" => "audit"})
+      assert attribute(again, "#pb-left", "style") =~ "410px"
+      assert attribute(again, "#pb-rail-audit", "aria-selected") == "true"
+
+      render_hook(again, "panes", %{"left_width" => "wide", "rail_tab" => "nowhere"})
+      assert attribute(again, "#pb-left", "style") =~ "410px"
+      assert attribute(again, "#pb-rail-audit", "aria-selected") == "true"
+    end
+
     test "the kept copy is handed back from an empty element of its own, not the page's root",
          %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
@@ -166,34 +287,88 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       assert attribute(view, "#pb-root", "phx-hook") == "PbShortcuts"
     end
 
-    test "the left panel folds into its strip and opens again, and the choice is kept",
+    test "both panels fold into their strips and open again, and the choice is kept",
          %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
-      before = view |> query("#pb-kind-body > *") |> Enum.count()
-      assert attribute(view, "#pb-kind-library-rail", "class") =~ "hidden"
-      refute attribute(view, "#pb-kind-library-rail", "class") =~ ~r/(^|\s)flex(\s|$)/
+      before = ahead_of_canvas(view)
+      refute has_element?(view, "#pb-left-rail")
 
-      view |> element("#pb-kind-library-collapse") |> render_click()
+      view |> element("#pb-left button[title='Collapse panel']") |> render_click()
+      assert ahead_of_canvas(view) == before
 
-      assert attribute(view, "#pb-kind-library-rail", "class") =~ ~r/(^|\s)flex(\s|$)/
-      assert attribute(view, "#pb-kind-library", "class") =~ "min-[900px]:hidden"
-      assert view |> query("#pb-kind-body > *") |> Enum.count() == before
+      view |> element("#pb-kind-rail button[title='Collapse panel']") |> render_click()
+
+      assert has_element?(view, "#pb-left-rail")
+      refute has_element?(view, "#pb-left")
+      assert has_element?(view, "#pb-kind-rail-rail")
       assert_push_event(view, "pb:panes", %{left_hidden: true})
+      assert_push_event(view, "pb:panes", %{rail_hidden: true})
 
-      view |> element("#pb-kind-library-rail") |> render_click()
-      refute attribute(view, "#pb-kind-library-rail", "class") =~ ~r/(^|\s)flex(\s|$)/
+      view |> element("#pb-left-rail") |> render_click()
+      assert has_element?(view, "#pb-left")
       assert_push_event(view, "pb:panes", %{left_hidden: false})
 
       {:ok, again, _html} = live(conn, @path)
-      render_hook(again, "panes", %{"left_hidden" => true})
-      assert attribute(again, "#pb-kind-library-rail", "class") =~ ~r/(^|\s)flex(\s|$)/
+      render_hook(again, "panes", %{"left_hidden" => true, "rail_hidden" => true})
+      assert has_element?(again, "#pb-left-rail")
+      assert has_element?(again, "#pb-kind-rail-rail")
     end
 
     test "the strip's fit follows the labels' lengths" do
-      tabs = [%{label: "Workflow", icon: :box}, %{label: "Publish"}, %{label: "Checks", count: 3}]
+      tabs = [%{label: "Layers", icon: :box}, %{label: "Assistant"}, %{label: "Audit", count: 3}]
 
       assert Shell.strip_fit(tabs, 320) == :labels
-      assert Shell.strip_fit(tabs, 200) == :icons
+      assert Shell.strip_fit(tabs, 160) == :icons
+    end
+  end
+
+  describe "a plugin's panel tabs" do
+    test "a tab that asks for the left gets a left tab of its own, and a chip is on neither side",
+         %{conn: conn} do
+      register!(MishkaCmsBuilder.Test.Plugins.BuilderKindLeftProbe, "builder:rails")
+      {:ok, view, _html} = live(conn, @path)
+
+      assert left_keys(view) ==
+               ["pb-lefttab-library", "pb-lefttab-inspector", "pb-lefttab-probe-left"]
+
+      refute has_element?(view, "#pb-rail-probe-left")
+      refute has_element?(view, "#pb-rail-probe-chip")
+      refute has_element?(view, "#pb-lefttab-probe-chip")
+
+      view |> element("#pb-lefttab-probe-left") |> render_click()
+
+      assert has_element?(
+               view,
+               "#pb-probe-left-body",
+               "the probe drew on the left of test.chrome"
+             )
+    end
+
+    test "a tab with the key assistant draws the Assistant in place of the builder's empty state",
+         %{conn: conn} do
+      register!(MishkaCmsBuilder.Test.Plugins.BuilderKindAssistantProbe, "builder:rails")
+      {:ok, view, _html} = live(conn, @path)
+
+      assert tab_keys(view) ==
+               ["pb-rail-layers", "pb-rail-assistant", "pb-rail-audit", "pb-rail-publish"]
+
+      view |> element("#pb-rail-assistant") |> render_click()
+
+      assert has_element?(
+               view,
+               "#pb-probe-assistant-body",
+               "a connected assistant for test.chrome"
+             )
+
+      refute has_element?(view, "#pb-kind-assistant")
+    end
+
+    test "every kind keeps the builder's Assistant", %{conn: conn} do
+      register!(MishkaCmsBuilder.Test.Plugins.BuilderKindAssistantProbe, "builder:rails")
+      {:ok, view, _html} = live(conn, @plain)
+
+      view |> element("#pb-rail-assistant") |> render_click()
+      assert has_element?(view, "#pb-kind-assistant")
     end
   end
 
@@ -309,6 +484,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       assert has_element?(view, "#pb-kind-problems", "2 to fix")
       assert attribute(view, "#pb-kind-problems", "phx-click") =~ "set_rail_tab"
       assert attribute(view, "#pb-kind-problems", "phx-click") =~ ~s("tab":"audit")
+      refute has_element?(view, "#pb-kind-checks")
+
+      view |> element("#pb-kind-problems") |> render_click()
+      assert has_element?(view, "#pb-kind-checks")
     end
   end
 
@@ -424,38 +603,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       assert view |> query("[data-testid=graph-container]") |> Enum.count() == before + 1
       assert has_element?(view, "#pb-command")
     end
-  end
-
-  describe "the left panel" do
-    test "offers Layers beside the library and draws the tree on it" do
-      assigns = [
-        kind: ChromeKind,
-        canvas: MishkaCmsBuilderWeb.Live.GraphCanvas,
-        palette: [{"steps", "Steps", []}],
-        tab: "steps"
-      ]
-
-      library = render_component(&KindChrome.left_panel/1, assigns)
-      layers = render_component(&KindChrome.left_panel/1, [{:left_tab, "layers"} | assigns])
-
-      assert library =~ ~s(id="pb-kind-left-layers")
-      assert library =~ ~s(id="pb-kind-library-body")
-      refute library =~ ~s(id="pb-kind-layers")
-      assert layers =~ ~s(id="pb-kind-layers")
-      refute layers =~ ~s(id="pb-kind-library-body")
-    end
-  end
-
-  test "the Layers tab draws the document's rows and is kept in the address", %{conn: conn} do
-    {:ok, view, _html} = live(conn, @path)
-    view |> element("#pb-kind-left-layers") |> render_click()
-
-    assert has_element?(view, "#pb-kind-layers [data-testid=kind-tree-row]")
-    assert has_element?(view, "#pb-kind-layers [data-testid=kind-tree-filter]")
-    refute has_element?(view, "#pb-kind-library-body")
-
-    {:ok, again, _html} = live(conn, @path <> "?left=layers")
-    assert has_element?(again, "#pb-kind-left-layers[aria-selected=true]")
   end
 
   test "the ••• menu lists the session's steps, the sheet, the palette and the code",

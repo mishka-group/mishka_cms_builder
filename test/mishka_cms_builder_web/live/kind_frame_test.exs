@@ -47,8 +47,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest.Plugin do
   @doc "The context action's run: tells the waiting test what it was pressed on."
   def run(%{target: {:node, "refused"}}), do: {:error, "The probe refuses this one."}
 
-  def run(%{target: target, ctx: ctx}) do
-    if pid = Process.whereis(__MODULE__), do: send(pid, {__MODULE__, target, ctx.id})
+  def run(%{target: {:node, "choose-save"}}), do: {:select, {:node, "save"}}
+
+  def run(%{action: action, target: target, ctx: ctx}) do
+    if pid = Process.whereis(__MODULE__), do: send(pid, {__MODULE__, action, target, ctx.id})
     :ok
   end
 end
@@ -164,7 +166,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
         "id" => "n1"
       })
 
-      assert_receive {Plugin, {:node, "n1"}, "demo"}
+      assert_receive {Plugin, "probe-context_action", {:node, "n1"}, "demo"}
 
       html =
         render_hook(view, "ctx", %{
@@ -174,6 +176,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
         })
 
       assert html =~ "The probe refuses this one."
+    end
+
+    test "a context action that chooses a part puts it in the address", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @builder)
+
+      render_hook(view, "ctx", %{
+        "action" => "probe-context_action",
+        "type" => "node",
+        "id" => "choose-save"
+      })
+
+      assert_patch(view, @builder <> "?node=save&view=canvas")
+      assert has_element?(view, "#pb-graph-node-save.ring-2")
     end
   end
 
