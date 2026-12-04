@@ -9,7 +9,8 @@ defmodule MishkaCmsBuilder.Test.AuditKind.Document do
   Audit reads:
 
     * `empty_group` (error, "Groups"), one per empty group, fixed by `remove`;
-    * `twin` (warning, "Steps"), one per Twin step, fixed by `rename` (each becomes "Named");
+    * `twin` (warning, "Steps"), one per Twin step, about its `label` field, fixed by `rename`
+      (each becomes "Named");
     * `trigger` (ok, "Before you publish"), passed;
     * `loose` (note, no group), about nothing.
 
@@ -74,6 +75,7 @@ defmodule MishkaCmsBuilder.Test.AuditKind.Document do
           group: "Steps",
           message: "Two steps share a name.",
           node: id,
+          field: "label",
           fixes: [%{fix: "rename", label: "Rename it"}]
         }
       end

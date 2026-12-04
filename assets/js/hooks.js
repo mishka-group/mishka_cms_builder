@@ -1099,9 +1099,12 @@ const PbShortcuts = {
     // A palette card and a layers row begin their drag in THIS document, so this is the copy the
     // rail reads. The pointer, though, is going to arrive in a FRAME that never saw that dragstart
     // and will never ask — so the answer is handed on to each of them as well.
-    // ⌘F focuses the field the server names once it has drawn it.
+    // ⌘F focuses the field the server names once it has drawn it; a form's cell (an Audit row's
+    // field) gives the cursor to the first control inside it, as gervaz's own focus does.
     this.handleEvent("pb:focus", ({ to }) => {
-      const field = to && document.querySelector(to);
+      const named = to && document.querySelector(to);
+      const controls = "input:not([type=hidden]), select, textarea, button, [tabindex]";
+      const field = named?.matches(controls) ? named : named?.querySelector(controls);
       if (field) {
         field.focus();
         if (field.select) field.select();
