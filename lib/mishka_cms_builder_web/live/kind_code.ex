@@ -185,10 +185,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
   attr(:findings, :list, default: [])
   attr(:label, :string, default: nil, doc: "the chosen part's name, for the drawer's title")
   attr(:round, :integer, default: 0, doc: "raised to draw the text afresh over what was typed")
+  attr(:said, :string, default: nil, doc: "the sentence after the last apply of this part's code")
 
   @doc """
   The code drawer under the canvas: the chosen part's own code, applied as the smallest changes
-  that make it so. With nothing chosen it says how to choose one.
+  that make it so. With nothing chosen it says how to choose one. Once the code is applied it
+  says so (`said`), until the text is typed in again.
   """
   def drawer(assigns) do
     assigns =
@@ -250,6 +252,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
         class="px-4 py-6 text-center text-[12px] font-medium text-[#a3a1ad]"
       >
         {gettext("This part has no code of its own.")}
+      </p>
+      <p
+        :if={@said && @text && @findings == []}
+        id={"#{@id}-said"}
+        role="status"
+        class="flex-none border-b border-[#262429] bg-[#1f2b25] px-4 py-1.5 text-[11px] font-bold text-[#8ee0b8] group-data-[dirty=true]/part:hidden"
+      >
+        {@said}
       </p>
       <.finding_rows :if={@text} id={@id} findings={@findings} hook={@key} dark?={true} />
       <form
