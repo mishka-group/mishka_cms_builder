@@ -504,5 +504,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
            )
            |> Map.new(fn {[id], [state]} -> {id, state} end) ==
              %{"p1" => "yes", "p2" => "no", "p3" => "no", "p4" => "no"}
+
+    for path <- walked do
+      assert [style] = LazyHTML.attribute(path, "style")
+      assert style =~ "--pb-edge-w:1.75px"
+      assert [class] = LazyHTML.attribute(path, "class")
+      assert class =~ "var(--pb-edge-w)"
+    end
   end
 end

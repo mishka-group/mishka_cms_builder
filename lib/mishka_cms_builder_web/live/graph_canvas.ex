@@ -1140,7 +1140,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 stroke-width={stroke(@line[:width], selected?(@selection, :edge, edge.id))}
                 stroke-dasharray={if edge.tone == :loop, do: "5 4"}
                 marker-end={@line[:ends] == :arrow && "url(#pb-graph-arrow-#{edge.tone})"}
-                class="transition-[stroke-width,opacity] data-[splice]:[stroke-width:4] data-[walked=yes]:[stroke-width:3] data-[walked=no]:opacity-30"
+                style={"--pb-edge-w:#{@line[:width]}px"}
+                class="transition-[stroke-width,opacity] data-[splice]:[stroke-width:calc(var(--pb-edge-w)+2.25px)] data-[walked=yes]:[stroke-width:calc(var(--pb-edge-w)+1.25px)] data-[walked=no]:opacity-55"
               />
               <g :for={{edge, route} <- @routes} class="group/edge">
                 <path
