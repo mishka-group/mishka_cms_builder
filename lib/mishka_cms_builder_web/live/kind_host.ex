@@ -418,6 +418,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> assign(:inspector_dot?, false)
     |> assign(:code_state, %{findings: [], said: nil, leave: nil, round: 0})
     |> assign(:part_state, %{findings: [], round: 0, said: nil})
+    |> assign(:address_choice, nil)
     |> assign(:stage, KindPublish.stage(kind, ctx(actor, %{"id" => session.resource_id}, nil)))
     |> assign(:may_publish?, may_publish?)
     |> put_session(session)
@@ -472,6 +473,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         socket
         |> adopt_from(socket.assigns.hold.holder)
         |> update(:hold, &%{&1 | holder: nil, mine?: true, yielded?: false})
+        |> reselected()
         |> idle_soon()
 
       {:held, pid, holder} ->
@@ -484,6 +486,22 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         |> adopt_from(holder)
     end
   end
+
+  # A PAGE THAT TAKES THE HOLD EDITS WHAT IT SHOWS. An admin's pages of one record share one
+  # session, so another page of theirs choosing something (or nothing) changed this page's choice
+  # while it watched; taking the hold ("Edit here") chooses again what this page's address names.
+  defp reselected(%{assigns: %{hold: %{mine?: true}, address_choice: choice}} = socket)
+       when choice != nil do
+    case socket.assigns.session.selection do
+      ^choice ->
+        socket
+
+      _other ->
+        stored(socket, DocumentSession.select(socket.assigns.session.token, choice, :address))
+    end
+  end
+
+  defp reselected(socket), do: socket
 
   # THE SAME ADMIN TAKES THEIR OWN HOLD BACK, SILENTLY: a reload, or a page that came back after the
   # server restarted, finds the record held by this admin's own older page. That page is asked to
@@ -680,6 +698,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     next =
       socket
       |> update(:kind_host, &%{&1 | path: URI.parse(uri).path})
+      |> assign(:address_choice, from_address(socket.assigns.session.kind, params))
       |> viewed(params)
       |> selected(params, first?)
       |> left_from_address(params["left"])

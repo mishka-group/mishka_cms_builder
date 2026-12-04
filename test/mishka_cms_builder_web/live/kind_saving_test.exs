@@ -179,4 +179,27 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
     assert second
            |> has_element?("#pb-kind-watching", "You are editing it in another page of yours.")
   end
+
+  test "Edit here chooses again what the page's address names, which another page of the admin's changed",
+       %{conn: conn} do
+    {:ok, first, _html} = live(conn, @path <> "?container=done")
+    assert_receive {:builder_hold, %{reason: :claimed, holder_id: me}}
+
+    {:ok, second, _html} = live(conn, @path)
+    render(second)
+    assert_receive {:builder_hold, %{reason: :claimed, holder_id: ^me}}
+    render(first)
+    assert selection() == nil
+
+    first |> element("#pb-kind-take-over") |> render_click()
+
+    assert selection() == {:container, "done"}
+    assert first |> has_element?("#pb-graph[data-editable=true]")
+  end
+
+  defp selection do
+    [token] = EditorSessionState.tokens()
+    {:ok, session} = DocumentSession.fetch(token)
+    session.selection
+  end
 end
