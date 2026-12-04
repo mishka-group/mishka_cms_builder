@@ -418,8 +418,11 @@ defmodule MishkaCmsBuilder.Graph.Op do
     Map.put(data, key, data_at(inner, rest, value))
   end
 
-  @doc "A short line for the undo history and the plugin payload."
-  @spec label(t()) :: String.t()
+  @doc """
+  A short line for the undo history and the plugin payload. Takes a built op or a plain map with
+  the same keys, which is what a canvas event names before the op is built.
+  """
+  @spec label(t() | %{required(:kind) => atom(), optional(atom()) => term()}) :: String.t()
   def label(%{kind: :add_container}), do: gettext("Added a container")
   def label(%{kind: :add_node}), do: gettext("Added a node")
   def label(%{kind: :move_node}), do: gettext("Moved a node")
