@@ -151,6 +151,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       render_hook(view, "shortcut", %{"key" => "undo"})
       assert_patch(view, @path <> "?view=canvas")
       refute has_element?(view, "#pb-kind-inspector")
+      refute attribute(view, "#pb-left", "class") =~ "pb-lefttab-inspector]:after"
     end
 
     test "the open left tab is kept in the address, its first left out", %{conn: conn} do

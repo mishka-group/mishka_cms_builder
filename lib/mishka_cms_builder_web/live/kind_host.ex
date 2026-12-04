@@ -1264,6 +1264,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp addressed(%{assigns: %{session: %{selection: selection}}} = socket, selection),
     do: socket
 
+  defp addressed(%{assigns: %{session: %{selection: nil}}} = socket, _before),
+    do: socket |> assign(:inspector_dot?, false) |> patched()
+
   defp addressed(socket, _before), do: patched(socket)
 
   # WHAT A BUTTON DOES. The zoom and the windows are the host's; what touches the document is the
