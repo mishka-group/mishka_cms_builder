@@ -25,27 +25,30 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   slot(:inner_block, required: true)
 
   @doc """
-  The 56px top bar. Its children are laid out in one row; the one that should give way when the
-  screen is narrow carries `min-w-0 flex-1`, and every other one `flex-none`.
+  The 56px top bar. Its children are laid out in one row, 8px apart, in groups split by
+  `divider/1` (12px of air on each side of the line); the one that should give way when the
+  screen is narrow (`title_block/1`) carries `min-w-0 flex-1`, and every other one `flex-none`.
   """
   def top_bar(assigns) do
     ~H"""
-    <header class="@container/topbar flex h-14 flex-none items-center gap-3.5 border-b border-[#e6e4de] bg-white px-4 max-[1060px]:gap-2 max-[1060px]:px-2.5">
+    <header class="@container/topbar flex h-14 flex-none items-center gap-2 border-b border-[#e6e4de] bg-white px-4 max-[1060px]:gap-1.5 max-[1060px]:px-2.5">
       {render_slot(@inner_block)}
     </header>
     """
   end
 
   attr(:link, :map, required: true, doc: "the attributes of the `<.link>`, such as `navigate`")
+  attr(:title, :string, default: nil, doc: "where it goes, such as \"Back to Workflows\"")
 
-  @doc "The back arrow at the start of the top bar."
+  @doc "The back arrow at the start of the top bar: 32px, as every control of the bar."
   def back_link(assigns) do
     ~H"""
     <.link
       id="pb-back"
       {@link}
-      class="grid size-[30px] flex-none place-items-center rounded-[9px] bg-[#f2f1ec] text-[#5c5a54] hover:text-[#4f4bcc]"
-      title={gettext("Back")}
+      class="grid size-8 flex-none place-items-center rounded-[9px] border border-[#ecebe6] bg-[#f6f5f2] text-[#5c5a54] hover:bg-[#f2f1fc] hover:text-[#4f4bcc]"
+      title={@title || gettext("Back")}
+      aria-label={@title || gettext("Back")}
     >
       <Panels.icon name={:chevron} size={15} class="rotate-180" />
     </.link>
@@ -81,6 +84,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   attr(:title, :string, default: nil, doc: "the hover title, when it says more than the label")
   attr(:active, :boolean, default: false, doc: "drawn pressed, in `tone`")
   attr(:tone, :atom, default: :violet, values: [:violet, :green], doc: "the pressed look")
+  attr(:primary, :boolean, default: false, doc: "solid violet: the one main action of a bar")
   attr(:count, :integer, default: 0, doc: "a red count after the label; none at 0")
   attr(:disabled, :boolean, default: false)
 
@@ -91,18 +95,20 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
 
   attr(:fold, :atom,
     default: :bar,
-    values: [:bar, :canvas, :never],
+    values: [:bar, :canvas, :never, :always],
     doc:
-      "when the label gives way to the icon: `:bar` below a 1000px screen, `:canvas` while the canvas column is narrower than 720px, `:never` keeps it"
+      "when the label gives way to the icon: `:bar` below a 1000px screen, `:canvas` while the canvas column is narrower than 720px, `:never` keeps it, `:always` draws a 32px square icon button whose label is its title"
   )
 
+  attr(:class, :any, default: nil, doc: "more classes, such as when it hides on a narrow screen")
   attr(:rest, :global)
 
   @doc """
   One button of a top bar or a toolbar, the one recipe every editor's bar shares: 32px high,
   radius 9, 12px words at weight 600 and a 15px icon. A pressed one (`active`) takes the violet
   or, for a running preview, the green look. The label folds to the icon by `fold`, with the
-  words kept as its title and `aria-label`.
+  words kept as its title and `aria-label`; `fold: :always` is the icon button of the bar, such
+  as History.
   """
   def bar_button(assigns) do
     ~H"""
@@ -115,14 +121,15 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       aria-pressed={@active && "true"}
       disabled={@disabled}
       class={[
-        "inline-flex h-8 flex-none items-center gap-1.5 border px-3 text-[12px] font-semibold disabled:opacity-50",
+        "inline-flex h-8 flex-none items-center gap-1.5 border text-[12px] font-semibold disabled:cursor-not-allowed disabled:opacity-50",
+        bar_shape(@fold, @icon),
         (@joined && "rounded-l-[9px] border-r-0") || "rounded-[9px]",
-        (@active && bar_active(@tone)) ||
-          "border-[#ecebe6] bg-white text-[#5c5a54] hover:bg-[#f2f1fc] hover:text-[#4f4bcc]"
+        bar_look(@primary, @active, @tone),
+        @class
       ]}
       {@rest}
     >
-      <Panels.icon :if={@icon} name={@icon} size={15} />
+      <Panels.icon :if={@icon} name={@icon} size={15} class="flex-none" />
       <span data-role="pb-lbl" class={bar_fold(@fold, @icon)}>{@label}</span>
       <span
         :if={@count > 0}
@@ -138,20 +145,40 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   defp bar_click(event, value) when is_binary(event), do: JS.push(event, value: value)
   defp bar_click(%JS{} = js, _value), do: js
 
+  defp bar_look(true, _active, _tone),
+    do: "border-[#4f4bcc] bg-[#4f4bcc] text-white hover:bg-[#3f3bb8]"
+
+  defp bar_look(false, true, tone), do: bar_active(tone)
+
+  defp bar_look(false, false, _tone),
+    do: "border-[#ecebe6] bg-white text-[#5c5a54] hover:bg-[#f2f1fc] hover:text-[#4f4bcc]"
+
   defp bar_active(:green), do: "border-[#cfe6d8] bg-[#e6f6ee] text-[#177a53]"
   defp bar_active(_violet), do: "border-[#dcdbf5] bg-[#f2f1fc] text-[#4f4bcc]"
 
+  defp bar_shape(:always, icon) when not is_nil(icon), do: "w-8 justify-center px-0"
+  defp bar_shape(:bar, icon) when not is_nil(icon), do: "px-3 max-[1000px]:px-2"
+  defp bar_shape(_fold, _icon), do: "px-3"
+
   defp bar_fold(_fold, nil), do: nil
+  defp bar_fold(:always, _icon), do: "sr-only"
   defp bar_fold(:bar, _icon), do: "max-[1000px]:sr-only"
   defp bar_fold(:canvas, _icon), do: "@max-[720px]/canvas:sr-only"
   defp bar_fold(:never, _icon), do: nil
 
   attr(:class, :any, default: nil)
 
-  @doc "The 1px by 20px line between two groups of a bar, with 12px of air on each side."
+  @doc """
+  The 1px by 20px line between two groups of a bar: with the bar's 8px gap, 12px of air on each
+  side.
+  """
   def divider(assigns) do
     ~H"""
-    <span aria-hidden="true" class={["mx-1.5 h-5 w-px flex-none bg-[#ecebe6]", @class]} />
+    <span
+      aria-hidden="true"
+      data-role="pb-divider"
+      class={["mx-1 h-5 w-px flex-none bg-[#e6e4de]", @class]}
+    />
     """
   end
 
@@ -219,7 +246,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
 
   defp chip_class(tone),
     do: [
-      "inline-flex min-w-0 max-w-[220px] flex-none items-center gap-1 rounded-full border px-2 py-[1px] font-['Space_Grotesk'] text-[10px] font-bold",
+      "inline-flex h-5 min-w-0 max-w-[220px] items-center gap-1 truncate rounded-full border px-2 font-['Space_Grotesk'] text-[10.5px] font-bold leading-none",
       chip_tone(tone)
     ]
 
@@ -237,6 +264,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
 
   attr(:id, :string, default: "pb-title-block")
   attr(:title, :string, required: true, doc: "the document's name")
+  attr(:title_id, :string, default: nil, doc: "the title's id; `<id>-title` when `nil`")
 
   attr(:title_event, :any,
     default: nil,
@@ -265,7 +293,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         <button
           :if={@title_event}
           type="button"
-          id={"#{@id}-title"}
+          id={@title_id || "#{@id}-title"}
           phx-click={bar_click(@title_event, @title_value)}
           title={@title_hint || @title}
           class="group inline-flex min-w-0 items-center gap-1 rounded-[6px] font-['Space_Grotesk'] text-[15px] font-bold leading-tight text-[#17161a] hover:text-[#4f4bcc] focus-visible:text-[#4f4bcc]"
@@ -279,7 +307,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         </button>
         <h1
           :if={is_nil(@title_event)}
-          id={"#{@id}-title"}
+          id={@title_id || "#{@id}-title"}
           class="truncate font-['Space_Grotesk'] text-[15px] font-bold leading-tight text-[#17161a]"
         >
           {@title}
@@ -853,7 +881,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
     <div
       id={@id}
       role="group"
-      class="flex flex-none items-center gap-0.5 rounded-[10px] bg-[#f2f1ec] p-[3px]"
+      class="flex h-8 flex-none items-center gap-0.5 rounded-[10px] bg-[#f2f1ec] p-[2px]"
       {@rest}
     >
       <button
@@ -866,7 +894,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         aria-label={item.label}
         aria-pressed={to_string(to_string(@value) == to_string(item.key))}
         class={[
-          "relative inline-flex h-[30px] min-w-[34px] items-center justify-center gap-1.5 rounded-lg text-[12px] font-semibold max-[1060px]:min-w-[30px]",
+          "relative inline-flex h-7 min-w-[34px] items-center justify-center gap-1.5 rounded-lg text-[12px] font-semibold max-[1060px]:min-w-[30px]",
           (@labels == :wide && "px-2 @min-[1280px]/topbar:px-2.5") || "px-0",
           (to_string(@value) == to_string(item.key) &&
              "bg-white text-[#4f4bcc] shadow-[0_1px_3px_rgba(20,18,26,.12)]") ||
@@ -891,9 +919,13 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   attr(:id, :string, default: "pb-stage")
   attr(:label, :string, required: true, doc: "the button's words, such as \"Publish v3\"")
   attr(:event, :string, default: "stage_publish", doc: "pushed when the button is pressed")
-  attr(:pill, :string, default: nil, doc: "the version pill's words; no pill when `nil`")
-  attr(:pill_event, :string, default: "open_sheet", doc: "pushed when the pill is pressed")
-  attr(:pill_value, :map, default: %{}, doc: "the map pushed with `pill_event`")
+
+  attr(:state, :atom,
+    default: :changes,
+    values: [:changes, :blocked, :live],
+    doc:
+      "the look: `:changes` there is something to publish, `:blocked` something stops it, `:live` nothing new since the last publish"
+  )
 
   attr(:items, :list,
     default: [],
@@ -901,158 +933,167 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       "the menu's items: `%{key, label, event, value}`, `value` the map pushed with `event`; a `description` and an `icon` are drawn too"
   )
 
-  attr(:problems, :integer, default: 0, doc: "the errors that stop a publish")
+  attr(:problems, :integer,
+    default: 0,
+    doc:
+      "the errors that stop a publish: the button is then `:blocked` and says how many on hover"
+  )
 
   attr(:refusal, :string,
     default: nil,
-    doc: "why this page may not publish, such as \"Only the editor publishes\"; dulls the button"
+    doc:
+      "why this page may not publish now, such as \"Only the editor publishes\"; dulls the button"
   )
 
   attr(:publish?, :boolean,
     default: true,
-    doc: "whether this person may publish; without it the main button is not drawn"
+    doc: "whether this person may publish; without it the button is dulled, with a lock"
+  )
+
+  attr(:locked, :string,
+    default: nil,
+    doc: "the dulled button's hover words for a person who may not publish"
   )
 
   @doc """
-  The top bar's main button that publishes, its menu and the version pill beside it: the page
-  editor's look (a violet split button, the menu under its caret) for an editor kind
-  (`MishkaCmsCore.Builder.Kind.Info.stage?/1`). With `problems` the button carries their count
-  and says on hover that they stop a publish; with a `refusal` it is dulled and says why. With
-  `publish?` false only the pill and the menu's caret are drawn.
+  The top bar's split button that publishes, and the menu under its caret: 32px, the page
+  editor's look, in one of four states (`data-state`):
+
+    * `changes`: the violet gradient, "Publish v4".
+    * `blocked`: the same, with a red corner dot; on hover it says how many things to fix first
+      (`problems`, or the kind's `stage state` answering `:blocked`). No number inside: the title
+      block's count chip says it once.
+    * `live`: the quiet violet tint the page editor's draft stage wears; nothing new to publish.
+    * `locked`: for a person who may not publish (`publish?` false), a dulled "Publish" with a
+      lock that says why on hover; the caret's menu still opens.
+
+  A `refusal` (the page only watches) dulls the button whatever the state, and says why.
   """
   def stage(assigns) do
-    assigns = assign(assigns, :menu, "##{assigns.id}-menu")
+    assigns =
+      assign(assigns,
+        menu: "##{assigns.id}-menu",
+        look: stage_look(assigns.publish?, assigns.problems, assigns.state)
+      )
 
     ~H"""
-    <div class="flex flex-none items-center gap-2">
+    <div
+      id={@id}
+      data-state={@look}
+      class="relative flex flex-none"
+      phx-click-away={Panels.menu_close(@menu)}
+    >
       <button
-        :if={@pill}
         type="button"
-        id={"#{@id}-pill"}
-        phx-click={JS.push(@pill_event, value: @pill_value)}
-        title={gettext("Drafts and versions")}
-        class="inline-flex h-[26px] max-w-[200px] flex-none items-center gap-1 rounded-full border border-[#dcdbf5] bg-[#f2f1fc] px-2.5 font-['Space_Grotesk'] text-[11px] font-bold text-[#4f4bcc] hover:bg-[#e9e7fa] max-[1180px]:hidden"
+        id={"#{@id}-main"}
+        phx-click={@look != :locked && @event}
+        disabled={@look == :locked or @refusal != nil}
+        title={@refusal || stage_title(@look, @problems, @locked)}
+        aria-label={@label}
+        class={[
+          "relative inline-flex h-8 items-center gap-[7px] px-[13px] text-[12px] font-bold disabled:cursor-not-allowed max-[1000px]:px-2.5",
+          (@items != [] && "rounded-l-[9px]") || "rounded-[9px]",
+          stage_face(@look),
+          @look != :locked && "disabled:opacity-50 disabled:shadow-none"
+        ]}
       >
-        <span class="truncate">{@pill}</span>
+        <Panels.icon name={stage_icon(@look)} size={14} />
+        <span data-role="pb-lbl" class="max-[820px]:sr-only">
+          {(@look == :locked && gettext("Publish")) || @label}
+        </span>
+        <span
+          :if={@look == :blocked}
+          id={"#{@id}-blocked"}
+          aria-hidden="true"
+          class="absolute -right-[3px] -top-[3px] size-2 rounded-full bg-[#d64545] ring-2 ring-white"
+        />
       </button>
-      <div id={@id} class="relative flex flex-none" phx-click-away={Panels.menu_close(@menu)}>
+      <button
+        :if={@items != []}
+        type="button"
+        id={"#{@id}-caret"}
+        phx-click={Panels.menu_toggle(@menu)}
+        title={gettext("More ways")}
+        aria-label={gettext("More ways")}
+        aria-haspopup="menu"
+        class={[
+          "grid h-8 w-7 place-items-center rounded-r-[9px]",
+          stage_caret(@look)
+        ]}
+      >
+        <Panels.icon name={:chevron} size={13} class="rotate-90" />
+      </button>
+      <div
+        :if={@items != []}
+        id={"#{@id}-menu"}
+        role="menu"
+        phx-window-keydown={Panels.menu_close(@menu)}
+        phx-key="escape"
+        class="absolute right-0 top-[40px] z-[70] hidden w-64 rounded-xl border border-[#ecebe6] bg-white p-[5px] shadow-[0_16px_44px_rgba(20,18,26,.2)]"
+      >
         <button
-          :if={@publish?}
+          :for={item <- @items}
           type="button"
-          id={"#{@id}-main"}
-          phx-click={@event}
-          disabled={@refusal != nil}
-          title={@refusal || stage_title(@problems)}
-          class={[
-            "inline-flex h-[30px] items-center gap-[7px] border-0 bg-[linear-gradient(140deg,#6d69e6,#4f4bcc)] px-[13px] text-[12px] font-bold text-white shadow-[0_4px_12px_rgba(79,75,204,.28)] disabled:opacity-50 disabled:shadow-none max-[1000px]:px-2.5",
-            (@items != [] && "rounded-l-[9px]") || "rounded-[9px]"
-          ]}
+          role="menuitem"
+          id={"#{@id}-#{item.key}"}
+          disabled={item[:disabled] == true}
+          phx-click={Panels.menu_close(@menu) |> JS.push(item.event, value: item[:value] || %{})}
+          class="flex w-full items-start gap-[9px] rounded-[9px] px-2.5 py-[9px] text-left hover:bg-[#f6f5f2] disabled:opacity-50"
         >
-          <Panels.icon name={:rocket} size={14} />
-          <span class="max-[820px]:hidden">{@label}</span>
-          <span
-            :if={@problems > 0}
-            id={"#{@id}-problems"}
-            class="inline-flex h-[15px] min-w-[15px] items-center justify-center rounded-full bg-white px-[4px] font-['Space_Grotesk'] text-[9px] font-bold leading-none text-[#d64545]"
-          >
-            {@problems}
+          <span class="grid size-[26px] flex-none place-items-center rounded-[8px] bg-[#f2f1ec] text-[#6d6a63]">
+            <Panels.icon name={item[:icon] || :chevron} size={13} />
+          </span>
+          <span class="min-w-0 flex-1">
+            <span class="block font-['Space_Grotesk'] text-[12px] font-bold text-[#1b1a18]">
+              {item.label}
+            </span>
+            <span
+              :if={item[:description]}
+              class="mt-0.5 block text-[10.5px] font-medium leading-[1.45] text-[#6d6a63]"
+            >
+              {item.description}
+            </span>
           </span>
         </button>
-        <button
-          :if={@items != []}
-          type="button"
-          id={"#{@id}-caret"}
-          phx-click={Panels.menu_toggle(@menu)}
-          title={gettext("More ways")}
-          aria-haspopup="menu"
-          class={[
-            "grid h-[30px] w-7 place-items-center border-0 bg-[linear-gradient(140deg,#6d69e6,#4f4bcc)] text-white shadow-[0_4px_12px_rgba(79,75,204,.28)]",
-            (@publish? && "rounded-r-[9px] border-l border-l-white/[.28]") || "rounded-[9px]"
-          ]}
-        >
-          <Panels.icon name={:chevron} size={13} class="rotate-90" />
-        </button>
-        <div
-          :if={@items != []}
-          id={"#{@id}-menu"}
-          role="menu"
-          phx-window-keydown={Panels.menu_close(@menu)}
-          phx-key="escape"
-          class="absolute right-0 top-[38px] z-[70] hidden w-64 rounded-xl border border-[#ecebe6] bg-white p-[5px] shadow-[0_16px_44px_rgba(20,18,26,.2)]"
-        >
-          <button
-            :for={item <- @items}
-            type="button"
-            role="menuitem"
-            id={"#{@id}-#{item.key}"}
-            disabled={item[:disabled] == true}
-            phx-click={Panels.menu_close(@menu) |> JS.push(item.event, value: item[:value] || %{})}
-            class="flex w-full items-start gap-[9px] rounded-[9px] px-2.5 py-[9px] text-left hover:bg-[#f6f5f2] disabled:opacity-50"
-          >
-            <span class="grid size-[26px] flex-none place-items-center rounded-[8px] bg-[#f2f1ec] text-[#6d6a63]">
-              <Panels.icon name={item[:icon] || :chevron} size={13} />
-            </span>
-            <span class="min-w-0 flex-1">
-              <span class="block font-['Space_Grotesk'] text-[12px] font-bold text-[#1b1a18]">
-                {item.label}
-              </span>
-              <span
-                :if={item[:description]}
-                class="mt-0.5 block text-[10.5px] font-medium leading-[1.45] text-[#6d6a63]"
-              >
-                {item.description}
-              </span>
-            </span>
-          </button>
-        </div>
       </div>
     </div>
     """
   end
 
-  defp stage_title(0), do: nil
+  defp stage_look(false, _problems, _state), do: :locked
+  defp stage_look(true, problems, _state) when problems > 0, do: :blocked
+  defp stage_look(true, _problems, state), do: state
 
-  defp stage_title(count),
-    do:
-      ngettext(
-        "Fix 1 thing first: it stops a publish",
-        "Fix %{count} things first: they stop a publish",
-        count
-      )
+  @gradient "bg-[linear-gradient(140deg,#6d69e6,#4f4bcc)] text-white shadow-[0_4px_12px_rgba(79,75,204,.28)]"
+  @quiet "border border-[#dcdbf5] bg-[#f2f1fc] text-[#4f4bcc] hover:bg-[#e9e7fa]"
+  @dulled "border border-[#ecebe6] bg-[#f6f5f2] text-[#a8a5a0]"
 
-  attr(:id, :string, default: "pb-problems-dot")
+  defp stage_face(:live), do: [@quiet, "border-r-0"]
+  defp stage_face(:locked), do: [@dulled, "border-r-0"]
+  defp stage_face(_publishable), do: ["border-0", @gradient]
 
-  attr(:count, :integer,
-    required: true,
-    doc: "how many problems stop a publish; none draws nothing"
-  )
+  defp stage_caret(:live), do: [@quiet, "border-l-[#dcdbf5]"]
 
-  attr(:click, :any, required: true, doc: "the event or `Phoenix.LiveView.JS` a press runs")
+  defp stage_caret(:locked),
+    do: "border border-[#ecebe6] bg-white text-[#5c5a54] hover:bg-[#f2f1fc] hover:text-[#4f4bcc]"
 
-  @doc """
-  The red dot beside the saved state, with the count of what would stop a publish; a press shows
-  them. The page editor's and an editor kind's.
-  """
-  def problems_dot(assigns) do
-    ~H"""
-    <button
-      :if={@count > 0}
-      type="button"
-      id={@id}
-      phx-click={@click}
-      title={
-        ngettext(
-          "1 problem stops a publish — show it",
-          "%{count} problems stop a publish — show them",
-          @count
-        )
-      }
-      class="inline-flex h-[14px] min-w-[14px] flex-none items-center justify-center rounded-full bg-[#d64545] px-[3px] font-['Space_Grotesk'] text-[9px] font-bold leading-none text-white hover:bg-[#b93a3a]"
-    >
-      {@count}
-    </button>
-    """
-  end
+  defp stage_caret(_publishable), do: ["border-0 border-l border-l-white/[.28]", @gradient]
+
+  defp stage_icon(:live), do: :check
+  defp stage_icon(:locked), do: :lock
+  defp stage_icon(_publishable), do: :rocket
+
+  defp stage_title(:locked, _problems, nil),
+    do: gettext("You may change this draft, but not publish it.")
+
+  defp stage_title(:locked, _problems, locked), do: locked
+  defp stage_title(:live, _problems, _locked), do: gettext("Nothing new to publish")
+  defp stage_title(:blocked, 0, _locked), do: gettext("Something stops a publish: open the Audit")
+
+  defp stage_title(:blocked, count, _locked),
+    do: ngettext("Fix 1 thing first", "Fix %{count} things first", count)
+
+  defp stage_title(:changes, _problems, _locked), do: nil
 
   attr(:undo, :string,
     default: nil,

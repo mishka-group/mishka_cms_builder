@@ -5,25 +5,32 @@
 defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
   @moduledoc """
   The top bar of an editor kind's page (`MishkaCmsBuilderWeb.Live.KindChrome`), built from the
-  `MishkaCmsBuilderWeb.Live.Shell` parts the page editor's bar takes too: the back link, the
-  crumbs, the title, the saved state, the red dot counting what stops a publish (a press opens
-  the rail's Checks), the watching line of a `:single` kind, the ••• menu, the views as one
-  `Shell.segment/1`, the Preview button (`Info.preview?/1`), the kind's own `topbar` buttons, the
-  publish button with its menu and the version pill (`Info.stage?/1`, `Shell.stage/1`) and
-  everyone with the record open.
+  `MishkaCmsBuilderWeb.Live.Shell` parts the page editor's bar takes too, every control 32px:
+
+    * the back link, then `Shell.title_block/1`: line 1 is the last crumb as a muted link
+      ("Workflows ›", the whole path on hover), the title (a press runs the kind's
+      `place: :title` action, such as Rename) and the `chips` `load/1` answers (the project, the
+      site); line 2 is the saved dot and words, the version pill (a press opens Drafts and
+      versions), the kind's `place: :status` actions as chips tinted by their `tone`, the one
+      count of what to fix (a press opens the rail's Audit) and, for a `:single` kind, the
+      watching line.
+    * the ••• menu | the views (`Shell.segment/1`) | the preview (`Info.preview?/1`), History and
+      the kind's `place: :bar` actions (`Shell.bar_button/1`) | the publish button and its menu
+      (`Info.stage?/1`, `Shell.stage/1`), then everyone with the record open.
 
   The page hands it what the host keeps; the bar reads nothing else. `stage` is the host's
-  `%{label, pill}` (`MishkaCmsBuilderWeb.Live.KindPublish.stage/2`), `nil` for a kind with no
-  stage, or `:read` to read the kind's `stage` section here.
+  `%{label, pill, state}` (`MishkaCmsBuilderWeb.Live.KindPublish.stage/2`), `nil` for a kind with
+  no stage, or `:read` to read the kind's `stage` section here.
 
-  The ••• menu holds the steps of this session, the sheet, the palette and the views. The sheet's
-  drafts tab is the one whose descriptor says `drafts: true`, else the first a plugin adds after
-  History.
+  The ••• menu holds the steps of this session, the sheet, the palette and the views, and the
+  status chips again for a narrow bar, which hides them. The sheet's drafts tab is the one whose
+  descriptor says `drafts: true`, else the first a plugin adds after History.
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaCmsBuilderWeb.Live.KindHost
+  alias MishkaCmsBuilderWeb.Live.KindPublish
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsBuilderWeb.Live.Shell
   alias MishkaCmsCore.Builder.Kind.Info
@@ -47,7 +54,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
 
   attr(:stage, :any,
     default: :read,
-    doc: "`%{label, pill}`, `nil` for no stage button, or `:read` to read the kind's `stage`"
+    doc:
+      "`%{label, pill, state}`, `nil` for no stage button, or `:read` to read the kind's `stage`"
   )
 
   attr(:may_publish?, :boolean, default: true, doc: "whether this person may publish")
@@ -55,69 +63,115 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
 
   @doc "The whole top bar."
   def bar(assigns) do
+    %{kind_host: %{topbar: topbar, loaded: loaded}} = assigns
+    ctx = action_ctx(assigns)
+
     assigns =
       assign(assigns,
         errors: Enum.count(assigns.findings, &(&1[:level] == :error)),
-        stage_words: stage_words(assigns)
+        warnings: Enum.count(assigns.findings, &(&1[:level] == :warning)),
+        stage_words: stage_words(assigns),
+        crumb: List.last(Map.get(loaded, :crumbs, [])),
+        crumbs: Map.get(loaded, :crumbs, []),
+        chips: Map.get(loaded, :chips, []),
+        title_action: Enum.find(topbar, &(place(&1) == :title)),
+        status_actions: status_actions(topbar, ctx),
+        bar_actions: Enum.filter(topbar, &(place(&1) == :bar)),
+        drafts: drafts_tab(assigns.kind_host.sheet_tabs)
       )
 
     ~H"""
     <Shell.top_bar>
-      <Shell.back_link link={%{href: Map.get(@kind_host.loaded, :back, "/admin/dashboard")}} />
-      <div class="min-w-0 flex-1">
-        <nav
-          :if={Map.get(@kind_host.loaded, :crumbs, []) != []}
-          id="pb-kind-crumbs"
-          class="flex items-center gap-1 truncate text-[11px] font-semibold text-[#7a776f]"
-        >
-          <span :for={{label, path} <- Map.get(@kind_host.loaded, :crumbs, [])} class="contents">
-            <a href={path} class="hover:text-[#4f4bcc]">{label}</a><span>/</span>
-          </span>
-        </nav>
-        <div class="flex items-center gap-2">
-          <h1 id="pb-kind-title" class="truncate text-[14px] font-bold">
-            {@kind_host.loaded.title}
-          </h1>
+      <Shell.back_link
+        link={%{href: Map.get(@kind_host.loaded, :back, "/admin/dashboard")}}
+        title={@crumb && gettext("Back to %{place}", place: elem(@crumb, 0))}
+      />
+      <Shell.title_block
+        id="pb-kind-title-block"
+        title_id="pb-kind-title"
+        title={@kind_host.loaded.title}
+        title_event={@title_action && JS.push("kind_action", value: %{key: @title_action.key})}
+        title_hint={@title_action && action_label(@title_action, @session, @overlay)}
+      >
+        <:lead :if={@crumb}>
+          <a
+            id="pb-kind-crumb"
+            href={elem(@crumb, 1)}
+            title={Enum.map_join(@crumbs, " › ", &elem(&1, 0))}
+            class="inline-flex flex-none items-center gap-1 text-[12px] font-semibold text-[#7a776f] hover:text-[#4f4bcc] max-[1060px]:hidden"
+          >
+            {elem(@crumb, 0)}
+            <Panels.icon name={:chevron} size={11} class="flex-none opacity-70" />
+          </a>
+        </:lead>
+        <:chips>
+          <Shell.status_chip
+            :for={{chip, index} <- Enum.with_index(@chips)}
+            id={"pb-kind-chip-#{index}"}
+            label={chip.label}
+            title={chip[:title]}
+            tone={chip[:tone] || :neutral}
+            class="max-[1180px]:hidden"
+          />
+        </:chips>
+        <:status>
           <Shell.saved_state
             dirty?={@session.dirty? or @save_error != nil}
             title={saved_line(@session, @keeping?, @save_error)}
-          />
-          <Shell.problems_dot
-            id="pb-kind-problems-dot"
-            count={@errors}
-            click={JS.push("set_rail_tab", value: %{tab: "checks"})}
           />
           <span
             id="pb-kind-saved"
             phx-hook="PbLocalTime"
             data-at={saved_at(@session) && DateTime.to_iso8601(saved_at(@session))}
             data-utc={saved_at(@session) && Localized.time(saved_at(@session), :Hm)}
+            title={saved_line(@session, @keeping?, @save_error)}
             class={[
-              "truncate text-[11.5px] font-semibold",
-              (@save_error && "text-[#c2410c]") || "text-[#7a776f]"
+              "min-w-0 truncate",
+              (@save_error && "font-semibold text-[#b45309]") || "max-[1180px]:hidden"
             ]}
           >
             {saved_line(@session, @keeping?, @save_error)}
           </span>
+          <Shell.status_chip
+            :if={@stage_words && @stage_words[:pill]}
+            id="pb-kind-stage-pill"
+            class="flex-none"
+            label={@stage_words.pill}
+            title={gettext("Drafts and versions")}
+            tone={:info}
+            caret
+            event="open_sheet"
+            value={%{tab: @drafts || "history"}}
+          />
+          <Shell.status_chip
+            :for={action <- @status_actions}
+            id={"pb-kind-top-#{action.key}"}
+            label={action.label}
+            tone={action.tone}
+            event={JS.push("kind_action", value: %{key: action.key})}
+            class="max-[1280px]:hidden"
+          />
+          <.count_chip errors={@errors} warnings={@warnings} stage?={@stage_words != nil} />
           <span
             :if={@hold.single? and not @hold.mine?}
             id="pb-kind-watching"
-            class="flex flex-none items-center gap-1.5 rounded-full bg-[#fdf8ea] px-2.5 py-0.5 text-[11px] font-bold text-[#7a5200]"
+            class="inline-flex h-5 min-w-0 items-center gap-1.5 truncate rounded-full border border-[#f0e1b8] bg-[#fdf8ea] px-2 text-[10.5px] font-bold text-[#7a5200]"
           >
-            {watching_line(@hold, @editors, @current_user)}
+            <span class="truncate">{watching_line(@hold, @editors, @current_user)}</span>
             <button
               :if={@hold.holder == nil or own_hold?(@hold, @current_user)}
               type="button"
               id="pb-kind-take-over"
               phx-click="claim_hold"
-              class="underline"
+              class="flex-none underline hover:text-[#4f4bcc]"
             >
               {(own_hold?(@hold, @current_user) && gettext("Edit here")) || gettext("Edit it")}
             </button>
           </span>
-        </div>
-      </div>
+        </:status>
+      </Shell.title_block>
       <Shell.more_menu id="pb-kind-more" items={more_items(assigns)} />
+      <Shell.divider :if={length(@kind_host.views) > 1} />
       <Shell.segment
         :if={length(@kind_host.views) > 1}
         id="pb-kind-views"
@@ -128,35 +182,39 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
         param="view"
         marked={(@code_dirty? && ["code"]) || []}
       />
-      <button
+      <Shell.divider />
+      <Shell.bar_button
         :if={Info.preview?(@kind_host.kind)}
-        type="button"
         id="pb-kind-preview"
-        phx-click="preview_toggle"
-        aria-pressed={to_string(@preview != nil)}
+        icon={:play}
+        label={translate(Info.preview_label!(@kind_host.kind))}
         title={translate(Info.preview_label!(@kind_host.kind)) <> " (⌘P)"}
-        class={[
-          "inline-flex h-[30px] flex-none items-center gap-1.5 rounded-[9px] border px-[11px] text-[11.5px] font-bold",
-          (@preview && "border-[#cfe6d8] bg-[#e6f6ee] text-[#177a53]") ||
-            "border-[#ecebe6] bg-white text-[#3a382f] hover:bg-[#f7f6f3]"
-        ]}
-      >
-        <Panels.icon name={:eye} size={13} />
-        <span class="max-[1180px]:hidden">{translate(Info.preview_label!(@kind_host.kind))}</span>
-      </button>
+        event="preview_toggle"
+        active={@preview != nil}
+        tone={:green}
+        fold={:bar}
+      />
+      <Shell.bar_button
+        id="pb-kind-history"
+        icon={:history}
+        label={gettext("History")}
+        event="open_sheet"
+        value={%{tab: "history"}}
+        fold={:always}
+      />
       <.action
-        :for={action <- @kind_host.topbar}
+        :for={action <- @bar_actions}
         action={action}
         session={@session}
         overlay={@overlay}
         id={"pb-kind-top-#{action.key}"}
       />
+      <Shell.divider :if={@stage_words} />
       <Shell.stage
         :if={@stage_words}
         id="pb-kind-stage"
         label={@stage_words.label}
-        pill={@stage_words.pill}
-        pill_value={%{tab: drafts_tab(@kind_host.sheet_tabs) || "history"}}
+        state={Map.get(@stage_words, :state, :changes)}
         items={stage_items(@kind_host.kind, @kind_host.sheet_tabs, @may_publish?)}
         publish?={@may_publish?}
         problems={@errors}
@@ -166,6 +224,54 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
     </Shell.top_bar>
     """
   end
+
+  attr(:errors, :integer, required: true)
+  attr(:warnings, :integer, required: true)
+  attr(:stage?, :boolean, required: true)
+
+  # THE COUNT OF WHAT TO FIX, ONCE in the bar: the errors that stop a publish (red), else the
+  # warnings (amber), else "Ready" (green) for a kind that publishes. A press opens the Audit.
+  defp count_chip(%{errors: 0, warnings: 0, stage?: false} = assigns), do: ~H""
+
+  defp count_chip(assigns) do
+    assigns = assign(assigns, count_face(assigns.errors, assigns.warnings))
+
+    ~H"""
+    <Shell.status_chip
+      id="pb-kind-problems"
+      label={@label}
+      title={@title}
+      tone={@tone}
+      dot={@tone != :ok}
+      icon={@tone == :ok && :check}
+      event="set_rail_tab"
+      value={%{tab: "audit"}}
+      class="flex-none"
+    />
+    """
+  end
+
+  defp count_face(0, 0),
+    do: %{label: gettext("Ready"), title: gettext("Nothing stops a publish"), tone: :ok}
+
+  defp count_face(0, warnings),
+    do: %{
+      label: ngettext("1 warning", "%{count} warnings", warnings),
+      title: gettext("Open the Audit"),
+      tone: :warning
+    }
+
+  defp count_face(errors, _warnings),
+    do: %{
+      label: ngettext("1 to fix", "%{count} to fix", errors),
+      title:
+        ngettext(
+          "1 problem stops a publish: open the Audit",
+          "%{count} problems stop a publish: open the Audit",
+          errors
+        ),
+      tone: :error
+    }
 
   attr(:action, :map, required: true)
   attr(:session, :map, required: true)
@@ -179,36 +285,63 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
   )
 
   @doc """
-  One kind button of a bar: a `topbar` or `toolbar` action's descriptor
-  (`MishkaCmsBuilderWeb.Live.KindParts.topbar/1`, `toolbar/2`), pushing `kind_action` with its key.
-  The canvas's toolbar draws its buttons with it too.
+  One kind button of a bar, drawn with `Shell.bar_button/1`: a `topbar` or `toolbar` action's
+  descriptor (`MishkaCmsBuilderWeb.Live.KindParts.topbar/1`, `toolbar/2`), pushing `kind_action`
+  with its key. A `primary` action is solid violet. The canvas's toolbar draws its buttons with it
+  too.
   """
   def action(assigns) do
     assigns =
-      assign(assigns, :label, action_label(assigns.action, assigns.session, assigns.overlay))
+      assign(assigns,
+        label: action_label(assigns.action, assigns.session, assigns.overlay),
+        icon: assigns.action.icon && Panels.icon_name(assigns.action.icon)
+      )
 
     ~H"""
-    <button
-      type="button"
+    <Shell.bar_button
       id={@id}
-      phx-click="kind_action"
-      phx-value-key={@action.key}
-      title={@label}
-      aria-label={@label}
-      class={[
-        "inline-flex h-[30px] flex-none items-center gap-1.5 rounded-[9px] border px-[11px] text-[11.5px] font-bold",
-        (@action.config[:primary] && "border-[#4f4bcc] bg-[#4f4bcc] text-white hover:bg-[#3f3bb8]") ||
-          "border-[#ecebe6] bg-white text-[#3a382f] hover:bg-[#f7f6f3]"
-      ]}
-    >
-      <Panels.icon :if={@action.icon} name={Panels.icon_name(@action.icon)} size={13} />
-      <span class={folded(@fold, @action.icon)}>{@label}</span>
-    </button>
+      label={@label}
+      icon={@icon}
+      event={JS.push("kind_action", value: %{key: @action.key})}
+      primary={@action.config[:primary] == true}
+      fold={@fold || :bar}
+    />
     """
   end
 
-  defp folded(:canvas, icon) when not is_nil(icon), do: "@max-[720px]/canvas:sr-only"
-  defp folded(_fold, _icon), do: nil
+  defp place(%{config: %{place: place}}) when place in [:bar, :status, :title], do: place
+  defp place(_action), do: :bar
+
+  # A `:status` action is a chip: its words and its tint, each a `{module, function}` or plain.
+  defp status_actions(topbar, ctx) do
+    for action <- topbar, place(action) == :status do
+      %{
+        key: action.key,
+        label: action_label(action, ctx.session, ctx.overlay),
+        tone: tone(action, ctx),
+        icon: action.icon
+      }
+    end
+  end
+
+  @tones [:neutral, :info, :ok, :warning, :error]
+
+  defp tone(%{config: %{tone: {module, function}}}, ctx) do
+    case apply(module, function, [ctx]) do
+      tone when tone in @tones -> tone
+      _other -> :neutral
+    end
+  end
+
+  defp tone(_action, _ctx), do: :neutral
+
+  # What a `{module, function}` of a top bar control is handed: the editor's ctx
+  # (`MishkaCmsBuilderWeb.Live.KindHost.ctx/3`), with the session and the kind's live overlay.
+  defp action_ctx(%{session: session} = assigns) do
+    assigns[:current_user]
+    |> KindHost.ctx(%{"id" => session.resource_id}, session.token)
+    |> Map.merge(%{session: session, overlay: assigns[:overlay] || %{}})
+  end
 
   # THE SAVED STATE IN WORDS, beside the dot: what the last save said, or that one is running, or
   # that a change is not saved yet. The server writes the time in UTC
@@ -238,7 +371,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
   defp watching_line(%{holder: nil}, _editors, _user), do: gettext("Nobody is editing it now.")
 
   defp watching_line(%{holder: %{actor_id: id}}, _editors, %{id: id}),
-    do: gettext("You are editing it in another tab.")
+    do: gettext("You are editing it in another page of yours.")
 
   defp watching_line(%{holder: %{actor_id: id}}, editors, _user) do
     case Enum.find(editors, &(&1.id == id)) do
@@ -263,6 +396,24 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
 
   defp more_items(assigns) do
     %{session: session, kind_host: %{kind: kind, sheet_tabs: tabs}} = assigns
+    status_items(assigns.status_actions) ++ steps_items(session, kind, tabs)
+  end
+
+  defp status_items([]), do: []
+
+  defp status_items(actions) do
+    Enum.map(actions, fn action ->
+      %{
+        id: "pb-kind-more-#{action.key}",
+        event: "kind_action",
+        value: %{key: action.key},
+        icon: (action.icon && Panels.icon_name(action.icon)) || :sliders,
+        label: action.label
+      }
+    end) ++ [:divider]
+  end
+
+  defp steps_items(session, kind, tabs) do
     past = length(session.past)
     total = past + length(session.future)
     drafts = drafts_tab(tabs)
@@ -408,25 +559,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
   end
 
   defp stage_words(%{stage: :read, kind_host: %{kind: kind}, session: session} = assigns) do
-    case Info.stage?(kind) do
-      true ->
-        ctx = KindHost.ctx(assigns[:current_user], %{"id" => session.resource_id}, session.token)
+    ctx = KindHost.ctx(assigns[:current_user], %{"id" => session.resource_id}, session.token)
 
-        %{
-          label: worded(Info.stage_label(kind), ctx) || gettext("Publish"),
-          pill: worded(Info.stage_pill(kind), ctx)
-        }
-
-      false ->
-        nil
+    case KindPublish.stage(kind, ctx) do
+      nil -> nil
+      stage -> %{stage | label: translate(stage.label), pill: translate(stage.pill)}
     end
   end
 
   defp stage_words(%{stage: stage}), do: stage
-
-  defp worded({:ok, text}, _ctx) when is_binary(text), do: translate(text)
-  defp worded({:ok, {module, function}}, ctx), do: apply(module, function, [ctx])
-  defp worded(:error, _ctx), do: nil
 
   defp translate(text) when is_binary(text), do: Gettext.gettext(MishkaCmsCore.Gettext, text)
   defp translate(other), do: other

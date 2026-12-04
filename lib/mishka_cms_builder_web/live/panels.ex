@@ -277,6 +277,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       {"path", %{"d" => "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"}},
       {"circle", %{"cx" => "12", "cy" => "12", "r" => "3"}}
     ],
+    play: "M7 4.5v15l12.5-7.5z",
     eye_off:
       "M3 3l18 18 M10.6 10.6a2 2 0 0 0 2.8 2.8 M6.5 6.6C4.2 8.1 2 12 2 12s3.5 7 10 7c1.8 0 3.4-.5 4.7-1.2 M12 5c6.5 0 10 7 10 7s-.8 1.5-2.3 3",
     # A pushpin seen from the side: the head, the shoulders, the shaft. Drawn upright rather than
@@ -685,90 +686,82 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         data-unapplied={unapplied_leave_text()}
         class="hidden"
       />
-      <div data-role="pb-identity" class="flex min-w-0 flex-1 items-center gap-2.5">
-        <Shell.back_link link={@back_link} />
-        <div class="min-w-0">
-          <div class="flex min-w-0 items-center gap-1.5">
-            <div class="truncate text-[13.5px] font-bold leading-tight text-[#17161a]">
-              {builder_label(assigns)}
-            </div>
-            <%!-- WHOSE DOCUMENT THIS IS, on the one screen that could not say. A component or a
-                  layout may belong to one site or to every site, and the two are edited at the same
-                  address with the same chrome — so the reader had no way to tell a shared row they
-                  are about to change for thirty sites from their own. The list pages have carried
-                  this badge, in these colours, since they were written. --%>
-            <span
-              :if={scope_label(assigns)}
-              data-role="pb-scope"
-              title={scope_title(assigns)}
-              class={[
-                "min-w-0 max-w-[120px] truncate rounded-full px-1.5 py-[1px] font-['Space_Grotesk'] text-[9.5px] font-bold",
-                (global_document?(assigns) && "bg-[#f6f4fd] text-[#6d4fc0]") ||
-                  "bg-[#f2f1ec] text-[#5c5a54]"
-              ]}
-            >
-              {scope_label(assigns)}
-            </span>
-          </div>
-          <div class="mt-0.5 flex items-center gap-1.5">
-            <Shell.saved_state dirty?={@dirty?} title={status_label(assigns)} />
-            <%!-- WHAT PUBLISH WOULD REFUSE, BEFORE IT IS PRESSED. Red, with the count, beside the
-                  saved dot; it opens the list of them by element. Counted by the same function the
-                  publish gate refuses with, so the two cannot disagree. --%>
-            <Shell.problems_dot count={length(@problems)} click={show_problems()} />
-            <%!-- THE NAME IS THE WAY IN, which is where a reader already looks for it — and it is a
-                  button only when there is a record to change and an address to change about it.
-                  Before that, the essentials step is asking for exactly these fields one layer up. --%>
-            <button
-              :if={settable?(assigns)}
-              type="button"
-              id="pb-settings-open"
-              phx-click="open_settings"
-              title={gettext("Name and path")}
-              class="inline-flex min-w-0 items-center gap-1 rounded-[6px] px-1 py-px text-[10px] font-medium text-[#6d6a63] hover:bg-[#f2f1fc] hover:text-[#4f4bcc]"
-            >
-              <span class="truncate">{document_label(assigns)}</span>
-              <.icon name={:sliders} size={10} class="flex-none opacity-70" />
-            </button>
-            <span
-              :if={not settable?(assigns)}
-              class="truncate text-[10px] font-medium text-[#6d6a63]"
-            >
-              {document_label(assigns)}
-            </span>
-            <span
-              data-role="pb-status"
-              title={status_label(assigns)}
-              class="min-w-0 truncate text-[10px] font-medium text-[#6d6a63] max-[1180px]:hidden"
-            >
-              · {status_label(assigns)}
-            </span>
-            <%!-- Which of this document's versions the editor is writing to. Absent means the live
-                  one. A save that lands somewhere the author did not choose is the failure this
-                  names away. --%>
-            <%!-- The one control that answers "where am I saving, and when did it last save?" — and
-                  the way to a different draft. It replaces a toolbar icon that said neither. --%>
-            <button
-              :if={@drafts_enabled?}
-              type="button"
-              id="pb-draft-target"
-              phx-click="draft_sheet"
-              title={gettext("Choose a draft")}
-              class="inline-flex min-w-0 max-w-[190px] items-center gap-1 rounded-full border border-[#dcdbf5] bg-[#f2f1fc] px-2 py-[1px] font-['Space_Grotesk'] text-[9.5px] font-bold text-[#4f4bcc] hover:bg-[#e9e7fa]"
-            >
-              <span class="truncate">
-                {(@editor.draft_label &&
-                    MishkaCmsCore.Runtime.Authoring.Drafts.display_label(@editor.draft_label)) ||
-                  live_label(@section)}
-              </span>
-              <span :if={@editor.saved_at} class="flex-none font-medium text-[#8580d8]">
-                · {ago(@editor.saved_at)}
-              </span>
-              <.icon name={:chevron} size={9} class="flex-none rotate-90" />
-            </button>
-          </div>
-        </div>
-      </div>
+      <Shell.back_link link={@back_link} />
+      <%!-- THE TITLE BLOCK BOTH EDITORS SHARE (`Shell.title_block/1`): "Page builder ›" before the
+            document's name, as a workflow's "Workflows ›". The name is the way in to its
+            settings, which is where a reader already looks for it — a press only when there is a
+            record to change and an address to change about it. Line 2 says where the draft
+            stands: the saved dot, the status words, the draft chip and the one count of what
+            Publish would refuse. --%>
+      <Shell.title_block
+        title_id={(settable?(assigns) && "pb-settings-open") || "pb-title"}
+        title={document_label(assigns)}
+        title_event={(settable?(assigns) && "open_settings") || nil}
+        title_hint={gettext("Name and path")}
+      >
+        <:lead>
+          <span
+            data-role="pb-builder-label"
+            class="inline-flex min-w-0 items-center gap-1 truncate text-[12px] font-semibold text-[#7a776f] max-[1180px]:hidden"
+          >
+            <span class="truncate">{builder_label(assigns)}</span>
+            <.icon name={:chevron} size={11} class="flex-none opacity-70" />
+          </span>
+        </:lead>
+        <:chips>
+          <%!-- WHOSE DOCUMENT THIS IS, on the one screen that could not say. A component or a
+                layout may belong to one site or to every site, and the two are edited at the same
+                address with the same chrome. --%>
+          <Shell.status_chip
+            :if={scope_label(assigns)}
+            id="pb-scope"
+            data-role="pb-scope"
+            label={scope_label(assigns)}
+            title={scope_title(assigns)}
+            tone={(global_document?(assigns) && :info) || :neutral}
+          />
+        </:chips>
+        <:status>
+          <Shell.saved_state dirty?={@dirty?} title={status_label(assigns)} />
+          <span
+            data-role="pb-status"
+            title={status_label(assigns)}
+            class="inline-block min-w-0 truncate first-letter:uppercase max-[1180px]:hidden"
+          >
+            {status_label(assigns)}
+          </span>
+          <%!-- Which of this document's versions the editor is writing to, and when it last
+                saved; a press is the way to a different draft. --%>
+          <Shell.status_chip
+            :if={@drafts_enabled?}
+            id="pb-draft-target"
+            label={draft_chip_label(@editor, @section)}
+            title={gettext("Choose a draft")}
+            tone={:info}
+            caret
+            event="draft_sheet"
+          />
+          <%!-- WHAT PUBLISH WOULD REFUSE, BEFORE IT IS PRESSED, counted by the same function the
+                publish gate refuses with, so the two cannot disagree. A press lists them by
+                element. --%>
+          <Shell.status_chip
+            :if={@problems != []}
+            id="pb-problems-dot"
+            label={ngettext("1 to fix", "%{count} to fix", length(@problems))}
+            title={
+              ngettext(
+                "1 problem stops a publish — show it",
+                "%{count} problems stop a publish — show them",
+                length(@problems)
+              )
+            }
+            tone={:error}
+            dot
+            event={show_problems()}
+            class="flex-none"
+          />
+        </:status>
+      </Shell.title_block>
 
       <Shell.more_menu id="pb-more" align={:left}>
         <%!-- Stepped in the browser by `PbZoom`, which tells the server through `zoom_set`. --%>
@@ -914,7 +907,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         labels={:never}
       />
 
-      <span data-role="pb-divider" class="h-6 w-px flex-none bg-[#ecebe6] max-[1000px]:hidden" />
+      <Shell.divider class="max-[1000px]:hidden" />
 
       <div
         data-role="pb-actions"
@@ -926,27 +919,23 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
               yesterday's markup until something forces it to fetch again. Reloading the whole editor
               would work and would also throw away the panel state, the drawer, and the scroll
               position, so this reloads exactly the frame. --%>
-        <button
+        <Shell.bar_button
           id="pb-reload"
-          type="button"
-          phx-click="reload_canvas"
-          title={gettext("Reload the canvas")}
-          class="grid size-8 place-items-center rounded-[9px] border border-[#ecebe6] bg-white text-[#5c5a54] hover:bg-[#f7f6f3]"
-        >
-          <.icon name={:refresh} size={15} />
-        </button>
-
-        <button
+          event="reload_canvas"
+          icon={:refresh}
+          label={gettext("Reload the canvas")}
+          fold={:always}
+        />
+        <Shell.bar_button
           id="pb-assets"
-          type="button"
           data-role="pb-assets"
-          phx-click="open_sheet"
-          phx-value-sheet="assets"
-          title={gettext("Assets")}
-          class="grid size-8 flex-none place-items-center rounded-[9px] border border-[#ecebe6] bg-white text-[#5c5a54] hover:bg-[#f2f1fc] hover:text-[#4f4bcc] max-[1080px]:hidden"
-        >
-          <.icon name={:image} size={15} />
-        </button>
+          event="open_sheet"
+          value={%{sheet: "assets"}}
+          icon={:image}
+          label={gettext("Assets")}
+          fold={:always}
+          class="max-[1080px]:hidden"
+        />
 
         <button
           id="pb-studio"
@@ -996,12 +985,12 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           </button>
         </div>
 
-        <span data-role="pb-divider" class="h-5 w-px flex-none bg-[#e6e4de] max-[1000px]:hidden" />
+        <Shell.divider class="max-[1000px]:hidden" />
 
         <%!-- THE NUMBER IS UNRESOLVED BUGS, counted in the database rather than measured off
               whatever the sheet happens to have loaded. It moves when a bug is raised, resolved,
               reopened or deleted, because those are the only four things that change the count. --%>
-        <.bar_button
+        <Shell.bar_button
           id="pb-review"
           event="open_sheet"
           value={%{sheet: "review"}}
@@ -1009,23 +998,21 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           label={gettext("Review")}
           count={@open_bugs}
         />
-        <button
+        <Shell.bar_button
           id="pb-history"
-          type="button"
           data-role="pb-hist"
-          phx-click="open_sheet"
-          phx-value-sheet="history"
-          title={gettext("Record history")}
-          class="grid size-8 flex-none place-items-center rounded-[9px] border border-[#ecebe6] bg-white text-[#5c5a54] hover:bg-[#f2f1fc] hover:text-[#4f4bcc]"
-        >
-          <.icon name={:history} size={15} />
-        </button>
+          event="open_sheet"
+          value={%{sheet: "history"}}
+          icon={:history}
+          label={gettext("Record history")}
+          fold={:always}
+        />
 
         <%!-- THE TOP BAR'S CODE IS THE PAGE'S SOURCE, in a window big enough to read it in. It used
               to toggle the strip at the bottom of the canvas, which is a different surface with a
               different job — a glance at what the selection serialises to, in a 300px sliver. That
               drawer is untouched and still opens from its own strip and from ⌘/. --%>
-        <.bar_button
+        <Shell.bar_button
           id="pb-code"
           event="open_source"
           value={%{}}
@@ -1047,7 +1034,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           phx-click-away={menu_close("#pb-preview-ways")}
         >
           <span class="flex">
-            <.bar_button
+            <Shell.bar_button
               id="pb-preview"
               joined={@shareable_draft?}
               event="toggle_preview"
@@ -1336,58 +1323,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     """
   end
 
-  attr(:id, :string, required: true)
-  attr(:event, :string, required: true)
-  attr(:value, :map, default: %{})
-  attr(:icon, :atom, required: true)
-  attr(:label, :string, required: true)
-  attr(:active, :boolean, default: false)
-  attr(:count, :integer, default: 0)
-  attr(:tone, :atom, default: :violet, values: [:violet, :green])
-
-  attr(:joined, :boolean,
-    default: false,
-    doc: "square the right edge — the left half of a split control"
-  )
-
-  defp bar_button(assigns) do
-    ~H"""
-    <button
-      id={@id}
-      type="button"
-      phx-click={@event}
-      phx-value-sheet={@value[:sheet]}
-      title={@label}
-      class={[
-        "inline-flex h-8 items-center gap-1.5 border px-3 text-[12px] font-semibold max-[1000px]:px-2",
-        (@joined && "rounded-l-[9px] border-r-0") || "rounded-[9px]",
-        (@active && active_tone(@tone)) ||
-          "border-[#ecebe6] bg-white text-[#5c5a54] hover:bg-[#f2f1fc] hover:text-[#4f4bcc]"
-      ]}
-    >
-      <.icon name={@icon} size={14} />
-      <span data-role="pb-lbl" class="max-[1000px]:hidden">{@label}</span>
-      <span
-        :if={@count > 0}
-        id={"#{@id}-count"}
-        class="flex h-4 min-w-4 items-center justify-center rounded-[9px] bg-[#c3373c] px-1 text-[10px] font-bold text-white"
-      >
-        {@count}
-      </span>
-    </button>
-    """
-  end
-
   # A DRAFT IS THE ONLY THING WITH A SECOND WAY TO PREVIEW IT: a URL somebody who is not editing can
   # open. Without one there is nothing behind the caret, and a caret with nothing behind it turns a
   # one-click toggle into a choice.
   defp shareable_draft?(%{preview_token: token}) when is_binary(token) and token != "", do: true
   defp shareable_draft?(_none), do: false
-
-  # Preview is the one control whose "on" is not an editor mode but a state of the page, so the
-  # prototype gives it the green the rest of the console uses for live/published.
-  defp active_tone(:green), do: "border-[#cfe6d8] bg-[#e6f6ee] text-[#177a53]"
-  defp active_tone(_violet), do: "border-[#dcdbf5] bg-[#f2f1fc] text-[#4f4bcc]"
 
   @doc "Below 900px both panels collapse into this horizontally scrolling tab strip."
   attr(:mob_panel, :atom, default: :canvas)
@@ -15776,6 +15716,19 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   # component and an error page all called their live record a page — in the one control whose whole
   # job is to say which document a save lands on. The section already names itself.
   defp live_label(section), do: gettext("Live %{section}", section: doc_noun(section))
+
+  # The draft chip's words: which draft a save lands on, and how long ago it last did.
+  defp draft_chip_label(%{draft_label: label} = editor, section) do
+    name =
+      (label && MishkaCmsCore.Runtime.Authoring.Drafts.display_label(label)) ||
+        live_label(section)
+
+    case editor do
+      %{saved_at: nil} -> name
+      %{saved_at: at} -> name <> " · " <> ago(at)
+      _editor -> name
+    end
+  end
 
   # The document's name in a sentence: "page", "component", read off the section table.
   defp doc_noun(section),

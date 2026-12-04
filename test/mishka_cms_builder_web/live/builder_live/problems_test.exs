@@ -26,11 +26,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ProblemsTest do
 
   defp dot(view), do: view |> element("#pb-problems-dot") |> render()
 
-  describe "the red dot" do
+  describe "the count chip" do
     test "counts what Publish refuses", %{conn: conn, site: site} do
       {:ok, view, _html} = open_builder(conn, needy_page(site))
 
-      assert dot(view) =~ ~r/>\s*2\s*</, "one blank required property and one missing slot"
+      assert dot(view) =~ ~r/>\s*2 to fix\s*</, "one blank required property and one missing slot"
       assert dot(view) =~ "2 problems stop a publish"
       assert length(BuilderLive.problems(editor(view))) == 2
     end
