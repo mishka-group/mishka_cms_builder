@@ -1059,44 +1059,34 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         left_hidden: assigns.left_hidden?
       })
 
-  defp restore_panes(%{assigns: %{rail: rail}} = socket, params) do
-    right = socket.assigns.kind_host.rails.right
+  defp restore_panes(%{assigns: %{rail: rail} = assigns} = socket, params) do
+    right = assigns.kind_host.rails.right
 
-    width =
-      case params["rail_width"] do
-        value when is_integer(value) -> pane_width(value)
-        _none -> rail.width
-      end
-
-    hidden =
-      case params["rail_hidden"] do
-        value when is_boolean(value) and right != [] -> value
-        _none -> rail.hidden?
-      end
-
-    tab =
-      case Enum.find(right, &(&1.key == params["rail_tab"])) do
-        %{key: key} -> key
-        nil -> rail.tab
-      end
-
-    left_width =
-      case params["left_width"] do
-        value when is_integer(value) -> pane_width(value)
-        _none -> socket.assigns.left_width
-      end
-
-    left_hidden? =
-      case params["left_hidden"] do
-        value when is_boolean(value) -> value
-        _none -> socket.assigns.left_hidden?
-      end
+    rail = %{
+      rail
+      | width: kept_width(params["rail_width"], rail.width),
+        hidden?: kept_flag(params["rail_hidden"], rail.hidden?),
+        tab: kept_tab(right, params["rail_tab"], rail.tab)
+    }
 
     assign(socket,
-      rail: %{rail | width: width, hidden?: hidden, tab: tab},
-      left_width: left_width,
-      left_hidden?: left_hidden?
+      rail: rail,
+      left_width: kept_width(params["left_width"], assigns.left_width),
+      left_hidden?: kept_flag(params["left_hidden"], assigns.left_hidden?)
     )
+  end
+
+  defp kept_width(value, _now) when is_integer(value), do: pane_width(value)
+  defp kept_width(_value, now), do: now
+
+  defp kept_flag(value, _now) when is_boolean(value), do: value
+  defp kept_flag(_value, now), do: now
+
+  defp kept_tab(tabs, key, now) do
+    case Enum.find(tabs, &(&1.key == key)) do
+      %{key: key} -> key
+      nil -> now
+    end
   end
 
   defp run_first(socket, {:command, command}) do
