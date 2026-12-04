@@ -28,7 +28,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   `params`: what the change that opened it filled in ahead (`%{}` for a button). Layers,
   Assistant and Audit are the builder's own: `MishkaCmsBuilderWeb.Live.KindTree` over the canvas's
   `tree/1`, `MishkaCmsBuilderWeb.Live.KindAssistant.empty/1`, and
-  `MishkaCmsBuilderWeb.Live.KindAudit.tab/1`, whose tab counts the findings.
+  `MishkaCmsBuilderWeb.Live.KindAudit.tab/1`, whose tab counts the errors and warnings among the findings.
 
   Both panels sit in one wrapper each that is always in the page, so folding one never adds a node
   before the canvas: an added node there makes LiveView rebuild the canvas column, which loses its
@@ -900,9 +900,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       key: tab.key,
       label: translate(tab.label),
       icon: Panels.known_icon(tab.icon),
-      count: (tab.key == "audit" && length(findings)) || nil
+      count: (tab.key == "audit" && to_fix(findings)) || nil
     }
   end
+
+  # The Audit tab counts what the bar's chip counts: the errors and warnings, never a passed
+  # check or a note.
+  defp to_fix(findings), do: Enum.count(findings, &(&1[:level] in [:error, :warning]))
 
   # The left panel's tabs: the Library, the Inspector, then a plugin's own left tabs.
   defp left_tabs(%{palette: palette, rails: %{left: left} = rails}) do

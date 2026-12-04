@@ -404,6 +404,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
       open_kind_audit(view)
 
       assert has_element?(view, "#pb-kind-checks-title", "4 things to fix")
+
+      assert view
+             |> element("[data-testid=rail-tab-count-audit]")
+             |> render()
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.text()
+             |> String.trim() == "4"
+
       assert has_element?(view, "#pb-kind-checks-summary", "2 stop a publish · 2 warnings")
 
       assert has_element?(
