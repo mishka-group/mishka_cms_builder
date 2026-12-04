@@ -40,7 +40,8 @@
 //   * Shift-click on a container's title, or a Shift-drag on the bare stage (a box), chooses
 //     several containers; the browser keeps the set (the server's selection stays the one last
 //     pressed). Dragging one of them moves them all, and the release pushes `graph_place_many`
-//     once, one undo step. Delete with several chosen asks once, then pushes `graph_remove_many`.
+//     once, one undo step. Delete with several chosen asks once, in the canvas's own window
+//     (`data-graph-ask`, not the browser's), then pushes `graph_remove_many`.
 //   * The arrow keys move the chosen container (or the containers chosen together) 8 px, 40 px
 //     with Shift; its lines follow as in a drag, and once the keys rest for 500 ms the hook pushes
 //     the place once, so a burst of presses is one undo step.
@@ -240,7 +241,7 @@ const PbGraph = {
     this.onMenuAway = (event) => this.menuAway(event);
     this.onMenuKey = (event) => this.menuKey(event);
     this.onContext = (event) => this.contextOpen(event);
-    this.onPlusClick = (event) => this.quickPlus(event);
+    this.onPlusClick = (event) => this.badgeMenu(event) || this.quickPlus(event);
     this.onPlusKey = (event) => {
       if ((event.key === "Enter" || event.key === " ") && event.target.closest?.("[data-edge-plus]"))
         this.quickPlus(event);
@@ -348,6 +349,7 @@ const PbGraph = {
     this.el.removeEventListener("pointermove", this.onTrack);
     this.closeQuick();
     this.closeMenu();
+    this.closeAskFirst();
     this.endTree();
     if (this.drag?.scrolling) cancelAnimationFrame(this.drag.scrolling);
     this.unlisten();
@@ -504,6 +506,18 @@ const PbGraph = {
 
   label(id) {
     return this.el.querySelector(`[data-label-for="${CSS.escape(id)}"]`);
+  },
+
+  // The ringed ports at a line's two ends (a kind with `ends: :dots`) follow the line's points.
+  placeDots(id, points) {
+    if (points.length < 2) return;
+    const ends = { from: points[0], to: points[points.length - 1] };
+    this.el.querySelectorAll(`[data-edge-dot="${CSS.escape(id)}"]`).forEach((dot) => {
+      const [x, y] = ends[dot.dataset.dotEnd] || [];
+      if (x === undefined) return;
+      dot.setAttribute("cx", x);
+      dot.setAttribute("cy", y);
+    });
   },
 
   move(event) {
@@ -727,6 +741,7 @@ const PbGraph = {
       const points = stretch({ ...line, points: line.base.points, dx: rest[0], dy: rest[1] });
       path.setAttribute("d", pathOf(points));
       this.hit(line.id)?.setAttribute("d", path.getAttribute("d"));
+      this.placeDots(line.id, points);
 
       const label = this.label(line.id);
       const [lx, ly] =
@@ -996,9 +1011,76 @@ const PbGraph = {
     event.preventDefault();
     event.stopImmediatePropagation();
     const ids = [...this.chosen];
-    if (!window.confirm(`Remove these ${ids.length} groups?`)) return;
-    this.chosen.clear();
-    this.pushEvent("graph_remove_many", { ids });
+    this.askFirst((this.el.dataset.askRemoveMany || "").replace("{count}", ids.length), () => {
+      this.chosen.clear();
+      this.paintChosen();
+      this.pushEvent("graph_remove_many", { ids });
+    });
+  },
+
+  // The canvas's own small window asking before a change that removes several parts: its
+  // question, a Remove press that runs `yes`, and Keep. Escape, Keep or a press outside it does
+  // nothing. Focus starts on Keep and goes back where it was.
+  askFirst(question, yes) {
+    const pop = this.el.querySelector("[data-graph-ask]");
+    if (!pop) return;
+    this.closeAskFirst();
+    const back = document.activeElement;
+    const text = document.createElement("p");
+    text.id = "pb-graph-ask-text";
+    text.className = "m-0 text-[13px] font-semibold text-[#23221e]";
+    text.textContent = question;
+    const row = document.createElement("div");
+    row.className = "mt-3 flex justify-end gap-2";
+    const button = (key, words, look) => {
+      const el = document.createElement("button");
+      el.type = "button";
+      el.dataset.graphAsk = key;
+      el.textContent = words;
+      el.className = `h-8 rounded-[9px] px-3 text-[12px] font-semibold ${look}`;
+      return el;
+    };
+    const keep = button(
+      "keep",
+      pop.dataset.keep,
+      "border border-[#ecebe6] bg-white text-[#3a382f] hover:bg-[#f6f5f2]",
+    );
+    const remove = button("remove", pop.dataset.remove, "bg-[#c0473d] text-white hover:bg-[#a83c33]");
+    row.append(keep, remove);
+    pop.replaceChildren(text, row);
+    pop.setAttribute("aria-labelledby", text.id);
+    pop.hidden = false;
+
+    const done = (go) => {
+      this.closeAskFirst();
+      back?.focus?.({ preventScroll: true });
+      if (go) yes();
+    };
+    keep.addEventListener("click", () => done(false));
+    remove.addEventListener("click", () => done(true));
+    this.waiting = {
+      pop,
+      away: (event) => !pop.contains(event.target) && done(false),
+      key: (event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        done(false);
+      },
+    };
+    window.addEventListener("pointerdown", this.waiting.away, true);
+    window.addEventListener("keydown", this.waiting.key, true);
+    keep.focus({ preventScroll: true });
+  },
+
+  closeAskFirst() {
+    const waiting = this.waiting;
+    if (!waiting) return;
+    this.waiting = null;
+    waiting.pop.hidden = true;
+    waiting.pop.replaceChildren();
+    window.removeEventListener("pointerdown", waiting.away, true);
+    window.removeEventListener("keydown", waiting.key, true);
   },
 
   // The click a release makes is not a press on the card; one that never comes is not waited for.
@@ -1029,7 +1111,9 @@ const PbGraph = {
     this.shrink();
 
     for (const line of drag.lines) {
-      this.el.querySelector(`path[data-edge="${CSS.escape(line.id)}"]`)?.setAttribute("d", line.d);
+      const path = this.el.querySelector(`path[data-edge="${CSS.escape(line.id)}"]`);
+      path?.setAttribute("d", line.d);
+      if (path) this.placeDots(line.id, readPoints(path.dataset.points));
       this.hit(line.id)?.setAttribute("d", line.d);
       const label = this.label(line.id);
       if (label && line.label) [label.style.left, label.style.top] = line.label;

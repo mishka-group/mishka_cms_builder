@@ -1,0 +1,254 @@
+// SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+//
+// SPDX-License-Identifier: Apache-2.0
+
+import { afterEach, describe, expect, it } from "vitest";
+import hooks from "../js/index.js";
+
+// A pipe from "work" to "done" with its ringed ends (a kind with `ends: :dots`), its badge (chosen
+// or not), a port, a fixed Layers row and the canvas's own window, as `GraphCanvas` draws them.
+function markup({ chosen = true } = {}) {
+  document.body.innerHTML = `
+    <div id="pb-graph" data-editable="true"
+      data-note-tree-fixed="This step stays where it is."
+      data-ask-remove-many="Remove these {count} groups? Undo brings them back.">
+      <p data-graph-note role="status" aria-live="polite"></p>
+      <div data-graph-quick hidden></div>
+      <div data-graph-menu role="menu" hidden></div>
+      <div id="ask" data-graph-ask role="alertdialog" data-keep="Keep them" data-remove="Remove" hidden></div>
+      <div id="viewport" data-graph-viewport style="width:600px;height:400px;overflow:auto">
+        <div id="stage" data-graph-stage data-zoom="100" data-w="1200" data-h="800">
+          <svg>
+            <path id="pipe" data-edge="p1" data-from="work" data-to="done"
+              data-points="370,100 400,100 400,300 430,300" data-from-side="right"
+              data-to-side="left" d="M370 100 H400 V300 H430"></path>
+            <path id="hit" data-edge-hit="p1" d="M370 100 H400 V300 H430"></path>
+          </svg>
+          <button id="badge" type="button" data-label-for="p1" ${chosen ? "data-chosen" : ""}
+            style="left: 400px; top: 200px">If approved</button>
+          <section id="work" data-card data-id="work" data-end="work" data-x="100" data-y="40"
+            style="width:270px;height:120px">
+            <button id="grip" data-grip>Work</button>
+            <span id="port" data-port="right" data-port-of="work" data-port-y="22" role="button" tabindex="0">
+              <span data-port-dot></span>
+            </span>
+          </section>
+          <section id="done" data-card data-id="done" data-end="done" data-x="430" data-y="260"
+            style="width:270px;height:120px">
+            <button data-grip>Done</button>
+          </section>
+          <svg id="ends">
+            <circle id="dot-from" data-edge-dot="p1" data-dot-end="from" cx="370" cy="100"></circle>
+            <circle id="dot-to" data-edge-dot="p1" data-dot-end="to" cx="430" cy="300"></circle>
+          </svg>
+        </div>
+      </div>
+    </div>
+    <ul data-graph-tree data-editable="true">
+      <li id="row-trigger" data-tree-row="trigger" data-tree-type="node" data-tree-fixed="true">Trigger</li>
+    </ul>`;
+
+  document.getElementById("stage").getBoundingClientRect = () => ({ left: 0, top: 0 });
+  document.getElementById("viewport").scrollTo = () => {};
+  document.getElementById("badge").getBoundingClientRect = () => ({
+    left: 360,
+    top: 190,
+    right: 440,
+    bottom: 214,
+    width: 80,
+    height: 24,
+  });
+  return document.getElementById("pb-graph");
+}
+
+const live = [];
+
+function mount(el, replies = {}) {
+  const pushed = [];
+  const hook = Object.create(hooks.PbGraph);
+  hook.el = el;
+  hook.pushEvent = (event, payload) => {
+    pushed.push([event, payload]);
+    return Promise.resolve(replies[event] ? replies[event](payload) : { ok: true });
+  };
+  hook.handleEvent = () => {};
+  hook.mounted();
+  live.push(hook);
+  return { hook, pushed };
+}
+
+const $ = (id) => document.getElementById(id);
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+const named = (pushed, name) => pushed.filter(([event]) => event === name);
+const pointer = (type, x, y) =>
+  new PointerEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y });
+const menu = () => document.querySelector("[data-graph-menu]");
+
+afterEach(() => {
+  for (const hook of live.splice(0)) hook.destroyed();
+  document.body.innerHTML = "";
+});
+
+describe("the chosen pipe's badge", () => {
+  const replies = {
+    graph_ctx_menu: () => ({
+      items: [
+        { key: "pipe_kind:failure", label: "Make it the failure path" },
+        { key: "remove", label: "Remove", danger: true },
+      ],
+    }),
+  };
+
+  it("a press opens the line's menu under the badge, and a pick is pushed for that line", async () => {
+    const { pushed } = mount(markup(), replies);
+
+    $("badge").click();
+    await settle();
+
+    expect(named(pushed, "graph_ctx_menu")).toEqual([["graph_ctx_menu", { type: "edge" }]]);
+    expect(menu().hidden).toBe(false);
+    expect(menu().style.left).toBe("360px");
+    expect(menu().style.top).toBe("220px");
+    expect(named(pushed, "select")).toEqual([]);
+
+    menu().querySelector("[data-graph-menu-item='pipe_kind:failure']").click();
+    expect(named(pushed, "ctx")).toEqual([
+      ["ctx", { action: "pipe_kind:failure", type: "edge", id: "p1", x: 400, y: 202 }],
+    ]);
+    expect(menu().hidden).toBe(true);
+  });
+
+  it("a second press on the badge closes its menu", async () => {
+    mount(markup(), replies);
+
+    $("badge").click();
+    await settle();
+    $("badge").dispatchEvent(pointer("pointerdown", 400, 200));
+    $("badge").click();
+
+    expect(menu().hidden).toBe(true);
+  });
+
+  it("the badge of a pipe not chosen opens nothing: its own press chooses it", async () => {
+    const { pushed } = mount(markup({ chosen: false }), replies);
+
+    $("badge").click();
+    await settle();
+
+    expect(menu().hidden).toBe(true);
+    expect(named(pushed, "graph_ctx_menu")).toEqual([]);
+  });
+});
+
+describe("the ringed ends", () => {
+  it("follow the line while a card is dragged, and go back when the move is refused", async () => {
+    const { pushed } = mount(markup(), { graph_place: () => ({ ok: false }) });
+
+    $("grip").dispatchEvent(pointer("pointerdown", 10, 10));
+    window.dispatchEvent(pointer("pointermove", 40, 30));
+    window.dispatchEvent(pointer("pointermove", 70, 40));
+
+    expect($("dot-from").getAttribute("cx")).toBe("430");
+    expect($("dot-from").getAttribute("cy")).toBe("130");
+    expect($("dot-to").getAttribute("cx")).toBe("430");
+
+    window.dispatchEvent(pointer("pointerup", 70, 40));
+    await settle();
+    await settle();
+
+    expect(named(pushed, "graph_place")).toHaveLength(1);
+    expect($("dot-from").getAttribute("cx")).toBe("370");
+    expect($("dot-from").getAttribute("cy")).toBe("100");
+  });
+});
+
+describe("a port", () => {
+  it("a press anywhere in its area, off the dot, starts a line rather than a pan", async () => {
+    const { hook, pushed } = mount(markup(), { graph_connect_start: () => ({ targets: ["done"] }) });
+
+    $("port").dispatchEvent(pointer("pointerdown", 378, 70));
+    await settle();
+
+    expect(named(pushed, "graph_connect_start")).toEqual([["graph_connect_start", { from: "work" }]]);
+    expect(hook.pan).toBeFalsy();
+  });
+});
+
+describe("a fixed Layers row", () => {
+  it("dragged, it is not carried and the canvas says why in the kind's words", async () => {
+    const { pushed } = mount(markup(), {
+      tree_fixed: () => ({ note: "The trigger stays at the start." }),
+    });
+
+    $("row-trigger").dispatchEvent(pointer("pointerdown", 10, 10));
+    window.dispatchEvent(pointer("pointermove", 10, 30));
+    await settle();
+
+    expect(named(pushed, "tree_fixed")).toEqual([["tree_fixed", { id: "trigger" }]]);
+    expect(document.querySelector("[data-graph-note]").textContent).toBe(
+      "The trigger stays at the start.",
+    );
+    expect($("row-trigger").dataset.treeLifted).toBeUndefined();
+
+    window.dispatchEvent(pointer("pointerup", 10, 30));
+    expect(named(pushed, "tree_drop")).toEqual([]);
+  });
+
+  it("with no words from the kind, the builder's sentence", async () => {
+    mount(markup(), { tree_fixed: () => ({ note: null }) });
+
+    $("row-trigger").dispatchEvent(pointer("pointerdown", 10, 10));
+    window.dispatchEvent(pointer("pointermove", 10, 30));
+    await settle();
+
+    expect(document.querySelector("[data-graph-note]").textContent).toBe(
+      "This step stays where it is.",
+    );
+  });
+});
+
+describe("Delete on several chosen groups", () => {
+  const del = () =>
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }),
+    );
+
+  it("asks in the canvas's own window, never the browser's, and Remove removes them", () => {
+    const confirm = window.confirm;
+    window.confirm = () => {
+      throw new Error("the browser's confirm was asked");
+    };
+    const { hook, pushed } = mount(markup());
+    hook.chosen = new Set(["work", "done"]);
+
+    del();
+
+    expect($("ask").hidden).toBe(false);
+    expect($("ask").textContent).toContain("Remove these 2 groups? Undo brings them back.");
+    expect(document.activeElement.dataset.graphAsk).toBe("keep");
+    expect(named(pushed, "graph_remove_many")).toEqual([]);
+
+    $("ask").querySelector("[data-graph-ask='remove']").click();
+    expect(named(pushed, "graph_remove_many")).toEqual([
+      ["graph_remove_many", { ids: ["work", "done"] }],
+    ]);
+    expect($("ask").hidden).toBe(true);
+    window.confirm = confirm;
+  });
+
+  it("Escape or Keep leaves them all", () => {
+    const { hook, pushed } = mount(markup());
+    hook.chosen = new Set(["work", "done"]);
+
+    del();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect($("ask").hidden).toBe(true);
+
+    del();
+    $("ask").querySelector("[data-graph-ask='keep']").click();
+
+    expect($("ask").hidden).toBe(true);
+    expect(named(pushed, "graph_remove_many")).toEqual([]);
+    expect(hook.chosen.size).toBe(2);
+  });
+});
