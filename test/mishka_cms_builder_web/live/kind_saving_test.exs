@@ -106,14 +106,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
     assert view |> has_element?("#pb-kind-saved[phx-hook=PbLocalTime][data-at][data-utc]")
   end
 
-  test "problems show on their node and in Checks", %{conn: conn} do
+  test "problems show on their node and in Audit", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
 
     view
     |> element("#pb-graph")
     |> render_hook("graph_move", %{"id" => "end", "container" => "work"})
 
-    view |> element("#pb-rail-checks") |> render_click()
+    view |> element("#pb-rail-audit") |> render_click()
     assert view |> has_element?("#pb-kind-checks", "Done has no step.")
   end
 

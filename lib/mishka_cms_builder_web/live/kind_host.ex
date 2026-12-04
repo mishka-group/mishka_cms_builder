@@ -56,21 +56,33 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   `@tree`. `tree_rename` and `tree_drop`, like every `graph_*` event, go to the canvas
   (`MishkaCmsBuilderWeb.Canvas.event/5`). `ctx` `{action, type, id}` runs a right-press menu item
   (`kind_host.context_actions`, `KindParts.context_actions/2`): a plugin's `run` is called with
-  `%{target, document, ctx}` and its answer made, `{:ops, ops, label}` as one undo step; a
+  `%{action, target, document, ctx}` (`action` the pressed item's key, so one `run` serves several
+  items) and its answer made: `{:ops, ops, label}` as one undo step, `{:window, module}`,
+  `{:select, {type, id}}` to choose a part, `{:error, sentence}`; a
   builder's own item goes to the canvas as a `ctx` event.
 
   `history_go` `{index}` moves the document to a step of the History tab
-  (`MishkaCmsBuilder.DocumentSession.go_to/2`), as undo and redo steps. `set_left_tab` `{tab}`
-  switches the left panel's tab and keeps it in the address (`?left=layers`).
+  (`MishkaCmsBuilder.DocumentSession.go_to/2`), as undo and redo steps. A step that takes away
+  what is chosen (an undo, a step of History, taking the draft over) leaves the address naming
+  nothing.
 
   ## The panes
 
-  `resize` `{panel, value}` sets the right rail's width, kept between 260 and 560 pixels,
-  `toggle_rail` folds the rail and `toggle_left` the left panel (`@left_hidden?`; ⌘F opens it
-  again on Layers). Each change is pushed as `pb:panes` (`%{rail_width, rail_hidden, left_hidden}`),
-  which the body's `PbPanes` hook keeps in the browser tab's `sessionStorage`; after a reload the
-  hook hands it back once as `panes`, so the rail opens as it was left. What comes back is checked
-  like any input: a width outside the range is clamped, anything else is ignored.
+  The left panel holds the Library and the Inspector, the right rail Layers, Assistant and Audit
+  (`MishkaCmsBuilderWeb.Live.KindChrome`). `set_left_tab` `{tab}` opens a left tab and keeps it in
+  the address (`?left=inspector`); `set_rail_tab` `{tab}` opens a right one. Choosing a part on
+  the canvas, in Layers or in Audit opens the Inspector and leaves the right rail as it is; a
+  change that chooses what it made (a library entry dropped or added) keeps the Library open and
+  puts a dot on the Inspector's tab (`@inspector_dot?`) until it is opened. A refused publish opens
+  Audit; ⌘F opens Layers.
+
+  `resize` `{panel, value}` sets the left panel's width (`panel` `"left"`) or the right rail's,
+  kept between 260 and 560 pixels; `toggle_left` and `toggle_rail` fold them. Each change is pushed
+  as `pb:panes` (`%{left_width, left_hidden, rail_width, rail_hidden, rail_tab}`), which the
+  body's `PbPanes` hook keeps in the browser tab's `sessionStorage`; after a reload the hook hands
+  it back once as `panes`, so both open as they were left (the left tab is in the address). What
+  comes back is checked like any input: a width outside the range is clamped, a tab the rail does
+  not have and anything else are ignored.
 
   ## Telemetry
 
@@ -375,7 +387,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> assign(:page_title, loaded.title)
     |> assign(:editors, [])
     |> assign(:findings, [])
-    |> assign(:rail, %{tab: first_tab(rails), hidden?: rails == [], width: 320})
+    |> assign(:rail, %{tab: first_tab(rails.right), hidden?: rails.right == [], width: 300})
     |> assign(:command_open, false)
     |> assign(:command_query, "")
     |> assign(:window, nil)
@@ -402,8 +414,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> assign(:frozen, nil)
     |> assign(:left_tab, nil)
     |> assign(:left_hidden?, false)
+    |> assign(:left_width, Info.chrome_left_width!(kind) |> pane_width())
+    |> assign(:inspector_dot?, false)
     |> assign(:code_state, %{findings: [], said: nil, leave: nil, round: 0})
-    |> assign(:part_state, %{findings: [], round: 0})
+    |> assign(:part_state, %{findings: [], round: 0, said: nil})
     |> assign(:stage, KindPublish.stage(kind, ctx(actor, %{"id" => session.resource_id}, nil)))
     |> assign(:may_publish?, may_publish?)
     |> put_session(session)
@@ -595,7 +609,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       writable?: writes_code?(socket, :from_part_code, 4),
       findings: socket.assigns.part_state.findings,
       round: socket.assigns.part_state.round,
-      label: part_label(session, target)
+      label: part_label(session, target),
+      said: said_of(socket.assigns.part_state.said, target)
     }
   end
 
@@ -603,6 +618,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     do: module.label(document, id)
 
   defp part_label(_session, nil), do: nil
+
+  defp said_of({target, said}, target), do: said
+  defp said_of(_said, _target), do: nil
 
   defp writes_code?(%{assigns: assigns}, callback, arity) do
     document = Info.editor_document!(assigns.kind_host.kind)
@@ -662,9 +680,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     next =
       socket
       |> update(:kind_host, &%{&1 | path: URI.parse(uri).path})
-      |> assign(:left_tab, params["left"] || socket.assigns.left_tab)
       |> viewed(params)
       |> selected(params, first?)
+      |> left_from_address(params["left"])
 
     {:halt, next}
   end
@@ -704,9 +722,24 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       end
 
     case first? or selection != session.selection do
-      true -> rail_for(chosen, chosen.assigns.session.selection)
+      true -> inspected(chosen, chosen.assigns.session.selection)
       false -> chosen
     end
+  end
+
+  # The left tab the address names, when the panel has it; else the one already open, else the
+  # panel's first (the Library, or the Inspector when the kind has no library).
+  defp left_from_address(socket, named) do
+    keys = KindParts.left_keys(socket.assigns.kind_host.palette, socket.assigns.kind_host.rails)
+
+    tab =
+      cond do
+        named in keys -> named
+        socket.assigns.left_tab in keys -> socket.assigns.left_tab
+        true -> List.first(keys)
+      end
+
+    assign(socket, :left_tab, tab)
   end
 
   defp valid(_session, nil), do: nil
@@ -749,13 +782,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     do: handle_event("set_view", %{"view" => view}, socket)
 
   def handle_event("set_rail_tab", %{"tab" => tab}, socket),
-    do: {:halt, update(socket, :rail, &%{&1 | tab: tab, hidden?: false})}
+    do: {:halt, socket |> update(:rail, &%{&1 | tab: tab, hidden?: false}) |> kept_panes()}
 
   def handle_event("toggle_rail", _params, socket),
     do: {:halt, socket |> update(:rail, &%{&1 | hidden?: not &1.hidden?}) |> kept_panes()}
 
+  def handle_event("resize", %{"panel" => "left", "value" => value}, socket)
+      when is_integer(value),
+      do: {:halt, socket |> assign(:left_width, pane_width(value)) |> kept_panes()}
+
   def handle_event("resize", %{"value" => value}, socket) when is_integer(value),
-    do: {:halt, socket |> update(:rail, &%{&1 | width: rail_width(value)}) |> kept_panes()}
+    do: {:halt, socket |> update(:rail, &%{&1 | width: pane_width(value)}) |> kept_panes()}
 
   def handle_event("clip_restore", %{"token" => token}, socket),
     do: {:halt, kept_clip(socket, token)}
@@ -804,8 +841,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_event("shortcut", %{"key" => "find"}, socket) do
     next =
       socket
-      |> assign(left_tab: "layers", left_hidden?: false)
-      |> patched()
+      |> update(:rail, &%{&1 | tab: "layers", hidden?: false})
+      |> kept_panes()
       |> push_event("pb:focus", %{to: "[data-kind-find]"})
 
     {:halt, next}
@@ -823,8 +860,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_event("close_shortcuts", _params, socket),
     do: {:halt, assign(socket, :shortcuts?, false)}
 
-  def handle_event("set_left_tab", %{"tab" => tab}, socket) when is_binary(tab),
-    do: {:halt, socket |> assign(:left_tab, tab) |> patched()}
+  def handle_event("set_left_tab", %{"tab" => tab}, socket) when is_binary(tab) do
+    next =
+      socket
+      |> left_from_address(tab)
+      |> assign(:left_hidden?, false)
+      |> seen_inspector()
+      |> kept_panes()
+      |> patched()
+
+    {:halt, next}
+  end
 
   def handle_event("toggle_left", _params, socket),
     do: {:halt, socket |> update(:left_hidden?, &(not &1)) |> kept_panes()}
@@ -846,8 +892,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_event("close_window", _params, socket), do: {:halt, assign(socket, :window, nil)}
 
-  def handle_event("claim_hold", _params, socket),
-    do: {:halt, socket |> update(:hold, &%{&1 | yielded?: false}) |> claim()}
+  def handle_event("claim_hold", _params, socket) do
+    before = socket.assigns.session.selection
+
+    next =
+      socket
+      |> update(:hold, &%{&1 | yielded?: false})
+      |> claim()
+      |> addressed(before)
+
+    {:halt, next}
+  end
 
   def handle_event("palette_tab", %{"tab" => tab}, socket),
     do: {:halt, assign(socket, :palette_tab, tab)}
@@ -888,7 +943,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     next =
       socket
       |> update(:code_drawer?, &(not &1))
-      |> assign(:part_state, %{findings: [], round: socket.assigns.part_state.round + 1})
+      |> assign(:part_state, %{
+        findings: [],
+        round: socket.assigns.part_state.round + 1,
+        said: nil
+      })
       |> coded()
 
     {:halt, next}
@@ -990,36 +1049,46 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     end
   end
 
-  defp rail_width(value), do: value |> max(260) |> min(560)
+  defp pane_width(value), do: value |> max(260) |> min(560)
 
-  defp kept_panes(%{assigns: %{rail: rail, left_hidden?: left_hidden?}} = socket),
+  defp kept_panes(%{assigns: %{rail: rail} = assigns} = socket),
     do:
       push_event(socket, "pb:panes", %{
         rail_width: rail.width,
         rail_hidden: rail.hidden?,
-        left_hidden: left_hidden?
+        rail_tab: rail.tab,
+        left_width: assigns.left_width,
+        left_hidden: assigns.left_hidden?
       })
 
-  defp restore_panes(%{assigns: %{rail: rail}} = socket, params) do
-    width =
-      case params["rail_width"] do
-        value when is_integer(value) -> rail_width(value)
-        _none -> rail.width
-      end
+  defp restore_panes(%{assigns: %{rail: rail} = assigns} = socket, params) do
+    right = assigns.kind_host.rails.right
 
-    hidden =
-      case params["rail_hidden"] do
-        value when is_boolean(value) and socket.assigns.kind_host.rails != [] -> value
-        _none -> rail.hidden?
-      end
+    rail = %{
+      rail
+      | width: kept_width(params["rail_width"], rail.width),
+        hidden?: kept_flag(params["rail_hidden"], rail.hidden?),
+        tab: kept_tab(right, params["rail_tab"], rail.tab)
+    }
 
-    left_hidden? =
-      case params["left_hidden"] do
-        value when is_boolean(value) -> value
-        _none -> socket.assigns.left_hidden?
-      end
+    assign(socket,
+      rail: rail,
+      left_width: kept_width(params["left_width"], assigns.left_width),
+      left_hidden?: kept_flag(params["left_hidden"], assigns.left_hidden?)
+    )
+  end
 
-    assign(socket, rail: %{rail | width: width, hidden?: hidden}, left_hidden?: left_hidden?)
+  defp kept_width(value, _now) when is_integer(value), do: pane_width(value)
+  defp kept_width(_value, now), do: now
+
+  defp kept_flag(value, _now) when is_boolean(value), do: value
+  defp kept_flag(_value, now), do: now
+
+  defp kept_tab(tabs, key, now) do
+    case Enum.find(tabs, &(&1.key == key)) do
+      %{key: key} -> key
+      nil -> now
+    end
   end
 
   defp run_first(socket, {:command, command}) do
@@ -1113,6 +1182,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     answer =
       apply(module, function, [
         %{
+          action: params["action"],
           target: target(params),
           document: plain(session),
           ctx: session_ctx(socket, session)
@@ -1129,6 +1199,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp context_outcome({:ops, ops, label}) when is_list(ops), do: {:apply_all, ops, label}
   defp context_outcome({:window, module}), do: {:window, module}
+
+  defp context_outcome({:select, {type, id}} = select)
+       when type in [:node, :container, :edge] and is_binary(id),
+       do: select
+
   defp context_outcome({:error, reason}), do: {:error, reason}
   defp context_outcome(_ok), do: :none
 
@@ -1170,11 +1245,27 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp step(%{assigns: %{frozen: why}} = socket, _direction) when is_binary(why),
     do: {:halt, put_flash(socket, :error, why)}
 
-  defp step(socket, "undo"),
-    do: {:halt, stored(socket, DocumentSession.undo(socket.assigns.session.token))}
+  defp step(socket, "undo"), do: {:halt, stepped(socket, &DocumentSession.undo/1)}
 
-  defp step(socket, "redo"),
-    do: {:halt, stored(socket, DocumentSession.redo(socket.assigns.session.token))}
+  defp step(socket, "redo"), do: {:halt, stepped(socket, &DocumentSession.redo/1)}
+
+  defp stepped(socket, step) do
+    before = socket.assigns.session.selection
+
+    socket
+    |> stored(step.(socket.assigns.session.token))
+    |> addressed(before)
+  end
+
+  # A step that took away the chosen part (an undo, a step of History, taking the draft over)
+  # leaves nothing chosen: the address then stops naming it.
+  defp addressed(%{assigns: %{session: %{selection: selection}}} = socket, selection),
+    do: socket
+
+  defp addressed(%{assigns: %{session: %{selection: nil}}} = socket, _before),
+    do: socket |> assign(:inspector_dot?, false) |> patched()
+
+  defp addressed(socket, _before), do: patched(socket)
 
   # WHAT A BUTTON DOES. The zoom and the windows are the host's; what touches the document is the
   # canvas type's (`MishkaCmsBuilderWeb.Canvas.run/2`); a button a plugin added to the toolbar
@@ -1258,6 +1349,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp made(socket, {:window, module, params}),
     do: {true, assign(socket, :window, %{module: module, as: :window, params: params})}
 
+  defp made(socket, {:select, selection}) do
+    before = socket.assigns.session.selection
+
+    next =
+      socket
+      |> stored(DocumentSession.select(socket.assigns.session.token, selection, :canvas))
+      |> chosen_after(before)
+
+    {true, next}
+  end
+
   defp made(socket, {:error, reason}), do: {false, put_flash(socket, :error, refused(reason))}
   defp made(socket, :none), do: {true, socket}
 
@@ -1283,7 +1385,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
     case session.selection == before do
       true -> next
-      false -> next |> rail_for(session.selection) |> patched()
+      false -> next |> marked(session.selection) |> patched()
     end
   end
 
@@ -1319,22 +1421,52 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     next =
       socket
       |> stored(DocumentSession.select(socket.assigns.session.token, selection, :canvas))
-      |> rail_for(selection)
+      |> pressed(selection)
       |> patched()
 
     {:halt, next}
   end
 
-  # Choosing a node, a container or an edge opens the rail tab that names that selection, as a
-  # change that chooses one does (a node a library entry added).
-  defp rail_for(socket, {type, _id}) do
-    case Enum.find(socket.assigns.kind_host.rails, &(&1.config[:selection] == type)) do
-      nil -> socket
-      tab -> update(socket, :rail, &%{&1 | tab: tab.key, hidden?: false})
+  # Choosing a node, a container or an edge on the canvas, in Layers or in Audit opens the
+  # Inspector on the left; the right rail stays as it is, so the finding stays beside its fix.
+  defp inspected(socket, {_type, _id}) do
+    case "inspector" in KindParts.left_keys(
+           socket.assigns.kind_host.palette,
+           socket.assigns.kind_host.rails
+         ) do
+      true -> socket |> assign(left_tab: "inspector", left_hidden?: false) |> seen_inspector()
+      false -> socket
     end
   end
 
-  defp rail_for(socket, nil), do: socket
+  defp inspected(socket, nil), do: socket
+
+  # A press on a group while a library entry is picked puts the entry there: it is an add, so the
+  # Library stays open.
+  defp pressed(%{assigns: %{picked: picked}} = socket, _selection) when is_binary(picked),
+    do: socket
+
+  defp pressed(socket, selection), do: inspected(socket, selection)
+
+  # A change that chooses what it made (a library entry dropped or added, a quick add) keeps the
+  # tab that is open, so several parts are added in a row; the Inspector's tab shows a dot until it
+  # is opened.
+  # A change that chose another part afterwards (`{:select, selection}`, a group a splice made)
+  # marks the Inspector and names it in the address, as a change that chose what it made does.
+  defp chosen_after(%{assigns: %{session: %{selection: selection}}} = socket, selection),
+    do: socket
+
+  defp chosen_after(socket, _before),
+    do: socket |> marked(socket.assigns.session.selection) |> patched()
+
+  defp marked(%{assigns: %{left_tab: "inspector"}} = socket, _selection), do: socket
+  defp marked(socket, nil), do: socket
+  defp marked(socket, _selection), do: assign(socket, :inspector_dot?, true)
+
+  defp seen_inspector(%{assigns: %{left_tab: "inspector"}} = socket),
+    do: assign(socket, :inspector_dot?, false)
+
+  defp seen_inspector(socket), do: socket
 
   defp stored(socket, {:ok, session}), do: put_session(socket, session)
   defp stored(socket, _gone), do: socket
@@ -1344,7 +1476,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     query =
       %{"view" => to_string(session.view)}
       |> Map.merge(selection_query(session.kind, session.selection))
-      |> Map.merge(left_query(socket.assigns.left_tab))
+      |> Map.merge(left_query(socket))
 
     socket
     |> kept_notices()
@@ -1361,8 +1493,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp selection_query(_kind, nil), do: %{}
 
-  defp left_query(tab) when is_binary(tab) and tab != "", do: %{"left" => tab}
-  defp left_query(_tab), do: %{}
+  # The left tab is named in the address unless it is the panel's first, its default.
+  defp left_query(%{assigns: %{left_tab: tab, kind_host: kind_host}}) do
+    case KindParts.left_keys(kind_host.palette, kind_host.rails) do
+      [^tab | _rest] -> %{}
+      _other when is_binary(tab) -> %{"left" => tab}
+      _other -> %{}
+    end
+  end
 
   @doc false
   def handle_info(
@@ -1666,7 +1804,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       :ok ->
         socket
         |> stored(DocumentSession.go_to(socket.assigns.session.token, index))
-        |> patched()
+        |> addressed(socket.assigns.session.selection)
 
       {:error, refused} ->
         refused
@@ -1796,7 +1934,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       case result do
         {:ok, _session} ->
           socket
-          |> assign(:part_state, %{findings: [], round: socket.assigns.part_state.round + 1})
+          |> assign(:part_state, %{
+            findings: [],
+            round: socket.assigns.part_state.round + 1,
+            said: {target, gettext("Applied.")}
+          })
           |> applied(result)
           |> coded()
 
@@ -1811,7 +1953,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp part_refused(socket, found) do
     socket
-    |> update(:part_state, &%{&1 | findings: KindCode.findings(found)})
+    |> update(:part_state, &%{&1 | findings: KindCode.findings(found), said: nil})
     |> coded()
   end
 
@@ -1993,7 +2135,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         {:error,
          socket
          |> put_flash(:error, sentence)
-         |> update(:rail, &%{&1 | tab: "checks", hidden?: false})}
+         |> update(:rail, &%{&1 | tab: "audit", hidden?: false})}
     end
   end
 

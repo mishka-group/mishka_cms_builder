@@ -222,14 +222,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
   end
 
   describe "publish" do
-    test "an error stops it with the count and opens Checks", %{conn: conn} do
+    test "an error stops it with the count and opens Audit", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
       edit(view, "work", "Broken")
 
       html = render_hook(view, "stage_publish", %{})
 
       assert html =~ "Fix 1 thing first."
-      assert held(view, :rail).tab == "checks"
+      assert held(view, :rail).tab == "audit"
       refute has_element?(view, "#pb-kind-window")
     end
 
@@ -538,6 +538,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       assert Graph.get(after_apply, "fetch").label == "Only me"
       assert %{after_apply | nodes: []} == %{before | nodes: []}
       assert length(stored(view).past) == 1
+      assert has_element?(view, "#pb-kind-code-drawer-said", "Applied.")
+
+      render_hook(view, "select", %{"type" => "node", "id" => "save"})
+      refute has_element?(view, "#pb-kind-code-drawer-said")
+      render_hook(view, "select", %{"type" => "node", "id" => "fetch"})
 
       render_hook(view, "part_code_apply", %{
         "part_type" => "node",
@@ -546,6 +551,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       })
 
       assert %{findings: [%{line: 1}]} = held(view, :part_code)
+      refute has_element?(view, "#pb-kind-code-drawer-said")
     end
   end
 
@@ -801,7 +807,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       refute has_element?(view, "#pb-kind-shortcuts")
 
       render_hook(view, "shortcut", %{"key" => "find"})
-      assert_patched(view, @path <> "?left=layers&view=canvas")
+      assert has_element?(view, "#pb-rail-layers[aria-selected=true]")
       assert_push_event(view, "pb:focus", %{to: "[data-kind-find]"})
 
       for key <- ~w(copy cut paste duplicate select_all),
@@ -818,11 +824,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       assert session(view).view == :outline
     end
 
-    test "set_left_tab is kept in the address", %{conn: conn} do
+    test "set_left_tab opens only a tab the left panel has", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
+      first = held(view, :left_tab)
 
       render_hook(view, "set_left_tab", %{"tab" => "layers"})
-      assert held(view, :left_tab) == "layers"
+      assert held(view, :left_tab) == first
     end
   end
 

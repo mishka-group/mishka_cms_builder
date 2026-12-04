@@ -145,7 +145,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostTest do
     test "opening one closes the other, and Escape closes both", %{conn: conn} do
       {:ok, view, _html} = live(conn, @builder)
 
-      library = ops(view, "#pb-kind-library-strip", "phx-click")
+      library = ops(view, "#pb-kind-left-strip", "phx-click")
       assert {"toggle_attr", ["data-open-library", "true"]} in library
       assert {"remove_attr", "data-open-rail"} in library
 
