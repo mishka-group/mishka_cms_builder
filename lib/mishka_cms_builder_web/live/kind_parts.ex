@@ -5,7 +5,8 @@
 defmodule MishkaCmsBuilderWeb.Live.KindParts do
   @moduledoc """
   The parts of an editor kind's page that plugins add to: its right rail, its ⌘K commands, the
-  toolbar over its canvas, its top bar buttons and its checks.
+  toolbar over its canvas and its top bar buttons. Its Audit's findings, fixes and insights are
+  collected by `MishkaCmsBuilderWeb.Live.KindAudit`.
 
   Each one is collected on the same `builder:*` registry the page editor collects
   (`MishkaCmsCore.Builder.Events`) and kept to the kind's key with
@@ -21,7 +22,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   | right rail | `builder:rails` | the kind's `rail` tabs, then Checks |
   | ⌘K | `builder:commands` | Undo, Redo, one per view, the bars' buttons, Fit, History, Shortcuts, Preview, the publish menu |
   | canvas toolbar | `builder:canvas:toolbar` | the kind's `toolbar` actions |
-  | checks | `builder:audit:checks` | the document's `problems/2` |
+  | Audit | `builder:audit:checks`, `builder:audit:fixes`, `builder:audit:insights` | the document's `problems/2` (collected by `MishkaCmsBuilderWeb.Live.KindAudit`) |
   | library | `builder:components` | the entries of the kind's `palette` tabs |
   | view switch | `builder:views` | the kind's `editor views` |
   | History sheet | `builder:sheet:tabs` | History |
@@ -320,30 +321,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
     |> kept(key, actor)
   end
 
-  @doc "The buttons on the right of the top bar: the kind's `topbar` section."
+  @doc """
+  The kind's own controls of the top bar: its `topbar` section, each a descriptor whose `config`
+  carries `primary`, `label` (text or `{module, function}`), `place` (`:bar`, `:status` or
+  `:title`) and `tone` (the `{module, function}` that tints a `:status` chip, or `nil`).
+  """
   @spec topbar(module()) :: [Descriptor.t()]
   def topbar(kind), do: actions(Info.editor_key!(kind), Info.topbar(kind))
-
-  @doc """
-  What is wrong with the document: its `problems/2`, then what `builder:audit:checks` plugins add
-  for the kind. Each is a map with `message`, `level` (`:error` or `:warning`) and the `node` or
-  `edge` it is about.
-  """
-  @spec findings(module(), [map()]) :: [map()]
-  def findings(kind, problems) do
-    key = Info.editor_key!(kind)
-
-    seed =
-      problems
-      |> Enum.with_index()
-      |> Enum.map(fn {problem, index} ->
-        Map.merge(problem, %{key: "problem-#{index}", priority: index, editors: [key]})
-      end)
-
-    :audit_checks
-    |> Events.collect(seed)
-    |> Descriptor.for_editor(key)
-  end
 
   defp actions(key, actions) do
     actions
@@ -352,7 +336,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
       descriptor(key, :toolbar_action, action.name, written(action.label), index * 10,
         icon: action.icon,
         run: action.run,
-        config: %{primary: action.primary, label: action.label}
+        config: %{
+          primary: action.primary,
+          label: action.label,
+          place: action.place,
+          tone: action.tone
+        }
       )
     end)
   end

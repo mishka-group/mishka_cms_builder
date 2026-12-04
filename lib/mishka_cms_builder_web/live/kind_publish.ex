@@ -63,17 +63,37 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish do
         }
 
   @doc """
-  The stage's words for `kind`: `label` ("Publish v3", the kind's `stage label`, "Publish"
-  without one) and `pill` (the version pill's words, `nil` without one). `nil` when the kind does
-  not publish.
+  The stage for `kind`: `label` ("Publish v3", the kind's `stage label`, "Publish" without one),
+  `pill` (the version pill's words, `nil` without one) and `state`, the look the button takes
+  (the kind's `stage state`: `:changes`, `:blocked` or `:live`; `:changes` without one, or when it
+  answers anything else). `nil` when the kind does not publish.
   """
-  @spec stage(module(), map()) :: %{label: String.t(), pill: String.t() | nil} | nil
+  @spec stage(module(), map()) ::
+          %{label: String.t(), pill: String.t() | nil, state: :changes | :blocked | :live} | nil
   def stage(kind, ctx) do
     case Info.stage?(kind) do
-      true -> %{label: label(kind, ctx), pill: words(Info.stage_pill(kind), ctx)}
-      false -> nil
+      true ->
+        %{
+          label: label(kind, ctx),
+          pill: words(Info.stage_pill(kind), ctx),
+          state: state(Info.stage_state(kind), ctx)
+        }
+
+      false ->
+        nil
     end
   end
+
+  @states [:changes, :blocked, :live]
+
+  defp state({:ok, {module, function}}, ctx) do
+    case apply(module, function, [ctx]) do
+      state when state in @states -> state
+      _other -> :changes
+    end
+  end
+
+  defp state(:error, _ctx), do: :changes
 
   defp label(kind, ctx), do: words(Info.stage_label(kind), ctx) || gettext("Publish")
 

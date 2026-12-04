@@ -157,6 +157,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   alias MishkaCmsBuilder.EditorSession
   alias MishkaCmsBuilder.Presence
   alias MishkaCmsBuilderWeb.Canvas
+  alias MishkaCmsBuilderWeb.Live.KindAudit
   alias MishkaCmsBuilderWeb.Live.KindChrome
   alias MishkaCmsBuilderWeb.Live.KindCode
   alias MishkaCmsBuilderWeb.Live.KindParts
@@ -641,7 +642,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       |> Info.editor_document!()
       |> apply(:problems, [plain(session), session_ctx(socket, session)])
 
-    KindParts.findings(kind, problems ++ drawn_problems(scene, session.document))
+    KindAudit.findings(kind, problems ++ drawn_problems(scene, session.document))
   end
 
   defp drawn_problems(%Scene{} = scene, %Graph{} = graph), do: Scene.problems(scene, graph)
