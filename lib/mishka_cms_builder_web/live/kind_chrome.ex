@@ -558,7 +558,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     assigns =
       assign(assigns,
         tree?: Info.tree?(assigns.kind),
-        width: Info.chrome_library_width!(assigns.kind)
+        width: Info.chrome_left_width!(assigns.kind)
       )
 
     ~H"""
