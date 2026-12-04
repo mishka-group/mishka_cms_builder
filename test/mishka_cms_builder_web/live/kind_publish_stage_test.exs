@@ -1,0 +1,48 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilderWeb.Live.KindPublishStageTest do
+  @moduledoc """
+  The stage the top bar draws (`MishkaCmsBuilderWeb.Live.KindPublish.stage/2`) carries the look
+  its button takes: what the kind's `stage state` answers, `:changes` when it says nothing or
+  answers something the builder does not know. The top bar's controls carry their place and tone
+  (`MishkaCmsBuilderWeb.Live.KindParts.topbar/1`).
+  """
+  use ExUnit.Case, async: false
+
+  alias MishkaCmsBuilder.Test.ChromeKind
+  alias MishkaCmsBuilder.Test.LiveKind
+  alias MishkaCmsBuilder.Test.StageKind
+  alias MishkaCmsBuilderWeb.Live.KindParts
+  alias MishkaCmsBuilderWeb.Live.KindPublish
+
+  @ctx %{actor: nil, site_id: nil, id: "demo", params: %{}, token: nil}
+
+  setup do
+    on_exit(fn -> StageKind.Document.state(nil, :set) end)
+  end
+
+  test "a kind's stage state is the button's look" do
+    assert %{state: :changes, label: "Publish v3"} = KindPublish.stage(StageKind, @ctx)
+
+    :ok = StageKind.Document.state(:blocked, :set)
+    assert %{state: :blocked} = KindPublish.stage(StageKind, @ctx)
+
+    :ok = StageKind.Document.state(:live, :set)
+    assert %{state: :live} = KindPublish.stage(StageKind, @ctx)
+  end
+
+  test "an answer the builder does not know, or no stage state, is :changes" do
+    :ok = StageKind.Document.state(:nowhere, :set)
+
+    assert %{state: :changes} = KindPublish.stage(StageKind, @ctx)
+    assert %{state: :changes} = KindPublish.stage(ChromeKind, @ctx)
+    assert KindPublish.stage(LiveKind, @ctx) == nil
+  end
+
+  test "a top bar control carries its place and tone, the bar's place when it says nothing" do
+    assert [_one | _rest] = actions = KindParts.topbar(LiveKind)
+    assert Enum.all?(actions, &(&1.config.place == :bar and is_nil(&1.config.tone)))
+  end
+end

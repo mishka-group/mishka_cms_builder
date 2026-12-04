@@ -320,7 +320,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
     |> kept(key, actor)
   end
 
-  @doc "The buttons on the right of the top bar: the kind's `topbar` section."
+  @doc """
+  The kind's own controls of the top bar: its `topbar` section, each a descriptor whose `config`
+  carries `primary`, `label` (text or `{module, function}`), `place` (`:bar`, `:status` or
+  `:title`) and `tone` (the `{module, function}` that tints a `:status` chip, or `nil`).
+  """
   @spec topbar(module()) :: [Descriptor.t()]
   def topbar(kind), do: actions(Info.editor_key!(kind), Info.topbar(kind))
 
@@ -352,7 +356,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
       descriptor(key, :toolbar_action, action.name, written(action.label), index * 10,
         icon: action.icon,
         run: action.run,
-        config: %{primary: action.primary, label: action.label}
+        config: %{
+          primary: action.primary,
+          label: action.label,
+          place: action.place,
+          tone: action.tone
+        }
       )
     end)
   end

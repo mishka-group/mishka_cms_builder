@@ -162,6 +162,20 @@ defmodule MishkaCmsBuilder.Test.StageKind.Document do
   @doc "The version pill: \"v3 draft · v2 live\", or what a test set with `say/2`."
   def pill(_ctx), do: :persistent_term.get({__MODULE__, :pill}, "v3 draft · v2 live")
 
+  @doc "The publish button's look: `:changes`, unless a test set another with `state/2`."
+  def state(_ctx), do: :persistent_term.get({__MODULE__, :state}, :changes)
+
+  @doc "Sets what the next `state/1` answers; `nil` puts `:changes` back."
+  def state(nil, :set) do
+    :persistent_term.erase({__MODULE__, :state})
+    :ok
+  end
+
+  def state(answer, :set) do
+    :persistent_term.put({__MODULE__, :state}, answer)
+    :ok
+  end
+
   @doc "Whether this person may publish: yes, unless a test said no with `may/2`."
   def may(%{id: _id} = _ctx), do: :persistent_term.get({__MODULE__, :may}, true)
 
@@ -222,6 +236,7 @@ defmodule MishkaCmsBuilder.Test.StageKind do
     label({Document, :label})
     pill({Document, :pill})
     may({Document, :may})
+    state({Document, :state})
   end
 
   preview do
