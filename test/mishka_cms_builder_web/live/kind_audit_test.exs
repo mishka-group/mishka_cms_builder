@@ -161,6 +161,32 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
     assert ["One", "Two"] = LiveKind |> KindAudit.findings(problems) |> Enum.map(& &1.message)
   end
 
+  test "a node's icon the builder lacks is drawn from the kind's library entry of that icon" do
+    {:ok, graph} =
+      MishkaCmsBuilder.Graph.builder(%{
+        containers: [%{id: "g1", label: "Group"}],
+        nodes: [
+          %{id: "own", container: "g1", label: "Own", icon: "webhook"},
+          %{id: "known", container: "g1", label: "Known", icon: "clock"},
+          %{id: "lost", container: "g1", label: "Lost", icon: "nowhere"}
+        ]
+      })
+
+    entry = %{key: "steps:hook", icon: "webhook", config: %{svg: "M4 4h16"}}
+
+    findings = for id <- ~w(own known lost), do: %{message: "Fix it.", level: :warning, node: id}
+    parts = KindAudit.parts(graph, findings, [{"steps", "Steps", [entry]}])
+
+    assert %{icon: :box, svg: "M4 4h16"} = parts[{:node, "own"}]
+    assert %{icon: :clock, svg: nil} = parts[{:node, "known"}]
+    assert %{icon: :box, svg: nil} = parts[{:node, "lost"}]
+
+    html = render_component(&KindAudit.panel/1, findings: findings, parts: parts)
+
+    assert html |> LazyHTML.from_fragment() |> LazyHTML.query("[data-part-svg]") |> Enum.count() ==
+             1
+  end
+
   test "with no plugin there are no insights and no plugin fixes" do
     assert KindAudit.insights("test.live", nil) == []
     assert KindAudit.fixes("test.live", nil, "answers") == []

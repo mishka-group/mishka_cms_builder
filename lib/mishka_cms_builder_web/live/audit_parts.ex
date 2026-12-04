@@ -147,7 +147,12 @@ defmodule MishkaCmsBuilderWeb.Live.AuditParts do
   attr(:message, :string, required: true)
   attr(:detail, :string, default: nil, doc: "why it matters")
   attr(:suggestion, :string, default: nil, doc: "what to do about it")
-  attr(:part, :map, default: nil, doc: "the part it is about: `%{label, icon}`")
+
+  attr(:part, :map,
+    default: nil,
+    doc: "the part it is about: `%{label, icon}`, with `svg` a kind's own icon path"
+  )
+
   attr(:count, :integer, default: 1, doc: "how many equal findings the row stands for")
   attr(:at, :integer, default: nil, doc: "which of them is chosen now, from 1")
   attr(:select, :map, default: nil, doc: "what a press on the row pushes: `%{event, type, id}`")
@@ -180,7 +185,28 @@ defmodule MishkaCmsBuilderWeb.Live.AuditParts do
               data-testid="audit-part"
               class="inline-flex min-w-0 items-center gap-1 rounded-[6px] bg-white/80 px-1.5 py-0.5 text-[10.5px] font-semibold text-[#5c5a54] ring-1 ring-[#ecebe6]"
             >
-              <Panels.icon name={@part.icon} size={11} class="flex-none text-[#8a877f]" />
+              <svg
+                :if={@part[:svg]}
+                width="11"
+                height="11"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.9"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                data-part-svg
+                class="flex-none text-[#8a877f]"
+              >
+                <path d={@part.svg} />
+              </svg>
+              <Panels.icon
+                :if={!@part[:svg]}
+                name={@part.icon}
+                size={11}
+                class="flex-none text-[#8a877f]"
+              />
               <span class="truncate">{@part.label}</span>
             </span>
             <span

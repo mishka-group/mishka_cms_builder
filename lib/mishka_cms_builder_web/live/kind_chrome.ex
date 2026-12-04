@@ -337,6 +337,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               current_user={@current_user}
               overlay={@overlay}
               layers={layers(assigns)}
+              palette={@kind_host.palette}
             />
           </div>
         </Shell.rail>
@@ -779,6 +780,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       findings={@findings}
       current_user={@current_user}
       overlay={@overlay}
+      palette={assigns[:palette] || []}
     />
     """
   end
