@@ -599,6 +599,32 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
     end
   end
 
+  describe "the mount-time events" do
+    test "the kept copy and the kept panes touch only their own state, the overlay stays",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      send(view.pid, {:line, "Fetch"})
+      render(view)
+
+      token =
+        Clipboard.sign(
+          MishkaCmsBuilder.TestEndpoint,
+          {"clip_kept", %{containers: [], nodes: [], edges: []}},
+          %{
+            user_id: held(view, :current_user).id,
+            kind: "test.stage"
+          }
+        )
+
+      render_hook(view, "clip_restore", %{"token" => token})
+      render_hook(view, "panes", %{"rail_width" => 400, "left_hidden" => true})
+
+      assert held(view, :overlay)[:line] == "Fetch"
+      assert {"clip_kept", _clip} = held(view, :clip)
+      assert held(view, :rail).width == 400
+    end
+  end
+
   describe "the clipboard kept in the browser" do
     @demo "/admin/dashboard/runtime/builder/builder.graph_demo/demo"
     @other "/admin/dashboard/runtime/builder/builder.graph_demo/other"
