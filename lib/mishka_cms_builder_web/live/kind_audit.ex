@@ -943,7 +943,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit.Live do
       parts: KindAudit.parts(session.document, findings, socket.assigns[:palette] || []),
       insights: KindAudit.insights(editor, actor),
       publish_event: (Info.stage?(kind) && "stage_publish") || nil,
-      note: note(socket.assigns.may_publish?),
+      note:
+        note(
+          socket.assigns.may_publish?,
+          kind,
+          KindHost.ctx(actor, %{"id" => session.resource_id}, session.token)
+        ),
       insight_assigns: %{
         session: session,
         kind: kind,
@@ -955,8 +960,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit.Live do
     )
   end
 
-  defp note(true), do: nil
-  defp note(false), do: KindPublish.not_yours()
+  # A person who may not publish reads the kind's own `stage locked` sentence, as on the bar's
+  # dulled button, else the builder's.
+  defp note(true, _kind, _ctx), do: nil
+
+  defp note(false, kind, ctx),
+    do: KindPublish.stage(kind, ctx)[:locked] || KindPublish.not_yours()
 
   defp with_plugin_fixes(%{rule: rule} = finding, editor, actor) when not is_nil(rule) do
     added =
