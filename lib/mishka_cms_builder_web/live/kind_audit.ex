@@ -127,6 +127,23 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
   defp target(%{node_id: id}) when is_binary(id), do: {:node, id}
   defp target(_finding), do: nil
 
+  attr(:session, :map, required: true, doc: "the `MishkaCmsBuilder.DocumentSession` state")
+  attr(:kind, :atom, required: true)
+  attr(:findings, :list, required: true, doc: "the document's findings (`findings/2`)")
+  attr(:current_user, :map, default: nil)
+  attr(:overlay, :map, default: %{})
+
+  @doc """
+  An editor kind's Audit tab in its right rail, handed what every rail tab is
+  (`MishkaCmsBuilderWeb.Live.KindChrome`): it reads the rest (the parts' names, the plugins'
+  insights and fixes, who may publish) itself and draws `panel/1`.
+  """
+  def tab(assigns) do
+    ~H"""
+    <.panel findings={@findings} />
+    """
+  end
+
   attr(:id, :string, default: "pb-kind-checks")
   attr(:findings, :list, required: true, doc: "either editor's findings; see `normalize/1`")
 

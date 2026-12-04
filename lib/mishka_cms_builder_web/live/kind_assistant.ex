@@ -24,6 +24,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
     doc: "the kind; its `chrome assistant_note` is the second line"
   )
 
+  attr(:current_user, :map, default: nil, doc: "who reads it: whether the link is offered")
+
   attr(:install_path, :string,
     default: nil,
     doc: "the extensions page, for a person who may install one; no link when `nil`"

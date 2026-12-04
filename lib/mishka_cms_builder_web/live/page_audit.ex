@@ -27,6 +27,7 @@ defmodule MishkaCmsBuilderWeb.Live.PageAudit do
   )
 
   attr(:editor, :map, required: true, doc: "the editor's state; its `section` names the score")
+  attr(:current_user, :any, default: nil, doc: "who reads it, for what plugins add")
 
   @doc "The Audit tab's body."
   def panel(assigns) do

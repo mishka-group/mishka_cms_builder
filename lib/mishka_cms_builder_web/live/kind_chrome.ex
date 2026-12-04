@@ -709,7 +709,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
   defp rail_body(%{tab: %{key: "checks", editors: [_ | _]}} = assigns) do
     ~H"""
-    <KindAudit.panel findings={@findings} />
+    <KindAudit.tab
+      session={@session}
+      kind={@kind}
+      findings={@findings}
+      current_user={@current_user}
+      overlay={@overlay}
+    />
     """
   end
 

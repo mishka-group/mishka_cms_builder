@@ -9655,6 +9655,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         :if={@right_tab == :audit}
         findings={audit_findings(@tree, @record, @editor)}
         editor={@editor}
+        current_user={@current_user}
       />
 
       <%!-- AND WHATEVER AN EXTENSION ADDED. The three above are the core's own rails and stay
