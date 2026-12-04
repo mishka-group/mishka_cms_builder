@@ -1473,8 +1473,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   # A PORT a line is drawn out of: a 24 px press area round its 12 px dot, so a press beside the
   # dot still starts a line rather than a pan. A free port shows on hover and on the chosen card;
-  # a joined one always, unless the kind rings its lines' ends (`ends: :dots`), whose ring stands
-  # for it.
+  # a joined one always, unless the kind rings its lines' ends (`ends: :dots`): the ring stands for
+  # it, and its dot shows only under the pointer.
   defp port(assigns) do
     ~H"""
     <span
@@ -1494,13 +1494,21 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         data-port-dot
         class={[
           "size-3 rounded-full border-2 border-white shadow-[0_0_0_1px_#8b87ea] transition-opacity group-hover/port:opacity-100 group-focus-visible/port:opacity-100 group-focus-visible/port:ring-2 group-focus-visible/port:ring-[#4f4bcc]",
-          ((@joined? and not @dots?) && "bg-[#8b87ea] opacity-100") ||
-            "bg-[#4f4bcc] opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 group-data-[selected]/card:opacity-100"
+          dot_look(@joined?, @dots?)
         ]}
       />
     </span>
     """
   end
+
+  # A joined port is lit; with ringed ends the ring stands for it, and its dot shows only under
+  # the pointer. A free port shows on the card's hover, focus and choice.
+  defp dot_look(true, false), do: "bg-[#8b87ea] opacity-100"
+  defp dot_look(true, true), do: "bg-[#4f4bcc] opacity-0"
+
+  defp dot_look(false, _dots?),
+    do:
+      "bg-[#4f4bcc] opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 group-data-[selected]/card:opacity-100"
 
   attr(:graph, Graph, required: true)
   attr(:bounds, :map, required: true)

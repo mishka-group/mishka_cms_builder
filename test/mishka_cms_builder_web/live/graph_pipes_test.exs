@@ -96,17 +96,21 @@ defmodule MishkaCmsBuilderWeb.Live.GraphPipesTest do
       refute has_element?(view, "#pb-graph-edge-label-p1")
     end
 
-    test "a joined port is not lit: the ring stands for it", %{conn: conn} do
+    test "a joined port is not lit, even on the chosen card: the ring stands for it",
+         %{conn: conn} do
       {:ok, view, _html} = live(conn, @pipes)
+      view |> element("#pb-graph-container-head-start") |> render_click()
 
-      [port | _ports] =
+      class =
         view
         |> render()
         |> LazyHTML.from_document()
-        |> LazyHTML.query("[data-port] [data-port-dot]")
-        |> Enum.to_list()
+        |> LazyHTML.query("#pb-graph-port-start-right [data-port-dot]")
+        |> LazyHTML.attribute("class")
+        |> hd()
 
-      refute LazyHTML.attribute(port, "class") |> hd() =~ "bg-[#8b87ea] opacity-100"
+      refute class =~ "bg-[#8b87ea] opacity-100"
+      refute class =~ "group-data-[selected]/card:opacity-100"
     end
   end
 
