@@ -26,7 +26,7 @@
   {"lib/mishka_cms_builder/editor_session.ex", :pattern_match, 1957},
   {"lib/mishka_cms_builder/editor_session.ex", :pattern_match, 2945},
   {"lib/mishka_cms_builder/editor_session.ex", :unused_fun, 1980},
-  {"lib/mishka_cms_builder/document_session.ex", :pattern_match, 813},
+  {"lib/mishka_cms_builder/document_session.ex", :pattern_match, 861},
   {"lib/mishka_cms_builder/editor_session.ex", :unused_fun, 1982},
   {"lib/mishka_cms_builder/editor_session.ex", :unused_fun, 1984},
   {"lib/mishka_cms_builder_web/live/builder_live.ex", :pattern_match, 1283},
