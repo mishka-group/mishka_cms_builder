@@ -7,7 +7,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
   The chrome an editor kind is drawn in (`MishkaCmsBuilderWeb.Live.KindChrome`), on
   `MishkaCmsBuilder.Test.ChromeKind`: the rail's tabs that follow the selection are one tab named
   after what is chosen, a tab without an icon draws none, and the strip shows icons alone when the
-  labels do not fit; the views are one icon segment; Undo and Redo, the problems dot, the publish
+  labels do not fit; the views are one icon segment; Undo and Redo, the count chip, the publish
   button and Preview; notices in the canvas column; ⌘K runs the bars' buttons.
   """
   use MishkaCmsBuilder.LiveCase
@@ -296,21 +296,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       render_hook(view, "shortcut", %{"key" => "redo"})
 
       assert has_element?(view, "#pb-redo-button[disabled]")
-      assert view |> query("#pb-kind-problems-dot") |> LazyHTML.text() |> String.trim() == "2"
+      assert has_element?(view, "#pb-kind-problems", "2 to fix")
     end
 
-    test "the dot counts what stops a publish and opens Checks", %{conn: conn} do
+    test "the count chip says what stops a publish and opens the Audit", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
-      refute has_element?(view, "#pb-kind-problems-dot")
+      assert has_element?(view, "#pb-kind-problems", "Ready")
 
       view |> element("#pb-kind-tool-add_group") |> render_click()
       view |> element("#pb-kind-tool-add_group") |> render_click()
 
-      assert view |> query("#pb-kind-problems-dot") |> LazyHTML.text() |> String.trim() == "2"
-      refute has_element?(view, "#pb-kind-checks")
-
-      view |> element("#pb-kind-problems-dot") |> render_click()
-      assert has_element?(view, "#pb-kind-checks")
+      assert has_element?(view, "#pb-kind-problems", "2 to fix")
+      assert attribute(view, "#pb-kind-problems", "phx-click") =~ "set_rail_tab"
+      assert attribute(view, "#pb-kind-problems", "phx-click") =~ ~s("tab":"audit")
     end
   end
 

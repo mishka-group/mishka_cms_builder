@@ -164,7 +164,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
     assert second |> has_element?("#pb-graph-container-done[data-x='700']")
     refute flashes(second) =~ "watching"
 
-    assert first |> has_element?("#pb-kind-watching", "You are editing it in another tab.")
+    assert first
+           |> has_element?("#pb-kind-watching", "You are editing it in another page of yours.")
+
     assert first |> has_element?("#pb-graph[data-editable=false]")
 
     place(first, "done", 900, 900)
@@ -173,6 +175,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
     first |> element("#pb-kind-take-over") |> render_click()
     render(second)
     assert first |> has_element?("#pb-graph[data-editable=true]")
-    assert second |> has_element?("#pb-kind-watching", "You are editing it in another tab.")
+
+    assert second
+           |> has_element?("#pb-kind-watching", "You are editing it in another page of yours.")
   end
 end

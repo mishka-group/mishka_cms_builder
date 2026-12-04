@@ -57,6 +57,73 @@ defmodule MishkaCmsBuilderWeb.Live.ShellPartsTest do
     end
   end
 
+  test "bar_button/1 with fold :always is a 32px square whose label is its title" do
+    html =
+      render_component(&Shell.bar_button/1,
+        id: "pb-x-history",
+        label: "History",
+        icon: :history,
+        event: "open_sheet",
+        fold: :always
+      )
+
+    assert attribute(html, "#pb-x-history", "class") =~ "w-8"
+    assert attribute(html, "#pb-x-history", "aria-label") == "History"
+    assert attribute(html, "#pb-x-history [data-role=pb-lbl]", "class") == "sr-only"
+  end
+
+  describe "stage/1" do
+    defp stage(attrs),
+      do:
+        render_component(
+          &Shell.stage/1,
+          Keyword.merge(
+            [
+              id: "pb-x-stage",
+              label: "Publish v4",
+              items: [%{key: "drafts", label: "Drafts", event: "open_sheet"}]
+            ],
+            attrs
+          )
+        )
+
+    test "with something to publish is the violet button, 32px, with no number inside" do
+      html = stage([])
+
+      assert attribute(html, "#pb-x-stage", "data-state") == "changes"
+      assert attribute(html, "#pb-x-stage-main", "class") =~ "h-8"
+      assert attribute(html, "#pb-x-stage-main", "class") =~ "linear-gradient"
+      assert html |> doc() |> LazyHTML.query("#pb-x-stage-blocked") |> Enum.count() == 0
+    end
+
+    test "blocked by problems carries a red corner dot and says how many on hover" do
+      html = stage(problems: 4, label: "Publish")
+
+      assert attribute(html, "#pb-x-stage", "data-state") == "blocked"
+      assert attribute(html, "#pb-x-stage-main", "title") == "Fix 4 things first"
+      assert html |> doc() |> LazyHTML.query("#pb-x-stage-blocked") |> Enum.count() == 1
+      refute html |> doc() |> LazyHTML.query("#pb-x-stage-main") |> LazyHTML.text() =~ "4"
+    end
+
+    test "with nothing new is the quiet tint" do
+      html = stage(state: :live, label: "v3 is live")
+
+      assert attribute(html, "#pb-x-stage", "data-state") == "live"
+      assert attribute(html, "#pb-x-stage-main", "class") =~ "bg-[#f2f1fc]"
+      assert attribute(html, "#pb-x-stage-main", "title") == "Nothing new to publish"
+    end
+
+    test "for a person who may not publish is a dulled Publish with a lock, and the caret stays" do
+      html = stage(publish?: false, locked: "A publisher publishes it")
+
+      assert attribute(html, "#pb-x-stage", "data-state") == "locked"
+      assert attribute(html, "#pb-x-stage-main", "disabled") == ""
+      assert attribute(html, "#pb-x-stage-main", "title") == "A publisher publishes it"
+      assert html |> doc() |> LazyHTML.query("#pb-x-stage-main") |> LazyHTML.text() =~ "Publish"
+      assert html |> doc() |> LazyHTML.query("#pb-x-stage-caret") |> Enum.count() == 1
+    end
+  end
+
   test "divider/1 is a line hidden from readers" do
     html = render_component(&Shell.divider/1, %{})
 

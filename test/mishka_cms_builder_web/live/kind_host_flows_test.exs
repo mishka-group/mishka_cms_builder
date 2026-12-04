@@ -305,7 +305,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       on_exit(fn -> StageKind.Document.may(true, :set) end)
       {:ok, view, _html} = live(conn, @path)
 
-      refute has_element?(view, "#pb-kind-stage-main")
+      assert has_element?(view, "#pb-kind-stage-main[disabled]")
+      assert has_element?(view, "#pb-kind-stage[data-state=locked]")
       refute has_element?(view, "#pb-kind-stage-publish")
       assert has_element?(view, "#pb-kind-stage-caret")
 
