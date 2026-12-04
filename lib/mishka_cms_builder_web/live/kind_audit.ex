@@ -67,6 +67,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
           detail: String.t() | nil,
           suggestion: String.t() | nil,
           target: {:node | :container | :edge, String.t()} | nil,
+          field: String.t() | nil,
           fixes: [map()],
           finding: map()
         }
