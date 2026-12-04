@@ -274,6 +274,50 @@ defmodule MishkaCmsBuilder.DocumentSessionTest do
       {:ok, session} = DocumentSession.apply_ops(token, ops.("b"), "Both")
       assert length(session.past) == 2
     end
+
+    test "a run of several ops on one item that names its field merges as typing that field",
+         %{token: token} do
+      before = document(token)
+
+      saved = fn value ->
+        [
+          %{"kind" => "set_edge", "id" => "p1", "item" => %{"label" => value}},
+          %{"kind" => "set_data", "id" => "p1", "path" => ["condition"], "value" => value},
+          %{"kind" => "set_data", "id" => "p1", "path" => ["name"], "value" => value}
+        ]
+      end
+
+      for text <- ~w(a ab abc) do
+        {:ok, _session} =
+          DocumentSession.apply_ops(token, saved.(text), "Changed the pipe's condition",
+            field: "condition"
+          )
+      end
+
+      {:ok, session} = DocumentSession.fetch(token)
+      assert [%{label: "Changed the pipe's condition"}] = session.past
+      assert Graph.get(document(token), "p1").data["condition"] == "abc"
+
+      {:ok, _session} = DocumentSession.apply_ops(token, saved.("x"), "Without a field")
+      {:ok, session} = DocumentSession.fetch(token)
+      assert length(session.past) == 2
+
+      {:ok, _undone} = DocumentSession.undo(token)
+      {:ok, undone} = DocumentSession.undo(token)
+      assert undone.document == before
+    end
+
+    test "a run that names a field but touches two items is a step of its own",
+         %{token: token} do
+      ops = fn value ->
+        for edge <- ~w(p1 p2),
+            do: %{"kind" => "set_data", "id" => edge, "path" => ["condition"], "value" => value}
+      end
+
+      {:ok, _session} = DocumentSession.apply_ops(token, ops.("a"), "Both", field: "condition")
+      {:ok, session} = DocumentSession.apply_ops(token, ops.("b"), "Both", field: "condition")
+      assert length(session.past) == 2
+    end
   end
 
   describe "entries/1 and go_to/2" do
