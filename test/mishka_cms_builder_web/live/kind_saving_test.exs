@@ -198,8 +198,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
   end
 
   defp selection do
-    [token] = EditorSessionState.tokens()
-    {:ok, session} = DocumentSession.fetch(token)
+    [session] =
+      for token <- EditorSessionState.tokens(),
+          {:ok, %{section: "test.held", resource_id: "demo"} = session} <-
+            [DocumentSession.fetch(token)],
+          do: session
+
     session.selection
   end
 end
