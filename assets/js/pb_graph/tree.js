@@ -11,7 +11,8 @@
 //     its kind, or, held over the middle of a group's row, inside that group (the row is lit). The
 //     release pushes `tree_drop` once (`type`, `id`, `parent`, `index`: the place among the
 //     group's steps, counted without the carried one). Escape, or a release anywhere else, does
-//     nothing. A row the canvas's edges show ("→ target") is not carried.
+//     nothing. A row the canvas's edges show ("→ target") is not carried; nor is a row the kind
+//     keeps where it is (`data-tree-fixed`), and the canvas's note says why (`tree_fixed`).
 //   * A double press, or F2, turns the row's name into a field: Enter pushes `tree_rename`,
 //     Escape or leaving the field keeps the name.
 //   * The focused row answers Up and Down (the next row), Left and Right (fold, unfold), Enter
@@ -31,14 +32,13 @@ export const Tree = {
     if (event.target.closest("[data-tree-toggle]")) return;
     const tree = row.closest("[data-graph-tree]");
     if (!tree || tree.dataset.editable !== "true" || row.dataset.treeType === "edge") return;
-    if (row.dataset.treeFixed === "true") return;
-
     this.endTree();
     this.treeDrag = {
       row,
       tree,
       id: row.dataset.treeRow,
       type: row.dataset.treeType,
+      fixed: row.dataset.treeFixed === "true",
       start: [event.clientX, event.clientY],
       moved: false,
       drop: null,
@@ -55,11 +55,22 @@ export const Tree = {
     if (!drag) return;
     if (!drag.moved) {
       if (Math.hypot(event.clientX - drag.start[0], event.clientY - drag.start[1]) < TRAVEL) return;
+      if (drag.fixed) return this.treeFixed(drag);
       drag.moved = true;
       drag.row.dataset.treeLifted = "true";
     }
     event.preventDefault();
     this.treeTo(drag, event.clientX, event.clientY);
+  },
+
+  // A row the kind keeps where it is is not carried: the canvas says why, in the kind's own
+  // words when the server has them (`tree_fixed`), the builder's otherwise.
+  treeFixed(drag) {
+    this.endTree();
+    const fallback = this.el.dataset.noteTreeFixed;
+    Promise.resolve(this.pushEvent("tree_fixed", { id: drag.id }))
+      .then((reply) => this.note(reply?.note || fallback))
+      .catch(() => this.note(fallback));
   },
 
   treeTo(drag, x, y) {

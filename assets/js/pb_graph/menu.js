@@ -6,7 +6,8 @@
 // these in.
 //
 //   * A right press on a card, a node, an arrow (its wide line or its label), a row of the Layers
-//     tree or the bare canvas opens the menu for it: the builder's items and those plugins add on
+//     tree or the bare canvas opens the menu for it, and so does a press on the chosen arrow's
+//     badge: the builder's items and those plugins add on
 //     `builder:context:actions`, asked of the server once per kind of target
 //     (`graph_ctx_menu`, `type`). The page's own menu never shows over the canvas.
 //   * Copy, Cut, Paste and "Add a step here" are the hook's: Copy asks the server to keep the parts
@@ -95,6 +96,31 @@ export const Menu = {
       pop.append(button);
     }
     pop.querySelector("button")?.focus({ preventScroll: true });
+  },
+
+  // A press on the chosen arrow's badge opens the arrow's menu under the badge: the same items a
+  // right press on its line gives. A badge of an arrow not chosen yet chooses it (its own
+  // `phx-click`).
+  badgeMenu(event) {
+    const badge = event.target.closest?.("[data-label-for][data-chosen]");
+    if (!badge || !this.el.contains(badge) || this.el.dataset.editable !== "true") return false;
+    event.preventDefault();
+    event.stopPropagation();
+    if (this.menu?.target.id === badge.dataset.labelFor) {
+      this.closeMenu();
+      return true;
+    }
+    this.closeMenu();
+    this.closeQuick?.();
+    const rect = badge.getBoundingClientRect();
+    const at = this.stagePoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    this.openMenu(
+      rect.left,
+      rect.bottom + 6,
+      { type: "edge", id: badge.dataset.labelFor },
+      { x: Math.max(8, Math.round(at.x)), y: Math.max(8, Math.round(at.y)) },
+    );
+    return true;
   },
 
   // Asked of the server once a page per kind of target.
@@ -186,7 +212,10 @@ export const Menu = {
   },
 
   menuAway(event) {
-    if (this.menu && !this.menu.pop.contains(event.target)) this.closeMenu();
+    if (!this.menu || this.menu.pop.contains(event.target)) return;
+    const badge = event.target.closest?.("[data-label-for][data-chosen]");
+    if (badge?.dataset.labelFor === this.menu.target.id) return;
+    this.closeMenu();
   },
 
   menuKey(event) {
