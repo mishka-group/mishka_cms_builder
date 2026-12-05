@@ -1139,6 +1139,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_event("tree_filter", %{"value" => value}, socket),
     do: {:halt, update(socket, :tree, &%{&1 | filter: value})}
 
+  def handle_event("tree_fold_all", %{"fold" => fold}, socket) when fold in ~w(fold unfold),
+    do: {:halt, update(socket, :tree, &%{&1 | collapsed: folded(socket, fold)})}
+
   def handle_event("tree_toggle", %{"id" => id}, socket),
     do: {:halt, update(socket, :tree, &%{&1 | collapsed: toggled(&1.collapsed, id)})}
 
@@ -1361,6 +1364,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp context_outcome({:error, reason}), do: {:error, reason}
   defp context_outcome(_ok), do: :none
+
+  defp folded(%{assigns: %{session: %{document: %Graph{containers: containers}}}}, "fold"),
+    do: Enum.map(containers, & &1.id)
+
+  defp folded(_socket, _unfold), do: []
 
   defp toggled(ids, id) do
     case id in ids do

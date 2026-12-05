@@ -87,7 +87,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
         id={"#{@id}-filter"}
         phx-change="tree_filter"
         phx-submit="tree_filter"
-        class="flex-none px-3.5 pt-3"
+        class="flex flex-none items-center gap-1 px-3.5 pt-3"
       >
         <input
           type="search"
@@ -100,8 +100,22 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
           aria-label={gettext("Find a step or a group")}
           placeholder={gettext("Find…")}
           autocomplete="off"
-          class="h-8 w-full rounded-[9px] border border-[#ecebe6] bg-[#faf9f6] px-2.5 text-[12px] outline-none focus:border-[#8b87ea]"
+          class="h-8 w-full min-w-0 flex-1 rounded-[9px] border border-[#ecebe6] bg-[#faf9f6] px-2.5 text-[12px] outline-none focus:border-[#8b87ea]"
         />
+        <button
+          :for={{fold, label, path} <- folds()}
+          type="button"
+          id={"#{@id}-#{fold}"}
+          phx-click="tree_fold_all"
+          phx-value-fold={fold}
+          title={label}
+          aria-label={label}
+          class="grid size-8 flex-none place-items-center rounded-[9px] text-[#6d6a63] hover:bg-[#f2f1ec] hover:text-[#4f4bcc]"
+        >
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d={path} stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          </svg>
+        </button>
       </form>
       <p :if={@shown == []} class="px-3.5 py-6 text-center text-[12px] font-medium text-[#6d6a63]">
         {(@filter in [nil, ""] && gettext("Nothing on the canvas yet.")) ||
@@ -189,6 +203,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
 
   defp node_face(%{component: {module, function}} = assigns),
     do: apply(module, function, [Map.delete(assigns, :component)])
+
+  defp folds,
+    do: [
+      {"fold", gettext("Fold every group"), "M7 9l5-5 5 5M7 15l5 5 5-5"},
+      {"unfold", gettext("Unfold every group"), "M7 4l5 5 5-5M7 20l5-5 5 5"}
+    ]
 
   defp node_component(nil), do: nil
 

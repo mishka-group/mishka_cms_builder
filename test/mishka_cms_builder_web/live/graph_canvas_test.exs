@@ -521,6 +521,17 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       assert_push_event(view, "pb:graph-tree-reveal", %{id: "fetch"})
     end
 
+    test "the fold buttons fold and unfold every group at once", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path <> "?left=layers")
+
+      view |> element("#pb-kind-tree-fold") |> render_click()
+      refute has_element?(view, "[data-tree-row=fetch]")
+      assert has_element?(view, "[data-tree-row=work][aria-expanded=false]")
+
+      view |> element("#pb-kind-tree-unfold") |> render_click()
+      assert has_element?(view, "[data-tree-row=fetch]")
+    end
+
     test "a step dropped into another group is one move; a rename is one rename", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
 
