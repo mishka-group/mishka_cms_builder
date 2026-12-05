@@ -1027,7 +1027,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     do: {:halt, socket |> add(socket.assigns.picked, container) |> assign(:picked, nil)}
 
   def handle_event("graph_drop", %{"entry" => key} = params, socket),
-    do: {:halt, add(socket, key, Map.delete(params, "entry"))}
+    do: {:halt, socket |> add(key, Map.delete(params, "entry")) |> assign(:picked, nil)}
+
+  def handle_event("unpick_entry", _params, socket), do: {:halt, assign(socket, :picked, nil)}
 
   def handle_event("add_entry", %{"key" => key}, socket), do: {:halt, add(socket, key, nil)}
 

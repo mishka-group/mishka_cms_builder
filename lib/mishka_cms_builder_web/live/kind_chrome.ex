@@ -655,9 +655,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       <p
         :if={@picked}
         id="pb-kind-library-picked"
+        phx-window-keydown="unpick_entry"
+        phx-key="Escape"
         class="mx-3.5 mt-2 rounded-[9px] bg-[#f2f1fc] px-2.5 py-1.5 text-[11px] font-semibold text-[#4f4bcc]"
       >
-        {gettext("Press a group to put it there.")}
+        {gettext("Press a group to put it there, or Escape to put it back.")}
       </p>
       <div class="min-h-0 flex-1 space-y-1 overflow-y-auto px-3.5 py-3">
         <p :if={@entries == []} class="py-6 text-center text-[12px] font-medium text-[#6d6a63]">

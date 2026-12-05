@@ -71,6 +71,26 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
              graph() |> Graph.nodes_of("done") |> Enum.filter(&(&1.type == "email"))
   end
 
+  test "a picked entry is put down by Escape, and by a drop of any entry, so it adds only once",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    view |> element("#pb-kind-entry-steps-email") |> render_click()
+    view |> element("#pb-kind-library-picked") |> render_keydown(%{"key" => "Escape"})
+    refute view |> has_element?("#pb-kind-library-picked")
+    refute view |> has_element?("#pb-graph-container-done[phx-click]")
+
+    view |> element("#pb-kind-entry-steps-email") |> render_click()
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:log", "container" => "start"})
+
+    refute view |> has_element?("#pb-kind-library-picked")
+    refute view |> has_element?("#pb-graph-container-done[phx-click]")
+    assert count(view, "[data-testid=graph-node]") == 7
+  end
+
   test "an entry dropped on a group lands there, and the search narrows the library",
        %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
