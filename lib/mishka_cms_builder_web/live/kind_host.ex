@@ -679,12 +679,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   # What is wrong: the kind's own problems, then what the canvas could not draw (an edge with an
   # end that has no box, `MishkaCmsBuilder.Graph.Scene.problems/2`).
   defp findings(socket, %{kind: kind} = session, scene) do
-    problems =
-      kind
-      |> Info.editor_document!()
-      |> apply(:problems, [plain(session), session_ctx(socket, session)])
+    document = plain(session)
+    ctx = session_ctx(socket, session)
+    problems = kind |> Info.editor_document!() |> apply(:problems, [document, ctx])
 
-    KindAudit.findings(kind, problems ++ drawn_problems(scene, session.document))
+    KindAudit.findings(kind, problems ++ drawn_problems(scene, session.document), document, ctx)
   end
 
   defp drawn_problems(%Scene{} = scene, %Graph{} = graph), do: Scene.problems(scene, graph)

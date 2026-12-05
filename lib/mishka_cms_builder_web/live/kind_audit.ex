@@ -74,10 +74,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
 
   @doc """
   What is wrong with an editor kind's document: its `problems/2`, then what `builder:audit:checks`
-  plugins add for the kind. Each is a `MishkaCmsCore.Builder.Kind.Document` `t:problem/0`.
+  plugins add for the kind, each handed the document (`document`, plain data) and `ctx` to look
+  at (`MishkaCmsCore.Builder.Events.audit_checks/2`). Each is a
+  `MishkaCmsCore.Builder.Kind.Document` `t:problem/0`.
   """
-  @spec findings(module(), [map()]) :: [map()]
-  def findings(kind, problems) do
+  @spec findings(module(), [map()], term(), map()) :: [map()]
+  def findings(kind, problems, document, ctx) do
     key = Info.editor_key!(kind)
 
     seed =
@@ -87,8 +89,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
         Map.merge(problem, %{key: "problem-#{index}", priority: index, editors: [key]})
       end)
 
-    :audit_checks
-    |> Events.collect(seed)
+    seed
+    |> Events.audit_checks(%{editor: key, document: document, ctx: ctx})
     |> Descriptor.for_editor(key)
   end
 

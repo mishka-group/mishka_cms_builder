@@ -57,6 +57,31 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest.InsightPlugin do
   end
 end
 
+defmodule MishkaCmsBuilderWeb.Live.KindAuditTest.DocumentCheck do
+  @moduledoc "A third extension's check that reads the kind's document: it flags each step labelled \"Twin\"."
+  use MishkaInstaller.Event.Hook, event: "builder:audit:checks"
+
+  @impl MishkaInstaller.Event.Hook
+  def call(
+        %{checks: checks, editor: "test.audit", document: %{nodes: nodes}, ctx: %{id: id}} =
+          payload
+      ) do
+    found =
+      for %{id: node, label: "Twin"} <- nodes,
+          do: %{
+            key: "read-#{node}",
+            message: "#{node} is read from #{id}.",
+            level: :warning,
+            node: node,
+            editors: ["test.audit"]
+          }
+
+    {:reply, %{payload | checks: checks ++ found}}
+  end
+
+  def call(payload), do: {:reply, payload}
+end
+
 defmodule MishkaCmsBuilderWeb.Live.KindAuditTest.OtherFix do
   @moduledoc """
   A third extension's fix on the `empty_group` rule another extension's kind owns: it renames the
@@ -102,6 +127,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
   alias MishkaCmsBuilder.Test.AuditKind
   alias MishkaCmsBuilder.Test.LiveKind
   alias MishkaCmsBuilderWeb.Live.KindAudit
+  alias MishkaCmsBuilderWeb.Live.KindAuditTest.DocumentCheck
   alias MishkaCmsBuilderWeb.Live.KindAuditTest.FixPlugin
   alias MishkaCmsBuilderWeb.Live.KindAuditTest.InsightPlugin
   alias MishkaCmsBuilderWeb.Live.KindAuditTest.OtherFix
@@ -155,10 +181,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
     end
   end
 
-  test "findings/2 keeps the document's problems in their order" do
+  test "findings/4 keeps the document's problems in their order" do
     problems = [%{message: "One", level: :error}, %{message: "Two", level: :warning}]
 
-    assert ["One", "Two"] = LiveKind |> KindAudit.findings(problems) |> Enum.map(& &1.message)
+    assert ["One", "Two"] =
+             LiveKind |> KindAudit.findings(problems, %{}, %{}) |> Enum.map(& &1.message)
   end
 
   test "a node's icon the builder lacks is drawn from the kind's library entry of that icon" do
@@ -418,7 +445,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
       %{
         kind_host: %{kind: AuditKind},
         session: session,
-        findings: KindAudit.findings(AuditKind, problems),
+        findings: KindAudit.findings(AuditKind, problems, session.document, %{}),
         current_user: nil
       }
     end
@@ -624,6 +651,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
                "#pb-kind-checks-insights #pb-test-insight",
                "the insight read 6 findings"
              )
+    end
+
+    test "a third extension's check reads the document and the record it is handed", %{
+      conn: conn
+    } do
+      register!(DocumentCheck, "builder:audit:checks")
+      {:ok, view, _html} = live(conn, @builder)
+      open_kind_audit(view)
+
+      assert render(view) =~ "twin1 is read from a1."
     end
 
     test "with no insight plugin no card is drawn (L-36)", %{conn: conn} do
