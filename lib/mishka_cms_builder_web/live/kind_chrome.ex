@@ -523,6 +523,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           <span
             :if={@name}
             id="pb-kind-inspector-name"
+            data-rename-id={renamed(@session.selection, :id)}
+            data-rename-type={renamed(@session.selection, :type)}
+            data-rename-label={@name}
             class="truncate text-[13px] font-bold text-[#1b1a18]"
             title={@name}
           >
@@ -544,6 +547,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     </div>
     """
   end
+
+  # What the Inspector's name renames (`pb:graph-rename`): a node or a container, never an edge.
+  defp renamed({type, id}, :id) when type in [:node, :container], do: id
+  defp renamed({type, _id}, :type) when type in [:node, :container], do: type
+  defp renamed(_selection, _which), do: nil
 
   defp part_name(%{session: %{selection: {type, id}} = session} = assigns) do
     case session.document_module.label(session.document, id) do
@@ -603,8 +611,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   attr(:class, :any, default: nil)
 
   # THE LIBRARY: the kind's palette tabs, a search, and the entries in their groups. Pressing an
-  # entry picks it (a press on a container then puts it there); dragging it onto a container puts
-  # it there at once, through `PbGraph`'s drop.
+  # entry picks it (a press on a container then puts it there, a second press on it puts it back);
+  # dragging it onto a container puts it there at once, through `PbGraph`'s drop. The note that
+  # says an entry is picked floats over the panel's foot, so no entry moves under the pointer.
   defp library(assigns) do
     assigns =
       assign(assigns,
@@ -616,7 +625,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       )
 
     ~H"""
-    <div id="pb-kind-library-body" class={["flex min-h-0 flex-1 flex-col", @class]}>
+    <div id="pb-kind-library-body" class={["relative flex min-h-0 flex-1 flex-col", @class]}>
       <div :if={length(@palette) > 1} class="flex flex-none gap-0.5 px-3.5 pt-3">
         <div class="flex min-w-0 flex-1 gap-0.5 rounded-[10px] bg-[#f2f1ec] p-[3px]">
           <button
@@ -652,16 +661,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           class="h-8 w-full rounded-[9px] border border-[#ecebe6] bg-[#faf9f6] px-2.5 text-[12px] outline-none focus:border-[#8b87ea]"
         />
       </form>
-      <p
-        :if={@picked}
-        id="pb-kind-library-picked"
-        phx-window-keydown="unpick_entry"
-        phx-key="Escape"
-        class="mx-3.5 mt-2 rounded-[9px] bg-[#f2f1fc] px-2.5 py-1.5 text-[11px] font-semibold text-[#4f4bcc]"
-      >
-        {gettext("Press a group to put it there, or Escape to put it back.")}
-      </p>
-      <div class="min-h-0 flex-1 space-y-1 overflow-y-auto px-3.5 py-3">
+      <div class={["min-h-0 flex-1 space-y-1 overflow-y-auto px-3.5 py-3", @picked && "pb-14"]}>
         <p :if={@entries == []} class="py-6 text-center text-[12px] font-medium text-[#6d6a63]">
           {gettext("Nothing in the library matches.")}
         </p>
@@ -735,6 +735,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           </div>
         </section>
       </div>
+      <p
+        :if={@picked}
+        id="pb-kind-library-picked"
+        phx-window-keydown="unpick_entry"
+        phx-key="Escape"
+        class="absolute inset-x-3.5 bottom-3 z-10 rounded-[9px] bg-[#f2f1fc] px-2.5 py-1.5 text-[11px] font-semibold text-[#4f4bcc] shadow-[0_4px_14px_rgba(30,28,24,.12)]"
+      >
+        {gettext("Press a group to put it there, or Escape to put it back.")}
+      </p>
     </div>
     """
   end

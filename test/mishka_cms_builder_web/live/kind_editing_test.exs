@@ -71,6 +71,26 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
              graph() |> Graph.nodes_of("done") |> Enum.filter(&(&1.type == "email"))
   end
 
+  test "a second press on a picked entry puts it back, and the note does not move the entries",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    html = view |> element("#pb-kind-entry-steps-email") |> render_click()
+    assert view |> has_element?("#pb-kind-entry-steps-email[aria-pressed=true]")
+
+    last =
+      html
+      |> LazyHTML.from_document()
+      |> LazyHTML.query("#pb-kind-library-body > :last-child")
+      |> LazyHTML.attribute("id")
+
+    assert last == ["pb-kind-library-picked"]
+
+    view |> element("#pb-kind-entry-steps-email") |> render_click()
+    refute view |> has_element?("#pb-kind-library-picked")
+    assert view |> has_element?("#pb-kind-entry-steps-email[aria-pressed=false]")
+  end
+
   test "a picked entry is put down by Escape, and by a drop of any entry, so it adds only once",
        %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)

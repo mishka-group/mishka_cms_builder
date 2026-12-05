@@ -20,8 +20,11 @@
 //     (`pb:graph-tree-reveal`, after the server unfolded its groups); a row pressed scrolls the
 //     canvas to its card.
 //   * The row with the focus, or a press inside it, answers Up and Down (choose the next row), Left
-//     and Right (fold, unfold), Enter (choose, the Inspector opens), Escape (choose nothing) and
-//     Delete (`ctx` `remove`). ⌘F puts the cursor in the filter box.
+//     and Right (fold, unfold), Enter (choose, the Inspector opens), Escape (choose nothing, and the
+//     row lets go of the focus, so no ring stays on it) and Delete (`ctx` `remove`). ⌘F puts the
+//     cursor in the filter box.
+//   * `pb:graph-rename` on the page (a kind's Rename button) opens the same name field over the
+//     Inspector's name, at once (`renameFrom`).
 
 import { dropIndex } from "./geometry.js";
 
@@ -222,12 +225,40 @@ export const Tree = {
     if (!pick || document.querySelector("[data-tree-rename]")) return;
 
     const { treeRow: id, treeType: type } = row.dataset;
-    const was = (row.dataset.treeLabel || "").trim();
-    const rect = pick.getBoundingClientRect();
+    this.renameField(pick.getBoundingClientRect(), {
+      id,
+      type,
+      label: row.dataset.treeLabel || "",
+      back: () => document.querySelector(`[data-tree-row="${CSS.escape(id)}"]`)?.focus(),
+    });
+  },
+
+  // A part renamed from anywhere on the page (`pb:graph-rename`, which a kind's Rename button
+  // dispatches on the Inspector's name, `data-rename-id` and `data-rename-type`): the field opens
+  // over that name at once, in the browser, with the focus in it, so nothing typed goes to a field
+  // behind it while the page waits on the server.
+  renameFrom(event) {
+    const at = event.target?.closest?.("[data-rename-id]") || event.target;
+    const id = event.detail?.id || at?.dataset?.renameId;
+    const type = event.detail?.type || at?.dataset?.renameType;
+    if (!id || !type || type === "edge" || this.el.dataset.editable !== "true") return;
+    if (document.querySelector("[data-tree-rename]")) return;
+    this.renameField(at.getBoundingClientRect(), {
+      id,
+      type,
+      label: event.detail?.label ?? at.dataset.renameLabel ?? at.textContent ?? "",
+      back: () => null,
+    });
+  },
+
+  // The floating name field over `rect`: Enter or leaving it pushes `tree_rename` (`type`, `id`,
+  // `value`) when the name changed, Escape keeps the name; `back` puts the focus back after.
+  renameField(rect, { id, type, label, back }) {
+    const was = (label || "").trim();
     const input = document.createElement("input");
     input.type = "text";
     input.dataset.treeRename = id;
-    input.value = row.dataset.treeLabel || "";
+    input.value = label || "";
     input.maxLength = 200;
     input.className =
       "h-6 min-w-0 rounded-[6px] border border-[#8b87ea] bg-white px-1.5 text-[12px] outline-none";
@@ -249,7 +280,7 @@ export const Tree = {
       window.removeEventListener("scroll", away, true);
       const value = input.value;
       input.remove();
-      document.querySelector(`[data-tree-row="${CSS.escape(id)}"]`)?.focus();
+      back();
       if (keep && value.trim() !== "" && value.trim() !== was)
         this.pushEvent("tree_rename", { type, id, value });
     };
@@ -305,6 +336,7 @@ export const Tree = {
       }
       case "Escape":
         event.preventDefault();
+        if (row.contains(document.activeElement)) document.activeElement.blur();
         this.pushEvent("select", {});
         break;
       case "ArrowRight":
