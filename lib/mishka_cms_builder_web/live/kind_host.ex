@@ -1603,10 +1603,36 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       socket
       |> chose(selection: valid(socket.assigns.session, selection))
       |> pressed(selection)
+      |> revealed()
       |> patched()
 
     {:halt, next}
   end
+
+  # What is chosen is shown in Layers too, as the page editor's Layers does: the groups it sits in
+  # are unfolded (never folded) and the browser is asked to scroll its row into view.
+  defp revealed(
+         %{assigns: %{session: %{selection: {_type, id}, document: %Graph{} = graph}}} = socket
+       ) do
+    ancestors = graph |> Graph.get(id) |> ancestors(graph)
+
+    socket
+    |> update(:tree, &%{&1 | collapsed: &1.collapsed -- ancestors})
+    |> push_event("pb:graph-tree-reveal", %{id: id})
+  end
+
+  defp revealed(socket), do: socket
+
+  defp ancestors(%Graph.Node{container: id}, graph) when is_binary(id),
+    do: [id | graph |> Graph.get(id) |> ancestors(graph)]
+
+  defp ancestors(%Graph.Container{parent: id}, graph) when is_binary(id),
+    do: [id | graph |> Graph.get(id) |> ancestors(graph)]
+
+  defp ancestors(%Graph.Edge{from: id}, graph) when is_binary(id),
+    do: [id | graph |> Graph.get(id) |> ancestors(graph)]
+
+  defp ancestors(_item, _graph), do: []
 
   # Choosing a node, a container or an edge on the canvas, in Layers or in Audit opens the
   # Inspector on the left; the right rail stays as it is, so the finding stays beside its fix.

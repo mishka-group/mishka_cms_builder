@@ -16,6 +16,9 @@
 //   * A double press, or F2, opens a field over the row's name: Enter or leaving the field pushes
 //     `tree_rename`, Escape keeps the name. The field sits on the page, not in the row, so the
 //     patch a press's own selection brings does not take it, or what was typed, away.
+//   * A part chosen anywhere has its row scrolled into the middle of the list when it is out of view
+//     (`pb:graph-tree-reveal`, after the server unfolded its groups); a row pressed scrolls the
+//     canvas to its card.
 //   * The focused row answers Up and Down (the next row), Left and Right (fold, unfold), Enter
 //     (choose) and Delete (`ctx` `remove`). ⌘F puts the cursor in the filter box.
 
@@ -166,6 +169,22 @@ export const Tree = {
     window.removeEventListener("pointerup", this.onTreeUp);
     window.removeEventListener("pointercancel", this.onTreeCancel);
     window.removeEventListener("keydown", this.onTreeKeyCancel, true);
+  },
+
+  // The chosen part's row scrolled to the middle of the Layers list, a frame after the patch that
+  // unfolded its groups, and only when it is out of view: the page editor's Layers do the same.
+  treeReveal(id) {
+    if (!id) return;
+    requestAnimationFrame(() => {
+      const row = document.querySelector(`[data-graph-tree] [data-tree-row="${CSS.escape(id)}"]`);
+      const list = row?.closest("[role=tree]");
+      if (!list) return;
+      const box = list.getBoundingClientRect();
+      const at = row.getBoundingClientRect();
+      if (at.top >= box.top && at.bottom <= box.bottom) return;
+      const top = list.scrollTop + (at.top - box.top) - (list.clientHeight - at.height) / 2;
+      list.scrollTo({ top: Math.max(0, top) });
+    });
   },
 
   treeClick(event) {

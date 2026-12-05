@@ -294,6 +294,7 @@ const PbGraph = {
       this.chosen = new Set(ids || []);
       this.paintChosen();
     });
+    this.handleEvent("pb:graph-tree-reveal", ({ id }) => this.treeReveal(id));
     this.handleEvent("pb:graph-reveal", ({ id, selected }) =>
       this.reveal(selected ? this.selectedCard() : id),
     );

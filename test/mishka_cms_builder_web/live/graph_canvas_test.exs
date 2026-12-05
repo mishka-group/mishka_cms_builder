@@ -508,6 +508,19 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
                ["false"]
     end
 
+    test "a step chosen on the canvas unfolds its group in Layers and asks for its row in view",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path <> "?left=layers")
+
+      render_click(view, "tree_toggle", %{"id" => "work"})
+      refute has_element?(view, "[data-tree-row=fetch]")
+
+      render_click(view, "select", %{"type" => "node", "id" => "fetch"})
+
+      assert has_element?(view, "[data-tree-row=fetch][aria-selected=true]")
+      assert_push_event(view, "pb:graph-tree-reveal", %{id: "fetch"})
+    end
+
     test "a step dropped into another group is one move; a rename is one rename", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
 
