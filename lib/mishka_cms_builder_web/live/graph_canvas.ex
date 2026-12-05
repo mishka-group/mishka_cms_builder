@@ -712,8 +712,11 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
     case answer do
       {:ops, ops, label} ->
-        Splice.spliced(session.kind, session.resource_id, edge)
-        chose_added({:apply_all, ops, label})
+        {:all,
+         [
+           chose_added({:apply_all, ops, label}),
+           {:then, fn -> Splice.spliced(session.kind, session.resource_id, edge) end}
+         ]}
 
       {:error, sentence} ->
         {:error, sentence}

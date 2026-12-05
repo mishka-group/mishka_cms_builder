@@ -57,6 +57,8 @@ defmodule MishkaCmsBuilderWeb.Canvas do
     * `{:push, event, payload}` for the canvas's hook;
     * `{:all, outcomes}`: each made in order, stopping at the first that is not (a change, then
       a push for the hook that follows it);
+    * `{:then, fun}`: calls `fun` (no arguments), placed after a change in `{:all, outcomes}` to
+      run only once the change was stored, such as a telemetry event that counts it;
     * `{:window, module}` or `{:window, module, params}`: opens one of the kind's windows, handed
       `params` (a form filled in ahead, such as the two ends of a line the admin dragged);
     * `{:select, selection}`: chooses a part (`{:container, id}`, `{:node, id}`, `{:edge, id}`)
@@ -87,6 +89,7 @@ defmodule MishkaCmsBuilderWeb.Canvas do
           | {:window, module()}
           | {:window, module(), map()}
           | {:all, [outcome()]}
+          | {:then, (-> term())}
           | {:select, MishkaCmsBuilder.DocumentSession.selection()}
           | {:reply, map()}
           | {:clip, term(), outcome()}

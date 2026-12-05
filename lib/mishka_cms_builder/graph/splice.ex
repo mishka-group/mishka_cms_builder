@@ -20,8 +20,8 @@ defmodule MishkaCmsBuilder.Graph.Splice do
   ## Telemetry
 
     * `[:mishka_cms, :builder, :graph, :spliced]`: a node was put on an edge, by the builder's rule
-      or the kind's own `splice/4` (`spliced/3`, which the graph canvas calls once the ops are
-      made). Measurements `%{count: 1}`; metadata `:kind` (the kind module), `:resource_id` (the
+      or the kind's own `splice/4` (`spliced/3`, which the graph canvas calls once the session
+      stored the ops; a splice the funnel refused is not counted). Measurements `%{count: 1}`; metadata `:kind` (the kind module), `:resource_id` (the
       document's id) and `:edge_id`. Nothing of the document's data.
   """
   use Gettext, backend: MishkaCmsCore.Gettext

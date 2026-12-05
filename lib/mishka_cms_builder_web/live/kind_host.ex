@@ -1477,6 +1477,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp made(socket, {:push, event, payload}), do: {true, push_event(socket, event, payload)}
 
+  defp made(socket, {:then, after_made}) when is_function(after_made, 0) do
+    after_made.()
+    {true, socket}
+  end
+
   defp made(socket, {:window, module}), do: made(socket, {:window, module, %{}})
 
   defp made(socket, {:all, outcomes}) do

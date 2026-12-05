@@ -2,6 +2,14 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest.NoGroups do
+  @moduledoc false
+  use MishkaInstaller.Event.Hook, event: "builder:node:before_add_container"
+
+  @impl true
+  def call(payload), do: {:reply, Map.put(payload, :error, "No new groups.")}
+end
+
 defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
   @moduledoc """
   The graph canvas's second pass, on `MishkaCmsBuilder.Dev.GraphDemo`: a step put on an arrow
@@ -102,6 +110,24 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       assert Map.keys(meta) |> Enum.sort() == [:edge_id, :kind, :resource_id]
 
       hook(view, "graph_insert", %{"edge" => "gone", "entry" => "steps:delay"})
+      refute_received {[:mishka_cms, :builder, :graph, :spliced], ^ref, _measures, _meta}
+
+      plugin = MishkaCmsBuilderWeb.Live.GraphCanvasTest.NoGroups
+
+      {:ok, _} =
+        Event.write(%{
+          name: plugin,
+          event: "builder:node:before_add_container",
+          extension: :mishka_installer,
+          status: :started
+        })
+
+      :ok = EventHandler.do_compile("builder:node:before_add_container", :start, false)
+      on_exit(fn -> Event.unregister(:name, plugin, false) end)
+
+      assert hook(view, "graph_insert", %{"edge" => "p1", "entry" => "steps:delay"}) =~
+               "No new groups."
+
       refute_received {[:mishka_cms, :builder, :graph, :spliced], ^ref, _measures, _meta}
     end
 
