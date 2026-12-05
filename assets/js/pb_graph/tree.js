@@ -19,9 +19,9 @@
 //   * A part chosen anywhere has its row scrolled into the middle of the list when it is out of view
 //     (`pb:graph-tree-reveal`, after the server unfolded its groups); a row pressed scrolls the
 //     canvas to its card.
-//   * The row with the focus, or a press inside it, answers Up and Down (the next row), Left and
-//     Right (fold, unfold), Enter (choose) and Delete (`ctx` `remove`). ⌘F puts the cursor in the
-//     filter box.
+//   * The row with the focus, or a press inside it, answers Up and Down (choose the next row), Left
+//     and Right (fold, unfold), Enter (choose, the Inspector opens), Escape (choose nothing) and
+//     Delete (`ctx` `remove`). ⌘F puts the cursor in the filter box.
 
 import { dropIndex } from "./geometry.js";
 
@@ -299,9 +299,14 @@ export const Tree = {
           row.tabIndex = -1;
           next.tabIndex = 0;
           next.focus();
+          next.querySelector("[data-tree-pick]")?.click();
         }
         break;
       }
+      case "Escape":
+        event.preventDefault();
+        this.pushEvent("select", {});
+        break;
       case "ArrowRight":
         if (row.getAttribute("aria-expanded") === "false") press("[data-tree-toggle]");
         event.preventDefault();

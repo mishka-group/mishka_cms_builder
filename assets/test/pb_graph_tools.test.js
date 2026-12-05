@@ -421,13 +421,19 @@ describe("the Layers tree", () => {
     expect(named(pushed, "ctx")).toEqual([["ctx", { action: "remove", type: "node", id: "fetch" }]]);
   });
 
-  it("answers the keys from a row's own button too, which a press leaves the focus on", () => {
-    mount(markup());
+  it("answers the keys from a row's own button too: an arrow chooses the next row, Escape none", () => {
+    const { pushed } = mount(markup());
+    const picked = [];
+    $("row-fetch").querySelector("[data-tree-pick]").onclick = () => picked.push("fetch");
     const pick = $("row-work").querySelector("[data-tree-pick]");
     pick.focus();
 
     pick.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
     expect(document.activeElement).toBe($("row-fetch"));
+    expect(picked).toEqual(["fetch"]);
+
+    $("row-fetch").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(named(pushed, "select")).toEqual([["select", {}]]);
   });
 
   it("a press let go after a patch redrew its row still chooses the row it started on", () => {
