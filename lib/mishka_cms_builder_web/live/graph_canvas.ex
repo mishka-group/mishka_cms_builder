@@ -951,6 +951,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             type: :edge,
             label: edge_line(known.graph, edge),
             icon: nil,
+            tone: edge.tone,
             depth: depth + 1,
             parent: container.id,
             children?: false,

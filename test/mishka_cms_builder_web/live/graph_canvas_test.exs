@@ -521,6 +521,13 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       assert_push_event(view, "pb:graph-tree-reveal", %{id: "fetch"})
     end
 
+    test "a pipe's row reads its target with an arrow, in its tone", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path <> "?left=layers")
+
+      assert has_element?(view, "[data-tree-row=p1] [data-tree-pipe]")
+      refute view |> element("[data-tree-row=p1] [data-tree-pick]") |> render() =~ "→"
+    end
+
     test "a row's trash button removes its part", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path <> "?left=layers")
 

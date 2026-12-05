@@ -74,6 +74,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
         shown: shown(assigns.rows, assigns.filter, assigns.collapsed),
         flagged: flagged(assigns.findings),
         node_component: node_component(assigns.kind),
+        tones: tones(assigns.kind),
         focus: focus_id(assigns.rows, assigns.selection)
       )
 
@@ -177,7 +178,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
               "min-w-0 flex-1 truncate text-left [&>*]:mx-0!",
               row.type == :container && "font-bold",
               row.type == :node && "font-medium",
-              row.type == :edge && "text-[11.5px] text-[#6d6a63]"
+              row.type == :edge && "text-[#6d6a63]"
             ]}
           >
             <.node_face
@@ -187,7 +188,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
               selected?={false}
               overlay={@overlay}
             />
-            <span :if={!(@node_component && row[:item])}>{row.label}</span>
+            <span
+              :if={row.type == :edge}
+              data-tree-pipe={row[:tone] || "plain"}
+              class="flex min-w-0 items-center gap-[9px]"
+              style={"color:#{edge_ink(@tones, row[:tone])}"}
+            >
+              <span class="grid size-7 flex-none place-items-center">
+                <Panels.icon name={:arrow_right} size={13} />
+              </span>
+              <span class="truncate text-[11.5px] font-semibold">{edge_text(row.label)}</span>
+            </span>
+            <span :if={!(@node_component && row[:item]) && row.type != :edge}>{row.label}</span>
           </button>
           <span
             :for={dot <- dots(row, @flagged)}
@@ -229,6 +241,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
       {"fold", gettext("Fold every group"), "M7 9l5-5 5 5M7 15l5 5 5-5"},
       {"unfold", gettext("Unfold every group"), "M7 4l5 5 5-5M7 20l5-5 5 5"}
     ]
+
+  defp tones(nil), do: %{}
+  defp tones(kind), do: Info.edge_tones(kind)
+
+  defp edge_ink(tones, tone), do: (tones[tone] || tones[:plain] || %{ink: "#6d6a63"}).ink
+
+  defp edge_text("→ " <> text), do: text
+  defp edge_text(text), do: text
 
   defp node_component(nil), do: nil
 
