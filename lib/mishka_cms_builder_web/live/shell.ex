@@ -768,7 +768,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
           data-testid={"rail-tab-count-#{tab.key}"}
           class={[
             "inline-flex h-[15px] min-w-[15px] flex-none items-center justify-center rounded-full bg-[#d64545] px-[4px] font-['Space_Grotesk'] text-[9px] font-bold leading-none text-white",
-            "group-data-[fit=icons]/strip:absolute group-data-[fit=icons]/strip:-right-0.5 group-data-[fit=icons]/strip:-top-0.5"
+            "group-data-[fit=icons]/strip:absolute group-data-[fit=icons]/strip:right-0 group-data-[fit=icons]/strip:top-0"
           ]}
         >
           {tab.count}

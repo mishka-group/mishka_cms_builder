@@ -521,6 +521,22 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       assert_push_event(view, "pb:graph-tree-reveal", %{id: "fetch"})
     end
 
+    test "Find matches a step's type as well as its name, and marks the rows it matched" do
+      graph =
+        elem(GraphDemo.Document.load(%{id: "demo"}), 1).document |> Graph.builder() |> elem(1)
+
+      rows = GraphCanvas.tree(GraphCanvas.scene(graph, GraphDemo))
+      [%{item: %{type: type}, id: id} | _rest] = Enum.filter(rows, &(&1.type == :node))
+
+      html =
+        render_component(&KindTree.tree/1, rows: rows, filter: type)
+        |> LazyHTML.from_fragment()
+
+      assert id in (html
+                    |> LazyHTML.query("[data-tree-hit]")
+                    |> LazyHTML.attribute("data-tree-row"))
+    end
+
     test "a pipe's row reads its target with an arrow, in its tone", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path <> "?left=layers")
 

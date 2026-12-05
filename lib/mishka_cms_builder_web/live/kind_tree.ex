@@ -12,9 +12,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
   rename it (`tree_rename` `{type, id, value}`: Enter keeps, Escape leaves), folded (`tree_toggle`
   `{id}`), dragged to move it (`tree_drop` `{type, id, parent, index}`: a step before or after
   another, or into a group; a group into another, with a drop line) and right-pressed for the
-  canvas's menu (`ctx` `{action, type, id}`); the box above the rows filters them (`tree_filter`
-  `{value}`; ⌘F puts the cursor in it): a row shows when its name matches, with the groups it sits
-  in. The focused row answers the arrow keys (Up and Down move, Left folds, Right unfolds), Enter
+  canvas's menu (`ctx` `{action, type, id}`), and its trash button, shown under the pointer and
+  on the chosen row, removes it (`ctx` `remove`). The box above the rows filters them
+  (`tree_filter` `{value}`; ⌘F puts the cursor in it): a row shows when its name, or a node's
+  type, matches, with the groups it sits in, and a matching row is marked on its left edge. The
+  two buttons beside the box fold and unfold every group (`tree_fold_all` `{fold}`). A pipe's row
+  shows an arrow and the pipe's target in the colour of the pipe's tone, lined up with the steps'
+  names. The focused row answers the arrow keys (Up and Down move, Left folds, Right unfolds), Enter
   (choose), F2 (rename) and Delete (remove). A row shows a dot for what is wrong with its part
   (`findings`, the kind's problems) and for its run state (the row's `dots`). A node's row that
   carries its node (`item`) is drawn with the kind's `graph` `node_component`, handed the node,
@@ -74,6 +78,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
         shown: shown(assigns.rows, assigns.filter, assigns.collapsed),
         flagged: flagged(assigns.findings),
         node_component: node_component(assigns.kind),
+        hits: hits(assigns.rows, assigns.filter),
         tones: tones(assigns.kind),
         focus: focus_id(assigns.rows, assigns.selection)
       )
@@ -135,12 +140,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
           data-tree-parent={row.parent}
           data-tree-depth={row.depth}
           data-tree-fixed={row.id in @fixed && "true"}
+          data-tree-hit={MapSet.member?(@hits, row.id) && "true"}
           aria-level={row.depth + 1}
           aria-selected={to_string(selected?(@selection, row))}
           aria-expanded={row.children? && to_string(row.id not in @collapsed)}
           tabindex={(row.id == @focus && "0") || "-1"}
           class={[
-            "group/row relative flex min-h-[30px] select-none items-center gap-1 rounded-[9px] border py-[3px] pr-[9px] text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-[#8b87ea] data-[tree-lifted]:opacity-40 data-[tree-into]:bg-[#f2f1fc] data-[tree-into]:ring-2 data-[tree-into]:ring-[#8b87ea]",
+            "group/row relative flex min-h-[30px] select-none items-center gap-1 rounded-[9px] border py-[3px] pr-[9px] text-[12px] outline-none data-[tree-hit]:shadow-[inset_3px_0_0_#e3b341] focus-visible:ring-2 focus-visible:ring-[#8b87ea] data-[tree-lifted]:opacity-40 data-[tree-into]:bg-[#f2f1fc] data-[tree-into]:ring-2 data-[tree-into]:ring-[#8b87ea]",
             (selected?(@selection, row) && "border-[#dcdbf5] bg-[#f2f1fc] text-[#4f4bcc]") ||
               "border-transparent text-[#3a382f] hover:bg-[#f7f6f3]"
           ]}
@@ -271,11 +277,23 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
     needle = String.downcase(filter)
     parents = Map.new(rows, &{&1.id, &1.parent})
 
-    hits =
-      for row <- rows, String.contains?(String.downcase(row.label || ""), needle), do: row.id
+    hits = for row <- rows, hit?(row, needle), do: row.id
 
     kept = Enum.reduce(hits, MapSet.new(), &with_parents(&1, parents, &2))
     Enum.filter(rows, &MapSet.member?(kept, &1.id))
+  end
+
+  defp hits(rows, filter) do
+    case String.trim(filter || "") do
+      "" -> MapSet.new()
+      words -> MapSet.new(for row <- rows, hit?(row, String.downcase(words)), do: row.id)
+    end
+  end
+
+  # A row matches by its name, and a node's row by its type too, the kind its face shows.
+  defp hit?(row, needle) do
+    [row.label, get_in(row, [:item, Access.key(:type)])]
+    |> Enum.any?(&(is_binary(&1) and String.contains?(String.downcase(&1), needle)))
   end
 
   defp with_parents(nil, _parents, kept), do: kept
