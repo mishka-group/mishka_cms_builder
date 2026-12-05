@@ -127,7 +127,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   why, and that sentence is taken off the page once the snapshot or the preview ends. The page
   draws the snapshot in place of the session's document; the stored session is never changed by
   looking. A publish or a preview first writes what is not saved yet, so it acts on the saved
-  record. A kind's window sends its answer with `publish/1` or `preview/1`.
+  record. A publish (the button, and again the window's answer) is refused while the canvas is
+  still not saved after that write (it is still running, or a plugin, a rule or the kind's
+  `save/2` refused it): "The last change is not saved yet, so nothing was published.", with the
+  window kept open as it was typed. A kind's window sends its answer with `publish/1` or
+  `preview/1`.
 
   ## Saving
 
@@ -2152,11 +2156,37 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     do: gettext(~s(Opened "%{name}". Undo brings yours back.), name: label)
 
   defp flush(%{assigns: %{session: %{dirty?: true} = session}} = socket) do
-    Keeper.keep(session.token, writer(socket), @keep_patience, DocumentSession)
-    refreshed(socket)
+    kept = Keeper.keep(session.token, writer(socket), @keep_patience, DocumentSession)
+
+    socket
+    |> refreshed()
+    |> flushed(kept)
   end
 
   defp flush(socket), do: socket
+
+  defp flushed(socket, {:ok, _saved, _session}), do: assign(socket, :save_error, nil)
+  defp flushed(socket, {:clean, _session}), do: assign(socket, :save_error, nil)
+
+  defp flushed(socket, {:error, reason}) when is_binary(reason),
+    do: assign(socket, :save_error, reason)
+
+  defp flushed(socket, _running_or_failed), do: socket
+
+  # A PUBLISH MAKES LIVE WHAT IS SAVED, so it waits for the canvas to be saved: a change still
+  # being written, or one a plugin, a rule or the kind's `save/2` refused, stops it.
+  defp saved(%{assigns: %{session: %{dirty?: false}, save_error: nil}}), do: :ok
+
+  defp saved(socket),
+    do:
+      {:error,
+       put_flash(
+         socket,
+         :error,
+         gettext(
+           "The last change is not saved yet, so nothing was published. Try again once it says Saved."
+         )
+       )}
 
   defp stage_publish(%{assigns: %{may_publish?: false}} = socket),
     do: put_flash(socket, :error, KindPublish.not_yours())
@@ -2165,6 +2195,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     with true <- Info.stage?(kind) || :none,
          :ok <- may_change(socket),
          flushed = flush(socket),
+         :ok <- saved(flushed),
          :ok <- checked(flushed) do
       case Info.stage_publish(kind) do
         {:ok, {:window, module}} ->
@@ -2199,21 +2230,22 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     do: socket |> put_flash(:error, KindPublish.not_yours()) |> typed(params)
 
   defp publish_now(socket, params) do
-    %{session: session, kind_host: %{kind: kind}} = socket.assigns
-
     with :ok <- may_change(socket),
-         :ok <- checked(socket) do
-      ctx = session_ctx(socket, session)
+         flushed = flush(socket),
+         :ok <- saved(flushed),
+         :ok <- checked(flushed) do
+      %{session: session, kind_host: %{kind: kind}} = flushed.assigns
+      ctx = session_ctx(flushed, session)
 
       case KindPublish.publish(kind, plain(session), params, {ctx, meta(session)}) do
         {:ok, said} ->
-          socket
+          flushed
           |> assign(:window, nil)
           |> restaged()
           |> put_flash(:info, said)
 
         {:error, reason} ->
-          socket |> put_flash(:error, reason) |> typed(params)
+          flushed |> put_flash(:error, reason) |> typed(params)
       end
     else
       {:error, refused} -> typed(refused, params)

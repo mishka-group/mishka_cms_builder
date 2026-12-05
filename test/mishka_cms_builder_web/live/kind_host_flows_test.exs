@@ -286,6 +286,30 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       refute_received {:published, _document, _params}
     end
 
+    test "a change the save refused stops it, the button and the window's answer alike",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      render_hook(view, "stage_publish", %{})
+      assert has_element?(view, "#pb-kind-window-body", "What changed?")
+
+      edit(view, "work", "Unsaved")
+      render_async(view)
+      assert render(view) =~ "The gate keeps this unsaved."
+
+      send(view.pid, {:kind_publish, %{"note" => "Late"}})
+      html = render(view)
+
+      assert html =~ "The last change is not saved yet, so nothing was published."
+      assert has_element?(view, "#pb-kind-window-body [data-typed]", "Late")
+
+      render_hook(view, "close_window", %{})
+      html = render_hook(view, "stage_publish", %{})
+
+      assert html =~ "The last change is not saved yet, so nothing was published."
+      refute has_element?(view, "#pb-kind-window")
+      refute_received {:published, _document, _params}
+    end
+
     test "a refusing plugin and a refusing kind are said", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
       send(view.pid, {:kind_publish, %{"note" => "no"}})
