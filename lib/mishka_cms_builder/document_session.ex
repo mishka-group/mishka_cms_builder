@@ -226,8 +226,9 @@ defmodule MishkaCmsBuilder.DocumentSession do
   @doc """
   The one way the document changes; see "One funnel" above. `params` is raw event input.
 
-  `opts` may give `:actor` and `:params` for the kind's `check/3` context, and `:page`, the editor
-  page the change is made for when it is not the calling process (see `lock/2`).
+  `opts` may give `:actor` and `:params` for the kind's `check/3` context, `:page`, the editor
+  page the change is made for when it is not the calling process (see `lock/2`), and `:now`, the
+  monotonic milliseconds the two-second typing window reads instead of the clock.
 
   Returns `{:ok, session}` with the change stored, or `{:error, reason}` with nothing stored:
   what the document module's `op/1` refused, or a sentence from a plugin, the kind or the document.
@@ -250,7 +251,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
 
       next =
         session
-        |> record(document, entry(op, document, session, step))
+        |> record(document, entry(op, document, session, step, now(opts)))
         |> focus_on(focus, Keyword.get(opts, :page, self()))
 
       {:store, next, {:op_applied, op.kind}, &announce_node(&1, op)}
@@ -325,7 +326,10 @@ defmodule MishkaCmsBuilder.DocumentSession do
     with {:ok, document, focus, ops} <- fold(session, params_list, opts) do
       next =
         session
-        |> record(document, run_entry(session, params_list, label, step, opts[:field]))
+        |> record(
+          document,
+          run_entry(session, params_list, label, step, opts[:field], now(opts))
+        )
         |> focus_on(focus, Keyword.get(opts, :page, self()))
 
       run = %{ref: step, label: label}
@@ -448,7 +452,11 @@ defmodule MishkaCmsBuilder.DocumentSession do
     }
   end
 
-  defp entry(op, document, %{document_module: module} = session, ref) do
+  # The clock the typing window reads: `opts[:now]` (milliseconds, any monotonic origin) when the
+  # caller gives one, so a test can stand on either side of the window.
+  defp now(opts), do: Keyword.get_lazy(opts, :now, fn -> System.monotonic_time(:millisecond) end)
+
+  defp entry(op, document, %{document_module: module} = session, ref, now) do
     %{label: label, field: field} = module.entry(op, session.kind)
 
     %{
@@ -461,11 +469,11 @@ defmodule MishkaCmsBuilder.DocumentSession do
       actor_id: session.actor_id,
       ref: ref,
       at: DateTime.utc_now(),
-      monotonic: System.monotonic_time(:millisecond)
+      monotonic: now
     }
   end
 
-  defp run_entry(session, params_list, label, ref, field) do
+  defp run_entry(session, params_list, label, ref, field, now) do
     {node_id, field} = one_field(session, params_list, field)
 
     %{
@@ -478,7 +486,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
       actor_id: session.actor_id,
       ref: ref,
       at: DateTime.utc_now(),
-      monotonic: System.monotonic_time(:millisecond)
+      monotonic: now
     }
   end
 

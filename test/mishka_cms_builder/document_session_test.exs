@@ -290,6 +290,24 @@ defmodule MishkaCmsBuilder.DocumentSessionTest do
           label
         )
 
+    test "a pause of two seconds or less is one row, a longer one starts another", %{token: token} do
+      typed = fn value, now ->
+        DocumentSession.apply_ops(
+          token,
+          [%{"kind" => "set_data", "id" => "p1", "path" => ["condition"], "value" => value}],
+          "Changed the pipe's condition",
+          now: now
+        )
+      end
+
+      {:ok, _session} = typed.("a", 10_000)
+      {:ok, _session} = typed.("ab", 12_000)
+      assert {:ok, %{past: [_one]}} = DocumentSession.fetch(token)
+
+      {:ok, _session} = typed.("abc", 14_001)
+      assert {:ok, %{past: [_two, _one]}} = DocumentSession.fetch(token)
+    end
+
     test "edits of one field of one item in a row are one undo step and one row",
          %{token: token} do
       before = document(token)
