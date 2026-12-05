@@ -52,6 +52,25 @@ defmodule MishkaCmsBuilder.Graph.Route do
 
   A label sits on its line's longest free leg, off every card and every other label
   (`MishkaCmsBuilder.Graph.Route.Label`).
+
+  ## A shared trunk
+
+  In a graph that flows down (`direction: :down`) the lines that leave one port together (a
+  branch out of a card's foot) run down one trunk first, 40 px, and only then split, each to
+  its own side, as the design draws a decision's two outcomes; the lines that enter one port
+  together (a join) meet on a trunk over it the same way. A line's `trunks` are those shared
+  stretches, `[{start, end}]`, which the canvas draws once each in the plain tone, so the trunk
+  reads as the pipes' common part and each branch keeps its own colour and its label: a label is
+  placed on the line with its trunks left off.
+
+  ## A line set by hand
+
+  An edge's `data` may hold a `"route"` (`route_of/1`) an admin set on the canvas: `"from"` and
+  `"to"` pin the side it leaves and enters by (`"left"`, `"right"`, `"top"` or `"bottom"`, one the
+  kind's `ports` allows), and `"bend"` moves the leg where it turns that many pixels across itself,
+  from where the router would turn it. A pinned line keeps its sides when its cards move, and a
+  bent one is drawn as its elbow, not searched round the cards, so it stays where it was put. An
+  edge with no `"route"` is routed as above.
   """
   alias MishkaCmsBuilder.Graph.Edge
   alias MishkaCmsBuilder.Graph.Layout
@@ -71,7 +90,8 @@ defmodule MishkaCmsBuilder.Graph.Route do
           from_side: side(),
           to_side: side(),
           shape: atom(),
-          label: {number(), number()}
+          label: {number(), number()},
+          trunks: [{{integer(), integer()}, {integer(), integer()}}]
         }
 
   @typedoc """
@@ -100,17 +120,93 @@ defmodule MishkaCmsBuilder.Graph.Route do
     ports = Slots.assign(plans, opts)
     outer = outermost(input)
 
+    plans = trunked(plans, ports, opts)
     index = Search.index(outer, opts)
     drawn = Map.new(plans, &{&1.id, draw(&1, Map.fetch!(ports, &1.id), index, opts)})
-    spread = drawn |> Map.new(fn {id, line} -> {id, line.points} end) |> Lanes.spread(opts, outer)
+    bent = for %{id: id, bend: bend} <- plans, is_integer(bend), into: MapSet.new(), do: id
+
+    spread =
+      drawn
+      |> Map.new(fn {id, line} -> {id, line.points} end)
+      |> Lanes.spread(opts, outer)
+      |> Map.new(fn {id, points} ->
+        {id, if(MapSet.member?(bent, id), do: drawn[id].points, else: points)}
+      end)
+
+    trunks = Map.new(plans, &{&1.id, trunks(&1, Map.fetch!(spread, &1.id))})
 
     labels =
       plans
-      |> Enum.map(&{&1.id, Map.fetch!(spread, &1.id), &1.label})
+      |> Enum.map(
+        &{&1.id, branch(Map.fetch!(spread, &1.id), Map.fetch!(trunks, &1.id)), &1.label}
+      )
       |> Label.place(outer)
 
     Map.new(drawn, fn {id, line} ->
-      {id, finish(%{line | points: Map.fetch!(spread, id)}, Map.fetch!(labels, id), opts)}
+      line = finish(%{line | points: Map.fetch!(spread, id)}, Map.fetch!(labels, id), opts)
+      {id, %{line | trunks: Map.fetch!(trunks, id)}}
+    end)
+  end
+
+  @trunk 40
+
+  # Each plan marked with the ends it shares with another line on a top or bottom port of a graph
+  # that flows down: `trunk: {from_shared?, to_shared?}`.
+  defp trunked(plans, ports, opts) do
+    case Keyword.get(opts, :direction) do
+      :down ->
+        starts = port_uses(plans, ports, 0)
+        stops = port_uses(plans, ports, 1)
+
+        Enum.map(plans, fn %{id: id, sides: {out, into}} = plan ->
+          {start, stop} = Map.fetch!(ports, id)
+          Map.put(plan, :trunk, {shared?(starts, out, start), shared?(stops, into, stop)})
+        end)
+
+      _flow ->
+        plans
+    end
+  end
+
+  # How many lines use each `{side, point}` at their start (`which` 0) or their end (1).
+  defp port_uses(plans, ports, which) do
+    plans
+    |> Enum.map(fn %{id: id, sides: sides} ->
+      {elem(sides, which), elem(Map.fetch!(ports, id), which)}
+    end)
+    |> Enum.frequencies()
+  end
+
+  defp shared?(uses, side, at), do: side in [:top, :bottom] and Map.get(uses, {side, at}, 0) > 1
+
+  # The stretches of `points` a line shares with the others on its port: the first `@trunk` px of
+  # its first leg when it shares its start, the last of its last leg when it shares its end.
+  defp trunks(%{trunk: {from?, to?}}, points) do
+    head = if from?, do: [cut(points)], else: []
+
+    tail =
+      if to?, do: [points |> Enum.reverse() |> cut() |> then(fn {a, b} -> {b, a} end)], else: []
+
+    head ++ tail
+  end
+
+  defp trunks(_plan, _points), do: []
+
+  defp cut([{x, y} = start, {nx, ny} | _rest]) do
+    by = min(@trunk, abs(nx - x) + abs(ny - y))
+    {start, {x + sign(nx - x) * by, y + sign(ny - y) * by}}
+  end
+
+  # `points` with its trunks left off, where its label may sit.
+  defp branch(points, []), do: points
+
+  defp branch(points, trunks) do
+    Enum.reduce(trunks, points, fn
+      {start, stop}, [start | rest] ->
+        [stop | rest]
+
+      {start, stop}, line ->
+        if List.last(line) == stop, do: List.replace_at(line, -1, start), else: line
     end)
   end
 
@@ -159,6 +255,11 @@ defmodule MishkaCmsBuilder.Graph.Route do
   defp plan(%{id: id, from: from, to: to} = edge, boxes, opts) do
     case boxes do
       %{^from => from_box, ^to => to_box} ->
+        route = route_of(edge)
+        {out, into} = Sides.pick(from_box, to_box, opts)
+        allowed = Sides.allowed(opts)
+        sides = {side(route["from"], allowed) || out, side(route["to"], allowed) || into}
+
         [
           %{
             id: id,
@@ -168,7 +269,9 @@ defmodule MishkaCmsBuilder.Graph.Route do
             to: to_box,
             label: Layout.label_text(edge, opts),
             loop: loop?(edge),
-            sides: Sides.pick(from_box, to_box, opts)
+            pinned: is_map_key(route, "from") or is_map_key(route, "to"),
+            bend: bend(route["bend"]),
+            sides: sides
           }
         ]
 
@@ -176,6 +279,34 @@ defmodule MishkaCmsBuilder.Graph.Route do
         []
     end
   end
+
+  @doc """
+  The route an admin set on `edge` by hand (its `data`'s `"route"`), with text keys: `"from"`,
+  `"to"` and `"bend"` as the moduledoc says, each left out when not set. `%{}` for an edge routed
+  on its own.
+  """
+  @spec route_of(map()) :: %{optional(String.t()) => term()}
+  def route_of(edge) do
+    case Map.get(edge, :data) do
+      %{} = data ->
+        Map.new(data["route"] || %{}, fn {k, v} -> {to_string(k), v} end)
+
+      _none ->
+        %{}
+    end
+  end
+
+  defp side(name, allowed) when is_binary(name),
+    do: Enum.find(allowed, &(Atom.to_string(&1) == name))
+
+  defp side(name, allowed) when is_atom(name) and not is_nil(name),
+    do: if(name in allowed, do: name)
+
+  defp side(_name, _allowed), do: nil
+
+  defp bend(by) when is_integer(by) and by != 0, do: by
+  defp bend(by) when is_float(by), do: bend(round(by))
+  defp bend(_by), do: nil
 
   # A loop: an edge that sends the run back, with a cap on its rounds.
   defp loop?(edge), do: Map.get(edge, :tone) == :loop or is_integer(Map.get(edge, :max_visits))
@@ -192,24 +323,51 @@ defmodule MishkaCmsBuilder.Graph.Route do
         false -> elbow(from_stub, to_stub, sides, boxes, stub)
       end
 
-    field = Search.field(index, plan.from, plan.to, [from_stub, to_stub])
-
-    {how, middle} =
-      Search.around(from_stub, to_stub, elbow, turn, field, sides) ||
-        {:elbow, elbow.(elem(turn, 1))}
-
+    turn = trunk_turn(turn, Map.get(plan, :trunk), {start, stop}, sides)
+    {how, middle} = middle(plan, {from_stub, to_stub}, {elbow, turn}, index, sides)
     points = simplify([start | middle] ++ [stop])
 
-    shape =
-      cond do
-        how == :searched -> :around
-        Sides.outer?(sides) -> :loop
-        out in [:left, :right] -> :side
-        true -> :down
-      end
-
-    %{points: points, from_side: out, to_side: into, shape: shape}
+    %{points: points, from_side: out, to_side: into, shape: shape(how, sides, out)}
   end
+
+  # The line between its stubs: turned by the bend set by hand, else round the cards in its way,
+  # else where it turns.
+  defp middle(%{bend: by}, _stubs, {elbow, turn}, _index, _sides) when is_integer(by),
+    do: {:elbow, elbow.(elem(turn, 1) + by)}
+
+  defp middle(plan, {from_stub, to_stub}, {elbow, turn}, index, sides) do
+    field = Search.field(index, plan.from, plan.to, [from_stub, to_stub])
+
+    Search.around(from_stub, to_stub, elbow, turn, field, sides) ||
+      {:elbow, elbow.(elem(turn, 1))}
+  end
+
+  defp shape(:searched, _sides, _out), do: :around
+
+  defp shape(_how, sides, out) do
+    cond do
+      Sides.outer?(sides) -> :loop
+      out in [:left, :right] -> :side
+      true -> :down
+    end
+  end
+
+  # Where a line with a shared trunk turns: `@trunk` px out of its shared port, when that is still
+  # between its two ends, else where it would turn alone.
+  defp trunk_turn({:y, _at} = turn, trunk, {{_sx, sy}, {_tx, ty}}, sides) do
+    case trunk_y(trunk, sides, sy, ty) do
+      y when is_integer(y) and y > min(sy, ty) and y < max(sy, ty) -> {:y, y}
+      _none -> turn
+    end
+  end
+
+  defp trunk_turn(turn, _trunk, _ends, _sides), do: turn
+
+  defp trunk_y({true, _to?}, {:bottom, _into}, sy, _ty), do: sy + @trunk
+  defp trunk_y({true, _to?}, {:top, _into}, sy, _ty), do: sy - @trunk
+  defp trunk_y({_from?, true}, {_out, :top}, _sy, ty), do: ty - @trunk
+  defp trunk_y({_from?, true}, {_out, :bottom}, _sy, ty), do: ty + @trunk
+  defp trunk_y(_trunk, _sides, _sy, _ty), do: nil
 
   defp finish(%{points: points} = line, label, opts),
     do: line(points, line.from_side, line.to_side, line.shape, label, opts)
@@ -338,6 +496,7 @@ defmodule MishkaCmsBuilder.Graph.Route do
       from_side: from_side,
       to_side: to_side,
       shape: shape,
-      label: label
+      label: label,
+      trunks: []
     }
 end

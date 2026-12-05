@@ -22,7 +22,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  import MishkaCmsCore.CoreComponents, only: [roadmap_notice: 1, select_chevron: 1]
+  import MishkaCmsCore.CoreComponents, only: [select_chevron: 1]
 
   alias MishkaCmsBuilder.AttrChoices
   alias MishkaCmsBuilder.Collection
@@ -33,6 +33,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   alias MishkaCmsBuilder.PaletteEntry
   alias MishkaCmsBuilder.ShownWhen
   alias Phoenix.LiveView.JS
+  alias MishkaCmsBuilderWeb.Live.KindAssistant
+  alias MishkaCmsBuilderWeb.Live.PageAudit
   alias MishkaCmsBuilderWeb.Live.Shell
   alias MishkaCmsCore.Localized
   alias MishkaCmsBuilder.AiBackend
@@ -253,6 +255,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       {"circle", %{"cx" => "19", "cy" => "12", "r" => "1.8"}}
     ],
     frames: "M3 4h6v16H3zM11 4h5v16h-5zM18 4h3v16h-3z",
+    layout: "M3 4h7v6H3z M14 14h7v6h-7z M10 7h3.5a3 3 0 0 1 3 3v4",
     desktop: "M3 5h18v11H3z M8 20h8M12 16v4",
     tablet: "M6 3h12v18H6z M11 18h2",
     mobile: "M8 2h8v20H8z M11 19h2",
@@ -275,6 +278,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       {"path", %{"d" => "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"}},
       {"circle", %{"cx" => "12", "cy" => "12", "r" => "3"}}
     ],
+    play: "M7 4.5v15l12.5-7.5z",
     eye_off:
       "M3 3l18 18 M10.6 10.6a2 2 0 0 0 2.8 2.8 M6.5 6.6C4.2 8.1 2 12 2 12s3.5 7 10 7c1.8 0 3.4-.5 4.7-1.2 M12 5c6.5 0 10 7 10 7s-.8 1.5-2.3 3",
     # A pushpin seen from the side: the head, the shoulders, the shaft. Drawn upright rather than
@@ -683,278 +687,228 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         data-unapplied={unapplied_leave_text()}
         class="hidden"
       />
-      <div data-role="pb-identity" class="flex min-w-0 flex-1 items-center gap-2.5">
-        <Shell.back_link link={@back_link} />
-        <div class="min-w-0">
-          <div class="flex min-w-0 items-center gap-1.5">
-            <div class="truncate text-[13.5px] font-bold leading-tight text-[#17161a]">
-              {builder_label(assigns)}
-            </div>
-            <%!-- WHOSE DOCUMENT THIS IS, on the one screen that could not say. A component or a
-                  layout may belong to one site or to every site, and the two are edited at the same
-                  address with the same chrome — so the reader had no way to tell a shared row they
-                  are about to change for thirty sites from their own. The list pages have carried
-                  this badge, in these colours, since they were written. --%>
-            <span
-              :if={scope_label(assigns)}
-              data-role="pb-scope"
-              title={scope_title(assigns)}
-              class={[
-                "min-w-0 max-w-[120px] truncate rounded-full px-1.5 py-[1px] font-['Space_Grotesk'] text-[9.5px] font-bold",
-                (global_document?(assigns) && "bg-[#f6f4fd] text-[#6d4fc0]") ||
-                  "bg-[#f2f1ec] text-[#5c5a54]"
-              ]}
-            >
-              {scope_label(assigns)}
-            </span>
-          </div>
-          <div class="mt-0.5 flex items-center gap-1.5">
-            <Shell.saved_state dirty?={@dirty?} title={status_label(assigns)} />
-            <%!-- WHAT PUBLISH WOULD REFUSE, BEFORE IT IS PRESSED. Red, with the count, beside the
-                  saved dot; it opens the list of them by element. Counted by the same function the
-                  publish gate refuses with, so the two cannot disagree. --%>
-            <button
-              :if={@problems != []}
-              type="button"
-              id="pb-problems-dot"
-              phx-click={show_problems()}
-              title={
-                ngettext(
-                  "1 problem stops a publish — show it",
-                  "%{count} problems stop a publish — show them",
-                  length(@problems)
-                )
-              }
-              class="inline-flex h-[14px] min-w-[14px] flex-none items-center justify-center rounded-full bg-[#d64545] px-[3px] font-['Space_Grotesk'] text-[9px] font-bold leading-none text-white hover:bg-[#b93a3a]"
-            >
-              {length(@problems)}
-            </button>
-            <%!-- THE NAME IS THE WAY IN, which is where a reader already looks for it — and it is a
-                  button only when there is a record to change and an address to change about it.
-                  Before that, the essentials step is asking for exactly these fields one layer up. --%>
-            <button
-              :if={settable?(assigns)}
-              type="button"
-              id="pb-settings-open"
-              phx-click="open_settings"
-              title={gettext("Name and path")}
-              class="inline-flex min-w-0 items-center gap-1 rounded-[6px] px-1 py-px text-[10px] font-medium text-[#6d6a63] hover:bg-[#f2f1fc] hover:text-[#4f4bcc]"
-            >
-              <span class="truncate">{document_label(assigns)}</span>
-              <.icon name={:sliders} size={10} class="flex-none opacity-70" />
-            </button>
-            <span
-              :if={not settable?(assigns)}
-              class="truncate text-[10px] font-medium text-[#6d6a63]"
-            >
-              {document_label(assigns)}
-            </span>
-            <span
-              data-role="pb-status"
-              title={status_label(assigns)}
-              class="min-w-0 truncate text-[10px] font-medium text-[#6d6a63] max-[1180px]:hidden"
-            >
-              · {status_label(assigns)}
-            </span>
-            <%!-- Which of this document's versions the editor is writing to. Absent means the live
-                  one. A save that lands somewhere the author did not choose is the failure this
-                  names away. --%>
-            <%!-- The one control that answers "where am I saving, and when did it last save?" — and
-                  the way to a different draft. It replaces a toolbar icon that said neither. --%>
-            <button
-              :if={@drafts_enabled?}
-              type="button"
-              id="pb-draft-target"
-              phx-click="draft_sheet"
-              title={gettext("Choose a draft")}
-              class="inline-flex min-w-0 max-w-[190px] items-center gap-1 rounded-full border border-[#dcdbf5] bg-[#f2f1fc] px-2 py-[1px] font-['Space_Grotesk'] text-[9.5px] font-bold text-[#4f4bcc] hover:bg-[#e9e7fa]"
-            >
-              <span class="truncate">
-                {(@editor.draft_label &&
-                    MishkaCmsCore.Runtime.Authoring.Drafts.display_label(@editor.draft_label)) ||
-                  live_label(@section)}
-              </span>
-              <span :if={@editor.saved_at} class="flex-none font-medium text-[#8580d8]">
-                · {ago(@editor.saved_at)}
-              </span>
-              <.icon name={:chevron} size={9} class="flex-none rotate-90" />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div
-        data-role="pb-more"
-        class="relative flex-none"
-        phx-click-away={menu_close("#pb-more-menu")}
+      <Shell.back_link link={@back_link} />
+      <%!-- THE TITLE BLOCK BOTH EDITORS SHARE (`Shell.title_block/1`): "Page builder ›" before the
+            document's name, as a workflow's "Workflows ›". The name is the way in to its
+            settings, which is where a reader already looks for it — a press only when there is a
+            record to change and an address to change about it. Line 2 says where the draft
+            stands: the saved dot, the status words, the draft chip and the one count of what
+            Publish would refuse. --%>
+      <Shell.title_block
+        title_id={(settable?(assigns) && "pb-settings-open") || "pb-title"}
+        title={document_label(assigns)}
+        title_event={(settable?(assigns) && "open_settings") || nil}
+        title_hint={gettext("Name and path")}
       >
-        <button
-          id="pb-more-btn"
-          type="button"
-          phx-click={menu_toggle("#pb-more-menu")}
-          title={gettext("More")}
-          class="grid size-8 place-items-center rounded-[9px] border border-[#ecebe6] bg-white text-[#5c5a54] hover:bg-[#f2f1fc] hover:text-[#4f4bcc]"
-        >
-          <.icon name={:more} size={16} />
-        </button>
-        <%!-- Taller than a short screen, so it scrolls within the height below the 56px header
-              (`h-14`) instead of cutting off its last entries. --%>
-        <div
-          id="pb-more-menu"
-          phx-window-keydown={menu_close("#pb-more-menu")}
-          phx-key="escape"
-          class="absolute left-0 top-[38px] z-[70] hidden max-h-[calc(100vh-56px)] w-[236px] overflow-y-auto rounded-[13px] border border-[#ecebe6] bg-white p-1.5 shadow-[0_18px_46px_rgba(20,18,26,.22)]"
-        >
-          <%!-- Stepped in the browser by `PbZoom`, which tells the server through `zoom_set`. --%>
-          <Shell.zoom_control
-            zoom={@zoom}
-            min={zoom_min(:single)}
-            max={zoom_max(:single)}
-            event="zoom_set"
+        <:lead>
+          <span
+            data-role="pb-builder-label"
+            class="inline-flex min-w-0 items-center gap-1 truncate text-[12px] font-semibold text-[#7a776f] max-[1180px]:hidden"
+          >
+            <span class="truncate">{builder_label(assigns)}</span>
+            <.icon name={:chevron} size={11} class="flex-none opacity-70" />
+          </span>
+        </:lead>
+        <:chips>
+          <%!-- WHOSE DOCUMENT THIS IS, on the one screen that could not say. A component or a
+                layout may belong to one site or to every site, and the two are edited at the same
+                address with the same chrome. --%>
+          <Shell.status_chip
+            :if={scope_label(assigns)}
+            id="pb-scope"
+            data-role="pb-scope"
+            label={scope_label(assigns)}
+            title={scope_title(assigns)}
+            tone={(global_document?(assigns) && :info) || :neutral}
           />
-          <span class="mx-1.5 my-1 block h-px bg-[#f0efea]" />
-          <.more_item
+        </:chips>
+        <:status>
+          <Shell.saved_state dirty?={@dirty?} title={status_label(assigns)} />
+          <span
+            data-role="pb-status"
+            title={status_label(assigns)}
+            class="inline-block min-w-0 truncate first-letter:uppercase max-[1180px]:hidden"
+          >
+            {status_label(assigns)}
+          </span>
+          <%!-- Which of this document's versions the editor is writing to, and when it last
+                saved; a press is the way to a different draft. --%>
+          <Shell.status_chip
             :if={@drafts_enabled?}
-            id="pb-more-drafts"
+            id="pb-draft-target"
+            label={draft_chip_label(@editor, @section)}
+            title={gettext("Choose a draft")}
+            tone={:info}
+            caret
             event="draft_sheet"
-            value={%{}}
-            icon={:layers}
-            label={gettext("Draft history")}
-            description={gettext("Open a saved draft, or save this one under a name")}
           />
-          <%!-- The draft saves itself on a timer, so this is the "now, please" — kept off the top bar
+          <%!-- WHAT PUBLISH WOULD REFUSE, BEFORE IT IS PRESSED, counted by the same function the
+                publish gate refuses with, so the two cannot disagree. A press lists them by
+                element. --%>
+          <Shell.status_chip
+            :if={@problems != []}
+            id="pb-problems-dot"
+            label={ngettext("1 to fix", "%{count} to fix", length(@problems))}
+            title={
+              ngettext(
+                "1 problem stops a publish — show it",
+                "%{count} problems stop a publish — show them",
+                length(@problems)
+              )
+            }
+            tone={:error}
+            dot
+            event={show_problems()}
+            class="flex-none"
+          />
+        </:status>
+      </Shell.title_block>
+
+      <Shell.more_menu id="pb-more" align={:left}>
+        <%!-- Stepped in the browser by `PbZoom`, which tells the server through `zoom_set`. --%>
+        <Shell.zoom_control
+          zoom={@zoom}
+          min={zoom_min(:single)}
+          max={zoom_max(:single)}
+          event="zoom_set"
+        />
+        <span class="mx-1.5 my-1 block h-px bg-[#f0efea]" />
+        <Shell.more_item
+          :if={@drafts_enabled?}
+          id="pb-more-drafts"
+          event="draft_sheet"
+          value={%{}}
+          icon={:layers}
+          label={gettext("Draft history")}
+          description={gettext("Open a saved draft, or save this one under a name")}
+        />
+        <%!-- The draft saves itself on a timer, so this is the "now, please" — kept off the top bar
                 because the prototype has no Save there and an autosaving editor does not need one. --%>
-          <%!-- Undo and redo lost their buttons when the bar went down to one circular icon — three
+        <%!-- Undo and redo lost their buttons when the bar went down to one circular icon — three
                 near-identical arrows read as three refreshes. The keys still work (⌘Z / ⇧⌘Z) and the
                 capability is here, where a menu can say what it will do and whether it can. --%>
-          <.more_item
-            id="pb-undo"
-            event="undo"
-            value={%{}}
-            icon={:undo}
-            label={gettext("Undo")}
-            hint={"#{@history_position}/#{@history_total}"}
-            badge="⌘Z"
-          />
-          <.more_item
-            id="pb-redo"
-            event="redo"
-            value={%{}}
-            icon={:redo}
-            label={gettext("Redo")}
-            badge="⇧⌘Z"
-          />
-          <span class="mx-1.5 my-1 block h-px bg-[#f0efea]" />
-          <.more_item
-            id="pb-save"
-            event="save"
-            value={%{}}
-            icon={:draft}
-            label={gettext("Save draft now")}
-            badge="⌘S"
-          />
-          <.more_item
-            id="pb-find-open"
-            event="open_find"
-            value={%{}}
-            icon={:search}
-            label={gettext("Find and replace")}
-            badge="⌘F"
-          />
-          <.more_item
-            event="open_sheet"
-            value={%{sheet: "assets"}}
-            icon={:image}
-            label={gettext("Assets")}
-          />
-          <.more_item
-            id="pb-more-translations"
-            event="open_sheet"
-            value={%{sheet: "translations"}}
-            icon={:language}
-            label={gettext("Translations")}
-            description={gettext("The t(…) words on this document, in every language")}
-          />
-          <%!-- The same settings the name opens, landing on their SEO tab. --%>
-          <.more_item
-            :if={settable?(assigns) and SeoSettings.mode(@section)}
-            id="pb-more-seo"
-            event="open_settings"
-            value={%{tab: "seo"}}
-            icon={:sliders}
-            label={gettext("SEO")}
-            description={seo_menu_description(SeoSettings.mode(@section))}
-          />
-          <%!-- The direction toggle has its own pair of buttons in the bar, but that pair is the
+        <Shell.more_item
+          id="pb-undo"
+          event="undo"
+          value={%{}}
+          icon={:undo}
+          label={gettext("Undo")}
+          hint={"#{@history_position}/#{@history_total}"}
+          badge="⌘Z"
+        />
+        <Shell.more_item
+          id="pb-redo"
+          event="redo"
+          value={%{}}
+          icon={:redo}
+          label={gettext("Redo")}
+          badge="⇧⌘Z"
+        />
+        <span class="mx-1.5 my-1 block h-px bg-[#f0efea]" />
+        <Shell.more_item
+          id="pb-save"
+          event="save"
+          value={%{}}
+          icon={:draft}
+          label={gettext("Save draft now")}
+          badge="⌘S"
+        />
+        <Shell.more_item
+          id="pb-find-open"
+          event="open_find"
+          value={%{}}
+          icon={:search}
+          label={gettext("Find and replace")}
+          badge="⌘F"
+        />
+        <Shell.more_item
+          event="open_sheet"
+          value={%{sheet: "assets"}}
+          icon={:image}
+          label={gettext("Assets")}
+        />
+        <Shell.more_item
+          id="pb-more-translations"
+          event="open_sheet"
+          value={%{sheet: "translations"}}
+          icon={:language}
+          label={gettext("Translations")}
+          description={gettext("The t(…) words on this document, in every language")}
+        />
+        <%!-- The same settings the name opens, landing on their SEO tab. --%>
+        <Shell.more_item
+          :if={settable?(assigns) and SeoSettings.mode(@section)}
+          id="pb-more-seo"
+          event="open_settings"
+          value={%{tab: "seo"}}
+          icon={:sliders}
+          label={gettext("SEO")}
+          description={seo_menu_description(SeoSettings.mode(@section))}
+        />
+        <%!-- The direction toggle has its own pair of buttons in the bar, but that pair is the
                 first thing the collapse ladder drops — so it needs a home that survives. --%>
-          <.more_item
-            event="set_dir"
-            value={%{dir: (@dir == "ltr" && "rtl") || "ltr"}}
-            icon={:nav}
-            label={gettext("Text direction")}
-            badge={String.upcase(@dir)}
-            state_badge
-          />
-          <%!-- IT USED TO HANG OFF THE PREVIEW CARET, which is gone from every page that has no
+        <Shell.more_item
+          event="set_dir"
+          value={%{dir: (@dir == "ltr" && "rtl") || "ltr"}}
+          icon={:nav}
+          label={gettext("Text direction")}
+          badge={String.upcase(@dir)}
+          state_badge
+        />
+        <%!-- IT USED TO HANG OFF THE PREVIEW CARET, which is gone from every page that has no
                 draft to share. It belongs here anyway: it is an editor-wide switch like the
                 direction above it, not a way of previewing. --%>
-          <.more_item
-            id="pb-more-dev"
-            event="toggle_dev_mode"
-            value={%{}}
-            icon={:code}
-            label={gettext("Developer mode")}
-            description={
-              (@dev_mode? && gettext("Outlines and node ids are showing")) ||
-                gettext("Show outlines and node ids")
-            }
-            state_badge
-            badge={(@dev_mode? && gettext("On")) || gettext("Off")}
-          />
-          <span class="mx-1.5 my-1 block h-px bg-[#f0efea]" />
-          <.more_item
-            event="toggle_command"
-            value={%{}}
-            icon={:search}
-            accent
-            label={gettext("Command palette")}
-            badge="⌘K"
-          />
-          <.more_item
-            event="zoom_reset"
-            value={%{}}
-            icon={:frames}
-            label={gettext("Fit to screen")}
-            badge="⇧1"
-          />
-          <.more_item
-            event="open_sheet"
-            value={%{sheet: "history"}}
-            icon={:history}
-            label={gettext("Record history")}
-          />
-        </div>
-      </div>
+        <Shell.more_item
+          id="pb-more-dev"
+          event="toggle_dev_mode"
+          value={%{}}
+          icon={:code}
+          label={gettext("Developer mode")}
+          description={
+            (@dev_mode? && gettext("Outlines and node ids are showing")) ||
+              gettext("Show outlines and node ids")
+          }
+          state_badge
+          badge={(@dev_mode? && gettext("On")) || gettext("Off")}
+        />
+        <span class="mx-1.5 my-1 block h-px bg-[#f0efea]" />
+        <Shell.more_item
+          event="toggle_command"
+          value={%{}}
+          icon={:search}
+          accent
+          label={gettext("Command palette")}
+          badge="⌘K"
+        />
+        <Shell.more_item
+          event="zoom_reset"
+          value={%{}}
+          icon={:frames}
+          label={gettext("Fit to screen")}
+          badge="⇧1"
+        />
+        <Shell.more_item
+          event="open_sheet"
+          value={%{sheet: "history"}}
+          icon={:history}
+          label={gettext("Record history")}
+        />
+      </Shell.more_menu>
 
-      <div data-role="pb-devices" class="flex flex-none rounded-[10px] bg-[#f2f1ec] p-[3px]">
-        <button
-          :for={{key, label, _hint} <- devices()}
-          type="button"
-          id={"pb-device-#{key}"}
-          phx-click="set_device"
-          phx-value-device={key}
-          title={translate(label)}
-          class={[
-            "grid h-[30px] w-[34px] place-items-center rounded-lg max-[1060px]:w-[30px]",
-            (@device == key && "bg-white text-[#4f4bcc] shadow-[0_1px_3px_rgba(20,18,26,.12)]") ||
-              "text-[#6d6a63] hover:text-[#4f4bcc]"
-          ]}
-        >
-          <.icon name={key} size={15} />
-        </button>
-      </div>
+      <Shell.segment
+        id="pb-devices"
+        data-role="pb-devices"
+        items={
+          for {key, label, _hint} <- devices(), do: %{key: key, label: translate(label), icon: key}
+        }
+        value={@device}
+        event="set_device"
+        param="device"
+        button_id="pb-device-"
+        labels={:never}
+      />
 
-      <span data-role="pb-divider" class="h-6 w-px flex-none bg-[#ecebe6] max-[1000px]:hidden" />
+      <Shell.divider class="max-[1000px]:hidden" />
 
       <div
         data-role="pb-actions"
@@ -966,27 +920,23 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
               yesterday's markup until something forces it to fetch again. Reloading the whole editor
               would work and would also throw away the panel state, the drawer, and the scroll
               position, so this reloads exactly the frame. --%>
-        <button
+        <Shell.bar_button
           id="pb-reload"
-          type="button"
-          phx-click="reload_canvas"
-          title={gettext("Reload the canvas")}
-          class="grid size-8 place-items-center rounded-[9px] border border-[#ecebe6] bg-white text-[#5c5a54] hover:bg-[#f7f6f3]"
-        >
-          <.icon name={:refresh} size={15} />
-        </button>
-
-        <button
+          event="reload_canvas"
+          icon={:refresh}
+          label={gettext("Reload the canvas")}
+          fold={:always}
+        />
+        <Shell.bar_button
           id="pb-assets"
-          type="button"
           data-role="pb-assets"
-          phx-click="open_sheet"
-          phx-value-sheet="assets"
-          title={gettext("Assets")}
-          class="grid size-8 flex-none place-items-center rounded-[9px] border border-[#ecebe6] bg-white text-[#5c5a54] hover:bg-[#f2f1fc] hover:text-[#4f4bcc] max-[1080px]:hidden"
-        >
-          <.icon name={:image} size={15} />
-        </button>
+          event="open_sheet"
+          value={%{sheet: "assets"}}
+          icon={:image}
+          label={gettext("Assets")}
+          fold={:always}
+          class="max-[1080px]:hidden"
+        />
 
         <button
           id="pb-studio"
@@ -1036,12 +986,12 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           </button>
         </div>
 
-        <span data-role="pb-divider" class="h-5 w-px flex-none bg-[#e6e4de] max-[1000px]:hidden" />
+        <Shell.divider class="max-[1000px]:hidden" />
 
         <%!-- THE NUMBER IS UNRESOLVED BUGS, counted in the database rather than measured off
               whatever the sheet happens to have loaded. It moves when a bug is raised, resolved,
               reopened or deleted, because those are the only four things that change the count. --%>
-        <.bar_button
+        <Shell.bar_button
           id="pb-review"
           event="open_sheet"
           value={%{sheet: "review"}}
@@ -1049,23 +999,21 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           label={gettext("Review")}
           count={@open_bugs}
         />
-        <button
+        <Shell.bar_button
           id="pb-history"
-          type="button"
           data-role="pb-hist"
-          phx-click="open_sheet"
-          phx-value-sheet="history"
-          title={gettext("Record history")}
-          class="grid size-8 flex-none place-items-center rounded-[9px] border border-[#ecebe6] bg-white text-[#5c5a54] hover:bg-[#f2f1fc] hover:text-[#4f4bcc]"
-        >
-          <.icon name={:history} size={15} />
-        </button>
+          event="open_sheet"
+          value={%{sheet: "history"}}
+          icon={:history}
+          label={gettext("Record history")}
+          fold={:always}
+        />
 
         <%!-- THE TOP BAR'S CODE IS THE PAGE'S SOURCE, in a window big enough to read it in. It used
               to toggle the strip at the bottom of the canvas, which is a different surface with a
               different job — a glance at what the selection serialises to, in a 300px sliver. That
               drawer is untouched and still opens from its own strip and from ⌘/. --%>
-        <.bar_button
+        <Shell.bar_button
           id="pb-code"
           event="open_source"
           value={%{}}
@@ -1087,7 +1035,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           phx-click-away={menu_close("#pb-preview-ways")}
         >
           <span class="flex">
-            <.bar_button
+            <Shell.bar_button
               id="pb-preview"
               joined={@shareable_draft?}
               event="toggle_preview"
@@ -1376,131 +1324,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     """
   end
 
-  attr(:id, :string, required: true)
-  attr(:event, :string, required: true)
-  attr(:value, :map, default: %{})
-  attr(:icon, :atom, required: true)
-  attr(:label, :string, required: true)
-  attr(:active, :boolean, default: false)
-  attr(:count, :integer, default: 0)
-  attr(:tone, :atom, default: :violet, values: [:violet, :green])
-
-  attr(:joined, :boolean,
-    default: false,
-    doc: "square the right edge — the left half of a split control"
-  )
-
-  defp bar_button(assigns) do
-    ~H"""
-    <button
-      id={@id}
-      type="button"
-      phx-click={@event}
-      phx-value-sheet={@value[:sheet]}
-      title={@label}
-      class={[
-        "inline-flex h-8 items-center gap-1.5 border px-3 text-[12px] font-semibold max-[1000px]:px-2",
-        (@joined && "rounded-l-[9px] border-r-0") || "rounded-[9px]",
-        (@active && active_tone(@tone)) ||
-          "border-[#ecebe6] bg-white text-[#5c5a54] hover:bg-[#f2f1fc] hover:text-[#4f4bcc]"
-      ]}
-    >
-      <.icon name={@icon} size={14} />
-      <span data-role="pb-lbl" class="max-[1000px]:hidden">{@label}</span>
-      <span
-        :if={@count > 0}
-        id={"#{@id}-count"}
-        class="flex h-4 min-w-4 items-center justify-center rounded-[9px] bg-[#c3373c] px-1 text-[10px] font-bold text-white"
-      >
-        {@count}
-      </span>
-    </button>
-    """
-  end
-
   # A DRAFT IS THE ONLY THING WITH A SECOND WAY TO PREVIEW IT: a URL somebody who is not editing can
   # open. Without one there is nothing behind the caret, and a caret with nothing behind it turns a
   # one-click toggle into a choice.
   defp shareable_draft?(%{preview_token: token}) when is_binary(token) and token != "", do: true
   defp shareable_draft?(_none), do: false
-
-  # Preview is the one control whose "on" is not an editor mode but a state of the page, so the
-  # prototype gives it the green the rest of the console uses for live/published.
-  defp active_tone(:green), do: "border-[#cfe6d8] bg-[#e6f6ee] text-[#177a53]"
-  defp active_tone(_violet), do: "border-[#dcdbf5] bg-[#f2f1fc] text-[#4f4bcc]"
-
-  attr(:id, :string, default: nil)
-  attr(:event, :string, required: true)
-  attr(:value, :map, default: %{})
-  attr(:icon, :atom, required: true)
-  attr(:label, :string, required: true)
-  attr(:badge, :string, default: nil)
-
-  attr(:hint, :string,
-    default: nil,
-    doc: "a small state note before the badge — an undo position"
-  )
-
-  attr(:description, :string,
-    default: nil,
-    doc: "a sentence UNDER the label saying what the item does"
-  )
-
-  attr(:accent, :boolean, default: false, doc: "a violet glyph — the palette's own entry")
-  attr(:state_badge, :boolean, default: false, doc: "the badge reports state, not a shortcut")
-
-  # A DESCRIPTION GOES UNDER THE THING IT DESCRIBES. Beside it, the two ran together into one line
-  # that read as neither a title nor a sentence, and the label lost the weight that made it scannable
-  # — the whole point of a menu is that the titles are read first and the rest only when one of them
-  # is the answer.
-  #
-  # `hint` is NOT a description and stays on the title's line: it is a state note the size of a
-  # badge — the undo position, "3/12" — and stacking it would give Undo a second line saying nothing.
-  defp more_item(assigns) do
-    ~H"""
-    <button
-      id={@id}
-      type="button"
-      phx-click={menu_close("#pb-more-menu") |> JS.push(@event)}
-      phx-value-sheet={@value[:sheet]}
-      phx-value-dir={@value[:dir]}
-      phx-value-tab={@value[:tab]}
-      class="flex w-full items-start gap-2.5 rounded-[9px] p-[9px] text-left hover:bg-[#f6f5f2]"
-    >
-      <.icon
-        name={@icon}
-        size={15}
-        class={"mt-[1px] flex-none " <> ((@accent && "text-[#4f4bcc]") || "text-[#6d6a63]")}
-      />
-      <span class="min-w-0 flex-1">
-        <span class="block text-[12px] font-semibold text-[#1b1a18]">{@label}</span>
-        <span
-          :if={@description}
-          class="mt-0.5 block text-[10.5px] font-medium leading-[1.45] text-[#6d6a63]"
-        >
-          {@description}
-        </span>
-      </span>
-      <span
-        :if={@hint}
-        class="mt-[2px] font-['Space_Grotesk'] text-[9.5px] font-medium text-[#a8a5a0]"
-      >
-        {@hint}
-      </span>
-      <%!-- A state badge is violet because it says what the editor is currently doing; a shortcut
-            badge is grey because it says what to press. --%>
-      <span
-        :if={@badge}
-        class={[
-          "mt-[1px] flex-none rounded-[5px] px-1.5 py-0.5 font-['Space_Grotesk'] text-[9.5px] font-bold",
-          (@state_badge && "bg-[#f2f1fc] text-[#4f4bcc]") || "bg-[#f2f1ec] text-[#6d6a63]"
-        ]}
-      >
-        {@badge}
-      </span>
-    </button>
-    """
-  end
 
   @doc "Below 900px both panels collapse into this horizontally scrolling tab strip."
   attr(:mob_panel, :atom, default: :canvas)
@@ -4381,7 +4209,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     declared = declared_names(entry)
 
     for {name, _kind, _value} = row <- attr_rows(node),
-        not MapSet.member?(declared, name),
+        name not in declared,
         do: row
   end
 
@@ -4392,13 +4220,12 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   # AN ELEMENT DECLARES NOTHING. It has no entry, so there is no control above for a row to collide
   # with and `id` is an ordinary row in its own list — excluding it there would take away the only
   # way the panel has of giving an element one.
-  defp declared_names(nil), do: MapSet.new()
+  defp declared_names(nil), do: []
 
-  defp declared_names(entry) do
-    (Inspector.attrs(entry) ++ Inspector.rest_attrs(entry))
-    |> MapSet.new(&Inspector.name/1)
-    |> MapSet.put("id")
-  end
+  defp declared_names(entry),
+    do: [
+      "id" | Enum.map(Inspector.attrs(entry) ++ Inspector.rest_attrs(entry), &Inspector.name/1)
+    ]
 
   @doc """
   Whether a free-text add box may put `name` on this node — asked by Advanced's box and by the
@@ -4426,7 +4253,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     entry = component_entry(Map.put(assigns, :selected_node, node))
 
     is_nil(Node.attr(node, name)) and not String.starts_with?(name, ":") and
-      not MapSet.member?(declared_names(entry), name)
+      name not in declared_names(entry)
   end
 
   def attr_addable?(_assigns, _gone, _name), do: false
@@ -9757,15 +9584,24 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         section={@section}
         current_user={@current_user}
       />
+      <KindAssistant.empty
+        :if={@right_tab == :assistant and not AiBackend.connected?()}
+        current_user={@current_user}
+      />
       <.assistant
-        :if={@right_tab == :assistant}
+        :if={@right_tab == :assistant and AiBackend.connected?()}
         ai_messages={@ai_messages}
         ai_prompt={@ai_prompt}
         ai_backend={@ai_backend}
         ai_attachment={@ai_attachment}
         selected_node={@selected_node}
       />
-      <.audit :if={@right_tab == :audit} tree={@tree} record={@record} editor={@editor} />
+      <PageAudit.panel
+        :if={@right_tab == :audit}
+        findings={audit_findings(@tree, @record, @editor)}
+        editor={@editor}
+        current_user={@current_user}
+      />
 
       <%!-- AND WHATEVER AN EXTENSION ADDED. The three above are the core's own rails and stay
             spelled out, because each takes a different slice of the editor's state; a contributed
@@ -10613,19 +10449,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   end
 
   defp assistant(assigns) do
-    assigns = assign(assigns, :ai_sample?, sample?(ai_thread(assigns.ai_messages)))
-
     ~H"""
     <div class="flex min-h-0 flex-1 flex-col">
-      <div
-        :if={@ai_sample? or not AiBackend.connected?()}
-        class="flex-none px-3.5 pt-3.5"
-      >
-        <.roadmap_notice id="pb-ai-roadmap" title={gettext("The AI Assistant is not available yet")}>
-          {ai_roadmap_text(@ai_sample?)}
-        </.roadmap_notice>
-      </div>
-
       <%!-- Who you are talking to, what it has already done, and how it is connected — the three
             things worth knowing before typing. --%>
       <div data-role="pb-aichrome" class="flex-none border-b border-[#f0efea] px-3.5 pb-2.5 pt-3.5">
@@ -10952,56 +10777,9 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     """
   end
 
-  # An empty thread shows the sample conversation when the demo flag is on; one real message and the
-  # session's own transcript is all that shows.
-  defp ai_thread([]), do: Demo.messages()
+  # The session's own transcript: the assistant is only drawn with a backend connected, and never
+  # with a sample conversation.
   defp ai_thread(messages) when is_list(messages), do: messages
-
-  # `Demo` marks every sample entry `demo?: true`; a message or a finding with a key of its own, or
-  # none, is a real one.
-  defp sample?(%{} = entry), do: Map.get(entry, :demo?) == true
-  defp sample?(entries) when is_list(entries), do: Enum.any?(entries, &sample?/1)
-  defp sample?(_other), do: false
-
-  defp ai_roadmap_text(true),
-    do:
-      gettext(
-        "This part of the editor is on our roadmap. The conversation below is a sample of how it will work."
-      )
-
-  defp ai_roadmap_text(false), do: gettext("This part of the editor is on our roadmap.")
-
-  defp audit_roadmap_title(true), do: gettext("Some checks are not available yet")
-
-  defp audit_roadmap_title(false),
-    do: gettext("Some checks and automatic fixes are not available yet")
-
-  defp audit_roadmap_text(connected?, sample?) do
-    [
-      {not connected?,
-       gettext("Fix hands a finding to the AI Assistant, which is on our roadmap.")},
-      {sample?,
-       gettext("Findings marked Sample show how they will look; they are on our roadmap.")}
-    ]
-    |> Enum.filter(&elem(&1, 0))
-    |> Enum.map_join(" ", &elem(&1, 1))
-  end
-
-  # A Forms finding is mended by `FormChecks`; Fix on any other is handed to the assistant.
-  defp assistant_fix?(%{rule: rule}), do: not FormChecks.rule?(rule)
-
-  defp fix_off?(finding, connected?),
-    do: sample?(finding) or (assistant_fix?(finding) and not connected?)
-
-  defp fix_title(finding, connected?) do
-    case fix_off?(finding, connected?) and not sample?(finding) do
-      true -> gettext("Needs the AI Assistant, which is on our roadmap")
-      false -> nil
-    end
-  end
-
-  defp sample_badge_id(%{rule: rule, node_id: nil}), do: "pb-audit-sample-#{rule}"
-  defp sample_badge_id(%{rule: rule, node_id: node_id}), do: "pb-audit-sample-#{rule}-#{node_id}"
 
   # The prototype's starter phrasings, as things this editor can actually be asked for.
   defp ai_chips do
@@ -11029,251 +10807,10 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     |> Enum.map_join(&String.upcase/1)
   end
 
-  defp audit(assigns) do
-    assigns =
-      assigns
-      |> assign(:findings, audit_findings(assigns.tree, assigns.record, assigns.editor))
-      |> then(&assign(&1, :groups, audit_groups(&1.findings)))
-      |> then(&assign(&1, :audit_sample?, sample?(&1.findings)))
-      |> assign(:ai_connected?, AiBackend.connected?())
-
-    ~H"""
-    <div class="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto p-3.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      <.roadmap_notice
-        :if={@audit_sample? or not @ai_connected?}
-        id="pb-audit-roadmap"
-        title={audit_roadmap_title(@ai_connected?)}
-        class="flex-none"
-      >
-        {audit_roadmap_text(@ai_connected?, @audit_sample?)}
-      </.roadmap_notice>
-
-      <%!-- The score is a ring, not a number in a box: the sweep is the reading, and the line under
-            it says what kind of problem it is. --%>
-      <div class="flex items-center gap-3 rounded-[13px] border border-[#f0efea] bg-[#faf9f6] p-[13px]">
-        <span
-          class="grid size-11 flex-none place-items-center rounded-full"
-          style={"background:conic-gradient(#{score_colour(@findings)} 0 #{audit_score(@findings)}%, #ecebe6 #{audit_score(@findings)}% 100%)"}
-        >
-          <span
-            id="pb-audit-score"
-            class="grid size-[34px] place-items-center rounded-full bg-white font-['Space_Grotesk'] text-[12.5px] font-bold text-[#1b1a18]"
-          >
-            {audit_score(@findings)}
-          </span>
-        </span>
-        <div class="min-w-0">
-          <div class="text-[12.5px] font-bold text-[#1b1a18]">
-            {gettext("%{section} score",
-              section: translate(Section.label(Section.normalize(@editor.section)))
-            )}
-          </div>
-          <div id="pb-audit-summary" class="mt-0.5 text-[10.5px] font-medium text-[#6d6a63]">
-            {audit_summary(@findings)}
-          </div>
-        </div>
-        <span class="flex-1"></span>
-        <button
-          type="button"
-          id="pb-audit-rerun"
-          phx-click="audit_rerun"
-          class="h-7 flex-none rounded-[8px] border border-[#ecebe6] bg-white px-[11px] text-[10.5px] font-semibold text-[#5c5a54] hover:bg-[#f2f1fc] hover:text-[#4f4bcc]"
-        >
-          {gettext("Re-run")}
-        </button>
-      </div>
-
-      <div :for={{key, title, badge, items} <- @groups} id={"pb-audit-group-#{key}"}>
-        <div class="mb-2 flex items-center gap-2">
-          <span class="text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#6d6a63]">
-            {title}
-          </span>
-          <span
-            id={"pb-audit-badge-#{key}"}
-            class={[
-              "rounded-[20px] px-2 py-0.5 font-['Space_Grotesk'] text-[9.5px] font-bold",
-              (issue_count(items) == 0 && "bg-[#e6f6ee] text-[#177a53]") ||
-                "bg-[#fdf9ec] text-[#8a5514]"
-            ]}
-          >
-            {badge}
-          </span>
-        </div>
-
-        <div class="flex flex-col gap-[7px]">
-          <div
-            :for={finding <- items}
-            class={[
-              "flex items-start gap-[9px] rounded-[11px] border px-[11px] py-[10px]",
-              severity_card(finding.severity)
-            ]}
-          >
-            <span class={[
-              "grid size-[18px] flex-none place-items-center rounded-full text-white",
-              severity_dot(finding.severity)
-            ]}>
-              <.icon name={severity_icon(finding.severity)} size={11} />
-            </span>
-            <div class="min-w-0 flex-1">
-              <div class="flex min-w-0 flex-wrap items-center gap-1.5">
-                <button
-                  :if={finding.node_id}
-                  type="button"
-                  phx-click="select"
-                  phx-value-id={finding.node_id}
-                  class="block text-left text-[11.5px] font-semibold text-[#1b1a18] hover:text-[#4f4bcc]"
-                >
-                  {finding.message}
-                </button>
-                <span
-                  :if={!finding.node_id}
-                  class="block text-[11.5px] font-semibold text-[#1b1a18]"
-                >
-                  {finding.message}
-                </span>
-                <span
-                  :if={sample?(finding)}
-                  id={sample_badge_id(finding)}
-                  data-role="pb-sample-badge"
-                  class="flex-none rounded-[5px] bg-[#f4f3ef] px-1.5 py-0.5 font-['Space_Grotesk'] text-[9px] font-bold text-[#6d6a63]"
-                >
-                  {gettext("Sample")}
-                </span>
-              </div>
-              <div class="mt-0.5 text-[10.5px] font-medium leading-[1.45] text-[#6d6a63]">
-                {finding.detail}
-              </div>
-            </div>
-            <button
-              :if={finding.severity != :ok and !finding[:fixes]}
-              type="button"
-              id={fix_id(finding)}
-              data-rule={finding.rule}
-              phx-click={!fix_off?(finding, @ai_connected?) && "audit_fix"}
-              phx-value-rule={finding.rule}
-              phx-value-id={finding.node_id}
-              disabled={fix_off?(finding, @ai_connected?)}
-              title={fix_title(finding, @ai_connected?)}
-              class="h-[22px] flex-none rounded-[6px] border border-[#ecebe6] bg-white px-2 text-[9.5px] font-bold text-[#4f4bcc] hover:bg-[#f2f1fc] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-white"
-            >
-              {gettext("Fix")}
-            </button>
-            <%!-- A finding with more than one way out offers each by name; the first keeps the
-                  finding's own Fix id. --%>
-            <div :if={finding[:fixes]} class="flex flex-none flex-col items-end gap-1">
-              <button
-                :for={{fix, at} <- Enum.with_index(finding[:fixes] || [])}
-                type="button"
-                id={(at == 0 && fix_id(finding)) || "#{fix_id(finding)}-#{fix.fix}"}
-                data-rule={(at == 0 && finding.rule) || nil}
-                data-fix={fix.fix}
-                phx-click={!fix_off?(finding, @ai_connected?) && "audit_fix"}
-                phx-value-rule={finding.rule}
-                phx-value-id={finding.node_id}
-                phx-value-fix={fix.fix}
-                disabled={fix_off?(finding, @ai_connected?)}
-                title={fix_title(finding, @ai_connected?)}
-                class="h-[22px] rounded-[6px] border border-[#ecebe6] bg-white px-2 text-[9.5px] font-bold text-[#4f4bcc] hover:bg-[#f2f1fc] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-white"
-              >
-                {fix.label}
-              </button>
-            </div>
-          </div>
-
-          <p :if={items == []} class="text-[10.5px] font-medium text-[#6d6a63]">
-            {gettext("Nothing to report.")}
-          </p>
-        </div>
-      </div>
-    </div>
-    """
-  end
-
-  # The prototype's three headings. Every group is shown, including a clean one — "nothing here" is a
-  # result, and a group that vanishes when it passes reads as a check that never ran.
-  defp audit_groups(findings) do
-    for {key, title} <- [
-          {:structure, gettext("Structure")},
-          {:accessibility, gettext("Accessibility")},
-          {:forms, gettext("Forms")},
-          {:content, gettext("Content")},
-          {:seo, gettext("SEO & Meta")},
-          {:performance, gettext("Performance")}
-        ],
-        items = Enum.filter(findings, &(&1.group == key)),
-        shown?(key, items) do
-      {key, title, group_badge(items), items}
-    end
-  end
-
-  # Forms is the one heading that is not always about this page: a document with no form and no
-  # field raises nothing here and earns no ticks either, and an empty "Forms" group reads as a
-  # warning about something that is not on the page.
-  defp shown?(:forms, items), do: items != []
-
-  # Content is what an extension says about a block it ships — a product that was archived, a list
-  # pointed at something gone. A page with nothing to say has no heading for it, as Forms has none.
-  defp shown?(:content, items), do: items != []
-
-  # Structure asks a question only a layout has an answer to, so on a page there is nothing to show
-  # and an empty heading would read as a check that failed to run.
-  defp shown?(:structure, items), do: items != []
-
-  # And SEO asks nothing at all of a record with no SEO fields — an error page, a component — so the
-  # heading goes with the lines rather than standing over an empty box. Anything that DOES have them
-  # keeps the group whether it is clean or not.
-  defp shown?(:seo, items), do: items != []
-  defp shown?(_group, _items), do: true
-
-  # A passing row is not an issue, so it must not be counted as one — a group of four green ticks is
-  # "healthy", not "4 issues". A note is not an issue either, and is counted on its own.
-  defp group_badge(items),
-    do: items |> issue_count() |> badge(Enum.count(items, &(&1.severity == :note)))
-
-  defp issue_count(items), do: Enum.count(items, &(&1.severity in [:blocker, :warning]))
-
-  defp badge(0, 0), do: gettext("healthy")
-  defp badge(0, notes), do: ngettext("%{count} note", "%{count} notes", notes)
-  defp badge(count, _notes), do: ngettext("%{count} issue", "%{count} issues", count)
-
-  defp audit_summary(findings) do
-    blockers = Enum.count(findings, &(&1.severity == :blocker))
-    warnings = Enum.count(findings, &(&1.severity == :warning))
-
-    case blockers + warnings do
-      0 ->
-        gettext("No blockers, no warnings")
-
-      _any ->
-        gettext("%{blockers} · %{warnings}",
-          blockers: ngettext("%{count} blocker", "%{count} blockers", blockers),
-          warnings: ngettext("%{count} warning", "%{count} warnings", warnings)
-        )
-    end
-  end
-
-  defp score_colour(findings) do
-    case audit_score(findings) do
-      score when score >= 90 -> "#1f9d6b"
-      score when score >= 70 -> "#cf8a24"
-      _low -> "#c3373c"
-    end
-  end
-
   defp severity_card(:blocker), do: "border-[#f5dcd8] bg-[#fdf3f1]"
   defp severity_card(:warning), do: "border-[#f0e6c8] bg-[#fdf9ec]"
   defp severity_card(:note), do: "border-[#dcdbf5] bg-[#f6f5ff]"
   defp severity_card(_ok), do: "border-[#d7eddf] bg-[#f2faf5]"
-
-  defp severity_dot(:blocker), do: "bg-[#c3373c]"
-  defp severity_dot(:warning), do: "bg-[#cf8a24]"
-  defp severity_dot(:note), do: "bg-[#6d69e6]"
-  defp severity_dot(_ok), do: "bg-[#1f9d6b]"
-
-  defp severity_icon(:blocker), do: :close
-  defp severity_icon(:warning), do: :minus
-  defp severity_icon(:note), do: :code
-  defp severity_icon(_ok), do: :check
 
   @doc """
   The page's real source, in a window big enough to work in.
@@ -16159,6 +15696,19 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   # job is to say which document a save lands on. The section already names itself.
   defp live_label(section), do: gettext("Live %{section}", section: doc_noun(section))
 
+  # The draft chip's words: which draft a save lands on, and how long ago it last did.
+  defp draft_chip_label(%{draft_label: label} = editor, section) do
+    name =
+      (label && MishkaCmsCore.Runtime.Authoring.Drafts.display_label(label)) ||
+        live_label(section)
+
+    case editor do
+      %{saved_at: nil} -> name
+      %{saved_at: at} -> name <> " · " <> ago(at)
+      _editor -> name
+    end
+  end
+
   # The document's name in a sentence: "page", "component", read off the section table.
   defp doc_noun(section),
     do: String.downcase(translate(Section.label(Section.normalize(section))))
@@ -16510,11 +16060,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
 
   # The rail tabs carry a glyph each, like the palette's. A rail contributed by a plugin names its
   # own icon; the core's three are matched by key.
-  defp rail_icon(%{icon: icon}) when is_binary(icon), do: icon_name(icon)
+  defp rail_icon(%{icon: icon}) when is_binary(icon), do: known_icon(icon)
   defp rail_icon(%{key: "layers"}), do: :nav
   defp rail_icon(%{key: "assistant"}), do: :sparkle
   defp rail_icon(%{key: "audit"}), do: :shield
-  defp rail_icon(_rail), do: :chevron
+  defp rail_icon(_rail), do: nil
 
   # What kind of thing a layer row is, at a glance. The prototype gives every row an icon; here it
   # comes from the node's own kind rather than being authored per row.
@@ -17180,6 +16730,17 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   @spec icon_name(String.t() | nil) :: atom()
   def icon_name(name), do: Map.get(@icon_names, name, :chevron)
 
+  @doc """
+  The icon this panel draws for a descriptor's `icon`, or `nil` when it names none or one the set
+  does not hold: a tab or a button without an icon is drawn without one.
+  """
+  @spec known_icon(String.t() | atom() | nil) :: atom() | nil
+  def known_icon(name) when is_atom(name) and not is_nil(name),
+    do: (Map.has_key?(@icons, name) && name) || nil
+
+  def known_icon(name) when is_binary(name), do: Map.get(@icon_names, name)
+  def known_icon(_name), do: nil
+
   defp drawer_source(%{code_tab: :html, tree: tree, selection: nil}),
     do: Serializer.serialize(tree)
 
@@ -17809,20 +17370,6 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       message: message,
       detail: detail
     }
-  end
-
-  # A blocker costs more than a warning, and the score stays a number so the ring can sweep to it.
-  defp audit_score([]), do: 100
-
-  defp audit_score(findings) do
-    penalty =
-      Enum.reduce(findings, 0, fn
-        %{severity: :blocker}, total -> total + 12
-        %{severity: :warning}, total -> total + 6
-        _ok, total -> total
-      end)
-
-    max(0, 100 - penalty)
   end
 
   # A MODULE, resolved by identity rather than by name. The event carries `inspect(library)` because

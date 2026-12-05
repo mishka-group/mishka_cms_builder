@@ -3770,6 +3770,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
 
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "review"})
+      # The thread's first read answers before the resolve asks for another: a read asked for
+      # while one runs waits for it (`MishkaGervaz.Messages`), and one `render_async` would only
+      # wait for the first.
+      render_async(view)
       render_click(view, "resolve_comment", %{"id" => note.id})
       render_async(view)
 

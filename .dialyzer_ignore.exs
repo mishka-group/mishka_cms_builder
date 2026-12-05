@@ -10,11 +10,7 @@
   {"lib/mishka_cms_builder/editor_session.ex", :call_with_opaque, 2303},
   {"lib/mishka_cms_builder/editor_session.ex", :call_with_opaque, 2306},
   {"lib/mishka_cms_builder/history.ex", :call_without_opaque, 432},
-  {"lib/mishka_cms_builder/graph/layout/place.ex", :call_without_opaque, 46},
-  {"lib/mishka_cms_builder/graph/layout/place.ex", :call_with_opaque, 56},
   {"lib/mishka_cms_builder/marketplace/kits.ex", :call_without_opaque, 62},
-  {"lib/mishka_cms_builder_web/live/panels.ex", :call_without_opaque, 4384},
-  {"lib/mishka_cms_builder_web/live/panels.ex", :call_without_opaque, 4429},
 
   # `Strict.violation!/2` and `Strict.check!/3` are the core's macros that compile to an
   # unconditional `raise` outside :prod (`builder_strict` in config/config.exs) and to nothing in
@@ -30,7 +26,7 @@
   {"lib/mishka_cms_builder/editor_session.ex", :pattern_match, 1957},
   {"lib/mishka_cms_builder/editor_session.ex", :pattern_match, 2945},
   {"lib/mishka_cms_builder/editor_session.ex", :unused_fun, 1980},
-  {"lib/mishka_cms_builder/document_session.ex", :pattern_match, 638},
+  {"lib/mishka_cms_builder/document_session.ex", :pattern_match, 976},
   {"lib/mishka_cms_builder/editor_session.ex", :unused_fun, 1982},
   {"lib/mishka_cms_builder/editor_session.ex", :unused_fun, 1984},
   {"lib/mishka_cms_builder_web/live/builder_live.ex", :pattern_match, 1283},
@@ -54,9 +50,5 @@
   # `:elixir_tokenizer.tokenize/3` and the project's HEEx tokenizer are called through a clause for
   # each shape either has returned across Elixir releases; dialyzer sees the one of this release.
   {"lib/mishka_cms_builder/highlight.ex", :guard_fail, 93},
-  {"lib/mishka_cms_builder/highlight.ex", :pattern_match, 76},
-
-  # The test kind's `load/1` answers a `:hint`, which the toolbar shows (`KindChrome`), but the
-  # core's `MishkaCmsCore.Builder.Kind.Document.loaded/0` type does not list that key yet.
-  {"test/support/line_kind.ex", :callback_type_mismatch, 16}
+  {"lib/mishka_cms_builder/highlight.ex", :pattern_match, 76}
 ]

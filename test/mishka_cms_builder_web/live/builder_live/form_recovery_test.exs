@@ -56,6 +56,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.FormRecoveryTest do
     end
 
     test "in the assistant, the classes and the drafts sheets too", %{view: view} do
+      stub_ai_backend(%{})
       view |> element("#pb-rail-assistant") |> render_click()
       html = render(view)
       assert html =~ "pb-ai-form"
@@ -135,6 +136,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.FormRecoveryTest do
   end
 
   describe "the assistant's prompt" do
+    setup :stub_ai_backend
+
     test "keeps what was typed", %{view: view} do
       view |> element("#pb-rail-assistant") |> render_click()
 

@@ -414,20 +414,21 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AccessAndCodeTest do
   end
 
   describe "the assistant rail" do
+    setup :stub_ai_backend
+
     test "sending a prompt reaches the backend and renders both turns", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
       view |> element("#pb-rail-assistant") |> render_click()
 
       assert has_element?(view, "#pb-ai-form")
-      assert render(view) =~ "Echo (no model configured)"
+      assert render(view) =~ "Stub (test backend)"
 
       html =
         view |> form("#pb-ai-form", %{"prompt" => "Make the header sticky"}) |> render_submit()
 
       assert html =~ "Make the header sticky"
-      # The default backend must SAY it cannot act rather than fabricate an edit.
-      assert html =~ "No AI backend is configured"
-      assert html =~ "Nothing was changed"
+      assert html =~ "Done: Make the header sticky"
+      assert_receive {:asked, "Make the header sticky", _opts}
     end
 
     test "the prompt is scoped to the selection", %{conn: conn, page: page} do
@@ -453,6 +454,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AccessAndCodeTest do
   end
 
   describe "the assistant rail's chrome" do
+    setup :stub_ai_backend
+
     setup %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
       view |> element("#pb-rail-assistant") |> render_click()
@@ -463,17 +466,16 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AccessAndCodeTest do
       html = render(view)
 
       assert html =~ "AI Assistant"
-      assert html =~ "Echo (no model configured)"
+      assert html =~ "Stub (test backend)"
       assert html =~ "0 revisions"
-      # Claiming "Connected" while Echo answers would make its honest reply read as a malfunction.
-      assert html =~ "Not connected"
+      assert html =~ "Connected"
       assert html =~ "Advanced settings"
     end
 
     # THE EXPLANATION IS ON THE PAGE, FOLDED. Nothing behind the disclosure needs this process, so
     # the heading is a JS toggle of a body that shipped with the panel.
     test "Advanced settings explains the backend, behind a fold the browser opens", %{view: view} do
-      assert render(view) =~ "No model is connected"
+      assert render(view) =~ "the same op funnel as your own"
       assert has_element?(view, "#pb-ai-advanced-body.hidden")
       assert view |> element("#pb-ai-advanced") |> render() =~ "#pb-ai-advanced-body"
     end
@@ -495,7 +497,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AccessAndCodeTest do
       assert html =~ "AI Assistant"
     end
 
-    # Echo changes nothing, so it offers no Restore. A rollback button that rolls nothing back is
+    # A reply with no ops changes nothing, so it offers no Restore. A rollback button that rolls nothing back is
     # worse than none — the prototype shows one on every turn because its transcript is a mock.
     test "a reply that changed nothing offers no Restore", %{view: view} do
       view |> form("#pb-ai-form", %{"prompt" => "Make it blue"}) |> render_submit()

@@ -57,11 +57,22 @@ defmodule MishkaCmsBuilderWeb.Canvas do
     * `{:push, event, payload}` for the canvas's hook;
     * `{:all, outcomes}`: each made in order, stopping at the first that is not (a change, then
       a push for the hook that follows it);
+    * `{:then, fun}`: calls `fun` (no arguments), placed after a change in `{:all, outcomes}` to
+      run only once the change was stored, such as a telemetry event that counts it;
     * `{:window, module}` or `{:window, module, params}`: opens one of the kind's windows, handed
       `params` (a form filled in ahead, such as the two ends of a line the admin dragged);
+    * `{:select, selection}`: chooses a part (`{:container, id}`, `{:node, id}`, `{:edge, id}`)
+      once a change before it has made it, such as the group a splice put on a line;
     * `{:reply, map}`, from `event/5` only: the map is the answer to the hook's `pushEvent`, and
       nothing else changes;
+    * `{:clip, kept, outcome}`, from `event/5` only: the host keeps `kept` as the page's
+      clipboard, then makes `outcome`. The clipboard stays on the server, one per page, and every
+      later `event/5` finds it in the ctx as `:clip` (`nil` until something is kept);
     * `{:error, sentence}`, said in a flash, or `:none`.
+
+  `tree/1` answers the rows of the left panel's Layers tab (`MishkaCmsBuilderWeb.Live.KindTree`)
+  from the scene, in the order they are drawn, each a `t:tree_row/0`. A canvas without it has no
+  Layers tab, whatever the kind's `palette tree` says.
 
   An event a hook pushed always gets an answer: `{:reply, map}` gives `map`, and every other
   outcome gives `%{ok: true}` when it was made and `%{ok: false}` when it was not (refused by the
@@ -78,9 +89,30 @@ defmodule MishkaCmsBuilderWeb.Canvas do
           | {:window, module()}
           | {:window, module(), map()}
           | {:all, [outcome()]}
+          | {:then, (-> term())}
+          | {:select, MishkaCmsBuilder.DocumentSession.selection()}
           | {:reply, map()}
+          | {:clip, term(), outcome()}
           | {:error, String.t()}
           | :none
+
+  @typedoc """
+  One row of the Layers tab: the part's `id` and `type` (`:container`, `:node`, or `:edge` for a
+  container's "→ target" line), its `label` and `icon`, its `depth` and `parent` (`nil` at the
+  top), whether it has `children?`, the `dots` drawn beside it (problem and run states, such as
+  `:error` or `:running`) and the `targets` a container's edges lead to (`[%{edge, label}]`).
+  """
+  @type tree_row :: %{
+          required(:id) => String.t(),
+          required(:type) => :container | :node | :edge,
+          required(:label) => String.t(),
+          required(:icon) => String.t() | nil,
+          required(:depth) => non_neg_integer(),
+          required(:parent) => String.t() | nil,
+          required(:children?) => boolean(),
+          required(:dots) => [atom()],
+          required(:targets) => [%{edge: String.t(), label: String.t()}]
+        }
 
   alias MishkaCmsCore.Builder.Descriptor
   alias MishkaCmsCore.Builder.Events
@@ -112,7 +144,16 @@ defmodule MishkaCmsBuilderWeb.Canvas do
               ctx :: map()
             ) :: outcome() | :unhandled
 
-  @optional_callbacks canvas: 1, outline: 1, scene: 2, run: 2, event: 5
+  @doc "The rows of the Layers tab, worked out from the scene."
+  @callback tree(scene :: term()) :: [tree_row()]
+
+  @doc """
+  The ids of the Layers rows the kind keeps where they are, such as a workflow's trigger: their
+  rows are not dragged. Asked with the session and the kind's context.
+  """
+  @callback fixed(session :: struct(), ctx :: map()) :: [String.t()]
+
+  @optional_callbacks canvas: 1, outline: 1, scene: 2, run: 2, event: 5, tree: 1, fixed: 2
 
   @doc "The builder's own canvas types, what `builder:canvases` starts from."
   @spec seed() :: [Descriptor.t()]

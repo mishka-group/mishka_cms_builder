@@ -38,6 +38,16 @@ defmodule MishkaCmsBuilder.Graph.Op do
   alias MishkaCmsBuilder.Graph.Edge
   alias MishkaCmsBuilder.Graph.Layout
   alias MishkaCmsBuilder.Graph.Node
+  alias MishkaCmsCore.Builder.Kind.Info
+
+  @words [
+    node: "node",
+    nodes: "nodes",
+    container: "container",
+    containers: "containers",
+    edge: "connection",
+    edges: "connections"
+  ]
 
   @kinds [
     :add_container,
@@ -302,7 +312,7 @@ defmodule MishkaCmsBuilder.Graph.Op do
 
     case item["id"] do
       id when is_binary(id) and id != "" -> item
-      _none -> Map.put(item, "id", prefix <> Phoenix.LiveView.Utils.random_id())
+      _none -> Map.put(item, "id", new_id(prefix))
     end
   end
 
@@ -419,28 +429,63 @@ defmodule MishkaCmsBuilder.Graph.Op do
   end
 
   @doc """
-  A short line for the undo history and the plugin payload. Takes a built op or a plain map with
-  the same keys, which is what a canvas event names before the op is built.
+  A new id for an item the builder adds: `prefix`, `_`, then eight lower-case letters and digits
+  (`c_k3j9x0aa`). Short and plain on purpose, so a kind whose own keys are narrower than the
+  builder's (a workflow's group key: lower case, at most 24) takes it as it is, and every op that
+  names the item afterwards in the same undo step still finds it.
   """
-  @spec label(t() | %{required(:kind) => atom(), optional(atom()) => term()}) :: String.t()
-  def label(%{kind: :add_container}), do: gettext("Added a container")
-  def label(%{kind: :add_node}), do: gettext("Added a node")
-  def label(%{kind: :move_node}), do: gettext("Moved a node")
-  def label(%{kind: :place}), do: gettext("Moved a container")
+  @spec new_id(String.t()) :: String.t()
+  def new_id(prefix) do
+    suffix =
+      for _ <- 1..8, into: "", do: <<Enum.random(~c"abcdefghijklmnopqrstuvwxyz0123456789")>>
 
-  def label(%{kind: :nest, container: into}) when into in [nil, ""],
-    do: gettext("Took a container out")
+    prefix <> "_" <> suffix
+  end
 
-  def label(%{kind: :nest}), do: gettext("Put a container inside another")
-  def label(%{kind: :rename, label: label}), do: gettext("Renamed to %{label}", label: label)
+  @doc """
+  What `kind` calls a node, a container and an edge, one and more than one, translated: its
+  `graph words` (`MishkaCmsCore.Builder.Kind`), the builder's own words for a kind that says none
+  or for no kind (`nil`).
+  """
+  @spec words(module() | nil) :: %{atom() => String.t()}
+  def words(nil), do: translated(@words)
 
-  def label(%{kind: :set_data, path: path}),
+  def words(kind) when is_atom(kind),
+    do: kind |> Info.graph_words!() |> Keyword.take(Keyword.keys(@words)) |> translated()
+
+  defp translated(words),
+    do: Map.new(words, fn {key, word} -> {key, Gettext.gettext(MishkaCmsCore.Gettext, word)} end)
+
+  @doc "A short line for the undo history and the plugin payload, in the kind's `words/1`."
+  @spec label(t() | map(), %{atom() => String.t()}) :: String.t()
+  def label(op, words \\ words(nil))
+
+  def label(%{kind: :add_container}, w),
+    do: gettext("Added a %{container}", container: w.container)
+
+  def label(%{kind: :add_node}, w), do: gettext("Added a %{node}", node: w.node)
+  def label(%{kind: :move_node}, w), do: gettext("Moved a %{node}", node: w.node)
+  def label(%{kind: :place}, w), do: gettext("Moved a %{container}", container: w.container)
+
+  def label(%{kind: :nest, container: into}, w) when into in [nil, ""],
+    do: gettext("Took a %{container} out", container: w.container)
+
+  def label(%{kind: :nest}, w),
+    do: gettext("Put a %{container} inside another", container: w.container)
+
+  def label(%{kind: :rename, label: label}, _w),
+    do: gettext("Renamed to %{label}", label: label)
+
+  def label(%{kind: :set_data, path: path}, _w),
     do: gettext("Set %{path}", path: Enum.join(path, "."))
 
-  def label(%{kind: :remove_node}), do: gettext("Removed a node")
-  def label(%{kind: :remove_container}), do: gettext("Removed a container")
-  def label(%{kind: :add_edge}), do: gettext("Added a connection")
-  def label(%{kind: :set_edge}), do: gettext("Changed a connection")
-  def label(%{kind: :remove_edge}), do: gettext("Removed a connection")
-  def label(%{kind: :replace}), do: gettext("Replaced the whole graph")
+  def label(%{kind: :remove_node}, w), do: gettext("Removed a %{node}", node: w.node)
+
+  def label(%{kind: :remove_container}, w),
+    do: gettext("Removed a %{container}", container: w.container)
+
+  def label(%{kind: :add_edge}, w), do: gettext("Added a %{edge}", edge: w.edge)
+  def label(%{kind: :set_edge}, w), do: gettext("Changed a %{edge}", edge: w.edge)
+  def label(%{kind: :remove_edge}, w), do: gettext("Removed a %{edge}", edge: w.edge)
+  def label(%{kind: :replace}, _w), do: gettext("Replaced the whole graph")
 end

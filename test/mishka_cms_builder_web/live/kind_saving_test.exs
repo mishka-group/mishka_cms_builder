@@ -106,14 +106,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
     assert view |> has_element?("#pb-kind-saved[phx-hook=PbLocalTime][data-at][data-utc]")
   end
 
-  test "problems show on their node and in Checks", %{conn: conn} do
+  test "problems show on their node and in Audit", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
 
     view
     |> element("#pb-graph")
     |> render_hook("graph_move", %{"id" => "end", "container" => "work"})
 
-    view |> element("#pb-rail-checks") |> render_click()
+    view |> element("#pb-rail-audit") |> render_click()
     assert view |> has_element?("#pb-kind-checks", "Done has no step.")
   end
 
@@ -164,7 +164,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
     assert second |> has_element?("#pb-graph-container-done[data-x='700']")
     refute flashes(second) =~ "watching"
 
-    assert first |> has_element?("#pb-kind-watching", "You are editing it in another tab.")
+    assert first
+           |> has_element?("#pb-kind-watching", "You are editing it in another page of yours.")
+
     assert first |> has_element?("#pb-graph[data-editable=false]")
 
     place(first, "done", 900, 900)
@@ -173,6 +175,79 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
     first |> element("#pb-kind-take-over") |> render_click()
     render(second)
     assert first |> has_element?("#pb-graph[data-editable=true]")
-    assert second |> has_element?("#pb-kind-watching", "You are editing it in another tab.")
+
+    assert second
+           |> has_element?("#pb-kind-watching", "You are editing it in another page of yours.")
+  end
+
+  test "Edit here keeps what the page's address names, which another page of the admin's never moves",
+       %{conn: conn} do
+    {:ok, first, _html} = live(conn, @path <> "?container=done")
+    assert_receive {:builder_hold, %{reason: :claimed, holder_id: me}}
+
+    {:ok, second, _html} = live(conn, @path)
+    render(second)
+    assert_receive {:builder_hold, %{reason: :claimed, holder_id: ^me}}
+    render_click(second, "select", %{"type" => "node", "id" => "fetch"})
+    assert selection(second) == {:node, "fetch"}
+    assert selection(first) == {:container, "done"}
+
+    first |> element("#pb-kind-take-over") |> render_click()
+
+    assert selection(first) == {:container, "done"}
+    assert first |> has_element?("#pb-graph[data-editable=true]")
+  end
+
+  test "the Audit is worked out again only when the document or its save changed", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    assert_receive {:builder_hold, %{reason: :claimed}}
+    drain_problems()
+
+    render_click(view, "select", %{"type" => "node", "id" => "fetch"})
+    view |> element("#pb-graph") |> render_hook("graph_zoom", %{"zoom" => 120})
+    refute_received {:handed, :problems, _document}
+
+    place(view, "done", 700, 640)
+    assert_received {:handed, :problems, _document}
+  end
+
+  defp drain_problems do
+    receive do
+      {:handed, :problems, _document} -> drain_problems()
+    after
+      0 -> :ok
+    end
+  end
+
+  test "two pages of one admin each keep their own choice, view and zoom", %{conn: conn} do
+    {:ok, first, _html} = live(conn, @path <> "?node=fetch")
+    assert_receive {:builder_hold, %{reason: :claimed}}
+    {:ok, second, _html} = live(conn, @path)
+
+    render_click(second, "select", %{"type" => "container", "id" => "work"})
+    render_click(second, "set_view", %{"view" => "outline"})
+    second |> element("#pb-graph") |> render_hook("graph_zoom", %{"zoom" => 120})
+
+    assert selection(first) == {:node, "fetch"}
+    assert has_element?(first, "#pb-graph-stage[data-zoom='100']")
+
+    assert selection(second) == {:container, "work"}
+    assert has_element?(second, "#pb-graph-stage[data-zoom='120']")
+  end
+
+  defp selection(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("#pb-root")
+    |> LazyHTML.attribute("data-selection")
+    |> case do
+      [key] when is_binary(key) ->
+        [type, id] = String.split(key, ":", parts: 2)
+        {String.to_existing_atom(type), id}
+
+      _none ->
+        nil
+    end
   end
 end

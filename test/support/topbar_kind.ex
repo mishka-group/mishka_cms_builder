@@ -1,0 +1,110 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilder.Test.TopbarKind.Document do
+  @moduledoc """
+  Test document: the graph demo's, loaded with two crumbs and a scope chip, and the words and tint
+  of the kind's top bar controls (`MishkaCmsBuilder.Test.TopbarKind`). `level/1` and `tone/1`
+  read what a test set with `level/2`.
+  """
+  @behaviour MishkaCmsCore.Builder.Kind.Document
+
+  alias MishkaCmsBuilder.Dev.GraphDemo
+
+  @impl true
+  def load(ctx) do
+    {:ok, loaded} = GraphDemo.Document.load(ctx)
+
+    {:ok,
+     Map.merge(loaded, %{
+       title: "Walk C",
+       crumbs: [{"Automation", "/admin/dashboard/automation"}, {"Workflows", "/admin/workflows"}],
+       back: "/admin/workflows",
+       chips: [%{label: "Blog", title: "The project", tone: :info}]
+     })}
+  end
+
+  @impl true
+  defdelegate save(document, ctx), to: GraphDemo.Document
+
+  @impl true
+  defdelegate check(op, document, ctx), to: GraphDemo.Document
+
+  @impl true
+  defdelegate problems(document, ctx), to: GraphDemo.Document
+
+  @impl true
+  defdelegate new_node(entry, document, ctx), to: GraphDemo.Document
+
+  @doc "The Level chip's words, from the ctx's session and what a test set."
+  def level(%{session: %{resource_id: _id}}),
+    do: "L" <> to_string(:persistent_term.get({__MODULE__, :level}, 1)) <> " · asks every time"
+
+  @doc "The Level chip's tint: amber at level 1, the ctx carries the actor."
+  def tone(%{actor: %{id: _id}}) do
+    case :persistent_term.get({__MODULE__, :level}, 1) do
+      1 -> :warning
+      _other -> :ok
+    end
+  end
+
+  @doc "Sets the level the next `level/1` and `tone/1` read; `nil` puts 1 back."
+  def level(nil, :set) do
+    :persistent_term.erase({__MODULE__, :level})
+    :ok
+  end
+
+  def level(level, :set), do: :persistent_term.put({__MODULE__, :level}, level)
+end
+
+defmodule MishkaCmsBuilder.Test.TopbarKind.Window do
+  @moduledoc "The window the kind's top bar controls open: it names which one."
+  use Phoenix.LiveComponent
+
+  @impl true
+  def render(assigns), do: ~H"<p id={@id} data-window>A window</p>"
+end
+
+defmodule MishkaCmsBuilder.Test.TopbarKind do
+  @moduledoc """
+  Test editor kind for the top bar: the title's press renames (`place: :title`), a Level chip on
+  the status line tinted by `tone` (`place: :status`) and a plain button in the bar.
+  """
+  use MishkaCmsCore.Builder.Kind
+
+  alias MishkaCmsBuilder.Test.TopbarKind.Document
+  alias MishkaCmsBuilder.Test.TopbarKind.Window
+
+  editor do
+    key "test.topbar"
+    label "Topbar graph"
+    canvas(:graph)
+    views([:canvas, :outline])
+    document(Document)
+  end
+
+  topbar do
+    action(:rename, label: "Rename", place: :title, run: {:window, Window})
+
+    action(:level,
+      label: {Document, :level},
+      place: :status,
+      tone: {Document, :tone},
+      run: {:window, Window}
+    )
+
+    action(:share, label: "Share", icon: "hero-link", run: {:window, Window})
+  end
+end
+
+defmodule MishkaCmsBuilder.Test.TopbarKind.Plugin do
+  @moduledoc "Adds `MishkaCmsBuilder.Test.TopbarKind` on `builder:kinds`."
+  use MishkaInstaller.Event.Hook, event: "builder:kinds"
+
+  @impl true
+  def call(%{kinds: kinds} = payload),
+    do: {:reply, %{payload | kinds: kinds ++ [MishkaCmsBuilder.Test.TopbarKind]}}
+
+  def call(payload), do: {:reply, payload}
+end

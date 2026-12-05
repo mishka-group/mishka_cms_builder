@@ -464,7 +464,11 @@ const PbGrip = {
     this.max = Number(this.el.dataset.max) || Infinity;
     this.prop = this.el.dataset.var;
     this.onDown = (event) => this.begin(event);
+    this.onKeyDown = (event) => this.nudge(event);
+    this.onKeyUp = () => this.settle();
     this.el.addEventListener("pointerdown", this.onDown);
+    this.el.addEventListener("keydown", this.onKeyDown);
+    this.el.addEventListener("keyup", this.onKeyUp);
   },
 
   // A hook whose element is gone cannot talk to the server — collapsing the panel mid-drag removes
@@ -472,7 +476,37 @@ const PbGrip = {
   // which is the same thing the reader just did by collapsing it.
   destroyed() {
     this.el.removeEventListener("pointerdown", this.onDown);
+    this.el.removeEventListener("keydown", this.onKeyDown);
+    this.el.removeEventListener("keyup", this.onKeyUp);
     this.finish(false);
+  },
+
+  // A focused grip (`tabindex="0"`) moves with the arrow keys, Shift for bigger steps, Home and End
+  // to the ends. Painted per press, told to the server once the key comes up.
+  nudge(event) {
+    const target = this.target();
+    if (!target || this.dragging) return;
+
+    const step = event.shiftKey ? 64 : 16;
+    const toward = { ArrowLeft: -step, ArrowRight: step, ArrowUp: -step, ArrowDown: step }[event.key];
+    const size = this.value ?? (this.vertical() ? target.offsetHeight : target.offsetWidth);
+    const edge = { Home: this.min, End: this.max }[event.key];
+
+    if (toward === undefined && edge === undefined) return;
+    event.preventDefault();
+
+    const grows = this.side() === "left" ? 1 : -1;
+    this.keyed = true;
+    this.value = this.clamp(edge ?? size + toward * (this.vertical() ? -1 : grows));
+    this.paintValue(this.value);
+  },
+
+  settle() {
+    if (!this.keyed || this.value === null || this.value === undefined) return;
+    this.pushEvent("resize", { panel: this.panel, value: this.value });
+    this.el.setAttribute("aria-valuenow", String(this.value));
+    this.keyed = false;
+    this.value = null;
   },
 
   begin(event) {
@@ -546,15 +580,26 @@ const PbGrip = {
   // `width:var(--pb-left-w, 272px)`: the server's number stays the fallback, the drag out-specifies
   // it, and the patch it keeps rewriting says exactly the same thing either way.
   paint() {
-    if (!this.dragging || this.value === null || !this.prop) return;
-    document.documentElement.style.setProperty(this.prop, `${this.value}px`);
+    if (!this.dragging || this.value === null) return;
+    this.paintValue(this.value);
   },
 
-  // The drawer grows UPWARDS and the right panel leftwards, so both read the cursor backwards.
+  paintValue(value) {
+    if (!this.prop) return;
+    document.documentElement.style.setProperty(this.prop, `${value}px`);
+  },
+
+  // The drawer grows UPWARDS and a right panel leftwards, so both read the cursor backwards.
   delta(ev) {
-    if (this.panel === "left") return ev.clientX - this.origin.x;
-    if (this.panel === "right") return this.origin.x - ev.clientX;
+    if (this.side() === "left") return ev.clientX - this.origin.x;
+    if (this.side() === "right") return this.origin.x - ev.clientX;
     return this.origin.y - ev.clientY;
+  },
+
+  side() {
+    if (this.el.dataset.side) return this.el.dataset.side;
+    if (this.panel === "left" || this.panel === "right") return this.panel;
+    return "bottom";
   },
 
   clamp(value) {
@@ -562,10 +607,12 @@ const PbGrip = {
   },
 
   vertical() {
-    return this.panel === "drawer";
+    return this.side() === "bottom";
   },
 
+  // `data-target` names the panel's id when the grip sizes one other than the page editor's.
   target() {
+    if (this.el.dataset.target) return document.getElementById(this.el.dataset.target);
     if (this.panel === "left") return document.getElementById("pb-left");
     if (this.panel === "right") return document.getElementById("pb-right");
     return document.querySelector('[data-role="pb-drawer"]');
@@ -800,6 +847,20 @@ export const PB_SHORTCUTS = (event) => {
   return null;
 };
 
+// Keys only an editor kind answers (⌘A, ⌘F, ?): the page editor leaves ⌘F to the browser.
+export const PB_KIND_SHORTCUTS = (event) => {
+  const mod = event.metaKey || event.ctrlKey;
+  const { letter, key, code } = PB_KEYS(event);
+  const is = (want) => (letter ? letter === want : key === want);
+
+  if (mod && !event.shiftKey && !event.altKey && is("a")) return "select_all";
+  if (mod && !event.shiftKey && !event.altKey && is("f")) return "find";
+  // `?` by its character, or by where it sits: Shift and the Slash key.
+  if (!mod && !event.altKey && (key === "?" || (event.shiftKey && code === "Slash")))
+    return "help";
+  return null;
+};
+
 // Typing in a field must stay typing.
 const PB_EDITABLE = (target) =>
   target &&
@@ -986,6 +1047,38 @@ function pointRange(doc, event) {
   return doc.caretRangeFromPoint ? doc.caretRangeFromPoint(event.clientX, event.clientY) : null;
 }
 
+export const clipKey = (kind) => `pb:clip:${kind}`;
+
+export function keptClip(kind) {
+  try {
+    return window.sessionStorage.getItem(clipKey(kind));
+  } catch {
+    return null;
+  }
+}
+
+function keepClip(kind, token) {
+  try {
+    if (typeof token === "string") window.sessionStorage.setItem(clipKey(kind), token);
+  } catch {
+    return;
+  }
+}
+
+// An editor kind's copy, signed by the server, kept for the browser tab and handed back once on
+// mount, so it pastes after a reload and into another document of the same kind. It sits on an
+// empty element of its own: a hook's push holds back the patches of its element until the answer
+// comes, and on the page's root that held back the first overlay the kind draws.
+const PbClip = {
+  mounted() {
+    const kind = this.el.dataset.kind;
+    const kept = keptClip(kind);
+    if (kept) this.pushEvent("clip_restore", { token: kept });
+
+    this.handleEvent("pb:clip", ({ token }) => keepClip(kind, token));
+  },
+};
+
 const PbShortcuts = {
   mounted() {
     // Reload the CANVAS, not the editor: the frame's own location, so the panels, the drawer and the
@@ -1006,6 +1099,27 @@ const PbShortcuts = {
     // A palette card and a layers row begin their drag in THIS document, so this is the copy the
     // rail reads. The pointer, though, is going to arrive in a FRAME that never saw that dragstart
     // and will never ask — so the answer is handed on to each of them as well.
+    // ⌘F focuses the field the server names once it has drawn it; a form's cell (an Audit row's
+    // field) gives the cursor to the first control inside it, as gervaz's own focus does.
+    this.handleEvent("pb:focus", ({ to }) => {
+      const named = to && document.querySelector(to);
+      const controls = "input:not([type=hidden]), select, textarea, button, [tabindex]";
+      const field = named?.matches(controls) ? named : named?.querySelector(controls);
+      if (field) {
+        field.focus();
+        if (field.select) field.select();
+      }
+    });
+
+    this.handleEvent("pb:download", ({ name, text, type }) => {
+      const url = URL.createObjectURL(new Blob([text ?? ""], { type: type || "text/plain" }));
+      const link = Object.assign(document.createElement("a"), { href: url, download: name });
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    });
+
     this.handleEvent(
       "pb:drop-hints",
       ({ accepts, field, refusals }) => hintsAwaited && spreadHints(accepts, field, refusals),
@@ -1017,7 +1131,8 @@ const PbShortcuts = {
       // node per repeat, on ⌘S writes to the database per repeat. A shortcut is a press, not a rate.
       if (event.repeat) return;
 
-      const shortcut = PB_SHORTCUTS(event);
+      const shortcut =
+        PB_SHORTCUTS(event) || (this.el.dataset.kind ? PB_KIND_SHORTCUTS(event) : null);
       if (!shortcut) return;
       if (PB_FIELD_KEEPS(event, shortcut)) return;
       if (shortcut === "escape" && PB_MODAL_OPEN()) return;
@@ -1025,7 +1140,12 @@ const PbShortcuts = {
       event.preventDefault();
       // The selection this chrome last drew — the highlighted layers row, the Inspector — is the one
       // the author is looking at when the key is pressed out here. See the canvas's `onKey`.
-      this.pushEvent("shortcut", { key: shortcut, node_id: this.el.dataset.selection || null });
+      const kept = shortcut === "paste" ? keptClip(this.el.dataset.kind) : null;
+      this.pushEvent("shortcut", {
+        key: shortcut,
+        node_id: this.el.dataset.selection || null,
+        ...(kept ? { clip_token: kept } : {}),
+      });
     };
 
     // The canvas cannot push to this LiveView, so it posts here instead.
@@ -1083,14 +1203,102 @@ const PbShortcuts = {
     // turn — and from being forgotten by the next source that is added.
     this.onDragEnd = () => endDrag();
 
+    // Undo and Redo buttons dispatch `pb:step` (no `phx-click` push): LiveView ignores a click on
+    // an element still awaiting its ack, so a quick second press was lost. Pushed from here, every
+    // press reaches the server, which steps from its own state.
+    this.onStep = (event) => {
+      const step = event.detail?.step;
+      if (step === "undo" || step === "redo") this.pushEvent("shortcut", { key: step });
+    };
+
     window.addEventListener("keydown", this.onKey);
     window.addEventListener("message", this.onMessage);
     window.addEventListener("dragend", this.onDragEnd, true);
+    this.el.addEventListener("pb:step", this.onStep);
   },
   destroyed() {
     window.removeEventListener("keydown", this.onKey);
     window.removeEventListener("message", this.onMessage);
     window.removeEventListener("dragend", this.onDragEnd, true);
+    this.el.removeEventListener("pb:step", this.onStep);
+  },
+};
+
+// Gervaz draws a field's `maxlength` but no count: this shows "used / max" for the field named
+// `data-field` inside the element `data-for`, as it is typed.
+export function countText(value, max) {
+  return `${[...(value || "")].length} / ${max}`;
+}
+
+const PbCount = {
+  mounted() {
+    this.onInput = (event) => {
+      const form = document.getElementById(this.el.dataset.for);
+      const field = event.target;
+      if (!form || !form.contains(field) || !field.name?.endsWith(`[${this.el.dataset.field}]`)) return;
+      this.show(field.value);
+    };
+    document.addEventListener("input", this.onInput);
+  },
+  show(value) {
+    const max = Number(this.el.dataset.max);
+    this.el.textContent = countText(value, max);
+    this.el.toggleAttribute("data-full", [...(value || "")].length >= max);
+  },
+  destroyed() {
+    document.removeEventListener("input", this.onInput);
+  },
+};
+
+// Labels only when they fit the strip's own box; patches ignore `data-fit`, so a stale server guess
+// never comes back over the measure.
+export function fitStrip(el) {
+  el.dataset.fit = "labels";
+  el.dataset.fit = el.scrollWidth <= el.clientWidth + 1 ? "labels" : "icons";
+  return el.dataset.fit;
+}
+
+const PbFit = {
+  mounted() {
+    if (typeof ResizeObserver !== "undefined") {
+      this.observer = new ResizeObserver(() => fitStrip(this.el));
+      this.observer.observe(this.el);
+    }
+    fitStrip(this.el);
+  },
+  updated() {
+    fitStrip(this.el);
+  },
+  destroyed() {
+    this.observer?.disconnect();
+  },
+};
+
+// The panes as the server last pushed them, kept for the browser tab and handed back after a reload.
+export const panesKey = (kind) => `pb:panes:${kind}`;
+
+export function readPanes(storage, kind) {
+  try {
+    const kept = JSON.parse(storage.getItem(panesKey(kind)) || "null");
+    return kept && typeof kept === "object" ? kept : null;
+  } catch {
+    return null;
+  }
+}
+
+const PbPanes = {
+  mounted() {
+    const kind = this.el.dataset.keep;
+    const kept = kind && readPanes(window.sessionStorage, kind);
+    if (kept) this.pushEvent("panes", kept);
+
+    this.handleEvent("pb:panes", (panes) => {
+      try {
+        window.sessionStorage.setItem(panesKey(kind), JSON.stringify(panes));
+      } catch {
+        return;
+      }
+    });
   },
 };
 
@@ -1189,6 +1397,64 @@ const PbLeaveGuard = {
     window.removeEventListener("phx:before-navigate", this.traverse);
     document.removeEventListener("click", this.intercept, true);
     document.removeEventListener("click", this.ask, true);
+  },
+};
+
+// Code not applied is not left by accident: a press that would switch the view away from dirty code
+// is stopped before LiveView sends it, and the server asks first (`code_leave`). "Show it" takes the
+// plain textarea to `pb:code-line`'s line when CodeMirror did not load.
+export function viewOf(target) {
+  const press = target && target.closest && target.closest("[phx-click]");
+  if (!press) return null;
+
+  const event = press.getAttribute("phx-click") || "";
+  if (event === "set_view")
+    return press.getAttribute("phx-value-view") || press.getAttribute("phx-value-value");
+  if (/^view_[a-z_]+$/.test(event)) return event.slice(5);
+  return null;
+}
+
+export function lineStart(text, line) {
+  const lines = text.split("\n");
+  const at = Math.min(Math.max(line, 1), lines.length);
+  return lines.slice(0, at - 1).reduce((sum, each) => sum + each.length + 1, 0);
+}
+
+const PbCodeGuard = {
+  mounted() {
+    this.guard = (event) => {
+      if (this.el.dataset.dirty !== "true" || event.button > 0) return;
+
+      const to = viewOf(event.target);
+      if (!to || this.el.contains(event.target)) return;
+
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      this.pushEvent("code_leave", { to });
+    };
+
+    this.line = (event) => {
+      const line = event.detail && event.detail.line;
+      const host = event.target;
+      const editor = window.PbCodeMirror;
+      if (!line || !host) return;
+
+      if (editor && typeof editor.goToLine === "function" && editor.goToLine(host, line)) return;
+
+      const textarea = host.querySelector("textarea");
+      if (!textarea || textarea.style.display === "none") return;
+
+      const at = lineStart(textarea.value, line);
+      textarea.focus();
+      textarea.setSelectionRange(at, at);
+    };
+
+    document.addEventListener("click", this.guard, true);
+    this.el.addEventListener("pb:code-line", this.line);
+  },
+  destroyed() {
+    document.removeEventListener("click", this.guard, true);
+    this.el.removeEventListener("pb:code-line", this.line);
   },
 };
 
@@ -3989,10 +4255,15 @@ export default {
   PbLocalTime,
   PbDragScroll,
   PbGrip,
+  PbPanes,
+  PbFit,
+  PbCount,
   PbZoom,
   PbShortcuts,
+  PbClip,
   PbTheme,
   PbLeaveGuard,
+  PbCodeGuard,
   PbCanvas,
   PbPalettePrefs,
   PbContextMenu,

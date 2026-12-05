@@ -69,10 +69,18 @@ defmodule MishkaCmsBuilder.Test.LiveKind.Document do
   def overlay({:mark, id}, overlay, _ctx), do: {:ok, Map.put(overlay, :marked, id)}
   def overlay(_message, _overlay, _ctx), do: :ignore
 
-  @doc "The node component: the label, and `marked` on the node the overlay marks while shown."
+  @doc """
+  The node component: the label, and `marked` on the node the overlay marks while shown. It sets
+  no DOM id, as a node component must not: it is drawn on the card and on the node's Layers row.
+  """
   def node(assigns) do
     ~H"""
-    <span id={"live-#{@node.id}"} data-marked={to_string(marked?(@overlay, @node.id))}>
+    <span
+      data-live={@node.id}
+      data-marked={to_string(marked?(@overlay, @node.id))}
+      data-face-selected={to_string(@selected?)}
+      data-face-tree={to_string(assigns[:tree?] == true)}
+    >
       {@node.label}
     </span>
     """
@@ -105,6 +113,7 @@ defmodule MishkaCmsBuilder.Test.LiveKind do
     key "test.live"
     label "Live graph"
     canvas(:graph)
+    views([:canvas, :outline])
     document(MishkaCmsBuilder.Test.LiveKind.Document)
     selection_params(node: "step", container: "group")
   end
@@ -115,7 +124,7 @@ defmodule MishkaCmsBuilder.Test.LiveKind do
   end
 
   chrome do
-    library_width(292)
+    left_width(292)
     window(width: 620, radius: 20)
     narrow_notice("Open it on a wide screen.")
   end

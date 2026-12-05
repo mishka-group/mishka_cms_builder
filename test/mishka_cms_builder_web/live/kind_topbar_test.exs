@@ -1,0 +1,205 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilderWeb.Live.KindTopbarTest do
+  @moduledoc """
+  An editor kind's top bar (`MishkaCmsBuilderWeb.Live.KindTopbar`): the title block's one crumb
+  link, the title that runs the kind's `place: :title` action, the scope chips `load/1` answers,
+  the `place: :status` actions as chips tinted by their `tone`, the `place: :bar` actions as bar
+  buttons, the count of what to fix drawn once, the publish button's looks, and every control
+  32px high.
+  """
+  use MishkaCmsBuilder.LiveCase
+
+  alias MishkaCmsBuilder.Dev.GraphDemo
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.Test.ChromeKind
+  alias MishkaCmsBuilder.Test.StageKind
+  alias MishkaCmsBuilder.Test.TopbarKind
+
+  @path "/admin/dashboard/runtime/builder/test.topbar/demo"
+  @chrome "/admin/dashboard/runtime/builder/test.chrome/demo"
+  @stage "/admin/dashboard/runtime/builder/test.stage/demo"
+
+  defp register!(plugin, event) do
+    {:ok, _} =
+      Event.write(%{name: plugin, event: event, extension: :mishka_installer, status: :started})
+
+    :ok = EventHandler.do_compile(event, :start, false)
+    on_exit(fn -> Event.unregister(:name, plugin, false) end)
+  end
+
+  setup do
+    register!(TopbarKind.Plugin, "builder:kinds")
+    register!(ChromeKind.Plugin, "builder:kinds")
+    register!(StageKind.Plugin, "builder:kinds")
+    register!(StageKind.Drafts, "builder:sheet:tabs")
+    register!(GraphDemo.Kinds, "builder:kinds")
+
+    on_exit(fn ->
+      TopbarKind.Document.level(nil, :set)
+      StageKind.Document.state(nil, :set)
+      StageKind.Document.may(true, :set)
+      StageKind.Document.say(nil, nil, nil)
+
+      for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
+          match?({:ok, _session}, DocumentSession.fetch(token)),
+          do: DocumentSession.close(token)
+    end)
+
+    :ok
+  end
+
+  defp doc(view), do: view |> render() |> LazyHTML.from_fragment()
+
+  defp query(view, selector), do: view |> doc() |> LazyHTML.query(selector)
+
+  defp attribute(view, selector, name),
+    do: view |> query(selector) |> LazyHTML.attribute(name) |> List.first()
+
+  describe "the title block" do
+    test "leads with the last crumb alone, as a link, with no separator after it", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert [crumb] = view |> query("#pb-kind-title-block a") |> Enum.to_list()
+      assert LazyHTML.attribute(crumb, "href") == ["/admin/workflows"]
+      assert LazyHTML.text(crumb) =~ "Workflows"
+      assert attribute(view, "#pb-kind-crumb", "title") == "Automation › Workflows"
+      refute view |> query("#pb-kind-title-block") |> LazyHTML.text() =~ "/"
+      assert attribute(view, "#pb-back", "title") == "Back to Workflows"
+    end
+
+    test "the title is the press of the kind's title action, which leaves the bar", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert has_element?(view, "button#pb-kind-title", "Walk C")
+      assert attribute(view, "#pb-kind-title", "title") == "Rename"
+      refute has_element?(view, "#pb-kind-top-rename")
+
+      view |> element("#pb-kind-title") |> render_click()
+      assert has_element?(view, "[data-window]")
+    end
+
+    test "draws the chips load/1 answers beside the title", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert has_element?(view, "#pb-kind-chip-0[title='The project']", "Blog")
+      assert attribute(view, "#pb-kind-chip-0", "class") =~ "text-[#4f4bcc]"
+    end
+  end
+
+  describe "the kind's controls by place" do
+    test "a status action is a chip on line 2, tinted by its tone, and opens its window", %{
+      conn: conn
+    } do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert has_element?(view, "button#pb-kind-top-level", "L1 · asks every time")
+      assert attribute(view, "#pb-kind-top-level", "class") =~ "text-[#7a5200]"
+
+      view |> element("#pb-kind-top-level") |> render_click()
+      assert has_element?(view, "[data-window]")
+    end
+
+    test "the tone follows what the kind answers", %{conn: conn} do
+      :ok = TopbarKind.Document.level(2, :set)
+      {:ok, view, _html} = live(conn, @path)
+
+      assert has_element?(view, "#pb-kind-top-level", "L2")
+      assert attribute(view, "#pb-kind-top-level", "class") =~ "text-[#177a53]"
+    end
+
+    test "a bar action is a 32px bar button that runs the action", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert attribute(view, "#pb-kind-top-share", "class") =~ "h-8"
+      assert attribute(view, "#pb-kind-top-share", "aria-label") == "Share"
+
+      view |> element("#pb-kind-top-share") |> render_click()
+      assert has_element?(view, "[data-window]")
+    end
+  end
+
+  describe "the count of what to fix" do
+    test "shows once in the bar, and the publish button carries a dot, not a number", %{
+      conn: conn
+    } do
+      {:ok, view, _html} = live(conn, @chrome)
+      assert has_element?(view, "#pb-kind-problems", "Ready")
+
+      view |> element("#pb-kind-tool-add_group") |> render_click()
+      view |> element("#pb-kind-tool-add_group") |> render_click()
+
+      assert has_element?(view, "#pb-kind-problems", "2 to fix")
+      assert attribute(view, "#pb-kind-problems", "phx-click") =~ ~s("tab":"audit")
+
+      counted =
+        view
+        |> query("header *")
+        |> Enum.filter(&(LazyHTML.text(&1) |> String.trim() |> String.starts_with?("2")))
+        |> Enum.map(&LazyHTML.attribute(&1, "id"))
+        |> List.flatten()
+
+      assert counted == ["pb-kind-problems"]
+      assert has_element?(view, "#pb-kind-stage[data-state=blocked]")
+      assert has_element?(view, "#pb-kind-stage-blocked")
+      assert attribute(view, "#pb-kind-stage-main", "title") == "Fix 2 things first"
+    end
+  end
+
+  describe "the publish button" do
+    test "takes the look the kind's stage state answers", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @stage)
+      assert has_element?(view, "#pb-kind-stage[data-state=changes]")
+      assert has_element?(view, "#pb-kind-stage-pill", "v3 draft · v2 live")
+      refute has_element?(view, "#pb-kind-stage-main #pb-kind-stage-pill")
+
+      :ok = StageKind.Document.state(:live, :set)
+      {:ok, live_view, _html} = live(conn, @stage)
+      assert has_element?(live_view, "#pb-kind-stage[data-state=live]")
+      assert attribute(live_view, "#pb-kind-stage-main", "title") == "Nothing new to publish"
+    end
+
+    test "for a person who may not publish is a dulled Publish with a lock; its menu works", %{
+      conn: conn
+    } do
+      :ok = StageKind.Document.may(false, :set)
+      {:ok, view, _html} = live(conn, @stage)
+
+      assert has_element?(view, "#pb-kind-stage[data-state=locked]")
+      assert has_element?(view, "#pb-kind-stage-main[disabled]", "Publish")
+      assert attribute(view, "#pb-kind-stage-main", "title") =~ "not publish it"
+      assert has_element?(view, "#pb-kind-stage-caret")
+      refute has_element?(view, "#pb-kind-stage-publish")
+      assert has_element?(view, "#pb-kind-stage-drafts")
+    end
+
+    test "for a person who may not publish says the kind's own stage locked sentence", %{
+      conn: conn
+    } do
+      :ok = StageKind.Document.may(false, :set)
+      :ok = StageKind.Document.say(nil, nil, "A project publisher publishes it.")
+      {:ok, view, _html} = live(conn, @stage)
+
+      assert has_element?(view, "#pb-kind-stage[data-state=locked]")
+
+      assert attribute(view, "#pb-kind-stage-main", "title") ==
+               "A project publisher publishes it."
+
+      view |> element("#pb-rail-audit") |> render_click()
+      assert has_element?(view, "#pb-kind-checks-note", "A project publisher publishes it.")
+    end
+  end
+
+  test "every control of the bar is 32px high", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @stage)
+
+    for selector <-
+          ~w(#pb-back #pb-kind-more-btn #pb-kind-views #pb-kind-preview #pb-kind-history #pb-kind-stage-main #pb-kind-stage-caret) do
+      assert attribute(view, selector, "class") =~ ~r/\b(h-8|size-8)\b/, selector
+    end
+
+    assert [_one, _two | _rest] = view |> query("header [data-role=pb-divider]") |> Enum.to_list()
+  end
+end

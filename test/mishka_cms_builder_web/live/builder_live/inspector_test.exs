@@ -2317,7 +2317,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
       assert render(view) =~ "section"
     end
 
-    test "the audit rail reports a real finding, grouped and scored", %{conn: conn, page: page} do
+    test "the audit rail reports a real finding, grouped and counted", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
       section = node_with_tag(view, "section")
 
@@ -2335,9 +2335,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
       assert html =~ "no alt attribute"
       assert html =~ "Accessibility"
       assert html =~ "1 issue"
-      # A blocker costs 12, so the ring reads 88 rather than a flat 100.
-      assert html =~ "88"
-      assert has_element?(view, ~s([data-rule="img-alt"]))
+      assert has_element?(view, ~s([id^="pb-audit-row-img-alt-"]))
     end
 
     test "every group is shown even when it passes", %{conn: conn, page: page} do
@@ -2350,7 +2348,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
       assert html =~ "SEO &amp; Meta"
       assert html =~ "Performance"
       assert html =~ "healthy"
-      assert html =~ "Page score"
+      assert html =~ "Page audit"
 
       # SEO is measured from the page's own fields: this fixture has a description but no social
       # image and a short title, and that is exactly what the rail reports.

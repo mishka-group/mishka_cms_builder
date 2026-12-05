@@ -187,7 +187,71 @@ defmodule MishkaCmsBuilder.DocumentSessionTest do
     end
   end
 
+  describe "lock/2" do
+    test "a locked page changes nothing until it is unlocked; another page is not locked",
+         %{token: token} do
+      rename = %{"kind" => "rename", "id" => "fetch", "label" => "Locked"}
+      before = Graph.get(document(token), "fetch").label
+
+      :ok = DocumentSession.lock(token, "You are watching.")
+      assert DocumentSession.locked(token) == "You are watching."
+
+      assert {:error, "You are watching."} = DocumentSession.apply_op(token, rename)
+      assert {:error, "You are watching."} = DocumentSession.apply_ops(token, [rename], "Run")
+      assert {:error, "You are watching."} = DocumentSession.undo(token)
+      assert {:error, "You are watching."} = DocumentSession.go_to(token, 0)
+      assert Graph.get(document(token), "fetch").label == before
+
+      page = self()
+
+      other =
+        Task.async(fn ->
+          {DocumentSession.locked(token), DocumentSession.apply_op(token, rename, page: page)}
+        end)
+
+      assert {nil, {:error, "You are watching."}} = Task.await(other)
+
+      :ok = DocumentSession.lock(token, nil)
+      assert {:ok, _session} = DocumentSession.apply_op(token, rename)
+      assert Graph.get(document(token), "fetch").label == "Locked"
+    end
+  end
+
   describe "apply_ops/4" do
+    test "announces builder:node:after_<op> for each op of the run once it is stored",
+         %{token: token} do
+      assert {:ok, _session} =
+               DocumentSession.apply_ops(
+                 token,
+                 [
+                   %{"kind" => "rename", "id" => "fetch", "label" => "One"},
+                   %{"kind" => "rename", "id" => "keep", "label" => "Two"}
+                 ],
+                 "Two names"
+               )
+
+      assert_received {BuilderGraphProbe,
+                       %{
+                         node_id: "fetch",
+                         op: %{kind: :rename},
+                         run: %{ref: ref, label: "Two names"}
+                       }}
+
+      assert_received {BuilderGraphProbe, %{node_id: "keep", run: %{ref: ^ref}}}
+
+      assert {:error, _refused} =
+               DocumentSession.apply_ops(
+                 token,
+                 [
+                   %{"kind" => "rename", "id" => "fetch", "label" => "Three"},
+                   %{"kind" => "remove_node", "id" => "keep"}
+                 ],
+                 "Refused"
+               )
+
+      refute_received {BuilderGraphProbe, %{run: %{label: "Refused"}}}
+    end
+
     test "is one undo step, and one refusal refuses the run", %{token: token} do
       assert {:ok, session} =
                DocumentSession.apply_ops(
@@ -214,6 +278,243 @@ defmodule MishkaCmsBuilder.DocumentSessionTest do
       {:ok, undone} = DocumentSession.undo(token)
       assert Graph.get(undone.document, "more") == nil
       assert Graph.get(undone.document, "inner") == nil
+    end
+  end
+
+  describe "typing one field" do
+    defp condition(token, edge, value, label \\ "Changed the pipe's condition"),
+      do:
+        DocumentSession.apply_ops(
+          token,
+          [%{"kind" => "set_data", "id" => edge, "path" => ["condition"], "value" => value}],
+          label
+        )
+
+    test "a pause of two seconds or less is one row, a longer one starts another", %{token: token} do
+      typed = fn value, now ->
+        DocumentSession.apply_ops(
+          token,
+          [%{"kind" => "set_data", "id" => "p1", "path" => ["condition"], "value" => value}],
+          "Changed the pipe's condition",
+          now: now
+        )
+      end
+
+      {:ok, _session} = typed.("a", 10_000)
+      {:ok, _session} = typed.("ab", 12_000)
+      assert {:ok, %{past: [_one]}} = DocumentSession.fetch(token)
+
+      {:ok, _session} = typed.("abc", 14_001)
+      assert {:ok, %{past: [_two, _one]}} = DocumentSession.fetch(token)
+    end
+
+    test "edits of one field of one item in a row are one undo step and one row",
+         %{token: token} do
+      before = document(token)
+
+      for text <- ~w(a ab abc), do: {:ok, _session} = condition(token, "p1", text)
+
+      {:ok, session} = DocumentSession.fetch(token)
+      assert [%{label: "Changed the pipe's condition"}] = session.past
+      assert length(DocumentSession.entries(session)) == 1
+      assert Graph.get(document(token), "p1").data["condition"] == "abc"
+
+      {:ok, undone} = DocumentSession.undo(token)
+      assert undone.document == before
+      assert undone.past == []
+    end
+
+    test "another item, another field or an undo between them starts a new step",
+         %{token: token} do
+      {:ok, _session} = condition(token, "p1", "a")
+      {:ok, _session} = condition(token, "p2", "b")
+      {:ok, _session} = condition(token, "p1", "ab")
+
+      {:ok, _session} =
+        DocumentSession.apply_ops(
+          token,
+          [%{"kind" => "set_data", "id" => "p1", "path" => ["max_visits"], "value" => 2}],
+          "Changed the cap"
+        )
+
+      {:ok, session} = DocumentSession.fetch(token)
+      assert length(session.past) == 4
+
+      {:ok, _undone} = DocumentSession.undo(token)
+      {:ok, _session} = condition(token, "p1", "abc")
+      {:ok, session} = DocumentSession.fetch(token)
+      assert length(session.past) == 4
+    end
+
+    test "a run over two items is a step of its own", %{token: token} do
+      ops = fn value ->
+        for edge <- ~w(p1 p2),
+            do: %{"kind" => "set_data", "id" => edge, "path" => ["condition"], "value" => value}
+      end
+
+      {:ok, _session} = DocumentSession.apply_ops(token, ops.("a"), "Both")
+      {:ok, session} = DocumentSession.apply_ops(token, ops.("b"), "Both")
+      assert length(session.past) == 2
+    end
+
+    test "a run of several ops on one item that names its field merges as typing that field",
+         %{token: token} do
+      before = document(token)
+
+      saved = fn value ->
+        [
+          %{"kind" => "set_edge", "id" => "p1", "item" => %{"label" => value}},
+          %{"kind" => "set_data", "id" => "p1", "path" => ["condition"], "value" => value},
+          %{"kind" => "set_data", "id" => "p1", "path" => ["name"], "value" => value}
+        ]
+      end
+
+      for text <- ~w(a ab abc) do
+        {:ok, _session} =
+          DocumentSession.apply_ops(token, saved.(text), "Changed the pipe's condition",
+            field: "condition"
+          )
+      end
+
+      {:ok, session} = DocumentSession.fetch(token)
+      assert [%{label: "Changed the pipe's condition"}] = session.past
+      assert Graph.get(document(token), "p1").data["condition"] == "abc"
+
+      {:ok, _session} = DocumentSession.apply_ops(token, saved.("x"), "Without a field")
+      {:ok, session} = DocumentSession.fetch(token)
+      assert length(session.past) == 2
+
+      {:ok, _undone} = DocumentSession.undo(token)
+      {:ok, undone} = DocumentSession.undo(token)
+      assert undone.document == before
+    end
+
+    test "a run that names a field but touches two items is a step of its own",
+         %{token: token} do
+      ops = fn value ->
+        for edge <- ~w(p1 p2),
+            do: %{"kind" => "set_data", "id" => edge, "path" => ["condition"], "value" => value}
+      end
+
+      {:ok, _session} = DocumentSession.apply_ops(token, ops.("a"), "Both", field: "condition")
+      {:ok, session} = DocumentSession.apply_ops(token, ops.("b"), "Both", field: "condition")
+      assert length(session.past) == 2
+    end
+  end
+
+  describe "note/3" do
+    test "a note is a row among the steps by its time, which undo, redo and go_to pass over",
+         %{token: token} do
+      {:ok, _session} =
+        DocumentSession.apply_op(token, %{"kind" => "rename", "id" => "fetch", "label" => "One"})
+
+      {:ok, _session} = DocumentSession.note(token, "Renamed to Walk D")
+
+      {:ok, session} =
+        DocumentSession.apply_op(token, %{"kind" => "rename", "id" => "save", "label" => "Two"})
+
+      assert [
+               %{index: 2, label: _, current?: true},
+               %{index: nil, label: "Renamed to Walk D", current?: false, undone?: false},
+               %{index: 1}
+             ] = DocumentSession.entries(session)
+
+      {:ok, _undone} = DocumentSession.undo(token)
+      {:ok, undone} = DocumentSession.undo(token)
+      assert undone.past == []
+      assert Graph.get(undone.document, "fetch").label != "One"
+
+      assert [%{index: 2, undone?: true}, %{index: nil}, %{index: 1, undone?: true}] =
+               DocumentSession.entries(undone)
+
+      {:ok, back} = DocumentSession.go_to(token, 2)
+      assert length(back.past) == 2
+      assert Enum.count(DocumentSession.entries(back), &is_nil(&1.index)) == 1
+    end
+  end
+
+  test "note/3 keeps the newest 50 rows and says each on telemetry", %{token: token} do
+    ref =
+      :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :document_session, :noted]])
+
+    on_exit(fn -> :telemetry.detach(ref) end)
+
+    for n <- 1..55, do: {:ok, _session} = DocumentSession.note(token, "Renamed to #{n}")
+
+    {:ok, session} = DocumentSession.fetch(token)
+    assert length(session.notes) == 50
+    assert hd(session.notes).label == "Renamed to 55"
+    assert List.last(session.notes).label == "Renamed to 6"
+
+    assert_received {[:mishka_cms, :document_session, :noted], ^ref, %{count: 1},
+                     %{section: "builder.graph_demo"}}
+  end
+
+  describe "entries/1 and go_to/2" do
+    defp three_edits(token) do
+      for {id, label} <- [{"fetch", "One"}, {"save", "Two"}, {"mail", "Three"}] do
+        {:ok, _session} =
+          DocumentSession.apply_op(token, %{"kind" => "rename", "id" => id, "label" => label})
+      end
+
+      {:ok, session} = DocumentSession.fetch(token)
+      session
+    end
+
+    defp label(token, id), do: Graph.get(document(token), id).label
+
+    test "three changes are three rows, newest first, the newest the current one", %{
+      token: token
+    } do
+      rows = token |> three_edits() |> DocumentSession.entries()
+
+      assert Enum.map(rows, & &1.index) == [3, 2, 1]
+      assert Enum.map(rows, & &1.current?) == [true, false, false]
+      assert Enum.all?(rows, &(&1.actor_id == "actor-1" and match?(%DateTime{}, &1.at)))
+      refute Enum.any?(rows, & &1.undone?)
+    end
+
+    test "going back to a row gives the document after it, and redo still works", %{
+      token: token
+    } do
+      three_edits(token)
+
+      ref =
+        :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :builder, :history, :go]])
+
+      assert {:ok, session} = DocumentSession.go_to(token, 1)
+      assert label(token, "fetch") == "One"
+      refute label(token, "save") == "Two"
+
+      assert_received {[:mishka_cms, :builder, :history, :go], ^ref, %{steps: 2},
+                       %{from: 3, to: 1, section: "builder.graph_demo"}}
+
+      assert [%{index: 3, undone?: true}, %{index: 2, undone?: true}, %{index: 1, current?: true}] =
+               DocumentSession.entries(session)
+
+      assert {:ok, _session} = DocumentSession.redo(token)
+      assert label(token, "save") == "Two"
+
+      assert {:ok, _session} = DocumentSession.go_to(token, 3)
+      assert label(token, "mail") == "Three"
+    end
+
+    test "a new change after going back drops the undone rows", %{token: token} do
+      three_edits(token)
+      {:ok, _session} = DocumentSession.go_to(token, 1)
+
+      {:ok, session} =
+        DocumentSession.apply_op(token, %{"kind" => "rename", "id" => "log", "label" => "New"})
+
+      assert Enum.map(DocumentSession.entries(session), & &1.index) == [2, 1]
+    end
+
+    test "0 undoes every step; an index past the end stops there", %{token: token} do
+      three_edits(token)
+
+      assert {:ok, %{past: []}} = DocumentSession.go_to(token, 0)
+      assert {:ok, %{future: []} = session} = DocumentSession.go_to(token, 99)
+      assert length(session.past) == 3
     end
   end
 

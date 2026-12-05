@@ -31,7 +31,7 @@ defmodule MishkaCmsBuilder.Graph.Layout.Place do
     edge = Keyword.fetch!(opts, :edge)
     wanted = {max(x, edge), max(y, edge)}
 
-    search([wanted], wanted, {w, h}, others, gap, edge, MapSet.new(), @rounds) ||
+    search([wanted], wanted, {w, h}, others, gap, edge, %{}, @rounds) ||
       under(wanted, others, gap)
   end
 
@@ -43,13 +43,13 @@ defmodule MishkaCmsBuilder.Graph.Layout.Place do
 
     case Enum.find(sorted, &(hits(&1, size, others, gap) == [])) do
       nil ->
-        seen = MapSet.union(seen, MapSet.new(sorted))
+        seen = Enum.reduce(sorted, seen, &Map.put(&2, &1, true))
 
         next =
           sorted
           |> Enum.flat_map(&escapes(&1, size, hits(&1, size, others, gap), gap, edge))
           |> Enum.uniq()
-          |> Enum.reject(&MapSet.member?(seen, &1))
+          |> Enum.reject(&is_map_key(seen, &1))
           |> Enum.sort_by(&distance(&1, wanted))
           |> Enum.take(@keep)
 

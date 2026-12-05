@@ -5,7 +5,8 @@
 defmodule MishkaCmsBuilderWeb.Live.KindParts do
   @moduledoc """
   The parts of an editor kind's page that plugins add to: its right rail, its ⌘K commands, the
-  toolbar over its canvas, its top bar buttons and its checks.
+  toolbar over its canvas and its top bar buttons. Its Audit's findings, fixes and insights are
+  collected by `MishkaCmsBuilderWeb.Live.KindAudit`.
 
   Each one is collected on the same `builder:*` registry the page editor collects
   (`MishkaCmsCore.Builder.Events`) and kept to the kind's key with
@@ -18,11 +19,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
 
   | Part | Registry | Seed |
   |---|---|---|
-  | right rail | `builder:rails` | the kind's `rail` tabs, then Checks |
-  | ⌘K | `builder:commands` | Undo, Redo, one per view |
+  | left panel and right rail | `builder:rails` | Layers, Assistant and Audit, then the kind's `rail` tabs (`rails/2`) |
+  | ⌘K | `builder:commands` | Undo, Redo, one per view, the bars' buttons, Fit, History, Shortcuts, Preview, the publish menu |
   | canvas toolbar | `builder:canvas:toolbar` | the kind's `toolbar` actions |
-  | checks | `builder:audit:checks` | the document's `problems/2` |
+  | Audit | `builder:audit:checks`, `builder:audit:fixes`, `builder:audit:insights` | the document's `problems/2` (collected by `MishkaCmsBuilderWeb.Live.KindAudit`) |
   | library | `builder:components` | the entries of the kind's `palette` tabs |
+  | view switch | `builder:views` | the kind's `editor views` |
+  | History sheet | `builder:sheet:tabs` | History |
+  | right-press menu | `builder:context:actions` | the builder's own items, below |
 
   The top bar's buttons are the kind's `topbar` section alone: no registry collects them.
   """
@@ -32,31 +36,126 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   alias MishkaCmsCore.Builder.Events
   alias MishkaCmsCore.Builder.Kind.Info
 
-  @doc "The rail tabs of `kind` that `actor` may see, the kind's own first."
-  @spec rails(module(), map() | nil) :: [Descriptor.t()]
+  @doc """
+  The panel tabs of `kind` that `actor` may see, split between the two sides: `%{left:, right:}`.
+
+  The left panel holds the Inspector: the tabs that follow what is chosen on the canvas (a tab
+  that names a `selection`), drawn as one tab, Inspector, that shows the one for what is chosen
+  (`MishkaCmsBuilderWeb.Live.KindChrome`). The kind's first tab, when it names no `selection` and a
+  later one does, is what the Inspector shows while nothing is chosen, such as a workflow's own
+  settings: its descriptor carries `config.empty: true`. A plugin's tab may say the same with
+  `config: %{empty: true}`, or follow a selection with `config: %{selection: :node}`. A plugin's
+  tab that says `config: %{side: :left}` gets a left tab of its own.
+
+  The right rail is the page editor's: Layers (when `MishkaCmsCore.Builder.Kind.Info.tree?/1`),
+  Assistant and Audit, the builder's own (their `render` is `nil`), then the kind's tabs that follow
+  no selection and every other plugin tab. A `builder:rails` plugin that hands a tab with the key
+  `assistant` for the kind draws the Assistant in place of the builder's empty state
+  (`MishkaCmsBuilderWeb.Live.KindAssistant`); any other seeded key stays the builder's
+  (`MishkaCmsCore.Builder.Events.collect/2`). A tab with `config.chip_of` is drawn by the tab it
+  names, as a chip, and is on neither side.
+  """
+  @spec rails(module(), map() | nil) :: %{left: [Descriptor.t()], right: [Descriptor.t()]}
   def rails(kind, actor) do
     key = Info.editor_key!(kind)
+    tabs = Enum.reject(Info.rail(kind), &(&1.render == :assistant))
+    empty = empty_tab(tabs)
 
     own =
-      kind
-      |> Info.rail()
-      |> Enum.reject(&(&1.render == :assistant))
+      tabs
       |> Enum.with_index(1)
       |> Enum.map(fn {tab, index} ->
-        descriptor(key, :rail_tab, tab.name, tab.label, index * 10,
+        descriptor(key, :rail_tab, tab.name, tab.label, 100 + index * 10,
+          icon: tab.icon,
           render: tab.render,
-          config: %{selection: tab.selection}
+          config: %{selection: tab.selection, empty: tab.name == empty}
         )
       end)
 
-    checks = descriptor(key, :rail_tab, :checks, gettext_noop("Checks"), 90, icon: "shield")
+    collected =
+      :rails
+      |> Events.collect(seeded(key, kind) ++ own)
+      |> kept(key, actor)
 
-    :rails
-    |> Events.collect(own ++ [checks])
-    |> kept(key, actor)
+    {left, right} =
+      collected
+      |> with_assistant(key, actor)
+      |> Enum.reject(& &1.config[:chip_of])
+      |> Enum.split_with(&left?/1)
+
+    %{left: left, right: right}
   end
 
-  @doc "The ⌘K commands of `kind` that `actor` may see."
+  defp seeded(key, kind) do
+    layers =
+      case Info.tree?(kind) do
+        true -> [descriptor(key, :rail_tab, :layers, gettext_noop("Layers"), 10, icon: "layers")]
+        false -> []
+      end
+
+    layers ++ [descriptor(key, :rail_tab, :audit, gettext_noop("Audit"), 30, icon: "shield")]
+  end
+
+  defp with_assistant(tabs, key, actor) do
+    case Enum.any?(tabs, &(&1.key == "assistant")) do
+      true ->
+        tabs
+
+      false ->
+        assistant =
+          descriptor(key, :rail_tab, :assistant, gettext_noop("Assistant"), 20, icon: "sparkle")
+
+        [assistant]
+        |> kept(key, actor)
+        |> Enum.concat(tabs)
+        |> Enum.sort_by(&{Descriptor.priority(&1), Descriptor.key(&1)})
+    end
+  end
+
+  @doc """
+  Whether a panel tab stands in the left panel: it follows the selection (so it is the
+  Inspector), or it asks for the left with `config.side`.
+  """
+  @spec left?(Descriptor.t()) :: boolean()
+  def left?(%{config: config} = tab), do: follows?(tab) or config[:side] in [:left, "left"]
+
+  @doc """
+  Whether a panel tab follows what is chosen: it is one of the Inspector's, shown for its
+  `selection`, or while nothing is chosen when it says `empty`.
+  """
+  @spec follows?(Descriptor.t()) :: boolean()
+  def follows?(%{config: config}), do: config[:selection] != nil or config[:empty] == true
+
+  @doc """
+  The keys of the left panel's tabs, in order: `"library"` when the kind has a library,
+  `"inspector"` when a tab follows the selection, then each plugin tab asking for the left.
+  """
+  @spec left_keys(list(), %{left: [Descriptor.t()]}) :: [String.t()]
+  def left_keys(palette, %{left: left}) do
+    library = (palette != [] && ["library"]) || []
+    inspector = (Enum.any?(left, &follows?/1) && ["inspector"]) || []
+
+    library ++ inspector ++ for(tab <- left, not follows?(tab), do: tab.key)
+  end
+
+  defp empty_tab([%{selection: nil, name: name} | rest]) do
+    case Enum.any?(rest, & &1.selection) do
+      true -> name
+      false -> nil
+    end
+  end
+
+  defp empty_tab(_tabs), do: nil
+
+  @doc """
+  The ⌘K commands of `kind` that `actor` may see: Undo, Redo and one per view, then every button
+  of the toolbar and the top bar with a written label, Fit, the History sheet, the shortcuts, and
+  Preview and the publish menu's items when the kind has them (`Info.preview?/1`, `Info.stage?/1`).
+
+  A command the builder answers through an event it already has carries that event in its
+  `config` (`%{event: "kind_action", value: %{key: "tidy"}}`): the palette pushes it, so running a
+  command does what pressing its button does.
+  """
   @spec commands(module(), map() | nil) :: [Descriptor.t()]
   def commands(kind, actor) do
     key = Info.editor_key!(kind)
@@ -67,7 +166,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
       |> Enum.with_index()
       |> Enum.map(fn {view, index} ->
         descriptor(key, :command, "view_#{view}", view_label(view), 50 + index,
-          icon: "layers",
+          icon: view_icon(view),
           description: gettext_noop("Switch the view")
         )
       end)
@@ -84,11 +183,72 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
           icon: "redo",
           description: gettext_noop("Step forward again")
         )
-      ] ++ views
+      ] ++ views ++ buttons(key, kind) ++ builder_commands(key, kind)
 
     :commands
     |> Events.collect(seed)
     |> kept(key, actor)
+  end
+
+  defp buttons(key, kind) do
+    (Info.toolbar(kind) ++ Info.topbar(kind))
+    |> Enum.filter(&is_binary(&1.label))
+    |> Enum.with_index()
+    |> Enum.map(fn {action, index} ->
+      descriptor(key, :command, "action_#{action.name}", action.label, 60 + index,
+        icon: action.icon || "bolt",
+        description: gettext_noop("The same as its button on the editor's bar"),
+        config: %{event: "kind_action", value: %{key: to_string(action.name)}}
+      )
+    end)
+  end
+
+  defp builder_commands(key, kind) do
+    stage =
+      case Info.stage?(kind) do
+        true ->
+          [
+            {:publish, gettext_noop("Publish"), "rocket", nil, "stage_publish", %{},
+             gettext_noop("Make the draft live")},
+            {:save_draft, gettext_noop("Save a named draft"), "draft", "⌘S", "draft_save_as", %{},
+             gettext_noop("Keep this draft under a name")},
+            {:live_again, gettext_noop("Start again from the live version"), "refresh", nil,
+             "snapshot_use", %{ref: "live"}, gettext_noop("The draft becomes what is live now")}
+          ]
+
+        false ->
+          []
+      end
+
+    preview =
+      case Info.preview?(kind) do
+        true ->
+          [
+            {:preview, Info.preview_label!(kind), "eye", "⌘P", "preview_toggle", %{},
+             gettext_noop("Try the draft out on the canvas")}
+          ]
+
+        false ->
+          []
+      end
+
+    ([
+       {:fit, gettext_noop("Fit"), "frames", "⇧1", "shortcut", %{key: "fit"},
+        gettext_noop("Show everything on the canvas")},
+       {:history, gettext_noop("History"), "history", nil, "open_sheet", %{tab: "history"},
+        gettext_noop("The changes of this session")},
+       {:shortcuts, gettext_noop("Shortcuts"), "key", "?", "shortcut", %{key: "help"},
+        gettext_noop("Every key the editor answers")}
+     ] ++ stage ++ preview)
+    |> Enum.with_index()
+    |> Enum.map(fn {{name, label, icon, shortcut, event, value, description}, index} ->
+      descriptor(key, :command, name, label, 80 + index,
+        icon: icon,
+        shortcut: shortcut,
+        description: description,
+        config: %{event: event, value: value}
+      )
+    end)
   end
 
   @doc """
@@ -136,6 +296,106 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   defp shown?(%{shown: {module, function}}, ctx), do: apply(module, function, [ctx]) == true
   defp shown?(_tab, _ctx), do: true
 
+  @doc """
+  The views of `kind` that `actor` may see: the kind's `editor views` (`canvas`, `outline`,
+  `code`, drawn by the builder, so their `render` is `nil`), then a `builder:views` plugin's, whose
+  `render` draws it in place of the canvas. The `key` is the view's name in the address.
+  """
+  @spec views(module(), map() | nil) :: [Descriptor.t()]
+  def views(kind, actor) do
+    key = Info.editor_key!(kind)
+
+    seed =
+      kind
+      |> Info.editor_views!()
+      |> Enum.with_index(1)
+      |> Enum.map(fn {view, index} ->
+        descriptor(key, :view, view, view_name(view), index * 10, icon: view_icon(view))
+      end)
+
+    kept(Events.collect(:views, seed), key, actor)
+  end
+
+  @doc """
+  The tabs of the History sheet of `kind` that `actor` may see: the builder's History (its
+  `render` is `nil`), then what `builder:sheet:tabs` plugins add, such as a kind's named drafts
+  and versions.
+  """
+  @spec sheet_tabs(module(), map() | nil) :: [Descriptor.t()]
+  def sheet_tabs(kind, actor) do
+    key = Info.editor_key!(kind)
+    history = descriptor(key, :sheet_tab, :history, gettext_noop("History"), 10, icon: "history")
+
+    kept(Events.collect(:sheet_tabs, [history]), key, actor)
+  end
+
+  @doc """
+  The items of the menu a right press opens in `kind`, that `actor` may see; `on?/2` says
+  where each one shows (on a `:node`, a `:container`, an `:edge` or the `:canvas`). The
+  builder's own items have no `run`: the canvas answers them as a `ctx` event
+  (`MishkaCmsBuilderWeb.Canvas.event/5`). A `builder:context:actions` plugin's item carries its
+  `run`, which the host calls (`MishkaCmsCore.Builder.Descriptor`). An item with
+  `config.shown` `{module, function}` shows only where that function, handed
+  `%{action, type, id, document, ctx}` (the item's own key, the pressed part and the document as
+  plain data), answers `true`, such as an item that would change a line into the kind it already
+  is (`shown_for?/2`); one function serves several items by their `action`.
+
+  | Where | The builder's own items, by `key` |
+  |---|---|
+  | a card or a node | `rename`, `duplicate`, `copy`, `cut`, `paste`, `code`, `remove` |
+  | an edge | `insert`, `condition`, `reset_route`, `remove` |
+  | the canvas | `paste`, `add_container`, `tidy`, `fit` |
+  """
+  @spec context_actions(module(), map() | nil) :: [Descriptor.t()]
+  def context_actions(kind, actor) do
+    key = Info.editor_key!(kind)
+
+    kept(Events.collect(:context_actions, context_seed(key)), key, actor)
+  end
+
+  @doc """
+  Whether a context action shows on `on`: what its `config.on` names, or everywhere when it
+  names nothing.
+  """
+  @spec on?(Descriptor.t() | map(), :node | :container | :edge | :canvas) :: boolean()
+  def on?(%{config: %{on: on}}, where) when is_list(on), do: where in on
+  def on?(_action, _where), do: true
+
+  @doc """
+  Whether a context action shows for the part pressed: its `config.shown` `{module, function}`
+  called with `target` (`%{type, id, document, ctx}`) and the item's key as `action`, which must
+  answer `true`; every action without one shows.
+  """
+  @spec shown_for?(Descriptor.t() | map(), map()) :: boolean()
+  def shown_for?(%{key: key, config: %{shown: {module, function}}}, target),
+    do: apply(module, function, [Map.put(target, :action, key)]) == true
+
+  def shown_for?(_action, _target), do: true
+
+  @cards [:node, :container]
+
+  defp context_seed(key) do
+    [
+      {:rename, gettext_noop("Rename"), "pen", @cards},
+      {:duplicate, gettext_noop("Duplicate"), "copy", @cards},
+      {:copy, gettext_noop("Copy"), "copy", @cards},
+      {:cut, gettext_noop("Cut"), "move", @cards},
+      {:paste, gettext_noop("Paste"), "paperclip", @cards ++ [:canvas]},
+      {:code, gettext_noop("Code"), "code", @cards},
+      {:insert, gettext_noop("Add a step here"), "plus", [:edge]},
+      {:condition, gettext_noop("Edit the condition"), "edit", [:edge]},
+      {:reset_route, gettext_noop("Reset the route"), "refresh", [:edge]},
+      {:add_container, gettext_noop("Add a group"), "plus", [:canvas]},
+      {:tidy, gettext_noop("Tidy up"), "grid", [:canvas]},
+      {:fit, gettext_noop("Fit"), "frames", [:canvas]},
+      {:remove, gettext_noop("Remove"), "trash", @cards ++ [:edge]}
+    ]
+    |> Enum.with_index(1)
+    |> Enum.map(fn {{name, label, icon, on}, index} ->
+      descriptor(key, :context_action, name, label, index * 10, icon: icon, config: %{on: on})
+    end)
+  end
+
   @doc "The buttons over the canvas of `kind` that `actor` may see, the kind's own first."
   @spec toolbar(module(), map() | nil) :: [Descriptor.t()]
   def toolbar(kind, actor) do
@@ -146,30 +406,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
     |> kept(key, actor)
   end
 
-  @doc "The buttons on the right of the top bar: the kind's `topbar` section."
+  @doc """
+  The kind's own controls of the top bar: its `topbar` section, each a descriptor whose `config`
+  carries `primary`, `label` (text or `{module, function}`), `place` (`:bar`, `:status` or
+  `:title`) and `tone` (the `{module, function}` that tints a `:status` chip, or `nil`).
+  """
   @spec topbar(module()) :: [Descriptor.t()]
   def topbar(kind), do: actions(Info.editor_key!(kind), Info.topbar(kind))
-
-  @doc """
-  What is wrong with the document: its `problems/2`, then what `builder:audit:checks` plugins add
-  for the kind. Each is a map with `message`, `level` (`:error` or `:warning`) and the `node` or
-  `edge` it is about.
-  """
-  @spec findings(module(), [map()]) :: [map()]
-  def findings(kind, problems) do
-    key = Info.editor_key!(kind)
-
-    seed =
-      problems
-      |> Enum.with_index()
-      |> Enum.map(fn {problem, index} ->
-        Map.merge(problem, %{key: "problem-#{index}", priority: index, editors: [key]})
-      end)
-
-    :audit_checks
-    |> Events.collect(seed)
-    |> Descriptor.for_editor(key)
-  end
 
   defp actions(key, actions) do
     actions
@@ -178,7 +421,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
       descriptor(key, :toolbar_action, action.name, written(action.label), index * 10,
         icon: action.icon,
         run: action.run,
-        config: %{primary: action.primary, label: action.label}
+        config: %{
+          primary: action.primary,
+          label: action.label,
+          place: action.place,
+          tone: action.tone
+        }
       )
     end)
   end
@@ -211,6 +459,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
 
     built
   end
+
+  defp view_name(:canvas), do: gettext_noop("Canvas")
+  defp view_name(:outline), do: gettext_noop("Outline")
+  defp view_name(:code), do: gettext_noop("Code")
+
+  defp view_icon(:canvas), do: "layout"
+  defp view_icon(:outline), do: "list"
+  defp view_icon(:code), do: "code"
 
   defp view_label(:canvas), do: gettext_noop("Canvas view")
   defp view_label(:outline), do: gettext_noop("Outline view")

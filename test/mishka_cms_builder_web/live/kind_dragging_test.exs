@@ -150,7 +150,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindDraggingTest do
 
       assert view |> has_element?("#pb-graph-port-start-right[data-port-of=start]")
       assert view |> has_element?("#pb-graph-port-done-top")
-      assert view |> has_element?("#pb-graph-port-start-right.opacity-100")
+      assert view |> has_element?("#pb-graph-port-start-right [data-port-dot].opacity-100")
     end
 
     test "the start is answered with the cards the kind takes, and changes nothing",
@@ -226,6 +226,71 @@ defmodule MishkaCmsBuilderWeb.Live.KindDraggingTest do
     assert %{from: "work", to: "start"} = Graph.get(session().document, "p3")
     assert length(session().past) == before + 1
     assert view |> has_element?("#pb-graph-edge-p3[data-to=start]")
+  end
+
+  describe "a line's route set by hand" do
+    defp route(id), do: Graph.Route.route_of(Graph.get(session().document, id))
+
+    test "a chosen line shows its bend; a bend dragged is kept as one undo step",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      refute view |> has_element?("[data-edge-bend]")
+
+      view |> element("#pb-graph-edge-hit-p3") |> render_click()
+      before = length(session().past)
+      plain = d(view, "p3")
+
+      hook = element(view, "#pb-graph")
+      render_hook(hook, "graph_route", %{"id" => "p3", "bend" => 30})
+      assert_reply(view, %{ok: true})
+      assert length(session().past) == before + 1
+      render_hook(hook, "graph_route", %{"id" => "p3", "bend" => -10})
+
+      assert route("p3") == %{"bend" => 20}
+      refute d(view, "p3") == plain
+      assert view |> has_element?("#pb-graph-edge-bend-p3[data-axis]")
+    end
+
+    test "an end let go on another port of its card keeps that side, and Reset the route forgets it",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      hook = element(view, "#pb-graph")
+      plain = d(view, "p3")
+
+      render_hook(hook, "graph_route", %{"id" => "p3", "end" => "from", "side" => "bottom"})
+      assert route("p3") == %{"from" => "bottom"}
+      assert view |> has_element?("#pb-graph-edge-p3[data-from-side=bottom]")
+
+      render_hook(hook, "graph_route", %{"id" => "p3", "end" => "from", "side" => "inside"})
+      assert route("p3") == %{"from" => "bottom"}
+
+      before = length(session().past)
+      render_hook(hook, "ctx", %{"action" => "reset_route", "type" => "edge", "id" => "p3"})
+
+      assert route("p3") == %{}
+      assert length(session().past) == before + 1
+      assert d(view, "p3") == plain
+    end
+
+    test "an end carried to a port of another card moves there and keeps that side, one undo step",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      before = length(session().past)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_reconnect", %{
+        "id" => "p3",
+        "end" => "to",
+        "to" => "start",
+        "side" => "top"
+      })
+
+      assert_reply(view, %{ok: true})
+      assert %{from: "work", to: "start"} = Graph.get(session().document, "p3")
+      assert route("p3") == %{"to" => "top"}
+      assert length(session().past) == before + 1
+    end
   end
 
   describe "a node or a library entry carried to a place" do

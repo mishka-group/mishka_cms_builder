@@ -484,6 +484,114 @@ defmodule MishkaCmsBuilder.Graph.RouteTest do
     end
   end
 
+  describe "a graph that flows down" do
+    @decide %{x: 300, y: 40, w: 262, h: 140}
+    @publish %{x: 0, y: 300, w: 262, h: 140}
+    @back %{x: 300, y: 300, w: 262, h: 140}
+    @learn %{x: 150, y: 560, w: 262, h: 140}
+    @boxes %{"decide" => @decide, "publish" => @publish, "back" => @back, "learn" => @learn}
+    @down [direction: :down, edge: [stub: 16]]
+
+    defp pipe(id, from, to, data \\ %{}), do: %{id: id, from: from, to: to, data: data}
+
+    defp design(data \\ %{}) do
+      edges = [
+        pipe("ok", "decide", "publish", Map.get(data, "ok", %{})),
+        pipe("no", "decide", "back"),
+        pipe("p", "publish", "learn"),
+        pipe("b", "back", "learn")
+      ]
+
+      Route.routes(%{boxes: @boxes, edges: edges}, @down)
+    end
+
+    test "a target below and to the side is reached foot to head, not side to side" do
+      assert {Route.path(@decide, @publish, @down).from_side,
+              Route.path(@decide, @publish, @down).to_side} ==
+               {:bottom, :top}
+
+      assert Route.path(@decide, @publish).from_side == :left
+    end
+
+    test "a branch leaves its card's foot on one grey trunk and splits under it, each label on its own branch" do
+      routes = design()
+      %{"ok" => ok, "no" => no} = routes
+      foot = {431, 180}
+
+      assert hd(ok.points) == foot and hd(no.points) == foot
+      assert ok.trunks == [{foot, {431, 220}}]
+      assert no.trunks == [{foot, {431, 220}}]
+      assert Enum.at(ok.points, 1) == {431, 220}
+      assert straight?(ok.points) and straight?(no.points)
+
+      {_x, ly} = no.label
+      assert ly > 220 and ly < 300
+    end
+
+    test "a join meets on one trunk over its card's head" do
+      %{"p" => p, "b" => b} = design()
+      head = {281, 560}
+
+      assert List.last(p.points) == head and List.last(b.points) == head
+      assert p.trunks == [{{281, 520}, head}] and b.trunks == [{{281, 520}, head}]
+    end
+
+    test "a graph that flows right shares no trunk" do
+      routes =
+        Route.routes(%{
+          boxes: @boxes,
+          edges: [pipe("ok", "decide", "publish"), pipe("no", "decide", "back")]
+        })
+
+      assert Enum.all?(routes, fn {_id, route} -> route.trunks == [] end)
+    end
+  end
+
+  describe "a line set by hand" do
+    @left %{x: 0, y: 40, w: 262, h: 140}
+    @right %{x: 500, y: 40, w: 262, h: 140}
+
+    defp one(data, boxes \\ %{"a" => @left, "b" => @right}) do
+      %{boxes: boxes, edges: [%{id: "e", from: "a", to: "b", data: data}]}
+      |> Route.routes([])
+      |> Map.fetch!("e")
+    end
+
+    test "a pinned side is kept, wherever the cards go" do
+      plain = one(%{})
+      pinned = one(%{"route" => %{"from" => "bottom", "to" => "top"}})
+      moved = one(%{"route" => %{"from" => "bottom"}}, %{"a" => @left, "b" => %{@right | y: 400}})
+
+      assert {plain.from_side, plain.to_side} == {:right, :left}
+      assert {pinned.from_side, pinned.to_side} == {:bottom, :top}
+      assert on_side?(hd(pinned.points), @left, :bottom)
+      assert moved.from_side == :bottom
+      assert straight?(pinned.points)
+    end
+
+    test "a bend moves the leg it turns on that far across itself, and nothing else" do
+      apart = %{"a" => @left, "b" => %{@right | y: 200}}
+      plain = one(%{}, apart)
+      bent = one(%{"route" => %{"bend" => 40}}, apart)
+
+      [{x1, _}, {mx, _}, {mx, _}, {x4, _}] = plain.points
+      assert [{^x1, _}, {bx, _}, {bx, _}, {^x4, _}] = bent.points
+      assert bx == mx + 40
+    end
+
+    test "a side the kind's ports do not allow is not pinned" do
+      line =
+        %{
+          boxes: %{"a" => @left, "b" => @right},
+          edges: [%{id: "e", from: "a", to: "b", data: %{"route" => %{"from" => "top"}}}]
+        }
+        |> Route.routes(ports: [sides: [:left, :right]])
+        |> Map.fetch!("e")
+
+      assert line.from_side == :right
+    end
+  end
+
   test "the SVG d draws the points, one H or V per leg" do
     assert Route.d([{8, 8}, {40, 8}, {40, 90}]) == "M8 8 H40 V90"
   end

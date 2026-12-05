@@ -71,6 +71,46 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
              graph() |> Graph.nodes_of("done") |> Enum.filter(&(&1.type == "email"))
   end
 
+  test "a second press on a picked entry puts it back, and the note does not move the entries",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    html = view |> element("#pb-kind-entry-steps-email") |> render_click()
+    assert view |> has_element?("#pb-kind-entry-steps-email[aria-pressed=true]")
+
+    last =
+      html
+      |> LazyHTML.from_document()
+      |> LazyHTML.query("#pb-kind-library-body > :last-child")
+      |> LazyHTML.attribute("id")
+
+    assert last == ["pb-kind-library-picked"]
+
+    view |> element("#pb-kind-entry-steps-email") |> render_click()
+    refute view |> has_element?("#pb-kind-library-picked")
+    assert view |> has_element?("#pb-kind-entry-steps-email[aria-pressed=false]")
+  end
+
+  test "a picked entry is put down by Escape, and by a drop of any entry, so it adds only once",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    view |> element("#pb-kind-entry-steps-email") |> render_click()
+    view |> element("#pb-kind-library-picked") |> render_keydown(%{"key" => "Escape"})
+    refute view |> has_element?("#pb-kind-library-picked")
+    refute view |> has_element?("#pb-graph-container-done[phx-click]")
+
+    view |> element("#pb-kind-entry-steps-email") |> render_click()
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:log", "container" => "start"})
+
+    refute view |> has_element?("#pb-kind-library-picked")
+    refute view |> has_element?("#pb-graph-container-done[phx-click]")
+    assert count(view, "[data-testid=graph-node]") == 7
+  end
+
   test "an entry dropped on a group lands there, and the search narrows the library",
        %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
@@ -206,6 +246,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
 
     view |> element("#pb-graph") |> render_hook("graph_zoom", %{"zoom" => 70})
     assert view |> has_element?("#pb-graph-stage[data-zoom='70']")
+
+    for step <- ["2", "x", "1.5", ""],
+        do: view |> element("#pb-graph") |> render_hook("graph_zoom", %{"step" => step})
+
+    assert view |> has_element?("#pb-graph-stage[data-zoom='70']")
   end
 
   test "Delete removes what is selected, the kind refuses a full group, and undo and redo walk it",
@@ -277,6 +322,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
         "Loose"
       )
 
+    view |> element("#pb-rail-audit") |> render_click()
     assert render(view) =~ "cannot be drawn"
     refute view |> has_element?("#pb-graph-edge-lost")
   end
@@ -300,21 +346,26 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
   test "the code view shows the graph as data", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path <> "?view=code")
 
-    assert view |> has_element?("#pb-kind-code-text", "Fetch the order")
+    assert view |> has_element?("#pb-kind-code", "Fetch the order")
     refute view |> has_element?("#pb-graph-stage")
   end
 
-  test "the edge strips a tablet presses open the library and the rail, even a rail collapsed before",
+  test "the edge strips a tablet presses open both panels as drawers, even ones folded before",
        %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
 
-    assert view |> has_element?("#pb-kind-library-strip")
+    assert view |> element("#pb-left") |> render() =~ "max-[900px]:absolute"
     render_click(view, "toggle_rail", %{})
+    render_click(view, "toggle_left", %{})
     refute view |> has_element?("#pb-kind-rail")
+    refute view |> has_element?("#pb-left")
 
     view |> element("#pb-kind-rail-strip") |> render_click()
-
     assert view |> has_element?("#pb-kind-rail")
+
+    view |> element("#pb-kind-left-strip") |> render_click()
+    assert view |> has_element?("#pb-left")
+    assert view |> element("#pb-kind-left-strip") |> render() =~ "data-open-library"
   end
 
   test "a kind whose save writes nowhere says its change is kept in the session, never saved",

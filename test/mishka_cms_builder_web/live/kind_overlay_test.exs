@@ -43,17 +43,38 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
     conn: conn
   } do
     {:ok, view, _html} = live(conn, @path)
-    assert view |> has_element?("#live-fetch[data-marked=false]")
+    assert view |> has_element?("[data-live=fetch][data-marked=false]")
 
     Phoenix.PubSub.broadcast(MishkaCmsCore.PubSub, LiveKind.Document.topic(), {:mark, "fetch"})
 
-    assert view |> has_element?("#live-fetch[data-marked=true]")
+    assert view |> has_element?("[data-live=fetch][data-marked=true]")
     assert view |> has_element?("#pb-kind-tool-run", "Hide the run")
 
     view |> element("#pb-kind-tool-run") |> render_click()
 
-    assert view |> has_element?("#live-fetch[data-marked=false]")
+    assert view |> has_element?("[data-live=fetch][data-marked=false]")
     assert view |> has_element?("#pb-kind-tool-run", "Show the run")
+  end
+
+  test "the Outline draws each row with the kind's own component, overlay and all", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path <> "?view=outline")
+    assert view |> has_element?("#pb-outline-node-fetch [data-live=fetch][data-marked=false]")
+
+    Phoenix.PubSub.broadcast(MishkaCmsCore.PubSub, LiveKind.Document.topic(), {:mark, "fetch"})
+
+    assert view |> has_element?("#pb-outline-node-fetch [data-live=fetch][data-marked=true]")
+  end
+
+  test "a Layers row is drawn with the kind's node component, its run state following the overlay",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path <> "?left=layers")
+    row = "#pb-kind-tree-node-fetch [data-tree-pick]"
+    assert view |> has_element?("#{row} [data-live=fetch][data-marked=false]")
+
+    Phoenix.PubSub.broadcast(MishkaCmsCore.PubSub, LiveKind.Document.topic(), {:mark, "fetch"})
+
+    assert view |> has_element?("#{row} [data-live=fetch][data-marked=true]")
+    assert view |> has_element?("#pb-graph [data-live=fetch][data-marked=true]")
   end
 
   test "a kind's part says a sentence as a toast on the builder page", %{conn: conn} do
@@ -64,7 +85,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
     assert flashes(view) =~ "The step is called Fetch now."
   end
 
-  test "an error stays until it is dismissed, an info leaves after five seconds, and choosing keeps both",
+  test "an error leaves after eight seconds, an info after five, and choosing keeps both",
        %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
 
@@ -72,7 +93,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
     send(view.pid, {:kind_flash, :info, "The step is called Fetch now."})
 
     assert view |> has_element?("#flash-error[phx-click]")
-    refute view |> has_element?("#flash-error[data-dismiss-after]")
+    assert view |> has_element?("#flash-error[data-dismiss-after='8000']")
     assert view |> has_element?("#flash-info[data-dismiss-after='5000']")
 
     view |> element("#pb-graph-node-fetch") |> render_click()
@@ -130,12 +151,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
     refute view |> has_element?("#pb-graph-node-fetch", "Named")
   end
 
-  test "the frame is drawn as the kind says: library width, window box, edge colours", %{
+  test "the frame is drawn as the kind says: left panel width, window box, edge colours", %{
     conn: conn
   } do
     {:ok, view, _html} = live(conn, @path)
 
-    assert view |> has_element?("#pb-kind-library[style*='width:292px']")
+    assert view |> has_element?("#pb-left[style*='292px']")
     assert view |> has_element?("#pb-graph-arrow-loop path[fill='#e0a23a']")
     assert view |> has_element?("#pb-graph-arrow-ok path[fill='#1f9d6b']")
 

@@ -9,15 +9,20 @@
 // container, a line shows where it would go among that container's nodes; let go there and the
 // hook pushes `graph_move` (a node: `id`, `container`, `index`) or `graph_drop` (an entry: `entry`,
 // `container`, `index`) once. An entry let go on the bare stage pushes `graph_drop` with the stage
-// point (`entry`, `x`, `y`): a new container there holding it. Anywhere else, or on Escape,
-// nothing happens. A press that did not travel is a click: a node is chosen, an entry
+// point (`entry`, `x`, `y`): a new container there holding it. Held within 10 px of an arrow, off
+// every card, the arrow is lit thicker and the canvas says "Drop to put it here"; let go there and
+// the hook pushes `graph_insert` (an entry: `edge`, `entry`) or `graph_splice` (a node: `edge`,
+// `node`): the piece goes between the two cards it joins. Anywhere else, or on Escape, nothing
+// happens. A press that did not travel is a click: a node is chosen, an entry
 // picked, as before. The browser's own drag and drop is kept off these, so it never steals the
 // pointer.
 
-import { cardAt, dropIndex } from "./geometry.js";
+import { cardAt, dropIndex, nearestEdge, readPoints } from "./geometry.js";
 
 const TRAVEL = 4;
 const GHOST_OFFSET = 14;
+// How near, in screen px, a piece must be held to an arrow to be put on it.
+const SPLICE_NEAR = 10;
 
 export const Pieces = {
   // Whether this press starts carrying a node or an entry.
@@ -37,6 +42,7 @@ export const Pieces = {
       over: null,
       index: null,
       stage: null,
+      edge: null,
       ghost: null,
     };
 
@@ -76,9 +82,14 @@ export const Pieces = {
     this.markDrop(piece, over);
     piece.index = over ? this.indexIn(over, at.y, piece) : null;
     this.drawInsert(over, piece.index, piece);
+    const edge =
+      !over && inStage && this.el.dataset.editable === "true"
+        ? nearestEdge({ at, lines: this.edgeLines(), near: SPLICE_NEAR / this.zoom() })
+        : null;
+    this.markSplice(piece, edge);
 
     piece.stage =
-      !over && inStage && piece.kind === "entry"
+      !over && !edge && inStage && piece.kind === "entry"
         ? {
             x: Math.max(8, Math.round(at.x) - GHOST_OFFSET),
             y: Math.max(8, Math.round(at.y) - GHOST_OFFSET),
@@ -87,6 +98,36 @@ export const Pieces = {
     const viewport = this.viewport();
     if (viewport && piece.stage) viewport.dataset.dropStage = "true";
     else if (viewport) delete viewport.dataset.dropStage;
+  },
+
+  edgeLines() {
+    return Array.from(this.el.querySelectorAll("path[data-edge]")).map((path) => ({
+      id: path.dataset.edge,
+      points: readPoints(path.dataset.points),
+    }));
+  },
+
+  markSplice(piece, edge) {
+    if (piece.edge === edge) return;
+    if (piece.edge)
+      delete this.el.querySelector(`path[data-edge="${CSS.escape(piece.edge)}"]`)?.dataset.splice;
+    piece.edge = edge;
+    const note = this.el.querySelector("[data-graph-note]");
+    if (!edge) {
+      if (note && note.dataset.splicing) {
+        delete note.dataset.shown;
+        delete note.dataset.splicing;
+      }
+      return;
+    }
+    const path = this.el.querySelector(`path[data-edge="${CSS.escape(edge)}"]`);
+    if (path) path.dataset.splice = "true";
+    if (note && this.el.dataset.noteSplice) {
+      note.textContent = this.el.dataset.noteSplice;
+      note.dataset.shown = "true";
+      note.dataset.splicing = "true";
+      clearTimeout(this.noteTimer);
+    }
   },
 
   overViewport([x, y]) {
@@ -203,11 +244,16 @@ export const Pieces = {
     if (!piece) return;
     piece.client = [event.clientX, event.clientY];
     if (piece.moved) this.pieceTo(piece);
+    const edge = piece.edge;
     this.endPiece();
     if (!piece.moved) return;
 
     this.swallow();
-    if (piece.over && piece.kind === "node") {
+    if (edge && piece.kind === "node") {
+      this.pushEvent("graph_splice", { edge, node: piece.id });
+    } else if (edge) {
+      this.pushEvent("graph_insert", { edge, entry: piece.id });
+    } else if (piece.over && piece.kind === "node") {
       this.pushEvent("graph_move", { id: piece.id, container: piece.over, index: piece.index });
     } else if (piece.over) {
       this.pushEvent("graph_drop", { entry: piece.id, container: piece.over, index: piece.index });
@@ -223,6 +269,7 @@ export const Pieces = {
     piece.ghost?.remove();
     delete piece.el.dataset.lifted;
     if (piece.over) delete this.card(piece.over)?.dataset.dropTarget;
+    this.markSplice(piece, null);
     this.el.querySelectorAll("[data-graph-insert]").forEach((line) => line.remove());
     const viewport = this.viewport();
     if (viewport) delete viewport.dataset.dropStage;

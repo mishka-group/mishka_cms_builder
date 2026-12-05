@@ -5,11 +5,11 @@
 // THE GRAPH CANVAS'S GEOMETRY: the pure arithmetic `PbGraph` (`../pb_graph.js`) draws a drag with,
 // kept apart from the page so it can be tested on its own.
 
-// The zoom, in percent, at which a `w` by `h` stage fits a `vw` by `vh` viewport, stepped down to
-// a multiple of `step` and kept inside `min`..`max`.
-export function fitZoom({ w, h, vw, vh, min, max, step }) {
-  if (!(w > 0 && h > 0 && vw > 0 && vh > 0)) return null;
-  const raw = Math.floor(Math.min(vw / w, vh / h) * 100);
+// The zoom, in percent, at which a `w` by `h` stage fits a `vw` by `vh` viewport with `pad` screen
+// px to spare on every side, stepped down to a multiple of `step` and kept inside `min`..`max`.
+export function fitZoom({ w, h, vw, vh, min, max, step, pad = 0 }) {
+  if (!(w > 0 && h > 0 && vw > 2 * pad && vh > 2 * pad)) return null;
+  const raw = Math.floor(Math.min((vw - 2 * pad) / w, (vh - 2 * pad) / h) * 100);
   const stepped = Math.floor(raw / step) * step;
   return Math.min(max, Math.max(min, stepped));
 }
@@ -103,10 +103,48 @@ export function zoomIn({ percent, min, max }) {
 }
 
 // The scroll offset that keeps the stage point under the pointer where it is when the zoom goes
-// `from` → `to` (both as factors): `scroll` is the viewport's offset on that axis and `offset` the
-// pointer's distance from the viewport's edge.
-export function zoomAbout({ scroll, offset, from, to }) {
-  return ((scroll + offset) / from) * to - offset;
+// `from` → `to` (both as factors): `scroll` is the viewport's offset on that axis, `offset` the
+// pointer's distance from the viewport's edge and `air` the room, in screen px, before the stage.
+export function zoomAbout({ scroll, offset, from, to, air = 0 }) {
+  return ((scroll + offset - air) / from) * to + air - offset;
+}
+
+// The box every `boxes` (`{x, y, w, h}`) fits in, or `null` when there is none.
+export function boxOf(boxes) {
+  if (boxes.length === 0) return null;
+  const x = Math.min(...boxes.map((box) => box.x));
+  const y = Math.min(...boxes.map((box) => box.y));
+  const right = Math.max(...boxes.map((box) => box.x + box.w));
+  const bottom = Math.max(...boxes.map((box) => box.y + box.h));
+  return { x, y, w: right - x, h: bottom - y };
+}
+
+// The scroll that puts the middle of the stage `box` at the middle of a `vw` by `vh` viewport at
+// `zoom`, the stage sitting `air` (`[x, y]`) screen px in: `[left, top]`.
+export function centreOn({ box, zoom, air, vw, vh }) {
+  return [
+    Math.max(0, air[0] + (box.x + box.w / 2) * zoom - vw / 2),
+    Math.max(0, air[1] + (box.y + box.h / 2) * zoom - vh / 2),
+  ];
+}
+
+// The scroll that puts the stage point the minimap was pressed at (`fx`, `fy`, its share of the
+// map's width and height) at the middle of the view: `[left, top]`.
+export function miniScroll({ fx, fy, w, h, zoom, air, vw, vh }) {
+  return [air[0] + fx * w * zoom - vw / 2, air[1] + fy * h * zoom - vh / 2];
+}
+
+// The minimap's frame of what is in view, in percent of the map: the view's box on a `w` by `h`
+// stage at `zoom`, the stage `air` screen px in, clipped to the map.
+export function frameOf({ scroll, view, w, h, zoom, air }) {
+  const clip = (from, size, whole) => {
+    const start = Math.min(Math.max(from, 0), whole);
+    const end = Math.min(Math.max(from + size, 0), whole);
+    return [(start / whole) * 100, ((end - start) / whole) * 100];
+  };
+  const [left, width] = clip(scroll[0] - air[0], view[0], w * zoom);
+  const [top, height] = clip(scroll[1] - air[1], view[1], h * zoom);
+  return { left, top, width, height };
 }
 
 // The zoom a wheel's `deltaY` turns `percent` into: a mouse wheel's notch is about a step, a
@@ -249,4 +287,70 @@ function within({ x, y }, box, near) {
 // takes: before the first row whose middle is below it.
 export function dropIndex(middles, y) {
   return middles.filter((middle) => middle < y).length;
+}
+
+function toSegment({ x, y }, [ax, ay], [bx, by]) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const length = dx * dx + dy * dy;
+  const t = length === 0 ? 0 : Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / length));
+  return Math.hypot(x - (ax + t * dx), y - (ay + t * dy));
+}
+
+// The id of the line, among `lines` (`[{id, points}]`), whose legs pass within `near` stage px of
+// the point `at`: the nearest when several do, `null` when none does.
+export function nearestEdge({ at, lines, near = 10 }) {
+  let best = null;
+  for (const { id, points } of lines) {
+    for (let i = 1; i < points.length; i++) {
+      const distance = toSegment(at, points[i - 1], points[i]);
+      if (distance <= near && (!best || distance < best.distance)) best = { id, distance };
+    }
+  }
+  return best && best.id;
+}
+
+// The leg a line turns on, which its bend handle moves: its middle leg, never its first or its
+// last (those leave and enter a port). `null` for a line of fewer than three legs.
+export function bendLeg(points) {
+  if (points.length < 4) return null;
+  return Math.min(points.length - 3, Math.max(1, Math.floor((points.length - 1) / 2)));
+}
+
+// `points` with leg `index` moved `by` stage px across itself (`axis` `"y"` for a level leg, `"x"`
+// for an upright one): its two corners move together and the legs either side stretch to meet it.
+export function bendPoints(points, index, axis, by) {
+  return points.map(([x, y], i) => {
+    if (i !== index && i !== index + 1) return [x, y];
+    return axis === "y" ? [x, y + by] : [x + by, y];
+  });
+}
+
+// The port of `box` nearest the stage point `at` among `sides`, with how far it is:
+// `{side, point, distance}`, or `null` when there are no sides.
+export function nearestPort({ box, at, sides, portY = null }) {
+  let best = null;
+  for (const side of sides) {
+    const point = portPoint(box, side, portY);
+    const distance = Math.hypot(point[0] - at.x, point[1] - at.y);
+    if (!best || distance < best.distance) best = { side, point, distance };
+  }
+  return best;
+}
+
+// The scroll `[left, top]` that brings the stage `box` into a `vw` by `vh` view at `zoom` with
+// the least travel, `pad` screen px kept round it: an axis it already fits on stays as it is, and
+// a box larger than the view shows its top left corner. The stage sits `air` screen px in.
+export function revealScroll({ box, zoom, air, scroll, vw, vh, pad = 0 }) {
+  const axis = (from, size, at, view) => {
+    const start = from - pad;
+    const end = from + size + pad;
+    if (start >= at && end <= at + view) return at;
+    if (end - start > view || start < at) return Math.max(0, start);
+    return Math.max(0, end - view);
+  };
+  return [
+    axis(air[0] + box.x * zoom, box.w * zoom, scroll[0], vw),
+    axis(air[1] + box.y * zoom, box.h * zoom, scroll[1], vh),
+  ];
 }

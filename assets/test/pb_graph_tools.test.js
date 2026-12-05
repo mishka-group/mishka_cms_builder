@@ -1,0 +1,456 @@
+// SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+//
+// SPDX-License-Identifier: Apache-2.0
+
+import { afterEach, describe, expect, it } from "vitest";
+import hooks from "../js/index.js";
+import { nearestEdge } from "../js/pb_graph.js";
+
+// The graph canvas with two cards and an arrow between them (its "+" too), a quick add and a menu
+// box, and beside it a Layers tree with the two groups and a step.
+function markup({ editable = true } = {}) {
+  document.body.innerHTML = `
+    <div id="pb-graph" data-editable="${editable}" data-note-splice="Drop to put it here">
+      <p data-graph-note></p>
+      <div id="quick" data-graph-quick data-placeholder="Search" data-empty="None" hidden></div>
+      <div id="menu" data-graph-menu hidden></div>
+      <div id="viewport" data-graph-viewport>
+        <div id="stage" data-graph-stage data-zoom="100" data-w="1200" data-h="800">
+          <svg>
+            <path id="pipe" data-edge="p1" data-from="work" data-to="done"
+              data-points="362,60 400,60 400,280 430,280" data-from-side="right"
+              data-to-side="left" d="M362 60 H400 V280 H430"></path>
+            <g id="plus" data-edge-plus="p1" role="button" tabindex="0"></g>
+          </svg>
+          <section id="work" data-card data-id="work" data-label="Work" data-x="100" data-y="40"
+            style="left:100px; top:40px; width:262px; height:120px">
+            <button id="grip" data-grip>Work</button>
+            <button id="fetch" data-graph-node="fetch" data-label="Fetch">Fetch</button>
+          </section>
+          <section id="done" data-card data-id="done" data-label="Done" data-x="430" data-y="260"
+            data-selected style="left:430px; top:260px; width:262px; height:120px">
+            <button data-grip>Done</button>
+          </section>
+        </div>
+      </div>
+    </div>
+    <div id="tree" data-graph-tree data-editable="${editable}">
+      <input data-tree-filter />
+      <div id="row-work" data-tree-row="work" data-tree-type="container" data-tree-label="Work"
+        tabindex="0"><button data-tree-pick>Work</button></div>
+      <div id="row-fetch" data-tree-row="fetch" data-tree-type="node" data-tree-parent="work"
+        data-tree-label="Fetch" tabindex="-1"><button data-tree-pick>Fetch</button></div>
+      <div id="row-done" data-tree-row="done" data-tree-type="container" data-tree-label="Done"
+        tabindex="-1"><button data-tree-pick>Done</button></div>
+    </div>
+    <button id="entry" data-graph-entry="steps:log" draggable="true">Log</button>`;
+
+  document.getElementById("stage").getBoundingClientRect = () => ({ left: 0, top: 0 });
+  document.getElementById("viewport").getBoundingClientRect = () => ({
+    left: 0,
+    top: 0,
+    right: 800,
+    bottom: 600,
+    width: 800,
+    height: 600,
+  });
+  document.getElementById("viewport").scrollTo = () => {};
+  return document.getElementById("pb-graph");
+}
+
+const live = [];
+
+function mount(el, replies = {}) {
+  const pushed = [];
+  const hook = Object.create(hooks.PbGraph);
+  hook.el = el;
+  hook.pushEvent = (event, payload) => {
+    pushed.push([event, payload]);
+    return Promise.resolve(replies[event] ? replies[event](payload) : { ok: true });
+  };
+  hook.handleEvent = () => {};
+  hook.mounted();
+  live.push(hook);
+  return { hook, pushed };
+}
+
+const pointer = (type, x, y, extra = {}) =>
+  new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX: x, clientY: y, ...extra });
+
+const $ = (id) => document.getElementById(id);
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+const named = (pushed, name) => pushed.filter(([event]) => event === name);
+
+afterEach(() => {
+  for (const hook of live.splice(0)) hook.destroyed();
+  document.body.innerHTML = "";
+});
+
+describe("nearestEdge", () => {
+  const lines = [
+    { id: "a", points: [[0, 0], [100, 0]] },
+    { id: "b", points: [[0, 30], [100, 30], [100, 100]] },
+  ];
+
+  it("finds the arrow within reach, the nearest when two are", () => {
+    expect(nearestEdge({ at: { x: 50, y: 8 }, lines, near: 10 })).toBe("a");
+    expect(nearestEdge({ at: { x: 50, y: 22 }, lines, near: 10 })).toBe("b");
+    expect(nearestEdge({ at: { x: 106, y: 60 }, lines, near: 10 })).toBe("b");
+  });
+
+  it("finds none out of reach", () => {
+    expect(nearestEdge({ at: { x: 50, y: 15 }, lines, near: 10 })).toBe(null);
+  });
+});
+
+describe("a piece held over an arrow", () => {
+  it("lights the arrow, says so, and puts a library tile on it", () => {
+    const { pushed } = mount(markup());
+
+    $("entry").dispatchEvent(pointer("pointerdown", 900, 900));
+    window.dispatchEvent(pointer("pointermove", 400, 150));
+    expect($("pipe").dataset.splice).toBe("true");
+    expect(document.querySelector("[data-graph-note]").textContent).toBe("Drop to put it here");
+
+    window.dispatchEvent(pointer("pointerup", 400, 150));
+    expect(named(pushed, "graph_insert")).toEqual([
+      ["graph_insert", { edge: "p1", entry: "steps:log" }],
+    ]);
+    expect($("pipe").dataset.splice).toBeUndefined();
+  });
+
+  it("puts a step dragged out of its card on it", () => {
+    const { pushed } = mount(markup());
+
+    $("fetch").dispatchEvent(pointer("pointerdown", 200, 90));
+    window.dispatchEvent(pointer("pointermove", 404, 200));
+    window.dispatchEvent(pointer("pointerup", 404, 200));
+
+    expect(named(pushed, "graph_splice")).toEqual([["graph_splice", { edge: "p1", node: "fetch" }]]);
+  });
+
+  it("does nothing when Escape is pressed over the arrow", () => {
+    const { pushed } = mount(markup());
+
+    $("entry").dispatchEvent(pointer("pointerdown", 900, 900));
+    window.dispatchEvent(pointer("pointermove", 400, 150));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    window.dispatchEvent(pointer("pointerup", 400, 150));
+
+    expect(named(pushed, "graph_insert")).toEqual([]);
+    expect($("pipe").dataset.splice).toBeUndefined();
+  });
+});
+
+describe("quick add", () => {
+  const replies = {
+    graph_quick_entries: () => ({
+      entries: [
+        { key: "steps:log", label: "Write a log line" },
+        { key: "steps:delay", label: "Wait", line: "Delay" },
+      ],
+    }),
+  };
+
+  it("opens at a double press on the bare canvas, narrows as it is typed, and Enter adds there", async () => {
+    const { pushed } = mount(markup(), replies);
+
+    $("viewport").dispatchEvent(new MouseEvent("dblclick", { bubbles: true, clientX: 600, clientY: 500 }));
+    await settle();
+    expect($("quick").hidden).toBe(false);
+    expect($("quick").querySelectorAll("[data-graph-quick-entry]").length).toBe(2);
+
+    const input = $("quick").querySelector("input");
+    input.value = "wai";
+    input.dispatchEvent(new Event("input"));
+    expect($("quick").querySelectorAll("[data-graph-quick-entry]").length).toBe(1);
+
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(named(pushed, "graph_quick_add")).toEqual([
+      ["graph_quick_add", { entry: "steps:delay", x: 600, y: 500 }],
+    ]);
+    expect($("quick").hidden).toBe(true);
+  });
+
+  it("opens on an arrow's \"+\", and a pick goes on the arrow", async () => {
+    const { pushed } = mount(markup(), replies);
+
+    $("plus").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await settle();
+    $("quick").querySelector("[data-graph-quick-entry]").click();
+
+    expect(named(pushed, "graph_insert")).toEqual([
+      ["graph_insert", { edge: "p1", entry: "steps:log" }],
+    ]);
+  });
+
+  it("opens beside the chosen group on Tab, and a pick follows it", async () => {
+    const { pushed } = mount(markup(), replies);
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    await settle();
+    const input = $("quick").querySelector("input");
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+
+    expect(named(pushed, "graph_add_after")).toEqual([
+      ["graph_add_after", { container: "done", entry: "steps:delay" }],
+    ]);
+  });
+
+  it("closes on Escape and on a press outside, with nothing added", async () => {
+    const { pushed } = mount(markup(), replies);
+
+    $("viewport").dispatchEvent(new MouseEvent("dblclick", { bubbles: true, clientX: 600, clientY: 500 }));
+    await settle();
+    $("quick")
+      .querySelector("input")
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect($("quick").hidden).toBe(true);
+
+    $("viewport").dispatchEvent(new MouseEvent("dblclick", { bubbles: true, clientX: 600, clientY: 500 }));
+    await settle();
+    $("work").dispatchEvent(pointer("pointerdown", 150, 50));
+    expect($("quick").hidden).toBe(true);
+    expect(pushed.filter(([event]) => event.startsWith("graph_quick_add"))).toEqual([]);
+  });
+
+  it("is not offered to a watcher", async () => {
+    mount(markup({ editable: false }), replies);
+    $("viewport").dispatchEvent(new MouseEvent("dblclick", { bubbles: true, clientX: 600, clientY: 500 }));
+    await settle();
+    expect($("quick").hidden).toBe(true);
+  });
+});
+
+describe("the right-press menu and the clipboard", () => {
+  const replies = {
+    graph_ctx_menu: ({ type }) => ({
+      items:
+        type === "canvas"
+          ? [{ key: "paste", label: "Paste" }, { key: "tidy", label: "Tidy up" }]
+          : [
+              { key: "rename", label: "Rename" },
+              { key: "copy", label: "Copy", shortcut: "⌘C" },
+              { key: "paste", label: "Paste" },
+              { key: "remove", label: "Remove", danger: true },
+            ],
+    }),
+    graph_copy: () => ({ clip: "clip_k3j9x0aa", containers: 1, nodes: 1 }),
+  };
+
+  const menu = async (target, x = 150, y = 50) => {
+    target.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y }),
+    );
+    await settle();
+    return Array.from($("menu").querySelectorAll("[data-graph-menu-item]")).map(
+      (item) => item.dataset.graphMenuItem,
+    );
+  };
+
+  it("opens on a card with its items, Paste only once something was copied", async () => {
+    mount(markup(), replies);
+    expect(await menu($("grip"))).toEqual(["rename", "copy", "remove"]);
+  });
+
+  it("asks the items with the part pressed, each time, and the bare canvas's once", async () => {
+    const { pushed } = mount(markup(), replies);
+
+    await menu($("grip"));
+    await menu($("grip"));
+    await menu($("viewport"), 600, 500);
+    await menu($("viewport"), 600, 500);
+
+    const asks = named(pushed, "graph_ctx_menu").map(([, params]) => params);
+    expect(asks.filter((params) => params.type === "canvas")).toEqual([{ type: "canvas" }]);
+    const parts = asks.filter((params) => params.type !== "canvas");
+    expect(parts).toHaveLength(2);
+    expect(parts.every((params) => typeof params.id === "string" && params.id !== "")).toBe(true);
+  });
+
+  it("copies, then pastes at the point the canvas was pressed", async () => {
+    const { pushed } = mount(markup(), replies);
+
+    await menu($("grip"));
+    $("menu").querySelector("[data-graph-menu-item=copy]").click();
+    await settle();
+    expect($("menu").hidden).toBe(true);
+
+    expect(await menu($("viewport"), 600, 500)).toEqual(["paste", "tidy"]);
+    $("menu").querySelector("[data-graph-menu-item=paste]").click();
+
+    expect(named(pushed, "graph_paste")).toEqual([
+      ["graph_paste", { clip: "clip_k3j9x0aa", x: 600, y: 500 }],
+    ]);
+  });
+
+  it("renames in place: Enter sends the name, Escape keeps the old one", async () => {
+    const { pushed } = mount(markup(), replies);
+
+    await menu($("grip"));
+    $("menu").querySelector("[data-graph-menu-item=rename]").click();
+    const input = $("menu").querySelector("[data-graph-rename]");
+    expect(input.value).toBe("Work");
+    input.value = "Do it";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+
+    expect(named(pushed, "ctx")).toEqual([
+      ["ctx", { action: "rename", type: "container", id: "work", value: "Do it" }],
+    ]);
+  });
+
+  it("keeps a name typed in the menu's field when the press goes elsewhere", async () => {
+    const { pushed } = mount(markup(), replies);
+
+    await menu($("grip"));
+    $("menu").querySelector("[data-graph-menu-item=rename]").click();
+    $("menu").querySelector("[data-graph-rename]").value = "Done fast";
+    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+
+    expect(named(pushed, "ctx")).toEqual([
+      ["ctx", { action: "rename", type: "container", id: "work", value: "Done fast" }],
+    ]);
+    expect($("menu").hidden).toBe(true);
+  });
+
+  it("sends the builder's or a plugin's other items as ctx, with the point", async () => {
+    const { pushed } = mount(markup(), replies);
+
+    await menu($("viewport"), 600, 500);
+    $("menu").querySelector("[data-graph-menu-item=tidy]").click();
+    expect(named(pushed, "ctx")).toEqual([["ctx", { action: "tidy", x: 600, y: 500 }]]);
+  });
+
+  it("closes on Escape", async () => {
+    mount(markup(), replies);
+    await menu($("grip"));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect($("menu").hidden).toBe(true);
+  });
+
+  it("copies and duplicates the selected card with the keys, and leaves them to a text field", async () => {
+    const { pushed } = mount(markup(), replies);
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyC", key: "c", metaKey: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyD", key: "d", metaKey: true }));
+    expect(named(pushed, "graph_copy")).toEqual([["graph_copy", { ids: ["done"] }]]);
+    expect(named(pushed, "graph_duplicate")).toEqual([["graph_duplicate", { ids: ["done"] }]]);
+
+    const field = document.querySelector("[data-tree-filter]");
+    field.dispatchEvent(
+      new KeyboardEvent("keydown", { code: "KeyD", key: "d", metaKey: true, bubbles: true }),
+    );
+    expect(named(pushed, "graph_duplicate").length).toBe(1);
+  });
+});
+
+describe("the Layers tree", () => {
+  it("carries a step row into a group row, one tree_drop", () => {
+    const { pushed } = mount(markup());
+    document.elementFromPoint = () => $("row-done");
+    $("row-done").getBoundingClientRect = () => ({ top: 60, height: 30, left: 0, right: 200 });
+
+    $("row-fetch").dispatchEvent(pointer("pointerdown", 20, 45));
+    window.dispatchEvent(pointer("pointermove", 20, 75));
+    expect($("row-done").dataset.treeInto).toBe("true");
+    window.dispatchEvent(pointer("pointerup", 20, 75));
+
+    expect(named(pushed, "tree_drop")).toEqual([
+      ["tree_drop", { type: "node", id: "fetch", parent: "done", index: 0 }],
+    ]);
+  });
+
+  it("leaves a row the kind keeps in place where it is", () => {
+    const { pushed } = mount(markup());
+    $("row-fetch").dataset.treeFixed = "true";
+    document.elementFromPoint = () => $("row-done");
+    $("row-done").getBoundingClientRect = () => ({ top: 60, height: 30, left: 0, right: 200 });
+
+    $("row-fetch").dispatchEvent(pointer("pointerdown", 20, 45));
+    window.dispatchEvent(pointer("pointermove", 20, 75));
+    window.dispatchEvent(pointer("pointerup", 20, 75));
+
+    expect($("row-done").dataset.treeInto).toBe(undefined);
+    expect(named(pushed, "tree_drop")).toEqual([]);
+  });
+
+  it("renames a row on a double press: Enter sends, Escape keeps", () => {
+    const { pushed } = mount(markup());
+
+    $("row-fetch").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    const input = document.querySelector("[data-tree-rename]");
+    input.value = "Fetch it";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(named(pushed, "tree_rename")).toEqual([
+      ["tree_rename", { type: "node", id: "fetch", value: "Fetch it" }],
+    ]);
+
+    $("row-work").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    const again = document.querySelector("[data-tree-rename]");
+    again.value = "Other";
+    again.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(named(pushed, "tree_rename").length).toBe(1);
+  });
+
+  it("keeps the field and what was typed when a patch redraws the row, and leaving it sends", () => {
+    const { pushed } = mount(markup());
+
+    $("row-fetch").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    const input = document.querySelector("[data-tree-rename]");
+    input.value = "Fetched";
+    $("row-fetch").replaceWith($("row-fetch").cloneNode(true));
+
+    expect(input.isConnected).toBe(true);
+    input.dispatchEvent(new FocusEvent("blur"));
+
+    expect(named(pushed, "tree_rename")).toEqual([
+      ["tree_rename", { type: "node", id: "fetch", value: "Fetched" }],
+    ]);
+    expect(document.querySelector("[data-tree-rename]")).toBe(null);
+  });
+
+  it("moves the focus with the arrow keys and removes with Delete", () => {
+    const { pushed } = mount(markup());
+    $("row-work").focus();
+
+    $("row-work").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    expect(document.activeElement).toBe($("row-fetch"));
+
+    $("row-fetch").dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+    expect(named(pushed, "ctx")).toEqual([["ctx", { action: "remove", type: "node", id: "fetch" }]]);
+  });
+
+  it("answers the keys from a row's own button too: an arrow chooses the next row, Escape none", () => {
+    const { pushed } = mount(markup());
+    const picked = [];
+    $("row-fetch").querySelector("[data-tree-pick]").onclick = () => picked.push("fetch");
+    const pick = $("row-work").querySelector("[data-tree-pick]");
+    pick.focus();
+
+    pick.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    expect(document.activeElement).toBe($("row-fetch"));
+    expect(picked).toEqual(["fetch"]);
+
+    $("row-fetch").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(named(pushed, "select")).toEqual([["select", {}]]);
+  });
+
+  it("a press let go after a patch redrew its row still chooses the row it started on", () => {
+    const { pushed } = mount(markup());
+
+    $("row-fetch").dispatchEvent(pointer("pointerdown", 20, 45));
+    $("row-fetch").replaceWith($("row-fetch").cloneNode(true));
+    window.dispatchEvent(pointer("pointerup", 20, 45));
+
+    expect(named(pushed, "tree_select")).toEqual([["tree_select", { type: "node", id: "fetch" }]]);
+  });
+
+  it("puts the cursor in the filter on ⌘F", () => {
+    mount(markup());
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { code: "KeyF", key: "f", metaKey: true, bubbles: true }),
+    );
+    expect(document.activeElement).toBe(document.querySelector("[data-tree-filter]"));
+  });
+});

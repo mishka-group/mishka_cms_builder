@@ -54,8 +54,11 @@ defmodule MishkaCmsBuilder.Document do
   @callback apply_op(op(), doc :: term()) ::
               {:ok, term()} | {:ok, term(), String.t() | nil} | {:error, term()}
 
-  @doc "How the undo history names the change: its label and the field it wrote, if one."
-  @callback entry(op()) :: %{label: String.t(), field: String.t() | nil}
+  @doc """
+  How the undo history names the change: its label, in the words of the kind the session edits
+  (`nil` for none), and the field it wrote, if one.
+  """
+  @callback entry(op(), kind :: module() | nil) :: %{label: String.t(), field: String.t() | nil}
 
   @doc "What kind of item `id` names in `doc` (`{:node, id}`…), or `nil` when it names nothing."
   @callback selection(doc :: term(), id :: String.t()) :: {atom(), String.t()} | nil
@@ -67,5 +70,5 @@ defmodule MishkaCmsBuilder.Document do
           optional(atom()) => term()
         }
 
-  @optional_callbacks cast: 1, dump: 1, op: 1, apply_op: 2, entry: 1, selection: 2
+  @optional_callbacks cast: 1, dump: 1, op: 1, apply_op: 2, entry: 2, selection: 2
 end

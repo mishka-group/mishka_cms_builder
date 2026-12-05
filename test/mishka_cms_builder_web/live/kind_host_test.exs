@@ -101,17 +101,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostTest do
   end
 
   test "an address no kind and no page section names is not opened", %{conn: conn} do
-    Event.unregister(:name, GraphDemo.Kinds, false)
-    :ok = EventHandler.do_compile("builder:kinds", :start, false)
+    Application.put_env(:mishka_cms_builder, :graph_demo, false)
+    on_exit(fn -> Application.put_env(:mishka_cms_builder, :graph_demo, true) end)
 
     assert {:error, {:redirect, %{to: "/admin/dashboard"}}} = live(conn, @builder)
     assert {:error, {:redirect, %{to: "/admin/dashboard"}}} = live(conn, @routed)
   end
 
   describe "who may open it" do
-    test "an admin holding only the kind's own permission reaches the builder page through it",
+    test "an admin holding only the kind's permission reaches the builder page through it",
          %{site: site} do
-      conn = narrow_conn(site, ["admin:dashboard:builder:graph_demo"])
+      conn = narrow_conn(site, ["admin:dashboard:runtime:page"])
 
       assert {:ok, view, _html} = live(conn, @builder)
       assert view |> has_element?("#pb-kind-title")
@@ -145,7 +145,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostTest do
     test "opening one closes the other, and Escape closes both", %{conn: conn} do
       {:ok, view, _html} = live(conn, @builder)
 
-      library = ops(view, "#pb-kind-library-strip", "phx-click")
+      library = ops(view, "#pb-kind-left-strip", "phx-click")
       assert {"toggle_attr", ["data-open-library", "true"]} in library
       assert {"remove_attr", "data-open-rail"} in library
 

@@ -26,6 +26,10 @@ defmodule MishkaCmsBuilder.DocumentSession do
 
   `apply_op/3` is the only way a document changes:
 
+    0. a page that may not change the document refuses: the editor page that calls (or
+       `opts[:page]`) said with `lock/2` why it may not (it only watches, looks at a version or
+       runs a preview), and that sentence is the answer, whoever made the op (the page itself, a
+       kind's rail form, a plugin's menu item);
     1. the document module's `op/1` refuses a malformed op;
     2. `builder:node:before_<kind>` (`MishkaCmsCore.Builder.Events.before_node/3`) lets a plugin
        rewrite or refuse it, with `meta.section` the kind's key;
@@ -33,7 +37,11 @@ defmodule MishkaCmsBuilder.DocumentSession do
        as it will be applied;
     4. its `apply_op/2` changes the document or refuses with a sentence;
     5. the change is put on the undo stack, stored, announced as `{:op_applied, kind}`, and
-       `builder:node:after_<kind>` is announced once it is stored.
+       `builder:node:after_<kind>` is announced once it is stored, with the op itself under `op`.
+       A run from `apply_ops/4` announces each of its ops the same way once the run is stored,
+       in order, each carrying `run: %{ref, label}` (one `ref` for the whole run, `label` its
+       History row), so a plugin hears a kind change, a fix, a splice or a paste as it hears a
+       single change.
 
   On a graph (`MishkaCmsBuilder.Graph`) the change carries the room its kind's layout makes after
   it (`MishkaCmsBuilder.Graph.Layout.settled/3` with `MishkaCmsBuilder.Graph.Scene.options/1`): a
@@ -41,10 +49,19 @@ defmodule MishkaCmsBuilder.DocumentSession do
   label widens its gap, in the same undo step and through the same funnel, whether the change came
   from the canvas or from a kind's own form.
 
-  A refused op stores nothing and announces nothing. `apply_ops/4` folds a run of ops over one
+  A refused op stores nothing and announces nothing. Undo, redo and `go_to/2` keep the same
+  lock. `apply_ops/4` folds a run of ops over one
   document and keeps one undo step for all of them, refusing the whole run at its first refusal.
 
   A kind keeps no durable editor history: undo and redo are the journal alone.
+
+  ## Typing is one step
+
+  Edits of one field of one item that follow each other, each within two seconds of the one
+  before, merge into one undo step and one History row: typing a pipe's condition is one change,
+  not one per pause. An op names its field through the document module's `entry/2`; a run from
+  `apply_ops/4` names one when every op in it touches the same item's same field. Another item,
+  another field, an undo or a pause longer than the window starts a new step.
 
   ## Telemetry
 
@@ -53,6 +70,22 @@ defmodule MishkaCmsBuilder.DocumentSession do
       run); `:stop` adds `outcome: :applied | :refused` and `reason` when refused.
     * `[:mishka_cms, :document_session, :stepped]` — an undo or redo that moved the document. Measurement
       `%{count: 1}`, metadata `%{section, direction}`.
+    * `[:mishka_cms, :document_session, :noted]` — `note/3` added a row. Measurement
+      `%{count: 1}`, metadata `%{section}`.
+    * `[:mishka_cms, :builder, :history, :go]` — `go_to/2` moved the document to another step of
+      the history. Measurement `%{steps: n}` (how many undo or redo steps it took), metadata
+      `%{section, from, to}` (the two indexes).
+
+  ## The history list
+
+  `entries/1` is the session's undo steps as a list, newest first, numbered from the oldest (`1`):
+  the steps that can be undone, the current one marked, and above them the ones undone that a
+  redo brings back. `go_to/2` moves the document to the step an index names, as that many undo or
+  redo steps, so a later redo still works; `0` is the document before the first step.
+
+  A change made outside the document, such as a rename written to the record at once, is told
+  with `note/3`: a row among the others by its time, with no index, which undo, redo and
+  `go_to/2` pass over. A session keeps its newest 50 notes.
   """
   use GuardedStruct
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -67,6 +100,10 @@ defmodule MishkaCmsBuilder.DocumentSession do
   alias MishkaCmsBuilder.States.EditorHistoryState
   alias MishkaCmsBuilder.States.EditorSessionState
 
+  @typing_ms 2_000
+  @notes 50
+  @locks MishkaCmsBuilder.DocumentSession.Locks
+
   guardedstruct do
     field(:token, String.t(), enforce: true, derives: "validate(string, regex=^[a-z0-9]{32}$)")
     field(:section, String.t(), enforce: true, derives: "validate(string, not_empty)")
@@ -79,12 +116,12 @@ defmodule MishkaCmsBuilder.DocumentSession do
     field(:actor_id, String.t())
     field(:document, any())
     field(:selection, any())
-    field(:view, atom(), default: :canvas)
+    field(:chosen, map())
+    field(:view, atom() | String.t(), default: :canvas)
     field(:zoom, integer(), default: 100)
-    field(:overlay, map(), default: %{})
-    field(:overlay?, boolean(), default: true)
     field(:past, list(), default: [])
     field(:future, list(), default: [])
+    field(:notes, list(), default: [])
     field(:revision, integer(), default: 0)
     field(:last_entry, any())
     field(:step_run, any())
@@ -92,7 +129,6 @@ defmodule MishkaCmsBuilder.DocumentSession do
     field(:dirty?, boolean(), default: false)
     field(:saved_at, any())
     field(:problems, list(), default: [])
-    field(:holder, String.t())
     field(:opened_at, any())
     field(:meta, map(), default: %{})
   end
@@ -110,8 +146,8 @@ defmodule MishkaCmsBuilder.DocumentSession do
   `MishkaCmsBuilder.EditorSession.build/1` gives.
 
   `attrs` carries `:kind` (the kind module), `:document_module` (a `MishkaCmsBuilder.Document`),
-  `:resource_id`, `:site_id`, `:site_name`, `:actor_id`, and optionally `:token`, `:view` and
-  `:meta`. The view is the kind's first one unless `:view` names another of its views.
+  `:resource_id`, `:site_id`, `:site_name`, `:actor_id`, and optionally `:token`, `:view`,
+  `:meta` and `:saved_at` (when the record was last written, as the kind's `load/1` said). The view is the kind's first one unless `:view` names another of its views.
   """
   @spec build(map()) :: {:ok, t()} | {:error, term()}
   def build(%{kind: kind, document_module: module} = attrs) when is_atom(kind) do
@@ -126,19 +162,29 @@ defmodule MishkaCmsBuilder.DocumentSession do
         site_name: attrs[:site_name],
         actor_id: attrs[:actor_id],
         document: document,
-        view: view(kind, attrs[:view]),
+        view: view(kind, attrs[:view], attrs[:views] || []),
         zoom: 100,
         meta: attrs[:meta] || %{},
+        saved_at: attrs[:saved_at],
         opened_at: DateTime.utc_now()
       })
     end
   end
 
-  @doc "The views `kind` offers; `view` when it is one of them, the first one otherwise."
-  @spec view(module(), atom() | String.t() | nil) :: atom()
-  def view(kind, view) do
+  @doc """
+  The view to open: `view` when it is one of `kind`'s own (an atom) or one of `more`, the keys of
+  the views a plugin adds on `builder:views` (kept as the key, text); `kind`'s first view otherwise.
+  """
+  @spec view(module(), atom() | String.t() | nil, [String.t()]) :: atom() | String.t()
+  def view(kind, view, more \\ []) do
     views = Info.editor_views!(kind)
-    Enum.find(views, hd(views), &(Atom.to_string(&1) == to_string(view)))
+    wanted = to_string(view)
+
+    case Enum.find(views, &(Atom.to_string(&1) == wanted)) do
+      nil when wanted != "" -> if(wanted in more, do: wanted, else: hd(views))
+      nil -> hd(views)
+      own -> own
+    end
   end
 
   @doc "Opens a session and stores it."
@@ -180,7 +226,9 @@ defmodule MishkaCmsBuilder.DocumentSession do
   @doc """
   The one way the document changes; see "One funnel" above. `params` is raw event input.
 
-  `opts` may give `:actor` and `:params` for the kind's `check/3` context.
+  `opts` may give `:actor` and `:params` for the kind's `check/3` context, `:page`, the editor
+  page the change is made for when it is not the calling process (see `lock/2`), and `:now`, the
+  monotonic milliseconds the two-second typing window reads instead of the clock.
 
   Returns `{:ok, session}` with the change stored, or `{:error, reason}` with nothing stored:
   what the document module's `op/1` refused, or a sentence from a plugin, the kind or the document.
@@ -190,7 +238,9 @@ defmodule MishkaCmsBuilder.DocumentSession do
     step = make_ref()
 
     measured(token, :op, params, fn ->
-      commit(token, &one_op(&1, params, opts, step), steps: [step])
+      with :ok <- unlocked(token, opts) do
+        commit(token, &one_op(&1, params, opts, step), steps: [step])
+      end
     end)
   end
 
@@ -201,8 +251,8 @@ defmodule MishkaCmsBuilder.DocumentSession do
 
       next =
         session
-        |> record(document, entry(op, document, session, step))
-        |> focus_on(focus)
+        |> record(document, entry(op, document, session, step, now(opts)))
+        |> focus_on(focus, Keyword.get(opts, :page, self()))
 
       {:store, next, {:op_applied, op.kind}, &announce_node(&1, op)}
     end
@@ -213,38 +263,96 @@ defmodule MishkaCmsBuilder.DocumentSession do
 
   Each op sees the document the ops before it left. The first one refused refuses the whole run,
   and nothing is stored.
+
+  A run whose ops all touch one field of one part merges into the History row before it when
+  both come within two seconds, as typing does. A run that is one field to the person but several
+  ops to the document (a pipe's condition saved with its kind, tone and words) says so with
+  `field: "condition"`: when every op names the same part, the run is that part's `field` edit and
+  merges with the next one of the same.
   """
   @spec apply_ops(String.t(), [map()], String.t(), keyword()) :: {:ok, t()} | {:error, term()}
   def apply_ops(token, params_list, label, opts \\ []) when is_list(params_list) do
     step = make_ref()
 
     measured(token, :run, nil, fn ->
-      commit(token, &run_ops(&1, params_list, label, opts, step), steps: [step])
+      with :ok <- unlocked(token, opts) do
+        commit(token, &run_ops(&1, params_list, label, opts, step), steps: [step])
+      end
     end)
   end
 
+  @doc """
+  Says why the calling page may not change `token`'s document (`sentence`), or that it may again
+  (`nil`). The page editor of a kind keeps it current: it only watches while another holds the
+  record, it looks at a version or a named draft, or a preview runs.
+
+  The lock is the page's own: an admin's other page of the same session keeps its own, and the
+  lock goes with the page's process. While it stands, `apply_op/3`, `apply_ops/4`, `undo/1`,
+  `redo/1` and `go_to/2` called from that page (or naming it in `opts[:page]`) answer
+  `{:error, sentence}` and change nothing.
+  """
+  @spec lock(String.t(), String.t() | nil) :: :ok
+  def lock(token, sentence) when is_binary(token) and (is_binary(sentence) or is_nil(sentence)) do
+    key = {token, self()}
+
+    case {locked(token), sentence} do
+      {same, same} -> :ok
+      {nil, why} -> registered(Registry.register(@locks, key, why))
+      {_was, nil} -> Registry.unregister(@locks, key)
+      {_was, why} -> registered(Registry.update_value(@locks, key, fn _was -> why end))
+    end
+  end
+
+  defp registered({:ok, _owner}), do: :ok
+  defp registered({_new, _old}), do: :ok
+
+  @doc "Why `page` (the calling process by default) may not change `token`'s document, or `nil`."
+  @spec locked(String.t(), pid()) :: String.t() | nil
+  def locked(token, page \\ self()) do
+    case Registry.lookup(@locks, {token, page}) do
+      [{_page, why}] -> why
+      [] -> nil
+    end
+  end
+
+  defp unlocked(token, opts) do
+    case locked(token, Keyword.get(opts, :page, self())) do
+      nil -> :ok
+      why -> {:error, why}
+    end
+  end
+
   defp run_ops(session, params_list, label, opts, step) do
-    with {:ok, document, focus} <- fold(session, params_list, opts) do
+    with {:ok, document, focus, ops} <- fold(session, params_list, opts) do
       next =
         session
-        |> record(document, run_entry(label, step))
-        |> focus_on(focus)
+        |> record(
+          document,
+          run_entry(session, params_list, label, step, opts[:field], now(opts))
+        )
+        |> focus_on(focus, Keyword.get(opts, :page, self()))
 
-      {:store, next, {:op_applied, :run}}
+      run = %{ref: step, label: label}
+      {:store, next, {:op_applied, :run}, &announce_run(&1, ops, run)}
     end
   end
 
   defp fold(session, params_list, opts) do
     session
     |> room(params_list)
-    |> Enum.reduce_while({:ok, session.document, nil}, fn params, {:ok, document, focus} ->
+    |> Enum.reduce_while({:ok, session.document, nil, []}, fn params,
+                                                              {:ok, document, focus, ops} ->
       with {:ok, op} <- funnel(session, params, document, opts),
            {:ok, next, landed} <- run(session, op, document) do
-        {:cont, {:ok, next, landed || focus}}
+        {:cont, {:ok, next, landed || focus, [op | ops]}}
       else
         refused -> {:halt, refused}
       end
     end)
+    |> case do
+      {:ok, document, focus, ops} -> {:ok, document, focus, Enum.reverse(ops)}
+      refused -> refused
+    end
   end
 
   # A graph's change with the `place` ops its kind's layout makes room with after it
@@ -322,21 +430,34 @@ defmodule MishkaCmsBuilder.DocumentSession do
   end
 
   defp announce_node(session, op) do
-    Events.after_node(op.kind, %{
+    Events.after_node(op.kind, node_summary(session, op))
+    {:ok, session}
+  end
+
+  defp announce_run(session, ops, run) do
+    Enum.each(ops, &Events.after_node(&1.kind, Map.put(node_summary(session, &1), :run, run)))
+    {:ok, session}
+  end
+
+  defp node_summary(session, op) do
+    %{
       token: session.token,
       section: session.section,
       resource_id: session.resource_id,
       site_id: session.site_id,
       actor_id: session.actor_id,
       kind: op.kind,
-      node_id: op.id
-    })
-
-    {:ok, session}
+      node_id: Map.get(op, :id),
+      op: op
+    }
   end
 
-  defp entry(op, document, %{document_module: module} = session, ref) do
-    %{label: label, field: field} = module.entry(op)
+  # The clock the typing window reads: `opts[:now]` (milliseconds, any monotonic origin) when the
+  # caller gives one, so a test can stand on either side of the window.
+  defp now(opts), do: Keyword.get_lazy(opts, :now, fn -> System.monotonic_time(:millisecond) end)
+
+  defp entry(op, document, %{document_module: module} = session, ref, now) do
+    %{label: label, field: field} = module.entry(op, session.kind)
 
     %{
       id: Ecto.UUID.generate(),
@@ -345,24 +466,62 @@ defmodule MishkaCmsBuilder.DocumentSession do
       node_id: op.id,
       field: field,
       target: module.label(document, op.id) || module.label(session.document, op.id),
+      actor_id: session.actor_id,
       ref: ref,
       at: DateTime.utc_now(),
-      monotonic: System.monotonic_time(:millisecond)
+      monotonic: now
     }
   end
 
-  defp run_entry(label, ref) do
+  defp run_entry(session, params_list, label, ref, field, now) do
+    {node_id, field} = one_field(session, params_list, field)
+
     %{
       id: Ecto.UUID.generate(),
       label: label,
       kind: :run,
-      node_id: nil,
-      field: nil,
+      node_id: node_id,
+      field: field,
       target: nil,
+      actor_id: session.actor_id,
       ref: ref,
       at: DateTime.utc_now(),
-      monotonic: System.monotonic_time(:millisecond)
+      monotonic: now
     }
+  end
+
+  defp one_field(%{document_module: module}, params_list, field) when is_binary(field) do
+    ids =
+      params_list
+      |> Enum.map(fn params ->
+        case module.op(params) do
+          {:ok, op} -> Map.get(op, :id)
+          _refused -> nil
+        end
+      end)
+      |> Enum.uniq()
+
+    case ids do
+      [id] when is_binary(id) -> {id, field}
+      _many -> {nil, nil}
+    end
+  end
+
+  defp one_field(%{document_module: module, kind: kind}, params_list, nil) do
+    touched =
+      params_list
+      |> Enum.map(fn params ->
+        case module.op(params) do
+          {:ok, op} -> {Map.get(op, :id), module.entry(op, kind).field}
+          _refused -> {nil, nil}
+        end
+      end)
+      |> Enum.uniq()
+
+    case touched do
+      [{id, field}] when is_binary(id) and is_binary(field) -> {id, field}
+      _many -> {nil, nil}
+    end
   end
 
   # A change that leaves the document as it was is not an edit, for the reason
@@ -374,18 +533,33 @@ defmodule MishkaCmsBuilder.DocumentSession do
       session
       | document: document,
         revision: session.revision + 1,
-        past: Stack.push(session, session.document, entry, document, session.document_module),
+        past:
+          Stack.push(
+            session,
+            session.document,
+            entry,
+            document,
+            session.document_module,
+            @typing_ms
+          ),
         future: [],
         last_entry: entry,
         dirty?: true
     }
   end
 
-  defp focus_on(session, nil),
+  defp focus_on(session, nil, _page),
     do: %{session | selection: valid(session, session.document, session.selection)}
 
-  defp focus_on(session, id),
-    do: %{session | selection: session.document_module.selection(session.document, id)}
+  defp focus_on(session, id, page),
+    do: chose(session, session.document_module.selection(session.document, id), page)
+
+  defp chose(session, selection, page),
+    do: %{
+      session
+      | selection: selection,
+        chosen: %{page: page, selection: selection, at: System.unique_integer([:monotonic])}
+    }
 
   defp valid(session, document, {_type, id} = selection) when is_binary(id) do
     case session.document_module.selection(document, id) do
@@ -398,11 +572,15 @@ defmodule MishkaCmsBuilder.DocumentSession do
 
   @doc "Steps one change back. Nothing to undo leaves the session as it is."
   @spec undo(String.t()) :: {:ok, t()} | {:error, term()}
-  def undo(token), do: step(token, :undo)
+  def undo(token), do: locked_step(token, :undo)
 
   @doc "Steps one change forward."
   @spec redo(String.t()) :: {:ok, t()} | {:error, term()}
-  def redo(token), do: step(token, :redo)
+  def redo(token), do: locked_step(token, :redo)
+
+  defp locked_step(token, direction) do
+    with :ok <- unlocked(token, []), do: step(token, direction)
+  end
 
   defp step(token, direction) do
     kept = make_ref()
@@ -453,6 +631,152 @@ defmodule MishkaCmsBuilder.DocumentSession do
     )
   end
 
+  @doc """
+  Adds a row to the history list for a change that is not a step of the document, such as a
+  rename the record took at once: `label` is its sentence, `opts[:target]` the part it names and
+  `opts[:actor_id]` who made it (the session's actor when left out). Undo and redo never reach
+  it. Announced as `{:noted, :history}`.
+  """
+  @spec note(String.t(), String.t(), keyword()) :: {:ok, t()} | {:error, term()}
+  def note(token, label, opts \\ []) when is_binary(label) do
+    commit(token, fn session ->
+      note = %{
+        id: Ecto.UUID.generate(),
+        label: label,
+        target: opts[:target],
+        at: DateTime.utc_now(),
+        actor_id: Keyword.get(opts, :actor_id, session.actor_id)
+      }
+
+      notes = Enum.take([note | session.notes], @notes)
+      {:store, %{session | notes: notes}, {:noted, :history}, &note_told/1}
+    end)
+  end
+
+  @typedoc """
+  One row of the history list: its `index` (the oldest step is `1`; `nil` for a `note/3`), the sentence that names it
+  (`label`, and `target` the name of the part it changed, when it has one), when it was made, who
+  made it, whether it is the step the document stands at now (`current?`) and whether it was
+  undone (`undone?`, a redo brings it back).
+  """
+  @type entry :: %{
+          index: pos_integer() | nil,
+          label: String.t(),
+          target: String.t() | nil,
+          at: DateTime.t(),
+          actor_id: String.t() | nil,
+          current?: boolean(),
+          undone?: boolean()
+        }
+
+  defp note_told(session) do
+    :telemetry.execute([:mishka_cms, :document_session, :noted], %{count: 1}, %{
+      section: session.section
+    })
+
+    {:ok, session}
+  end
+
+  @doc "The session's history, newest first: see \"The history list\" above."
+  @spec entries(t()) :: [entry()]
+  def entries(%__MODULE__{past: past, future: future, notes: notes}) do
+    done = length(past)
+
+    undone =
+      future
+      |> Enum.with_index(done + 1)
+      |> Enum.map(fn {entry, index} -> row(entry, index, done) end)
+      |> Enum.reverse()
+
+    kept =
+      past
+      |> Enum.with_index()
+      |> Enum.map(fn {entry, offset} -> row(entry, done - offset, done) end)
+
+    noted(undone ++ kept, notes)
+  end
+
+  # A note goes above the first step made before it; rows are newest first.
+  defp noted(rows, notes) do
+    notes
+    |> Enum.reverse()
+    |> Enum.reduce(rows, fn note, acc ->
+      row = %{
+        index: nil,
+        id: note.id,
+        label: note.label,
+        target: note.target,
+        at: note.at,
+        actor_id: note.actor_id,
+        current?: false,
+        undone?: false
+      }
+
+      {newer, older} = Enum.split_while(acc, &(DateTime.compare(&1.at, note.at) == :gt))
+      newer ++ [row | older]
+    end)
+  end
+
+  defp row(entry, index, done) do
+    %{
+      index: index,
+      label: entry.label,
+      target: entry[:target],
+      at: entry.at,
+      actor_id: entry[:actor_id],
+      current?: index == done,
+      undone?: index > done
+    }
+  end
+
+  @doc """
+  Moves the document to the step `index` names in `entries/1`, as undo or redo steps: `0` undoes
+  every step, an index above the current one redoes up to it. An index past either end stops at
+  that end. Answers the session as it was when it is already there.
+  """
+  @spec go_to(String.t(), non_neg_integer()) :: {:ok, t()} | {:error, term()}
+  def go_to(token, index) when is_integer(index) and index >= 0 do
+    with :ok <- unlocked(token, []),
+         {:ok, session} <- fetch_or_gone(token) do
+      done = length(session.past)
+      target = min(index, done + length(session.future))
+      steps = abs(target - done)
+      direction = if target < done, do: :undo, else: :redo
+
+      token
+      |> walk(direction, steps, {:ok, session})
+      |> went(session, steps, target)
+    end
+  end
+
+  defp walk(_token, _direction, 0, result), do: result
+
+  defp walk(token, direction, steps, _result) do
+    case step(token, direction) do
+      {:ok, _moved} = moved -> walk(token, direction, steps - 1, moved)
+      refused -> refused
+    end
+  end
+
+  defp went({:ok, _moved} = result, session, steps, target) when steps > 0 do
+    :telemetry.execute([:mishka_cms, :builder, :history, :go], %{steps: steps}, %{
+      section: session.section,
+      from: length(session.past),
+      to: target
+    })
+
+    result
+  end
+
+  defp went(result, _session, _steps, _target), do: result
+
+  defp fetch_or_gone(token) do
+    case fetch(token) do
+      {:ok, session} -> {:ok, session}
+      :error -> {:error, :unknown_session}
+    end
+  end
+
   defp stacks(session, :undo), do: {session.past, session.future}
   defp stacks(session, :redo), do: {session.future, session.past}
 
@@ -491,17 +815,24 @@ defmodule MishkaCmsBuilder.DocumentSession do
   Selects a node, a container or an edge (`{:node, id}`…), or nothing with `nil`. A selection
   naming something that is not in the document selects nothing. `origin` says where it came from
   (`:canvas`, `:outline`, `:address`) and is announced with it.
+
+  The choice is the calling page's (`chosen`): an editor page keeps what is chosen, the view and
+  the zoom as its own, and takes a choice from the session only when it made it (a part a change
+  of its own chose, or this call from its process). Another page of the same session keeps its
+  own.
   """
   @spec select(String.t(), selection(), atom()) :: {:ok, t()} | {:error, term()}
   def select(token, selection, origin \\ :canvas)
 
   def select(token, nil, origin),
-    do: commit(token, &{:store, %{&1 | selection: nil}, {:selection, nil, origin}})
+    do: commit(token, &{:store, chose(&1, nil, self()), {:selection, nil, origin}})
 
   def select(token, {type, id}, origin) when is_atom(type) and is_binary(id) do
+    page = self()
+
     commit(token, fn session ->
       selection = valid(session, session.document, {type, id})
-      {:store, %{session | selection: selection}, {:selection, selection, origin}}
+      {:store, chose(session, selection, page), {:selection, selection, origin}}
     end)
   end
 
@@ -531,12 +862,17 @@ defmodule MishkaCmsBuilder.DocumentSession do
   Puts `document` in place as it is, with no step to undo: a watcher of a `:single` kind follows
   the holder's document this way, and takes over from it. The history starts again from here, and
   the selection is kept when it still names something. Announced as `{:adopted, :document}`.
+  `opts[:saved_at]` records when the document was written, for a session that takes the record's
+  newer document on its admin's return.
   """
-  @spec adopt(String.t(), term()) :: {:ok, t()} | {:error, term()}
-  def adopt(token, document) do
+  @spec adopt(String.t(), term(), keyword()) :: {:ok, t()} | {:error, term()}
+  def adopt(token, document, opts \\ []) do
     commit(token, fn
       %{document: ^document} = session ->
-        {:ok, session}
+        case Keyword.get(opts, :saved_at) do
+          nil -> {:ok, session}
+          at -> {:store, %{session | saved_at: at}, {:adopted, :document}}
+        end
 
       session ->
         next = %{
@@ -545,8 +881,10 @@ defmodule MishkaCmsBuilder.DocumentSession do
             revision: session.revision + 1,
             past: [],
             future: [],
+            notes: [],
             last_entry: nil,
             dirty?: false,
+            saved_at: Keyword.get(opts, :saved_at, session.saved_at),
             selection: valid(session, document, session.selection)
         }
 
@@ -555,10 +893,10 @@ defmodule MishkaCmsBuilder.DocumentSession do
   end
 
   @doc "Switches the view (`:canvas`, `:outline`, `:code`) to one the kind offers."
-  @spec set_view(String.t(), atom() | String.t()) :: {:ok, t()} | {:error, term()}
-  def set_view(token, view) do
+  @spec set_view(String.t(), atom() | String.t(), [String.t()]) :: {:ok, t()} | {:error, term()}
+  def set_view(token, view, more \\ []) do
     commit(token, fn session ->
-      view = view(session.kind, view)
+      view = view(session.kind, view, more)
       {:store, %{session | view: view}, {:view, view}}
     end)
   end

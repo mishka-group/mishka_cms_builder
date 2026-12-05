@@ -75,5 +75,7 @@ defmodule MishkaCmsBuilder do
     # Another: the SEO a page or a layout stores, as the builder's settings modal edits it — read
     # from the document and written back through the document's own action.
     resource MishkaCmsBuilder.SeoSettings
+
+    resource MishkaCmsBuilder.KindDraftName
   end
 end

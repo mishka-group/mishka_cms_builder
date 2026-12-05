@@ -26,7 +26,9 @@ defmodule MishkaCmsBuilder.Application do
     MishkaCmsBuilder.States.CardPreviewState,
     MishkaCmsBuilder.Presence,
     # Who holds a `:single` editor kind's record.
-    MishkaCmsBuilder.Hold
+    MishkaCmsBuilder.Hold,
+    # Why an editor page may not change its session's document.
+    {Registry, keys: :unique, name: MishkaCmsBuilder.DocumentSession.Locks}
   ]
 
   # `CardPreviewInvalidator` redraws the palette's card previews when a site's components recompile
@@ -49,7 +51,8 @@ defmodule MishkaCmsBuilder.Application do
     MishkaCmsBuilder.Plugins.ReleaseDraftHistory.LayoutDraftDestroy,
     MishkaCmsBuilder.Plugins.ReleaseDraftHistory.LayoutDraftMasterDestroy,
     MishkaCmsBuilder.Plugins.ReleaseDraftHistory.ErrorPageDraftDestroy,
-    MishkaCmsBuilder.Plugins.ReleaseDraftHistory.ErrorPageDraftMasterDestroy
+    MishkaCmsBuilder.Plugins.ReleaseDraftHistory.ErrorPageDraftMasterDestroy,
+    MishkaCmsBuilder.Dev.GraphDemo.Kinds
   ]
 
   @doc """
@@ -59,16 +62,12 @@ defmodule MishkaCmsBuilder.Application do
   @spec plugins() :: [module()]
   def plugins, do: @plugins
 
-  # `MishkaCmsBuilder.Dev.GraphDemo` is added on `builder:kinds` only while the demo is on.
-  defp demo(true), do: [MishkaCmsBuilder.Dev.GraphDemo.Kinds]
-  defp demo(false), do: []
-
   @impl true
   def start(_type, _args) do
     opts = [strategy: :one_for_one, name: MishkaCmsBuilder.Supervisor]
 
     Supervisor.start_link(
-      @children ++ @plugins ++ demo(MishkaCmsBuilder.Dev.GraphDemo.on?()),
+      @children ++ @plugins,
       opts
     )
   end
