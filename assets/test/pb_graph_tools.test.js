@@ -54,6 +54,7 @@ function markup({ editable = true } = {}) {
     width: 800,
     height: 600,
   });
+  document.getElementById("viewport").scrollTo = () => {};
   return document.getElementById("pb-graph");
 }
 
@@ -418,6 +419,25 @@ describe("the Layers tree", () => {
 
     $("row-fetch").dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
     expect(named(pushed, "ctx")).toEqual([["ctx", { action: "remove", type: "node", id: "fetch" }]]);
+  });
+
+  it("answers the keys from a row's own button too, which a press leaves the focus on", () => {
+    mount(markup());
+    const pick = $("row-work").querySelector("[data-tree-pick]");
+    pick.focus();
+
+    pick.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    expect(document.activeElement).toBe($("row-fetch"));
+  });
+
+  it("a press let go after a patch redrew its row still chooses the row it started on", () => {
+    const { pushed } = mount(markup());
+
+    $("row-fetch").dispatchEvent(pointer("pointerdown", 20, 45));
+    $("row-fetch").replaceWith($("row-fetch").cloneNode(true));
+    window.dispatchEvent(pointer("pointerup", 20, 45));
+
+    expect(named(pushed, "tree_select")).toEqual([["tree_select", { type: "node", id: "fetch" }]]);
   });
 
   it("puts the cursor in the filter on ⌘F", () => {

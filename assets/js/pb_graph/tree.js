@@ -19,8 +19,9 @@
 //   * A part chosen anywhere has its row scrolled into the middle of the list when it is out of view
 //     (`pb:graph-tree-reveal`, after the server unfolded its groups); a row pressed scrolls the
 //     canvas to its card.
-//   * The focused row answers Up and Down (the next row), Left and Right (fold, unfold), Enter
-//     (choose) and Delete (`ctx` `remove`). ⌘F puts the cursor in the filter box.
+//   * The row with the focus, or a press inside it, answers Up and Down (the next row), Left and
+//     Right (fold, unfold), Enter (choose) and Delete (`ctx` `remove`). ⌘F puts the cursor in the
+//     filter box.
 
 import { dropIndex } from "./geometry.js";
 
@@ -65,6 +66,15 @@ export const Tree = {
     }
     event.preventDefault();
     this.treeTo(drag, event.clientX, event.clientY);
+  },
+
+  // A press let go on the row it started on is that row's own click. A patch between the two (the
+  // Find box's last change, flushed as it lost the focus) can redraw the rows under the pointer,
+  // and then no click comes: the press still chooses the row it started on.
+  treePressed(drag, event) {
+    const under = rowOf(document.elementFromPoint?.(event.clientX, event.clientY));
+    if (under?.dataset.treeRow === drag.id && under.isConnected && drag.row.isConnected) return;
+    this.pushEvent("tree_select", { type: drag.type, id: drag.id });
   },
 
   // A row the kind keeps where it is is not carried: the canvas says why, in the kind's own
@@ -153,7 +163,8 @@ export const Tree = {
     if (drag.moved) this.treeTo(drag, event.clientX, event.clientY);
     const drop = drag.drop;
     this.endTree();
-    if (!drag.moved || !drop) return;
+    if (!drag.moved) return this.treePressed(drag, event);
+    if (!drop) return;
 
     this.swallow();
     this.pushEvent("tree_drop", { type: drag.type, id: drag.id, ...drop });
@@ -272,8 +283,8 @@ export const Tree = {
       return;
     }
 
-    const row = event.target === rowOf(event.target) ? event.target : null;
-    if (!row) return;
+    const row = typed(event.target) ? null : rowOf(event.target);
+    if (!row || event.metaKey || event.ctrlKey || event.altKey) return;
     const rows = Array.from(row.closest("[data-graph-tree]").querySelectorAll("[data-tree-row]"));
     const at = rows.indexOf(row);
     const editable = row.closest("[data-graph-tree]").dataset.editable === "true";
