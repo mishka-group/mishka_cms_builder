@@ -66,7 +66,8 @@
 //   * A press or a drag in the minimap scrolls the viewport there, live, and the minimap's frame
 //     shows what is in view as the view pans and zooms.
 //   * The stage sits in one view of air on every side (`data-graph-air`, padded by the viewport's
-//     own size in CSS), so the view pans any way, past the content, and opens on the content. The
+//     own size in CSS), so the view pans any way, past the content, and opens on all of it, zoomed
+//     out as far as that takes when it does not fit the view at the zoom it had. The
 //     bare stage is dragged to pan, by mouse, pen or one finger; Space held, or the middle button,
 //     pans from anywhere, over a card too; a plain wheel or two fingers on a trackpad scroll it.
 //     Ctrl or ⌘ with the wheel, a trackpad's pinch (which the browser sends as such a wheel) and
@@ -297,7 +298,7 @@ const PbGraph = {
       this.reveal(selected ? this.selectedCard() : id),
     );
     this.fill();
-    this.home();
+    this.open();
     this.paintFrame();
   },
 
@@ -1361,8 +1362,20 @@ const PbGraph = {
     return [Number.parseFloat(style.paddingLeft) || 0, Number.parseFloat(style.paddingTop) || 0];
   },
 
-  // The view opens on the cards: their middle at the view's middle when they fit it, their top
-  // left corner near the view's otherwise. Never on empty air.
+  // The view opens on every card: at the zoom it had when they all fit the view there, zoomed out
+  // until they do otherwise (the Canvas shown again after Code or Outline opens the same way).
+  open() {
+    const viewport = this.viewport();
+    const box = boxOf(Object.values(this.topBoxes()));
+    if (!viewport || !box || !this.el.querySelector("[data-graph-air]")) return;
+    const zoom = this.zoom();
+    const fits = box.w * zoom <= viewport.clientWidth && box.h * zoom <= viewport.clientHeight;
+    if (fits) this.home();
+    else this.fit(null, { most: Math.round(zoom * 100) });
+  },
+
+  // The cards' middle at the view's middle when they fit it, their top left corner near the view's
+  // otherwise. Never on empty air.
   home() {
     const viewport = this.viewport();
     const box = boxOf(Object.values(this.topBoxes()));
@@ -1663,7 +1676,7 @@ const PbGraph = {
 
   // The containers `ids` (every card on the stage when none are named) fill the view: the zoom
   // that fits them is drawn at once and told to the server, and the view is centred on them.
-  fit(ids) {
+  fit(ids, { most } = {}) {
     const viewport = this.viewport();
     const stage = this.stage();
     if (!viewport || !stage) return;
@@ -1680,7 +1693,7 @@ const PbGraph = {
       vw: viewport.clientWidth,
       vh: viewport.clientHeight,
       min: Number(stage.dataset.min),
-      max: Number(stage.dataset.max),
+      max: Math.min(Number(stage.dataset.max), most ?? Infinity),
       step: Number(stage.dataset.step) || 10,
       pad: FIT_PAD,
     });

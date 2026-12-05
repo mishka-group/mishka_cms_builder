@@ -242,3 +242,38 @@ describe("PbGraph's view", () => {
     expect(pushed).toEqual([["graph_zoom", { zoom: 90 }]]);
   });
 });
+
+describe("PbGraph opening on a graph larger than the view", () => {
+  function large() {
+    const el = markup();
+    const far = document.createElement("section");
+    far.dataset.card = "";
+    far.dataset.id = "far";
+    far.dataset.x = "1200";
+    far.dataset.y = "600";
+    far.style.cssText = "left:1200px; top:600px; width:262px; height:120px";
+    $("stage").appendChild(far);
+    return el;
+  }
+
+  it("zooms out until every card is in view, and tells the server the zoom", () => {
+    const { pushed } = mount(large());
+    const zoom = Number($("stage").dataset.zoom) / 100;
+    const viewport = $("viewport");
+
+    expect(zoom).toBeLessThan(1);
+    expect(pushed).toEqual([["graph_zoom", { zoom: zoom * 100 }]]);
+    for (const [x, y, w, h] of [[100, 40, 262, 120], [1200, 600, 262, 120]]) {
+      expect(AIR + x * zoom).toBeGreaterThanOrEqual(viewport.scrollLeft);
+      expect(AIR + y * zoom).toBeGreaterThanOrEqual(viewport.scrollTop);
+      expect(AIR + (x + w) * zoom).toBeLessThanOrEqual(viewport.scrollLeft + 600);
+      expect(AIR + (y + h) * zoom).toBeLessThanOrEqual(viewport.scrollTop + 400);
+    }
+  });
+
+  it("keeps the zoom it had when every card already fits", () => {
+    const { pushed } = mount(markup());
+    expect($("stage").dataset.zoom).toBe("100");
+    expect(pushed).toEqual([]);
+  });
+});
