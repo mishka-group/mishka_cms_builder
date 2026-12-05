@@ -15,7 +15,7 @@
 //     which is all the page holds. Cut does the same, then removes them (`graph_remove`); Paste
 //     sends the id back (`graph_paste`, `clip`, and the stage point last pointed at, or `into` the
 //     chosen container for steps alone), and the server checks every step it adds. "Add a step here" opens the
-//     quick add on the arrow, Rename turns the menu into a field (Enter keeps, Escape leaves),
+//     quick add on the arrow, Rename turns the menu into a field (Enter or a press away keeps, Escape leaves),
 //     Code chooses the part and opens the code drawer, Edit the condition chooses the arrow.
 //     Every other item is pushed as `ctx` (`action`, `type`, `id`, and the point on the canvas),
 //     for the builder or the plugin that added it.
@@ -180,12 +180,17 @@ export const Menu = {
     pop.replaceChildren(input);
     input.focus();
     input.select();
+    const was = input.value.trim();
+    menu.rename = () => {
+      const value = input.value;
+      this.closeMenu();
+      if (value.trim() !== "" && value.trim() !== was)
+        this.pushEvent("ctx", { action: "rename", type: target.type, id: target.id, value });
+    };
     input.addEventListener("keydown", (event) => {
       if (event.key === "Enter") {
         event.preventDefault();
-        const value = input.value;
-        this.closeMenu();
-        this.pushEvent("ctx", { action: "rename", type: target.type, id: target.id, value });
+        menu.rename();
       } else if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
@@ -220,6 +225,7 @@ export const Menu = {
     if (!this.menu || this.menu.pop.contains(event.target)) return;
     const badge = event.target.closest?.("[data-label-for]");
     if (badge?.dataset.labelFor === this.menu.target.id) return;
+    if (this.menu.rename) return this.menu.rename();
     this.closeMenu();
   },
 

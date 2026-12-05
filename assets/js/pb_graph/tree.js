@@ -13,8 +13,9 @@
 //     group's steps, counted without the carried one). Escape, or a release anywhere else, does
 //     nothing. A row the canvas's edges show ("→ target") is not carried; nor is a row the kind
 //     keeps where it is (`data-tree-fixed`), and the canvas's note says why (`tree_fixed`).
-//   * A double press, or F2, turns the row's name into a field: Enter pushes `tree_rename`,
-//     Escape or leaving the field keeps the name.
+//   * A double press, or F2, opens a field over the row's name: Enter or leaving the field pushes
+//     `tree_rename`, Escape keeps the name. The field sits on the page, not in the row, so the
+//     patch a press's own selection brings does not take it, or what was typed, away.
 //   * The focused row answers Up and Down (the next row), Left and Right (fold, unfold), Enter
 //     (choose) and Delete (`ctx` `remove`). ⌘F puts the cursor in the filter box.
 
@@ -188,17 +189,26 @@ export const Tree = {
     const tree = row.closest("[data-graph-tree]");
     if (!tree || tree.dataset.editable !== "true") return;
     const pick = row.querySelector("[data-tree-pick]");
-    if (!pick || row.querySelector("[data-tree-rename]")) return;
+    if (!pick || document.querySelector("[data-tree-rename]")) return;
 
+    const { treeRow: id, treeType: type } = row.dataset;
+    const was = (row.dataset.treeLabel || "").trim();
+    const rect = pick.getBoundingClientRect();
     const input = document.createElement("input");
     input.type = "text";
-    input.dataset.treeRename = "";
+    input.dataset.treeRename = id;
     input.value = row.dataset.treeLabel || "";
     input.maxLength = 200;
     input.className =
-      "h-6 min-w-0 flex-1 rounded-[6px] border border-[#8b87ea] bg-white px-1.5 text-[12px] outline-none";
-    pick.hidden = true;
-    pick.after(input);
+      "h-6 min-w-0 rounded-[6px] border border-[#8b87ea] bg-white px-1.5 text-[12px] outline-none";
+    Object.assign(input.style, {
+      position: "fixed",
+      left: `${rect.left}px`,
+      top: `${rect.top + (rect.height - 24) / 2}px`,
+      width: `${Math.max(rect.width, 140)}px`,
+      zIndex: "2147483000",
+    });
+    document.body.append(input);
     input.focus();
     input.select();
 
@@ -206,17 +216,15 @@ export const Tree = {
     const finish = (keep) => {
       if (done) return;
       done = true;
+      window.removeEventListener("scroll", away, true);
       const value = input.value;
       input.remove();
-      pick.hidden = false;
-      row.focus();
-      if (keep && value.trim() !== (row.dataset.treeLabel || "").trim())
-        this.pushEvent("tree_rename", {
-          type: row.dataset.treeType,
-          id: row.dataset.treeRow,
-          value,
-        });
+      document.querySelector(`[data-tree-row="${CSS.escape(id)}"]`)?.focus();
+      if (keep && value.trim() !== "" && value.trim() !== was)
+        this.pushEvent("tree_rename", { type, id, value });
     };
+    const away = (event) => event.target !== input && finish(true);
+    window.addEventListener("scroll", away, true);
     input.addEventListener("keydown", (event) => {
       event.stopPropagation();
       if (event.key === "Enter") {
@@ -227,7 +235,7 @@ export const Tree = {
         finish(false);
       }
     });
-    input.addEventListener("blur", () => setTimeout(() => finish(false), 0));
+    input.addEventListener("blur", () => finish(true));
   },
 
   treeDouble(event) {

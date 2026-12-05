@@ -299,6 +299,20 @@ describe("the right-press menu and the clipboard", () => {
     ]);
   });
 
+  it("keeps a name typed in the menu's field when the press goes elsewhere", async () => {
+    const { pushed } = mount(markup(), replies);
+
+    await menu($("grip"));
+    $("menu").querySelector("[data-graph-menu-item=rename]").click();
+    $("menu").querySelector("[data-graph-rename]").value = "Done fast";
+    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+
+    expect(named(pushed, "ctx")).toEqual([
+      ["ctx", { action: "rename", type: "container", id: "work", value: "Done fast" }],
+    ]);
+    expect($("menu").hidden).toBe(true);
+  });
+
   it("sends the builder's or a plugin's other items as ctx, with the point", async () => {
     const { pushed } = mount(markup(), replies);
 
@@ -364,7 +378,7 @@ describe("the Layers tree", () => {
     const { pushed } = mount(markup());
 
     $("row-fetch").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-    const input = $("row-fetch").querySelector("[data-tree-rename]");
+    const input = document.querySelector("[data-tree-rename]");
     input.value = "Fetch it";
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(named(pushed, "tree_rename")).toEqual([
@@ -372,25 +386,27 @@ describe("the Layers tree", () => {
     ]);
 
     $("row-work").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-    const again = $("row-work").querySelector("[data-tree-rename]");
+    const again = document.querySelector("[data-tree-rename]");
     again.value = "Other";
     again.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(named(pushed, "tree_rename").length).toBe(1);
   });
 
-  it("lets a patch take out the renaming field: its blur leaves the field to the patch", async () => {
+  it("keeps the field and what was typed when a patch redraws the row, and leaving it sends", () => {
     const { pushed } = mount(markup());
 
     $("row-fetch").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-    const input = $("row-fetch").querySelector("[data-tree-rename]");
+    const input = document.querySelector("[data-tree-rename]");
+    input.value = "Fetched";
+    $("row-fetch").replaceWith($("row-fetch").cloneNode(true));
+
+    expect(input.isConnected).toBe(true);
     input.dispatchEvent(new FocusEvent("blur"));
 
-    expect(input.parentNode).toBe($("row-fetch"));
-    expect(() => $("row-fetch").removeChild(input)).not.toThrow();
-
-    await settle();
-    expect($("row-fetch").querySelector("[data-tree-pick]").hidden).toBe(false);
-    expect(named(pushed, "tree_rename")).toEqual([]);
+    expect(named(pushed, "tree_rename")).toEqual([
+      ["tree_rename", { type: "node", id: "fetch", value: "Fetched" }],
+    ]);
+    expect(document.querySelector("[data-tree-rename]")).toBe(null);
   });
 
   it("moves the focus with the arrow keys and removes with Delete", () => {
