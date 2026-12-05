@@ -345,6 +345,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               editable?={@editable?}
               layers={layers(assigns)}
               palette={@kind_host.palette}
+              may_publish?={@may_publish?}
+              stage={(is_map(assigns[:stage]) && @stage) || %{}}
             />
           </div>
         </Shell.rail>
@@ -761,6 +763,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   attr(:layers, :map, default: nil, doc: "what the Layers tab draws, while it is open")
   attr(:palette, :list, default: [], doc: "the kind's library, whose icons the Audit draws")
 
+  attr(:may_publish?, :boolean,
+    default: nil,
+    doc: "whether this person may publish, for the Audit"
+  )
+
+  attr(:stage, :map,
+    default: %{},
+    doc: "the stage's words (`KindPublish.stage/2`), for the Audit"
+  )
+
   defp rail_body(%{tab: %{key: "layers", render: nil}, layers: %{} = layers} = assigns) do
     assigns = assign(assigns, layers)
 
@@ -797,6 +809,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       current_user={@current_user}
       overlay={@overlay}
       palette={@palette}
+      may_publish?={@may_publish?}
+      locked={@stage[:locked]}
     />
     """
   end

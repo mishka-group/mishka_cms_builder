@@ -214,6 +214,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
     doc: "the kind's library (`KindParts.palette/2`), whose entries' `svg` draw a part's own icon"
   )
 
+  attr(:may_publish?, :boolean,
+    default: nil,
+    doc: "whether this person may publish, as the page knows it now; read here when left out"
+  )
+
+  attr(:locked, :string,
+    default: nil,
+    doc: "what a person who may not publish is told (the kind's `stage locked`)"
+  )
+
   @doc """
   An editor kind's Audit tab in its right rail, handed what every rail tab is
   (`MishkaCmsBuilderWeb.Live.KindChrome`). Its `KindAudit.Live` component reads the rest itself
@@ -230,6 +240,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
       findings={@findings}
       current_user={@current_user}
       palette={@palette}
+      may_publish?={@may_publish?}
+      locked={@locked}
     />
     """
   end
@@ -937,16 +949,27 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit.Live do
     actor = socket.assigns[:current_user]
     findings = socket.assigns.findings
 
+    may_publish? =
+      case socket.assigns[:may_publish?] do
+        nil ->
+          KindPublish.may?(
+            kind,
+            KindHost.ctx(actor, %{"id" => session.resource_id}, session.token)
+          )
+
+        known ->
+          known
+      end
+
     socket =
       socket
       |> assign(:selection, session.selection)
-      |> assign_new(:may_publish?, fn ->
-        KindPublish.may?(kind, KindHost.ctx(actor, %{"id" => session.resource_id}, session.token))
-      end)
+      |> assign(:may_publish?, may_publish?)
+      |> assign(:note, note(may_publish?, socket.assigns[:locked]))
 
     case changed? or not Map.has_key?(socket.assigns, :panel_findings) do
       true -> kind_listed(socket, kind, editor, actor, findings)
-      false -> socket
+      false -> insighted(socket, kind, actor)
     end
   end
 
@@ -960,30 +983,38 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit.Live do
       panel_findings: Enum.map(findings, &with_plugin_fixes(&1, editor, actor)),
       parts: KindAudit.parts(session.document, findings, socket.assigns[:palette] || []),
       insights: KindAudit.insights(editor, actor),
-      publish_event: (Info.stage?(kind) && "stage_publish") || nil,
-      note:
-        note(
-          socket.assigns.may_publish?,
-          kind,
-          KindHost.ctx(actor, %{"id" => session.resource_id}, session.token)
-        ),
-      insight_assigns: %{
+      publish_event: (Info.stage?(kind) && "stage_publish") || nil
+    )
+    |> insighted(kind, actor)
+  end
+
+  # An insight card reads the document as it is now: its assigns follow every change of the
+  # session, even one that changed no finding.
+  defp insighted(
+         %{assigns: %{insight_assigns: %{revision: revision}, session: %{revision: revision}}} =
+           socket,
+         _kind,
+         _actor
+       ),
+       do: socket
+
+  defp insighted(%{assigns: %{session: session, findings: findings}} = socket, kind, actor),
+    do:
+      assign(socket, :insight_assigns, %{
         session: session,
         kind: kind,
         document: session.document,
         findings: findings,
+        revision: session.revision,
         ctx: KindHost.ctx(actor, %{"id" => session.resource_id}, session.token),
         current_user: actor
-      }
-    )
-  end
+      })
 
   # A person who may not publish reads the kind's own `stage locked` sentence, as on the bar's
   # dulled button, else the builder's.
-  defp note(true, _kind, _ctx), do: nil
-
-  defp note(false, kind, ctx),
-    do: KindPublish.stage(kind, ctx)[:locked] || KindPublish.not_yours()
+  defp note(true, _locked), do: nil
+  defp note(false, locked) when is_binary(locked), do: locked
+  defp note(false, _locked), do: KindPublish.not_yours()
 
   defp with_plugin_fixes(%{rule: rule} = finding, editor, actor) when not is_nil(rule) do
     added =

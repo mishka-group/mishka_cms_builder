@@ -374,6 +374,22 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       refute_received {:published, _document, _params}
     end
 
+    test "the Audit says who publishes as the page knows it now, read again with the stage",
+         %{conn: conn} do
+      StageKind.Document.may(false, :set)
+      on_exit(fn -> StageKind.Document.may(true, :set) end)
+      {:ok, view, _html} = live(conn, @path)
+      render_hook(view, "set_rail_tab", %{"tab" => "audit"})
+      assert has_element?(view, "#pb-kind-checks-note", "You may change this draft, but not publish it.")
+
+      StageKind.Document.may(true, :set)
+      KindHost.refresh_stage(view.pid)
+      render(view)
+      render_async(view)
+
+      refute has_element?(view, "#pb-kind-checks-note")
+    end
+
     test "everyone may publish while the stage may says yes", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
 
