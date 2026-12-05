@@ -37,7 +37,11 @@ defmodule MishkaCmsBuilder.DocumentSession do
        as it will be applied;
     4. its `apply_op/2` changes the document or refuses with a sentence;
     5. the change is put on the undo stack, stored, announced as `{:op_applied, kind}`, and
-       `builder:node:after_<kind>` is announced once it is stored.
+       `builder:node:after_<kind>` is announced once it is stored, with the op itself under `op`.
+       A run from `apply_ops/4` announces each of its ops the same way once the run is stored,
+       in order, each carrying `run: %{ref, label}` (one `ref` for the whole run, `label` its
+       History row), so a plugin hears a kind change, a fix, a splice or a paste as it hears a
+       single change.
 
   On a graph (`MishkaCmsBuilder.Graph`) the change carries the room its kind's layout makes after
   it (`MishkaCmsBuilder.Graph.Layout.settled/3` with `MishkaCmsBuilder.Graph.Scene.options/1`): a
@@ -316,27 +320,33 @@ defmodule MishkaCmsBuilder.DocumentSession do
   end
 
   defp run_ops(session, params_list, label, opts, step) do
-    with {:ok, document, focus} <- fold(session, params_list, opts) do
+    with {:ok, document, focus, ops} <- fold(session, params_list, opts) do
       next =
         session
         |> record(document, run_entry(session, params_list, label, step, opts[:field]))
         |> focus_on(focus)
 
-      {:store, next, {:op_applied, :run}}
+      run = %{ref: step, label: label}
+      {:store, next, {:op_applied, :run}, &announce_run(&1, ops, run)}
     end
   end
 
   defp fold(session, params_list, opts) do
     session
     |> room(params_list)
-    |> Enum.reduce_while({:ok, session.document, nil}, fn params, {:ok, document, focus} ->
+    |> Enum.reduce_while({:ok, session.document, nil, []}, fn params,
+                                                              {:ok, document, focus, ops} ->
       with {:ok, op} <- funnel(session, params, document, opts),
            {:ok, next, landed} <- run(session, op, document) do
-        {:cont, {:ok, next, landed || focus}}
+        {:cont, {:ok, next, landed || focus, [op | ops]}}
       else
         refused -> {:halt, refused}
       end
     end)
+    |> case do
+      {:ok, document, focus, ops} -> {:ok, document, focus, Enum.reverse(ops)}
+      refused -> refused
+    end
   end
 
   # A graph's change with the `place` ops its kind's layout makes room with after it
@@ -414,17 +424,26 @@ defmodule MishkaCmsBuilder.DocumentSession do
   end
 
   defp announce_node(session, op) do
-    Events.after_node(op.kind, %{
+    Events.after_node(op.kind, node_summary(session, op))
+    {:ok, session}
+  end
+
+  defp announce_run(session, ops, run) do
+    Enum.each(ops, &Events.after_node(&1.kind, Map.put(node_summary(session, &1), :run, run)))
+    {:ok, session}
+  end
+
+  defp node_summary(session, op) do
+    %{
       token: session.token,
       section: session.section,
       resource_id: session.resource_id,
       site_id: session.site_id,
       actor_id: session.actor_id,
       kind: op.kind,
-      node_id: op.id
-    })
-
-    {:ok, session}
+      node_id: Map.get(op, :id),
+      op: op
+    }
   end
 
   defp entry(op, document, %{document_module: module} = session, ref) do

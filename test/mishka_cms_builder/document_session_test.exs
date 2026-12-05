@@ -218,6 +218,40 @@ defmodule MishkaCmsBuilder.DocumentSessionTest do
   end
 
   describe "apply_ops/4" do
+    test "announces builder:node:after_<op> for each op of the run once it is stored",
+         %{token: token} do
+      assert {:ok, _session} =
+               DocumentSession.apply_ops(
+                 token,
+                 [
+                   %{"kind" => "rename", "id" => "fetch", "label" => "One"},
+                   %{"kind" => "rename", "id" => "keep", "label" => "Two"}
+                 ],
+                 "Two names"
+               )
+
+      assert_received {BuilderGraphProbe,
+                       %{
+                         node_id: "fetch",
+                         op: %{kind: :rename},
+                         run: %{ref: ref, label: "Two names"}
+                       }}
+
+      assert_received {BuilderGraphProbe, %{node_id: "keep", run: %{ref: ^ref}}}
+
+      assert {:error, _refused} =
+               DocumentSession.apply_ops(
+                 token,
+                 [
+                   %{"kind" => "rename", "id" => "fetch", "label" => "Three"},
+                   %{"kind" => "remove_node", "id" => "keep"}
+                 ],
+                 "Refused"
+               )
+
+      refute_received {BuilderGraphProbe, %{run: %{label: "Refused"}}}
+    end
+
     test "is one undo step, and one refusal refuses the run", %{token: token} do
       assert {:ok, session} =
                DocumentSession.apply_ops(
