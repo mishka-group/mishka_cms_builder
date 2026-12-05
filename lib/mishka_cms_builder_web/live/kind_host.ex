@@ -1124,10 +1124,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     do: {:halt, outcome(socket, context_outcome(KindAudit.fix(params, socket.assigns)))}
 
   def handle_event("ctx", %{"action" => action} = params, socket) do
-    case Enum.find(socket.assigns.kind_host.context_actions, &(&1.key == action)) do
-      %{run: {module, function}} -> {:halt, context_run(socket, module, function, params)}
-      %{} -> canvas_event(socket, "ctx", params)
-      nil -> {:halt, socket}
+    found = Enum.find(socket.assigns.kind_host.context_actions, &(&1.key == action))
+
+    case found && offered?(socket, found, params) do
+      true when is_tuple(found.run) ->
+        {module, function} = found.run
+        {:halt, context_run(socket, module, function, params)}
+
+      true ->
+        canvas_event(socket, "ctx", params)
+
+      _hidden_or_unknown ->
+        {:halt, socket}
     end
   end
 
@@ -1268,6 +1276,27 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     {made?, next} = made(socket, outcome)
     {:halt, %{ok: made?}, next}
   end
+
+  # A PRESS RUNS ONLY WHAT THE MENU OFFERED THERE: the item shows on that kind of part
+  # (`KindParts.on?/2`) and its `config.shown` lets it (`KindParts.shown_for?/2`), asked again
+  # here, so a made-up press never runs an item where its menu hides it.
+  defp offered?(socket, action, params) do
+    session = socket.assigns.session
+    {where, id} = pressed_on(params)
+
+    KindParts.on?(action, where) and
+      KindParts.shown_for?(action, %{
+        type: where,
+        id: id,
+        document: plain(session),
+        ctx: session_ctx(socket, session)
+      })
+  end
+
+  defp pressed_on(%{"type" => type, "id" => id}) when type in @selectable,
+    do: {String.to_existing_atom(type), id}
+
+  defp pressed_on(_params), do: {:canvas, nil}
 
   defp context_run(socket, module, function, params) do
     session = socket.assigns.session

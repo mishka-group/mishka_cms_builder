@@ -53,9 +53,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest.Plugin do
   def shown?(%{id: id, document: %{nodes: nodes}}), do: Enum.any?(nodes, &(&1.id == id))
 
   @doc "The context action's run: tells the waiting test what it was pressed on."
-  def run(%{target: {:node, "refused"}}), do: {:error, "The probe refuses this one."}
+  def run(%{target: {:node, "end"}}), do: {:error, "The probe refuses this one."}
 
-  def run(%{target: {:node, "choose-save"}}), do: {:select, {:node, "save"}}
+  def run(%{target: {:node, "trigger"}}), do: {:select, {:node, "save"}}
 
   def run(%{action: action, target: target, ctx: ctx}) do
     if pid = Process.whereis(__MODULE__), do: send(pid, {__MODULE__, action, target, ctx.id})
@@ -171,16 +171,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
       render_hook(view, "ctx", %{
         "action" => "probe-context_action",
         "type" => "node",
-        "id" => "n1"
+        "id" => "mail"
       })
 
-      assert_receive {Plugin, "probe-context_action", {:node, "n1"}, "demo"}
+      assert_receive {Plugin, "probe-context_action", {:node, "mail"}, "demo"}
 
       html =
         render_hook(view, "ctx", %{
           "action" => "probe-context_action",
           "type" => "node",
-          "id" => "refused"
+          "id" => "end"
         })
 
       assert html =~ "The probe refuses this one."
@@ -206,13 +206,32 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
       assert "rename" in keys.("log")
     end
 
+    test "a press on an item where its menu hides it runs nothing", %{conn: conn} do
+      Process.register(self(), Plugin)
+      {:ok, view, _html} = live(conn, @builder)
+
+      for {type, id} <- [{"node", "log"}, {"node", "save"}, {"container", "work"}] do
+        render_hook(view, "ctx", %{"action" => "probe-context_action", "type" => type, "id" => id})
+      end
+
+      refute_received {Plugin, _action, _target, _id}
+
+      render_hook(view, "ctx", %{
+        "action" => "probe-context_action",
+        "type" => "node",
+        "id" => "fetch"
+      })
+
+      assert_received {Plugin, "probe-context_action", {:node, "fetch"}, _id}
+    end
+
     test "a context action that chooses a part puts it in the address", %{conn: conn} do
       {:ok, view, _html} = live(conn, @builder)
 
       render_hook(view, "ctx", %{
         "action" => "probe-context_action",
         "type" => "node",
-        "id" => "choose-save"
+        "id" => "trigger"
       })
 
       assert_patch(view, @builder <> "?node=save&view=canvas")
