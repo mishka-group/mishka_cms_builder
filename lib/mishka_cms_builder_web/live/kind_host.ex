@@ -1025,8 +1025,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_event("add_entry", %{"key" => key}, socket), do: {:halt, add(socket, key, nil)}
 
-  def handle_event("graph_zoom", %{"step" => step}, socket),
+  def handle_event("graph_zoom", %{"step" => step}, socket) when step in ["1", "-1"],
     do: {:halt, zoomed(socket, String.to_integer(step))}
+
+  def handle_event("graph_zoom", %{"step" => _made_up}, socket), do: {:halt, socket}
 
   def handle_event("graph_zoom", %{"zoom" => zoom}, socket) when is_integer(zoom),
     do: {:halt, chose(socket, zoom: in_range(socket.assigns.session.kind, zoom))}

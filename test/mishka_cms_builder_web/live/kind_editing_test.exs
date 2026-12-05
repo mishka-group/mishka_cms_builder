@@ -206,6 +206,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
 
     view |> element("#pb-graph") |> render_hook("graph_zoom", %{"zoom" => 70})
     assert view |> has_element?("#pb-graph-stage[data-zoom='70']")
+
+    for step <- ["2", "x", "1.5", ""],
+        do: view |> element("#pb-graph") |> render_hook("graph_zoom", %{"step" => step})
+
+    assert view |> has_element?("#pb-graph-stage[data-zoom='70']")
   end
 
   test "Delete removes what is selected, the kind refuses a full group, and undo and redo walk it",
