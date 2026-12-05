@@ -75,7 +75,11 @@ defmodule MishkaCmsBuilder.Test.LiveKind.Document do
   """
   def node(assigns) do
     ~H"""
-    <span data-live={@node.id} data-marked={to_string(marked?(@overlay, @node.id))}>
+    <span
+      data-live={@node.id}
+      data-marked={to_string(marked?(@overlay, @node.id))}
+      data-face-selected={to_string(@selected?)}
+    >
       {@node.label}
     </span>
     """

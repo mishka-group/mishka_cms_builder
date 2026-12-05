@@ -467,6 +467,47 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       assert "start" in shown.(%{collapsed: ["start"]})
     end
 
+    test "the chosen row alone is drawn chosen, by the row itself and not by the step's face" do
+      rows = [
+        %{
+          type: :container,
+          id: "g",
+          label: "G",
+          parent: nil,
+          depth: 0,
+          children?: true,
+          dots: []
+        },
+        %{
+          type: :node,
+          id: "n",
+          label: "N",
+          parent: "g",
+          depth: 1,
+          children?: false,
+          dots: [],
+          item: %{id: "n", label: "N"}
+        },
+        %{type: :node, id: "m", label: "M", parent: "g", depth: 1, children?: false, dots: []}
+      ]
+
+      html =
+        render_component(&KindTree.tree/1,
+          rows: rows,
+          selection: {:node, "n"},
+          kind: MishkaCmsBuilder.Test.LiveKind
+        )
+        |> LazyHTML.from_fragment()
+
+      assert html |> LazyHTML.query("[aria-selected=true]") |> LazyHTML.attribute("data-tree-row") ==
+               ["n"]
+
+      assert html
+             |> LazyHTML.query("[data-face-selected]")
+             |> LazyHTML.attribute("data-face-selected") ==
+               ["false"]
+    end
+
     test "a step dropped into another group is one move; a rename is one rename", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
 

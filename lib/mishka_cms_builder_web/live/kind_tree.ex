@@ -18,9 +18,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
   (choose), F2 (rename) and Delete (remove). A row shows a dot for what is wrong with its part
   (`findings`, the kind's problems) and for its run state (the row's `dots`). A node's row that
   carries its node (`item`) is drawn with the kind's `graph` `node_component`, handed the node,
-  `selected?` and the `overlay`, the same face its card has: its type's icon and its run dot, so
-  steps that share a name are told apart. A node component is drawn twice on the page (the card
-  and the row), so it sets no DOM `id`.
+  `selected?: false` and the `overlay`, the same face its card has: its type's icon and its run
+  dot, so steps that share a name are told apart. The row draws the selection itself, full width
+  and rounded as the page editor's Layers row does, so the face's own margins and tint are left
+  out. A node component is drawn twice on the page (the card and the row), so it sets no DOM `id`.
 
   The pointer, the keys and the renaming field are the graph canvas's hook (`PbGraph`, which
   listens on the page for `[data-tree-row]`), so a drag in the tree and a drag on the canvas are
@@ -123,9 +124,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
           aria-expanded={row.children? && to_string(row.id not in @collapsed)}
           tabindex={(row.id == @focus && "0") || "-1"}
           class={[
-            "group/row relative flex min-h-[30px] select-none items-center gap-1 rounded-[8px] pr-2 text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-[#8b87ea] data-[tree-lifted]:opacity-40 data-[tree-into]:bg-[#f2f1fc] data-[tree-into]:ring-2 data-[tree-into]:ring-[#8b87ea]",
-            (selected?(@selection, row) && "bg-[#eeedfb] text-[#4f4bcc]") ||
-              "text-[#3a382f] hover:bg-[#f7f6f2]"
+            "group/row relative flex min-h-[30px] select-none items-center gap-1 rounded-[9px] border py-[3px] pr-[9px] text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-[#8b87ea] data-[tree-lifted]:opacity-40 data-[tree-into]:bg-[#f2f1fc] data-[tree-into]:ring-2 data-[tree-into]:ring-[#8b87ea]",
+            (selected?(@selection, row) && "border-[#dcdbf5] bg-[#f2f1fc] text-[#4f4bcc]") ||
+              "border-transparent text-[#3a382f] hover:bg-[#f7f6f3]"
           ]}
           style={"padding-left:#{6 + row.depth * 14}px"}
         >
@@ -158,7 +159,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
             phx-value-type={row.type}
             phx-value-id={row.id}
             class={[
-              "min-w-0 flex-1 truncate text-left",
+              "min-w-0 flex-1 truncate text-left [&>*]:mx-0!",
               row.type == :container && "font-bold",
               row.type == :node && "font-medium",
               row.type == :edge && "text-[11.5px] text-[#6d6a63]"
@@ -168,7 +169,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
               :if={@node_component && row[:item]}
               component={@node_component}
               node={row.item}
-              selected?={selected?(@selection, row)}
+              selected?={false}
               overlay={@overlay}
             />
             <span :if={!(@node_component && row[:item])}>{row.label}</span>
