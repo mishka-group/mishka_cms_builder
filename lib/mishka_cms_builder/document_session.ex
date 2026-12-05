@@ -70,6 +70,8 @@ defmodule MishkaCmsBuilder.DocumentSession do
       run); `:stop` adds `outcome: :applied | :refused` and `reason` when refused.
     * `[:mishka_cms, :document_session, :stepped]` — an undo or redo that moved the document. Measurement
       `%{count: 1}`, metadata `%{section, direction}`.
+    * `[:mishka_cms, :document_session, :noted]` — `note/3` added a row. Measurement
+      `%{count: 1}`, metadata `%{section}`.
     * `[:mishka_cms, :builder, :history, :go]` — `go_to/2` moved the document to another step of
       the history. Measurement `%{steps: n}` (how many undo or redo steps it took), metadata
       `%{section, from, to}` (the two indexes).
@@ -83,7 +85,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
 
   A change made outside the document, such as a rename written to the record at once, is told
   with `note/3`: a row among the others by its time, with no index, which undo, redo and
-  `go_to/2` pass over.
+  `go_to/2` pass over. A session keeps its newest 50 notes.
   """
   use GuardedStruct
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -99,6 +101,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
   alias MishkaCmsBuilder.States.EditorSessionState
 
   @typing_ms 2_000
+  @notes 50
   @locks MishkaCmsBuilder.DocumentSession.Locks
 
   guardedstruct do
@@ -637,7 +640,8 @@ defmodule MishkaCmsBuilder.DocumentSession do
         actor_id: Keyword.get(opts, :actor_id, session.actor_id)
       }
 
-      {:store, %{session | notes: [note | session.notes]}, {:noted, :history}}
+      notes = Enum.take([note | session.notes], @notes)
+      {:store, %{session | notes: notes}, {:noted, :history}, &note_told/1}
     end)
   end
 
@@ -656,6 +660,14 @@ defmodule MishkaCmsBuilder.DocumentSession do
           current?: boolean(),
           undone?: boolean()
         }
+
+  defp note_told(session) do
+    :telemetry.execute([:mishka_cms, :document_session, :noted], %{count: 1}, %{
+      section: session.section
+    })
+
+    {:ok, session}
+  end
 
   @doc "The session's history, newest first: see \"The history list\" above."
   @spec entries(t()) :: [entry()]

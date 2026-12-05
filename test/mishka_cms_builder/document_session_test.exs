@@ -415,6 +415,23 @@ defmodule MishkaCmsBuilder.DocumentSessionTest do
     end
   end
 
+  test "note/3 keeps the newest 50 rows and says each on telemetry", %{token: token} do
+    ref =
+      :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :document_session, :noted]])
+
+    on_exit(fn -> :telemetry.detach(ref) end)
+
+    for n <- 1..55, do: {:ok, _session} = DocumentSession.note(token, "Renamed to #{n}")
+
+    {:ok, session} = DocumentSession.fetch(token)
+    assert length(session.notes) == 50
+    assert hd(session.notes).label == "Renamed to 55"
+    assert List.last(session.notes).label == "Renamed to 6"
+
+    assert_received {[:mishka_cms, :document_session, :noted], ^ref, %{count: 1},
+                     %{section: "builder.graph_demo"}}
+  end
+
   describe "entries/1 and go_to/2" do
     defp three_edits(token) do
       for {id, label} <- [{"fetch", "One"}, {"save", "Two"}, {"mail", "Three"}] do
