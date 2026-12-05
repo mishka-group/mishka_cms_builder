@@ -8,7 +8,10 @@ defmodule MishkaCmsBuilder.Graph.Route.Sides do
 
   The sides are the ones that face each other: a target to the right is entered on its left from
   the source's right, a target to the left on its right from the source's left, a target below on
-  its top from the source's bottom, a target above on its bottom from the source's top. Two boxes
+  its top from the source's bottom, a target above on its bottom from the source's top. A target
+  both to the side and below (or above) is reached the way the kind's graph flows (`direction`):
+  across for `:right`, the default, so a row reads left to right; down for `:down`, so a branch
+  leaves its source's foot and enters its targets' heads, as a flow drawn top to bottom does. Two boxes
   too close for a line to turn between them (less than two stubs apart on every axis), and an
   edge from a box to itself, take the outer lane: out of the right side and back into the right
   side. A kind's `ports sides` may leave sides out; the first facing pair it allows is used.
@@ -30,19 +33,44 @@ defmodule MishkaCmsBuilder.Graph.Route.Sides do
     allowed = allowed(opts)
     gap = 2 * stub(opts)
 
-    candidates =
-      cond do
-        from == to -> []
-        to.x >= from.x + from.w + gap -> [{:right, :left}, {:bottom, :top}, {:top, :bottom}]
-        to.x + to.w + gap <= from.x -> [{:left, :right}, {:bottom, :top}, {:top, :bottom}]
-        to.y >= from.y + from.h + gap -> [{:bottom, :top}, {:right, :left}, {:left, :right}]
-        to.y + to.h + gap <= from.y -> [{:top, :bottom}, {:right, :left}, {:left, :right}]
-        true -> []
-      end
+    candidates = facing(from, to, gap, Keyword.get(opts, :direction, :right))
 
     Enum.find(candidates ++ outer(allowed), fn {out, into} ->
       out in allowed and into in allowed
     end)
+  end
+
+  defp facing(same, same, _gap, _direction), do: []
+
+  defp facing(from, to, gap, :down) do
+    cond do
+      to.y >= from.y + from.h + gap -> [{:bottom, :top}, {:right, :left}, {:left, :right}]
+      to.y + to.h + gap <= from.y -> [{:top, :bottom}, {:right, :left}, {:left, :right}]
+      true -> across(from, to, gap)
+    end
+  end
+
+  defp facing(from, to, gap, _right) do
+    case across(from, to, gap) do
+      [] -> along(from, to, gap)
+      sides -> sides
+    end
+  end
+
+  defp across(from, to, gap) do
+    cond do
+      to.x >= from.x + from.w + gap -> [{:right, :left}, {:bottom, :top}, {:top, :bottom}]
+      to.x + to.w + gap <= from.x -> [{:left, :right}, {:bottom, :top}, {:top, :bottom}]
+      true -> []
+    end
+  end
+
+  defp along(from, to, gap) do
+    cond do
+      to.y >= from.y + from.h + gap -> [{:bottom, :top}, {:right, :left}, {:left, :right}]
+      to.y + to.h + gap <= from.y -> [{:top, :bottom}, {:right, :left}, {:left, :right}]
+      true -> []
+    end
   end
 
   @doc """
@@ -51,7 +79,7 @@ defmodule MishkaCmsBuilder.Graph.Route.Sides do
   takes the outer lane under both boxes (beside both, for a column), so the two lines do not run
   a lane apart along one channel. A loop (a plan with `loop: true`) that runs back takes that
   lane too, so it goes round the cards between, as Node-RED's wires do. A kind whose `ports sides` allows no such lane keeps the
-  facing sides. A plan is a map with `from_id`, `to_id` and `sides`.
+  facing sides, and so does a plan whose sides were pinned by hand (`pinned: true`). A plan is a map with `from_id`, `to_id` and `sides`.
   """
   @spec separate([map()], keyword()) :: [map()]
   def separate(plans, opts \\ []) do
@@ -62,8 +90,9 @@ defmodule MishkaCmsBuilder.Graph.Route.Sides do
       lane = back_lane(sides, allowed)
 
       back? = MapSet.member?(ways, {to, from}) or Map.get(plan, :loop, false)
+      pinned? = Map.get(plan, :pinned, false)
 
-      case from != to and lane != nil and back? do
+      case from != to and lane != nil and back? and not pinned? do
         true -> %{plan | sides: lane}
         false -> plan
       end

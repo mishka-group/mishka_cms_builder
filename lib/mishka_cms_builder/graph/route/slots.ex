@@ -12,6 +12,10 @@ defmodule MishkaCmsBuilder.Graph.Route.Slots do
   whose other boxes sit level keep the order of their edge ids, the same on both boxes, so two
   lines between the same two boxes run side by side. An edge from a box to itself takes two
   slots, out above in.
+
+  In a graph that flows down (the kind's `direction :down`) the ends on a top or a bottom side
+  share its middle instead: the branches out of a card's foot split on one bar under it, and the
+  lines that join into a card's head meet on one bar over it, as a flow drawn top to bottom does.
   """
   alias MishkaCmsBuilder.Graph.Route.Sides
 
@@ -111,11 +115,13 @@ defmodule MishkaCmsBuilder.Graph.Route.Slots do
 
   defp slotted(ends, side, opts) do
     count = length(ends)
+    shared? = side in [:top, :bottom] and Keyword.get(opts, :direction) == :down
 
     ends
     |> Enum.with_index()
     |> Enum.map(fn {{_box_id, box, _side, _key, which}, slot} ->
-      {which, Sides.port(box, side, opts, {slot, count})}
+      at = if shared?, do: {0, 1}, else: {slot, count}
+      {which, Sides.port(box, side, opts, at)}
     end)
   end
 end
