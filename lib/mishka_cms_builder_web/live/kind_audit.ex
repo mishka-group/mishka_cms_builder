@@ -46,6 +46,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Logger
+
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilderWeb.Live.AuditParts
   alias MishkaCmsBuilderWeb.Live.KindAudit.Live
@@ -283,10 +285,37 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
 
   defp fixer(kind, editor, actor, asked) do
     own = Enum.find_value(asked.findings, &own_run(&1, asked))
-    plugin = Enum.find(fixes(editor, actor, asked.rule), &(&1.key == asked.fix))
     kind_fix? = function_exported?(Info.editor_document!(kind), :fix, 5)
+    plugin = Enum.find(fixes(editor, actor, asked.rule), &(&1.key == asked.fix))
 
-    fixer_of(own, plugin, kind_fix? && kind)
+    fixer_of(own, unshadowed(plugin, kind_fix? && kind, asked), kind_fix? && kind)
+  end
+
+  # A KIND'S OWN FIX IS NEVER SHADOWED. When a finding offers the fix with no `run` of its own,
+  # the fix is the kind's `fix/5`; a `builder:audit:fixes` plugin under the same key is told in
+  # the log and left out, so a plugin's "remove" never runs in place of the kind's.
+  defp unshadowed(nil, _kind, _asked), do: nil
+
+  defp unshadowed(plugin, kind, asked) when is_atom(kind) and kind not in [nil, false] do
+    case Enum.any?(asked.findings, &kind_offers?(&1, asked)) do
+      true ->
+        Logger.warning(
+          "[Builder] the builder:audit:fixes plugin #{inspect(plugin.key)} has the key of " <>
+            "#{inspect(kind)}'s own fix for #{inspect(asked.rule)}; the kind's fix runs"
+        )
+
+        nil
+
+      false ->
+        plugin
+    end
+  end
+
+  defp unshadowed(plugin, _kind, _asked), do: plugin
+
+  defp kind_offers?(finding, %{rule: rule, fix: fix, targets: targets}) do
+    to_string(finding[:rule]) == rule and pinned?(finding, targets) and
+      Enum.any?(finding[:fixes] || [], &(&1[:fix] == fix and is_nil(&1[:run])))
   end
 
   defp fixer_of({_m, _f} = run, _plugin, _kind), do: {:run, run}

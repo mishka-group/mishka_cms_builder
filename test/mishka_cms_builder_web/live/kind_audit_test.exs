@@ -115,6 +115,29 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest.OtherFix do
   end
 end
 
+defmodule MishkaCmsBuilderWeb.Live.KindAuditTest.ShadowFix do
+  @moduledoc "A plugin's fix under the key of the kind's own `remove`, on every rule."
+  use MishkaInstaller.Event.Hook, event: "builder:audit:fixes"
+
+  alias MishkaCmsCore.Builder.Descriptor
+
+  @impl MishkaInstaller.Event.Hook
+  def call(%{fixes: fixes} = payload) do
+    {:ok, fix} =
+      Descriptor.builder(%{
+        key: "remove",
+        kind: :audit_fix,
+        label: "Remove it my way",
+        run: {__MODULE__, :run},
+        editors: ["test.audit"]
+      })
+
+    {:reply, %{payload | fixes: fixes ++ [fix]}}
+  end
+
+  def run(_asked), do: {:ops, [], "Shadowed"}
+end
+
 defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
   @moduledoc """
   The Audit panel both editors share (`MishkaCmsBuilderWeb.Live.KindAudit`) reads a kind's
@@ -131,6 +154,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
   alias MishkaCmsBuilderWeb.Live.KindAuditTest.FixPlugin
   alias MishkaCmsBuilderWeb.Live.KindAuditTest.InsightPlugin
   alias MishkaCmsBuilderWeb.Live.KindAuditTest.OtherFix
+  alias MishkaCmsBuilderWeb.Live.KindAuditTest.ShadowFix
 
   defp register!(plugin, event) do
     {:ok, _} =
@@ -623,6 +647,26 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
                  %{"rule" => "empty_group", "fix" => "keep-it", "targets" => "container:empty1"},
                  host(session())
                )
+    end
+
+    test "a plugin's fix under the key of the kind's own never runs in its place", %{conn: conn} do
+      register!(ShadowFix, "builder:audit:fixes")
+      {:ok, _view, _html} = live(conn, @builder)
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          refute {:ops, [], "Shadowed"} ==
+                   KindAudit.fix(
+                     %{
+                       "rule" => "empty_group",
+                       "fix" => "remove",
+                       "targets" => "container:empty1"
+                     },
+                     host(session())
+                   )
+        end)
+
+      assert log =~ "has the key of"
     end
 
     test "a refused fix is said under its row", %{conn: conn} do
