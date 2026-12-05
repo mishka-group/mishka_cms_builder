@@ -1913,7 +1913,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   # the leg's middle, or beside the line's badge when the badge is there, so it never hides the
   # badge's words: along the leg when the leg has room, else just past the badge.
   defp edge_bend(true, {:edge, id}, scene, opts) do
-    with %{points: points} = route when length(points) >= 4 <- scene.routes[id],
+    with %{points: [_, _, _, _ | _] = points} = route <- scene.routes[id],
          index = div(length(points) - 1, 2) |> max(1) |> min(length(points) - 3),
          {{x1, y1}, {x2, y2}} <- {Enum.at(points, index), Enum.at(points, index + 1)} do
       axis = if y1 == y2, do: :y, else: :x

@@ -155,27 +155,29 @@ defmodule MishkaCmsBuilder.Graph.Route do
   defp trunked(plans, ports, opts) do
     case Keyword.get(opts, :direction) do
       :down ->
-        count = fn which ->
-          plans
-          |> Enum.map(fn %{id: id, sides: sides} ->
-            {elem(sides, which), elem(Map.fetch!(ports, id), which)}
-          end)
-          |> Enum.frequencies()
-        end
-
-        starts = count.(0)
-        stops = count.(1)
+        starts = port_uses(plans, ports, 0)
+        stops = port_uses(plans, ports, 1)
 
         Enum.map(plans, fn %{id: id, sides: {out, into}} = plan ->
           {start, stop} = Map.fetch!(ports, id)
-          shared = &(&1 in [:top, :bottom] and Map.get(&2, {&1, &3}, 0) > 1)
-          Map.put(plan, :trunk, {shared.(out, starts, start), shared.(into, stops, stop)})
+          Map.put(plan, :trunk, {shared?(starts, out, start), shared?(stops, into, stop)})
         end)
 
       _flow ->
         plans
     end
   end
+
+  # How many lines use each `{side, point}` at their start (`which` 0) or their end (1).
+  defp port_uses(plans, ports, which) do
+    plans
+    |> Enum.map(fn %{id: id, sides: sides} ->
+      {elem(sides, which), elem(Map.fetch!(ports, id), which)}
+    end)
+    |> Enum.frequencies()
+  end
+
+  defp shared?(uses, side, at), do: side in [:top, :bottom] and Map.get(uses, {side, at}, 0) > 1
 
   # The stretches of `points` a line shares with the others on its port: the first `@trunk` px of
   # its first leg when it shares its start, the last of its last leg when it shares its end.
@@ -287,7 +289,7 @@ defmodule MishkaCmsBuilder.Graph.Route do
   def route_of(edge) do
     case Map.get(edge, :data) do
       %{} = data ->
-        Map.new(data["route"] || data[:route] || %{}, fn {k, v} -> {to_string(k), v} end)
+        Map.new(data["route"] || %{}, fn {k, v} -> {to_string(k), v} end)
 
       _none ->
         %{}
@@ -322,51 +324,50 @@ defmodule MishkaCmsBuilder.Graph.Route do
       end
 
     turn = trunk_turn(turn, Map.get(plan, :trunk), {start, stop}, sides)
-
-    {how, middle} =
-      case Map.get(plan, :bend) do
-        by when is_integer(by) ->
-          {:elbow, elbow.(elem(turn, 1) + by)}
-
-        nil ->
-          field = Search.field(index, plan.from, plan.to, [from_stub, to_stub])
-
-          Search.around(from_stub, to_stub, elbow, turn, field, sides) ||
-            {:elbow, elbow.(elem(turn, 1))}
-      end
-
+    {how, middle} = middle(plan, {from_stub, to_stub}, {elbow, turn}, index, sides)
     points = simplify([start | middle] ++ [stop])
 
-    shape =
-      cond do
-        how == :searched -> :around
-        Sides.outer?(sides) -> :loop
-        out in [:left, :right] -> :side
-        true -> :down
-      end
+    %{points: points, from_side: out, to_side: into, shape: shape(how, sides, out)}
+  end
 
-    %{points: points, from_side: out, to_side: into, shape: shape}
+  # The line between its stubs: turned by the bend set by hand, else round the cards in its way,
+  # else where it turns.
+  defp middle(%{bend: by}, _stubs, {elbow, turn}, _index, _sides) when is_integer(by),
+    do: {:elbow, elbow.(elem(turn, 1) + by)}
+
+  defp middle(plan, {from_stub, to_stub}, {elbow, turn}, index, sides) do
+    field = Search.field(index, plan.from, plan.to, [from_stub, to_stub])
+
+    Search.around(from_stub, to_stub, elbow, turn, field, sides) ||
+      {:elbow, elbow.(elem(turn, 1))}
+  end
+
+  defp shape(:searched, _sides, _out), do: :around
+
+  defp shape(_how, sides, out) do
+    cond do
+      Sides.outer?(sides) -> :loop
+      out in [:left, :right] -> :side
+      true -> :down
+    end
   end
 
   # Where a line with a shared trunk turns: `@trunk` px out of its shared port, when that is still
   # between its two ends, else where it would turn alone.
-  defp trunk_turn({:y, _at} = turn, {from?, to?}, {{_sx, sy}, {_tx, ty}}, {out, into}) do
-    wanted =
-      cond do
-        from? and out == :bottom -> sy + @trunk
-        from? and out == :top -> sy - @trunk
-        to? and into == :top -> ty - @trunk
-        to? and into == :bottom -> ty + @trunk
-        true -> nil
-      end
-
-    case wanted do
-      nil -> turn
-      y -> if y > min(sy, ty) and y < max(sy, ty), do: {:y, y}, else: turn
+  defp trunk_turn({:y, _at} = turn, trunk, {{_sx, sy}, {_tx, ty}}, sides) do
+    case trunk_y(trunk, sides, sy, ty) do
+      y when is_integer(y) and y > min(sy, ty) and y < max(sy, ty) -> {:y, y}
+      _none -> turn
     end
   end
 
   defp trunk_turn(turn, _trunk, _ends, _sides), do: turn
+
+  defp trunk_y({true, _to?}, {:bottom, _into}, sy, _ty), do: sy + @trunk
+  defp trunk_y({true, _to?}, {:top, _into}, sy, _ty), do: sy - @trunk
+  defp trunk_y({_from?, true}, {_out, :top}, _sy, ty), do: ty - @trunk
+  defp trunk_y({_from?, true}, {_out, :bottom}, _sy, ty), do: ty + @trunk
+  defp trunk_y(_trunk, _sides, _sy, _ty), do: nil
 
   defp finish(%{points: points} = line, label, opts),
     do: line(points, line.from_side, line.to_side, line.shape, label, opts)
