@@ -767,7 +767,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
           {"clip_kept", %{containers: [], nodes: [], edges: []}},
           %{
             user_id: held(view, :current_user).id,
-            kind: "test.stage"
+            kind: "test.stage",
+            site_id: session(view).site_id
           }
         )
 
@@ -852,6 +853,59 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       html = render_hook(other, "shortcut", %{"key" => "paste", "clip_token" => other_kind})
       assert html =~ "There is nothing to paste."
       assert checks(other) == before
+    end
+
+    test "a copy is sealed: the browser cannot read it, and one made in another site pastes nothing",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @demo)
+      token = copied_token(view)
+      kept = held(view, :clip)
+
+      readable? =
+        token
+        |> String.split(".")
+        |> Enum.any?(fn part ->
+          case Base.url_decode64(part, padding: false) do
+            {:ok, bytes} -> bytes =~ "Check"
+            :error -> false
+          end
+        end)
+
+      refute readable?
+
+      {:ok, other, _html} = live(conn, @other)
+      before = checks(other)
+
+      elsewhere =
+        Clipboard.sign(MishkaCmsBuilder.TestEndpoint, kept, %{
+          user_id: held(other, :current_user).id,
+          kind: "builder.graph_demo",
+          site_id: Ecto.UUID.generate()
+        })
+
+      html = render_hook(other, "shortcut", %{"key" => "paste", "clip_token" => elsewhere})
+      assert html =~ "There is nothing to paste."
+      assert checks(other) == before
+    end
+
+    test "a copy too large to keep stays in the page and is never taken back" do
+      owner = %{user_id: "u1", kind: "builder.graph_demo", site_id: nil}
+
+      big = %{
+        containers: [],
+        nodes: [%{id: "n", label: String.duplicate("x", 70_000)}],
+        edges: []
+      }
+
+      token = Clipboard.sign(MishkaCmsBuilder.TestEndpoint, {"big", big}, owner)
+
+      refute Clipboard.keepable?(token)
+      assert Clipboard.verify(MishkaCmsBuilder.TestEndpoint, token, owner) == :error
+
+      small = Clipboard.sign(MishkaCmsBuilder.TestEndpoint, {"small", %{big | nodes: []}}, owner)
+
+      assert {:ok, {"small", _clip}} =
+               Clipboard.verify(MishkaCmsBuilder.TestEndpoint, small, owner)
     end
   end
 

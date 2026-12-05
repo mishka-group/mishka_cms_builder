@@ -33,12 +33,14 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
 
   ## Kept in the browser
 
-  `sign/3` turns the page's copy into a `Phoenix.Token` bound to the person and the editor kind,
-  which the page keeps in the browser tab's `sessionStorage`, so a copy survives a reload and
-  pastes into another document of the same kind. `verify/3` takes it back only when the signature
-  holds, it is at most #{div(12 * 60 * 60, 3600)} hours old, and it names the same person and
-  kind; the paste then runs every check a paste on the page runs. Nothing unsigned the browser
-  sends is ever pasted.
+  `sign/3` turns the page's copy into an encrypted `Phoenix.Token` bound to the person, the editor
+  kind and the site the document belongs to, which the page keeps in the browser tab's
+  `sessionStorage`, so a copy survives a reload and pastes into another document of the same kind
+  and site. The browser cannot read it (a step's settings may hold a secret). `verify/3` takes it
+  back only when it decrypts, it is at most #{div(12 * 60 * 60, 3600)} hours old, at most
+  #{div(64 * 1024, 1024)} KB, and it names the same person, kind and site; the paste then runs
+  every check a paste on the page runs. Nothing the browser sends that this did not seal is ever
+  pasted, and a copy too large to keep (`keepable?/1`) stays in the page only.
 
   A pasted node keeps the id it was given unless the canvas or another node of the same paste
   already has it (a kind's `new_node/3` answers each copy alone, so two copies of one type can be
@@ -52,29 +54,50 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
   @typedoc "A copy: the containers, nodes and edges taken, as plain maps."
   @type clip :: %{containers: [map()], nodes: [map()], edges: [map()]}
 
-  @typedoc "Who a kept copy belongs to: the person's id and the editor kind's key."
-  @type owner :: %{user_id: String.t(), kind: String.t()}
+  @typedoc """
+  Who a kept copy belongs to: the person's id, the editor kind's key and the site of the document
+  it was copied from (`nil` for none).
+  """
+  @type owner :: %{
+          required(:user_id) => String.t(),
+          required(:kind) => String.t(),
+          optional(:site_id) => String.t() | nil
+        }
 
   @salt "builder graph clipboard"
   @max_age 12 * 60 * 60
+  @max_bytes 64 * 1024
 
-  @doc "The page's copy (`{id, clip}`) as a signed token for `owner`, to keep in the browser."
+  @doc "The page's copy (`{id, clip}`) as an encrypted token for `owner`, to keep in the browser."
   @spec sign(module(), {String.t(), clip()}, owner()) :: String.t()
-  def sign(endpoint, {id, clip}, %{user_id: user_id, kind: kind}),
-    do: Phoenix.Token.sign(endpoint, @salt, %{id: id, clip: clip, user_id: user_id, kind: kind})
+  def sign(endpoint, {id, clip}, %{user_id: user_id, kind: kind} = owner),
+    do:
+      Phoenix.Token.encrypt(endpoint, @salt, %{
+        id: id,
+        clip: clip,
+        user_id: user_id,
+        kind: kind,
+        site_id: owner[:site_id]
+      })
+
+  @doc "Whether a token from `sign/3` is small enough to keep in the browser and paste back."
+  @spec keepable?(String.t()) :: boolean()
+  def keepable?(token) when is_binary(token), do: byte_size(token) <= @max_bytes
 
   @doc """
   The copy a token from `sign/3` holds, when its signature holds, it is not too old, and it was
   signed for `owner`; `:error` otherwise.
   """
   @spec verify(module(), term(), owner()) :: {:ok, {String.t(), clip()}} | :error
-  def verify(endpoint, token, %{user_id: user_id, kind: kind}) when is_binary(token) do
-    case Phoenix.Token.verify(endpoint, @salt, token, max_age: @max_age) do
-      {:ok, %{id: id, clip: %{} = clip, user_id: ^user_id, kind: ^kind}} when is_binary(id) ->
-        {:ok, {id, clip}}
+  def verify(endpoint, token, %{user_id: user_id, kind: kind} = owner) when is_binary(token) do
+    site_id = owner[:site_id]
 
-      _refused ->
-        :error
+    with true <- keepable?(token),
+         {:ok, %{id: id, clip: %{} = clip, user_id: ^user_id, kind: ^kind, site_id: ^site_id}}
+         when is_binary(id) <- Phoenix.Token.decrypt(endpoint, @salt, token, max_age: @max_age) do
+      {:ok, {id, clip}}
+    else
+      _refused -> :error
     end
   end
 

@@ -98,8 +98,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   ## The clipboard
 
-  The canvas keeps a copy as the page's `@clip` (`{:clip, kept, outcome}`); the page signs it
-  for this person and kind (`MishkaCmsBuilder.Graph.Clipboard.sign/3`) and pushes it as
+  The canvas keeps a copy as the page's `@clip` (`{:clip, kept, outcome}`); the page seals it
+  for this person, kind and the document's site (`MishkaCmsBuilder.Graph.Clipboard.sign/3`) and pushes it as
   `pb:clip` `{token}`, which `PbClip` (an empty element of the chrome's own) keeps in `sessionStorage`. After a reload, or in
   another document of the same kind, the hook hands it back as `clip_restore` `{token}`, and with
   each ⌘V as the `shortcut`'s `clip_token`; only a token that verifies becomes `@clip`, and the
@@ -1270,7 +1270,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp told_paste(answer, _event, _outcome, _socket), do: answer
 
   defp clip_owner(%{assigns: %{session: session} = assigns}),
-    do: %{user_id: assigns[:current_user] && assigns.current_user.id, kind: session.section}
+    do: %{
+      user_id: assigns[:current_user] && assigns.current_user.id,
+      kind: session.section,
+      site_id: session.meta[:site_id] || session.site_id
+    }
 
   defp kept_clip(socket, token) do
     case Clipboard.verify(socket.endpoint, token, clip_owner(socket)) do
@@ -1286,11 +1290,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
     socket
     |> assign(:clip, kept)
-    |> push_event("pb:clip", %{token: signed})
+    |> kept_in_browser(signed)
     |> answered(outcome)
   end
 
   defp answered(socket, {:reply, reply}), do: {:halt, reply, socket}
+
+  defp kept_in_browser(socket, signed) do
+    case Clipboard.keepable?(signed) do
+      true -> push_event(socket, "pb:clip", %{token: signed})
+      false -> socket
+    end
+  end
 
   defp answered(socket, outcome) do
     {made?, next} = made(socket, outcome)
