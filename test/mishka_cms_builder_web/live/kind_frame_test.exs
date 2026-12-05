@@ -44,8 +44,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest.Plugin do
     """
   end
 
-  @doc "Whether the context action shows: on any node of the document but `log`."
+  @doc """
+  Whether the context action shows: on any node of the document but `log`, and, asked as itself
+  (`action`), not on `save`.
+  """
   def shown?(%{id: "log"}), do: false
+  def shown?(%{action: "probe-context_action", id: "save"}), do: false
   def shown?(%{id: id, document: %{nodes: nodes}}), do: Enum.any?(nodes, &(&1.id == id))
 
   @doc "The context action's run: tells the waiting test what it was pressed on."
@@ -182,7 +186,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
       assert html =~ "The probe refuses this one."
     end
 
-    test "a context action shows only on the parts its shown? lets it, asked with the part",
+    test "a context action shows only on the parts its shown? lets it, asked with the part and its own key",
          %{conn: conn} do
       {:ok, view, _html} = live(conn, @builder)
 
@@ -197,6 +201,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
 
       assert "probe-context_action" in keys.("fetch")
       refute "probe-context_action" in keys.("log")
+      refute "probe-context_action" in keys.("save")
       refute "probe-context_action" in keys.("gone")
       assert "rename" in keys.("log")
     end

@@ -336,8 +336,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   (`MishkaCmsBuilderWeb.Canvas.event/5`). A `builder:context:actions` plugin's item carries its
   `run`, which the host calls (`MishkaCmsCore.Builder.Descriptor`). An item with
   `config.shown` `{module, function}` shows only where that function, handed
-  `%{type, id, document, ctx}` (the pressed part and the document as plain data), answers `true`,
-  such as an item that would change a line into the kind it already is (`shown_for?/2`).
+  `%{action, type, id, document, ctx}` (the item's own key, the pressed part and the document as
+  plain data), answers `true`, such as an item that would change a line into the kind it already
+  is (`shown_for?/2`); one function serves several items by their `action`.
 
   | Where | The builder's own items, by `key` |
   |---|---|
@@ -362,12 +363,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
 
   @doc """
   Whether a context action shows for the part pressed: its `config.shown` `{module, function}`
-  called with `target` (`%{type, id, document, ctx}`), which must answer `true`; every action
-  without one shows.
+  called with `target` (`%{type, id, document, ctx}`) and the item's key as `action`, which must
+  answer `true`; every action without one shows.
   """
   @spec shown_for?(Descriptor.t() | map(), map()) :: boolean()
-  def shown_for?(%{config: %{shown: {module, function}}}, target),
-    do: apply(module, function, [target]) == true
+  def shown_for?(%{key: key, config: %{shown: {module, function}}}, target),
+    do: apply(module, function, [Map.put(target, :action, key)]) == true
 
   def shown_for?(_action, _target), do: true
 
