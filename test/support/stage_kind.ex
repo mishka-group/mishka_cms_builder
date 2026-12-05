@@ -156,6 +156,12 @@ defmodule MishkaCmsBuilder.Test.StageKind.Document do
   def overlay({:line, line}, overlay, _ctx), do: {:ok, Map.put(overlay, :line, line)}
   def overlay(_message, _overlay, _ctx), do: :ignore
 
+  @doc "The stage's one read: tells the waiting test which process read it."
+  def read(_ctx) do
+    tell({:stage_read, self()})
+    :read
+  end
+
   @doc "The stage's words: \"Publish v3\", or what a test set with `say/2` (read on each call)."
   def label(_ctx), do: :persistent_term.get({__MODULE__, :label}, "Publish v3")
 
@@ -236,6 +242,7 @@ defmodule MishkaCmsBuilder.Test.StageKind do
 
   stage do
     publish({:window, MishkaCmsBuilder.Test.StageKind.PublishWindow})
+    read({Document, :read})
     label({Document, :label})
     pill({Document, :pill})
     may({Document, :may})

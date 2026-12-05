@@ -407,8 +407,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
     rails = KindParts.rails(kind, actor)
 
-    may_publish? =
-      KindPublish.may?(kind, ctx(actor, %{"id" => session.resource_id}, session.token))
+    {stage, may_publish?} =
+      KindPublish.staged(kind, ctx(actor, %{"id" => session.resource_id}, session.token))
 
     socket
     |> assign(:kind_host, %{
@@ -461,7 +461,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> assign(:code_state, %{findings: [], said: nil, leave: nil, round: 0})
     |> assign(:part_state, %{findings: [], round: 0, said: nil})
     |> assign(:address_choice, nil)
-    |> assign(:stage, KindPublish.stage(kind, ctx(actor, %{"id" => session.resource_id}, nil)))
+    |> assign(:stage, stage)
     |> assign(:may_publish?, may_publish?)
     |> assign(:own, %{
       selection: session.selection,
@@ -629,7 +629,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> assign(:scene, scene)
     |> assign(:session, session)
     |> assign(:editors, editors(socket, session))
-    |> assign(:findings, findings(socket, session, scene))
+    |> assign(:findings, kept_findings(socket, session, scene))
     |> keep()
     |> assign(:code, code(socket, session))
     |> coded()
@@ -760,6 +760,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
     KindAudit.findings(kind, problems ++ drawn_problems(scene, session.document), document, ctx)
   end
+
+  # THE AUDIT IS WORKED OUT AGAIN ONLY WHEN WHAT IT LOOKS AT CHANGED: the document, or a save
+  # (whose problems the kind answered). A press that chooses a part, a zoom, a view switch or
+  # another page's message keeps the findings as they are.
+  defp kept_findings(
+         %{assigns: %{session: %{document: document, saved_at: at}, findings: findings}},
+         %{document: document, saved_at: at},
+         _scene
+       ),
+       do: findings
+
+  defp kept_findings(socket, session, scene), do: findings(socket, session, scene)
 
   defp drawn_problems(%Scene{} = scene, %Graph{} = graph), do: Scene.problems(scene, graph)
   defp drawn_problems(_scene, _document), do: []
@@ -1860,6 +1872,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_async(:kind_keep, {:ok, {:error, reason}}, socket) when is_binary(reason),
     do: {:halt, assign(socket, keeping?: false, save_error: reason)}
 
+  def handle_async(:kind_stage, {:ok, {stage, may_publish?}}, socket),
+    do: {:halt, assign(socket, stage: stage, may_publish?: may_publish?)}
+
+  def handle_async(:kind_stage, _failed, socket), do: {:halt, socket}
+
   def handle_async(:kind_keep, _failed, socket),
     do:
       {:halt,
@@ -2389,9 +2406,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     end
   end
 
+  # The stage's words and who may publish are read again off the page's process, through the
+  # gervaz wrapper that carries the page's locale and site into the task.
   defp restaged(%{assigns: %{kind_host: %{kind: kind}, session: session}} = socket) do
     ctx = session_ctx(socket, session)
-    assign(socket, stage: KindPublish.stage(kind, ctx), may_publish?: KindPublish.may?(kind, ctx))
+
+    MishkaGervaz.Messages.start_async(socket, :kind_stage, fn -> KindPublish.staged(kind, ctx) end)
   end
 
   defp said_kind(:ok), do: :info

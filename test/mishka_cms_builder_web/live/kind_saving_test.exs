@@ -198,6 +198,27 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
     assert first |> has_element?("#pb-graph[data-editable=true]")
   end
 
+  test "the Audit is worked out again only when the document or its save changed", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    assert_receive {:builder_hold, %{reason: :claimed}}
+    drain_problems()
+
+    render_click(view, "select", %{"type" => "node", "id" => "fetch"})
+    view |> element("#pb-graph") |> render_hook("graph_zoom", %{"zoom" => 120})
+    refute_received {:handed, :problems, _document}
+
+    place(view, "done", 700, 640)
+    assert_received {:handed, :problems, _document}
+  end
+
+  defp drain_problems do
+    receive do
+      {:handed, :problems, _document} -> drain_problems()
+    after
+      0 -> :ok
+    end
+  end
+
   test "two pages of one admin each keep their own choice, view and zoom", %{conn: conn} do
     {:ok, first, _html} = live(conn, @path <> "?node=fetch")
     assert_receive {:builder_hold, %{reason: :claimed}}

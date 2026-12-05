@@ -20,6 +20,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish do
   ## Who publishes
 
   A kind's `stage may` (`may?/2`) answers, with the editor's ctx, whether this person may publish.
+  With a `stage read`, the page reads the record once for the stage's words, its look and `may`
+  (`staged/2`), off the page's process after each save or publish.
   When it does not, the page draws no publish button and no publish entry in the stage menu or
   ⌘K, and a `stage_publish` or a window's `publish/1` that reaches the page anyway is refused with
   `not_yours/0`.
@@ -79,6 +81,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish do
           }
           | nil
   def stage(kind, ctx) do
+    ctx = read(kind, ctx)
+
     case Info.stage?(kind) do
       true ->
         %{
@@ -124,8 +128,28 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish do
   @spec may?(module(), map()) :: boolean()
   def may?(kind, ctx) do
     case Info.stage_may(kind) do
-      {:ok, {module, function}} -> apply(module, function, [ctx]) == true
+      {:ok, {module, function}} -> apply(module, function, [read(kind, ctx)]) == true
       :error -> true
+    end
+  end
+
+  @doc """
+  The stage (`stage/2`) and whether this person may publish (`may?/2`) together, from one read of
+  the record: the kind's `stage read` is called once and its answer handed to every function of
+  the section in its ctx under `stage`.
+  """
+  @spec staged(module(), map()) :: {map() | nil, boolean()}
+  def staged(kind, ctx) do
+    ctx = read(kind, ctx)
+    {stage(kind, ctx), may?(kind, ctx)}
+  end
+
+  defp read(_kind, %{stage: _read} = ctx), do: ctx
+
+  defp read(kind, ctx) do
+    case Info.stage_read(kind) do
+      {:ok, {module, function}} -> Map.put(ctx, :stage, apply(module, function, [ctx]))
+      :error -> ctx
     end
   end
 

@@ -239,6 +239,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
     end
   end
 
+  defp drain_reads do
+    receive do
+      {:stage_read, _reader} -> drain_reads()
+    after
+      0 -> :ok
+    end
+  end
+
   describe "publish" do
     test "an error stops it with the count and opens Audit", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
@@ -398,16 +406,34 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       StageKind.Document.say("Publish v4", "v4 draft · v3 live")
       edit(view, "work", "Saved")
       render_async(view)
+      render_async(view)
       assert %{label: "Publish v4", pill: "v4 draft · v3 live"} = held(view, :stage)
 
       StageKind.Document.say("Publish v5", nil)
       render_hook(view, "snapshot_use", %{"ref" => "live"})
+      render_async(view)
       assert %{label: "Publish v5"} = held(view, :stage)
 
       StageKind.Document.say("Published", "v5 live")
       KindHost.refresh_stage(view.pid)
       render(view)
+      render_async(view)
       assert %{label: "Published", pill: "v5 live"} = held(view, :stage)
+    end
+
+    test "the stage is read once for its words, pill, look and may, off the page", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      page = view.pid
+      assert_received {:stage_read, ^page}
+      drain_reads()
+
+      edit(view, "work", "Saved")
+      render_async(view)
+      render_async(view)
+
+      assert_received {:stage_read, reader}
+      refute reader == view.pid
+      refute_received {:stage_read, _again}
     end
   end
 
