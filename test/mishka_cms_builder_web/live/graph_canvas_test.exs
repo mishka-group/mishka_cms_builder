@@ -50,7 +50,21 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
     :ok
   end
 
-  defp chosen(view), do: :sys.get_state(view.pid).socket.assigns.session.selection
+  defp chosen(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("#pb-root")
+    |> LazyHTML.attribute("data-selection")
+    |> case do
+      [key] when is_binary(key) ->
+        [type, id] = String.split(key, ":", parts: 2)
+        {String.to_existing_atom(type), id}
+
+      _none ->
+        nil
+    end
+  end
 
   defp session do
     [token] =

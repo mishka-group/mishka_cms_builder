@@ -228,12 +228,26 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
     render_click(second, "set_view", %{"view" => "outline"})
     second |> element("#pb-graph") |> render_hook("graph_zoom", %{"zoom" => 120})
 
-    page = :sys.get_state(first.pid).socket.assigns.session
-    assert {page.selection, page.view, page.zoom} == {{:node, "fetch"}, :canvas, 100}
+    assert selection(first) == {:node, "fetch"}
+    assert has_element?(first, "#pb-graph-stage[data-zoom='100']")
 
-    other = :sys.get_state(second.pid).socket.assigns.session
-    assert {other.selection, other.zoom} == {{:container, "work"}, 120}
+    assert selection(second) == {:container, "work"}
+    assert has_element?(second, "#pb-graph-stage[data-zoom='120']")
   end
 
-  defp selection(view), do: :sys.get_state(view.pid).socket.assigns.session.selection
+  defp selection(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("#pb-root")
+    |> LazyHTML.attribute("data-selection")
+    |> case do
+      [key] when is_binary(key) ->
+        [type, id] = String.split(key, ":", parts: 2)
+        {String.to_existing_atom(type), id}
+
+      _none ->
+        nil
+    end
+  end
 end

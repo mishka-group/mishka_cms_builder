@@ -38,19 +38,21 @@ defmodule MishkaCmsBuilderWeb.Live.KindResumeTest do
     :ok
   end
 
-  defp renamed(view, label) do
+  defp renamed(view, token, label) do
     {:ok, _session} =
-      DocumentSession.apply_op(held_session(view).token, %{
-        "kind" => "rename",
-        "id" => "fetch",
-        "label" => label
-      })
+      DocumentSession.apply_op(token, %{"kind" => "rename", "id" => "fetch", "label" => label})
 
     render_async(view)
     assert_receive {:saved, "aba", _document}
   end
 
-  defp held_session(view), do: :sys.get_state(view.pid).socket.assigns.session
+  defp kept_tokens do
+    for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
+        match?({:ok, %{section: "test.kept"}}, DocumentSession.fetch(token)),
+        do: token
+  end
+
+  defp stored(token), do: elem(DocumentSession.fetch(token), 1)
 
   defp leave(view) do
     ref = Process.monitor(view.pid)
@@ -58,28 +60,28 @@ defmodule MishkaCmsBuilderWeb.Live.KindResumeTest do
     assert_receive {:DOWN, ^ref, :process, _pid, _reason}
   end
 
-  defp fetch_label(view),
-    do: MishkaCmsBuilder.Graph.get(held_session(view).document, "fetch").label
+  defp shows?(view, label), do: has_element?(view, "#pb-graph-node-fetch", label)
 
   test "takes the draft another admin saved after it (A, then B, then A again)", %{
     conn: conn,
     site: site
   } do
     {:ok, a, _html} = live(conn, @kept)
-    renamed(a, "From A")
-    token = held_session(a).token
+    [token] = kept_tokens()
+    renamed(a, token, "From A")
     leave(a)
 
     other = narrow_conn(site, ["admin:dashboard:runtime:page"])
     {:ok, b, _html} = live(other, @kept)
-    assert fetch_label(b) == "From A"
-    renamed(b, "From B")
+    assert shows?(b, "From A")
+    [b_token] = kept_tokens() -- [token]
+    renamed(b, b_token, "From B")
     leave(b)
 
     {:ok, back, _html} = live(conn, @kept)
-    assert held_session(back).token == token
-    assert fetch_label(back) == "From B"
-    refute held_session(back).dirty?
+    assert Enum.sort(kept_tokens()) == Enum.sort([token, b_token])
+    assert shows?(back, "From B")
+    refute stored(token).dirty?
     refute_receive {:saved, "aba", _document}
   end
 
@@ -88,7 +90,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindResumeTest do
     site: site
   } do
     {:ok, a, _html} = live(conn, @kept)
-    token = held_session(a).token
+    [token] = kept_tokens()
     leave(a)
 
     {:ok, _session} =
@@ -100,23 +102,25 @@ defmodule MishkaCmsBuilderWeb.Live.KindResumeTest do
 
     other = narrow_conn(site, ["admin:dashboard:runtime:page"])
     {:ok, b, _html} = live(other, @kept)
-    renamed(b, "From B")
+    [b_token] = kept_tokens() -- [token]
+    renamed(b, b_token, "From B")
     leave(b)
 
     {:ok, back, _html} = live(conn, @kept)
-    assert fetch_label(back) == "From B"
+    assert shows?(back, "From B")
 
     render_hook(back, "undo", %{})
-    assert fetch_label(back) == "Unsaved A"
+    assert shows?(back, "Unsaved A")
   end
 
   test "a session no one wrote after goes on with its history", %{conn: conn} do
     {:ok, a, _html} = live(conn, @kept)
-    renamed(a, "From A")
+    [token] = kept_tokens()
+    renamed(a, token, "From A")
     leave(a)
 
     {:ok, back, _html} = live(conn, @kept)
-    assert fetch_label(back) == "From A"
-    assert [_step] = held_session(back).past
+    assert shows?(back, "From A")
+    assert [_step] = stored(token).past
   end
 end
