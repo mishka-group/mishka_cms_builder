@@ -116,8 +116,6 @@ defmodule MishkaCmsBuilder.DocumentSession do
     field(:chosen, map())
     field(:view, atom() | String.t(), default: :canvas)
     field(:zoom, integer(), default: 100)
-    field(:overlay, map(), default: %{})
-    field(:overlay?, boolean(), default: true)
     field(:past, list(), default: [])
     field(:future, list(), default: [])
     field(:notes, list(), default: [])
@@ -128,7 +126,6 @@ defmodule MishkaCmsBuilder.DocumentSession do
     field(:dirty?, boolean(), default: false)
     field(:saved_at, any())
     field(:problems, list(), default: [])
-    field(:holder, String.t())
     field(:opened_at, any())
     field(:meta, map(), default: %{})
   end
