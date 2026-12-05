@@ -276,7 +276,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       end
 
       assert items.("container") == ~w(rename duplicate copy cut paste code remove)
-      assert items.("edge") == ~w(insert condition remove)
+      assert items.("edge") == ~w(insert condition reset_route remove)
       assert items.("canvas") == ~w(paste add_container tidy fit)
     end
 

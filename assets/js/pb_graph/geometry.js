@@ -309,3 +309,48 @@ export function nearestEdge({ at, lines, near = 10 }) {
   }
   return best && best.id;
 }
+
+// The leg a line turns on, which its bend handle moves: its middle leg, never its first or its
+// last (those leave and enter a port). `null` for a line of fewer than three legs.
+export function bendLeg(points) {
+  if (points.length < 4) return null;
+  return Math.min(points.length - 3, Math.max(1, Math.floor((points.length - 1) / 2)));
+}
+
+// `points` with leg `index` moved `by` stage px across itself (`axis` `"y"` for a level leg, `"x"`
+// for an upright one): its two corners move together and the legs either side stretch to meet it.
+export function bendPoints(points, index, axis, by) {
+  return points.map(([x, y], i) => {
+    if (i !== index && i !== index + 1) return [x, y];
+    return axis === "y" ? [x, y + by] : [x + by, y];
+  });
+}
+
+// The port of `box` nearest the stage point `at` among `sides`, with how far it is:
+// `{side, point, distance}`, or `null` when there are no sides.
+export function nearestPort({ box, at, sides, portY = null }) {
+  let best = null;
+  for (const side of sides) {
+    const point = portPoint(box, side, portY);
+    const distance = Math.hypot(point[0] - at.x, point[1] - at.y);
+    if (!best || distance < best.distance) best = { side, point, distance };
+  }
+  return best;
+}
+
+// The scroll `[left, top]` that brings the stage `box` into a `vw` by `vh` view at `zoom` with
+// the least travel, `pad` screen px kept round it: an axis it already fits on stays as it is, and
+// a box larger than the view shows its top left corner. The stage sits `air` screen px in.
+export function revealScroll({ box, zoom, air, scroll, vw, vh, pad = 0 }) {
+  const axis = (from, size, at, view) => {
+    const start = from - pad;
+    const end = from + size + pad;
+    if (start >= at && end <= at + view) return at;
+    if (end - start > view || start < at) return Math.max(0, start);
+    return Math.max(0, end - view);
+  };
+  return [
+    axis(air[0] + box.x * zoom, box.w * zoom, scroll[0], vw),
+    axis(air[1] + box.y * zoom, box.h * zoom, scroll[1], vh),
+  ];
+}

@@ -6,7 +6,8 @@
 // (`MishkaCmsBuilderWeb.Live.GraphCanvas`), because each of these follows the pointer between two
 // events and a round trip per move would drag the card behind the mouse.
 //
-//   * A container is moved by its title. While the pointer is down the card, and every container
+//   * A container is moved by its title (its ⋮⋮ grip too, where a side port's press area lies
+//     over it; a press within a port's dot draws a line) or by its bare frame. While the pointer is down the card, and every container
 //     inside it, follows the pointer with a CSS `transform`, and every line joined to them is
 //     STRETCHED each move: the end on the card moves with it, and the corner next to it keeps its
 //     first leg straight (`stretch`), from the line's `data-points` and the side it leaves or enters
@@ -54,12 +55,14 @@
 //   * A node, or a library entry, is carried with the pointer (mouse, pen or a finger) to an exact
 //     place among a container's nodes, a line showing where: `graph_move` or `graph_drop` with the
 //     container and the index (`./pb_graph/pieces.js`).
-//   * A container the server just added (`pb:graph-reveal` with its id, or `selected` for the one
-//     the change chose) is scrolled into view.
+//   * A container the server just added, or added to (`pb:graph-reveal` with its id, or `selected`
+//     for the one the change chose), is scrolled into view, the least scroll it takes.
 //   * ⌘A (the host's `graph_select_all`, answered with `pb:graph-choose`) chooses every container
 //     on the stage, as a Shift-drag box would.
 //   * Quick add (`./pb_graph/quick.js`), the right-press menu and the clipboard
-//     (`./pb_graph/menu.js`) and the Layers tree's hands (`./pb_graph/tree.js`) are mixed in.
+//     (`./pb_graph/menu.js`), the Layers tree's hands (`./pb_graph/tree.js`) and a line's route
+//     set by hand, its bend dragged and its ends carried to another port (`./pb_graph/reroute.js`),
+//     are mixed in.
 //   * "Fit" asks for the zoom at which the whole stage fits the viewport: only the browser knows the
 //     viewport's size, so the server sends `pb:graph-fit` and the hook answers `graph_zoom` with
 //     the percent, inside the stage's `data-min`..`data-max`.
@@ -83,6 +86,7 @@
 import { Menu } from "./pb_graph/menu.js";
 import { Pieces } from "./pb_graph/pieces.js";
 import { Quick } from "./pb_graph/quick.js";
+import { Reroute } from "./pb_graph/reroute.js";
 import { Tree } from "./pb_graph/tree.js";
 import { Wire } from "./pb_graph/wire.js";
 import {
@@ -108,9 +112,17 @@ import {
   miniScroll,
   frameOf,
   nearestEdge,
+  nearestPort,
+  bendLeg,
+  bendPoints,
+  revealScroll,
 } from "./pb_graph/geometry.js";
 
 export {
+  nearestPort,
+  bendLeg,
+  bendPoints,
+  revealScroll,
   nearestEdge,
   boxOf,
   centreOn,
@@ -161,6 +173,10 @@ const PRESSED_FOR = 3000;
 
 // How near, in screen px, a press must be to a chosen arrow's end to carry it.
 const HANDLE_REACH = 14;
+// How near, in screen px, a press must be to the ring on a line's end to carry that end.
+const DOT_REACH = 7;
+// How near, in screen px, a carried end must come to a port to land on it.
+const PORT_REACH = 28;
 
 // What a press on the stage lands on that is not the bare stage, so it does not pan.
 const FOREGROUND =
@@ -258,6 +274,7 @@ const PbGraph = {
     this.onConnectKey = (event) => event.key === "Escape" && this.endConnect();
     this.onWireKey = (event) => this.wireKey(event);
     this.onWireAway = () => this.wireAway();
+    this.onRename = (event) => this.renameFrom(event);
 
     this.el.addEventListener("pointerdown", this.onDown);
     window.addEventListener("keydown", this.onWireKey, true);
@@ -288,6 +305,7 @@ const PbGraph = {
     this.el.addEventListener("click", this.onPlusClick, true);
     this.el.addEventListener("keydown", this.onPlusKey);
     this.el.addEventListener("pointermove", this.onTrack);
+    window.addEventListener("pb:graph-rename", this.onRename);
 
     this.handleEvent("pb:graph-fit", ({ ids } = {}) => this.fit(ids));
     this.handleEvent("pb:graph-choose", ({ ids }) => {
@@ -349,6 +367,7 @@ const PbGraph = {
     this.el.removeEventListener("click", this.onPlusClick, true);
     this.el.removeEventListener("keydown", this.onPlusKey);
     this.el.removeEventListener("pointermove", this.onTrack);
+    window.removeEventListener("pb:graph-rename", this.onRename);
     this.closeQuick();
     this.closeMenu();
     this.closeAskFirst();
@@ -357,6 +376,7 @@ const PbGraph = {
     this.unlisten();
     this.unlistenPan();
     this.endConnect();
+    this.endBend(true);
     clearTimeout(this.zoomTimer);
     if (this.drag?.timer) clearTimeout(this.drag.timer);
     this.drag = null;
@@ -365,18 +385,22 @@ const PbGraph = {
   // THE CARD FOLLOWS, ITS LINES STRETCH, THE SERVER ROUTES THEM AS IT GOES AND PLACES IT ONCE.
   // A drag whose release never came (let go outside the window) is put back before a new one.
   down(event) {
+    const bend = event.target.closest && event.target.closest("[data-edge-bend]");
+    if (bend && this.el.dataset.editable === "true") return this.bendDown(event, bend);
     const handle =
       (event.target.closest && event.target.closest("[data-edge-end]")) || this.endNear(event);
     if (handle && this.el.dataset.editable === "true") return this.reconnectDown(event, handle);
     const port = event.target.closest && event.target.closest("[data-port]");
-    if (port && this.el.dataset.editable === "true") return this.connectDown(event, port);
+    const under = port && this.gripUnder(event, port);
+    if (port && !under && this.el.dataset.editable === "true") return this.connectDown(event, port);
     if (this.panAnywhere(event)) return this.panDown(event);
     const node = event.target.closest && event.target.closest("[data-graph-node]");
     if (node) return this.pieceDown(event, node, "node");
     if (this.background(event) && event.shiftKey && this.el.dataset.editable === "true")
       return this.marqueeDown(event);
     if (this.background(event)) return this.panDown(event);
-    const pressed = event.target.closest && event.target.closest("[data-grip]");
+    const pressed =
+      (event.target.closest && event.target.closest("[data-grip]")) || under || this.bareCard(event);
     if (pressed && event.button === 0 && this.el.dataset.editable !== "true")
       return this.note(this.el.dataset.noteWatching);
     if (event.button !== 0 || this.el.dataset.editable !== "true" || this.drag?.pending) return;
@@ -396,12 +420,40 @@ const PbGraph = {
     window.addEventListener("keydown", this.onKey);
   },
 
+  // A card's grip under a press on one of its ports, away from the port's dot: a side port's press
+  // area reaches over the title's edge (the ⋮⋮ grip), and a press there moves the card, as one a
+  // little further in does.
+  gripUnder(event, port) {
+    const card = port.closest("[data-card]");
+    const grip = card?.querySelector(":scope > [data-grip]");
+    const dot = port.querySelector("[data-port-dot]") || port;
+    if (!grip) return null;
+    const area = grip.getBoundingClientRect();
+    const ring = dot.getBoundingClientRect();
+    const inside =
+      event.clientX >= area.left &&
+      event.clientX <= area.right &&
+      event.clientY >= area.top &&
+      event.clientY <= area.bottom;
+    const fromDot = Math.hypot(
+      event.clientX - (ring.left + ring.width / 2),
+      event.clientY - (ring.top + ring.height / 2),
+    );
+    return inside && fromDot > DOT_REACH ? grip : null;
+  },
+
+  // A press on a card's own frame (its edge, the room between its rows) moves it, as its title does.
+  bareCard(event) {
+    const card = event.target.closest && event.target.closest("[data-card]");
+    if (!card || event.target !== card || card.dataset.parent) return null;
+    return card.querySelector(":scope > [data-grip]");
+  },
+
   // A chosen arrow's end handle within HANDLE_REACH screen px of the press, whatever lies over it:
   // a card's port sits on the same point, and the end must win, or a press meant to carry the end
   // draws a new line instead.
   endNear(event) {
     const handles = this.el.querySelectorAll("[data-edge-end]");
-    if (handles.length === 0) return null;
     const at = this.stagePoint(event.clientX, event.clientY);
     const reach = HANDLE_REACH / this.zoom();
     for (const handle of handles) {
@@ -409,7 +461,8 @@ const PbGraph = {
       const dy = Number(handle.getAttribute("cy")) - at.y;
       if (Math.hypot(dx, dy) <= reach) return handle;
     }
-    return null;
+    if (event.shiftKey || event.button !== 0) return null;
+    return this.dotNear(at, DOT_REACH / this.zoom());
   },
 
   // A drag of the containers `ids` by the card `card`'s title, pressed at `clientX`, `clientY`:
@@ -736,6 +789,7 @@ const PbGraph = {
       card.dataset.dragging = "true";
     }
 
+    this.hideTrunks(drag, true);
     for (const line of drag.lines) {
       const path = this.el.querySelector(`path[data-edge="${CSS.escape(line.id)}"]`);
       if (!path || line.base.points.length < 2) continue;
@@ -1129,8 +1183,20 @@ const PbGraph = {
     this.putBack(drag);
   },
 
+  // A shared trunk of a line being stretched is hidden while the drag goes on: it stands where the
+  // server drew it, and the patch after the drop draws it again where the lines meet now.
+  hideTrunks(drag, hidden) {
+    const ids = new Set(drag.lines.map((line) => line.id));
+    this.el.querySelectorAll("[data-trunk-of]").forEach((trunk) => {
+      if (!trunk.dataset.trunkOf.split(" ").some((id) => ids.has(id))) return;
+      if (hidden) trunk.setAttribute("visibility", "hidden");
+      else trunk.removeAttribute("visibility");
+    });
+  },
+
   clearCards(drag) {
     this.drawGuides([]);
+    this.hideTrunks(drag, false);
     clearTimeout(drag.nestTimer);
     if (drag.nest) delete this.card(drag.nest)?.dataset.nestTarget;
     for (const id of drag.cards) {
@@ -1266,7 +1332,8 @@ const PbGraph = {
     this.edgeScroll(connect, () => this.connectTo(connect));
   },
 
-  // The line from the port to the pointer, or to the side of the lit card it snapped to.
+  // The line from the port to the pointer, or to the side of the lit card it snapped to. A carried
+  // end lights the port of that card nearest the pointer and runs to it.
   connectTo(connect) {
     const at = this.stagePoint(...connect.client);
     const boxes = this.endBoxes();
@@ -1275,9 +1342,22 @@ const PbGraph = {
       : null;
     this.markOver(connect, over);
 
-    const end = over
-      ? sideFacing(boxes[over], connect.start).point
-      : [Math.round(at.x), Math.round(at.y)];
+    const port =
+      connect.edge && over
+        ? nearestPort({
+            box: boxes[over],
+            at,
+            sides: (this.el.dataset.sides || "left right top bottom").split(" "),
+            portY: Number(this.el.dataset.portY) || null,
+          })
+        : null;
+    if (connect.edge) this.litPort(connect, over, at, PORT_REACH / this.zoom(), port);
+
+    const end = connect.port
+      ? connect.port.point
+      : over
+        ? sideFacing(boxes[over], connect.start).point
+        : [Math.round(at.x), Math.round(at.y)];
     connect.line?.setAttribute("d", pathOf(connectPath(connect.start, connect.side, end)));
   },
 
@@ -1333,9 +1413,16 @@ const PbGraph = {
     if (!connect.moved || !to) return;
 
     this.swallow();
+    const side = connect.port && connect.port.of === to ? connect.port.side : null;
     if (!connect.edge) this.pushEvent("graph_connect", { from: connect.from, to });
     else if (to !== connect.now)
-      this.pushEvent("graph_reconnect", { id: connect.edge, end: connect.end, to });
+      this.pushEvent("graph_reconnect", {
+        id: connect.edge,
+        end: connect.end,
+        to,
+        ...(side ? { side } : {}),
+      });
+    else if (side) this.pushEvent("graph_route", { id: connect.edge, end: connect.end, side });
   },
 
   endConnect() {
@@ -1344,6 +1431,7 @@ const PbGraph = {
     this.connecting = null;
     connect.line?.remove();
     if (connect.path) connect.path.style.opacity = "";
+    if (connect.port) delete this.portEl(connect.port.of, connect.port.side)?.dataset.lit;
     this.el.querySelectorAll("[data-connect], [data-connect-over]").forEach((card) => {
       delete card.dataset.connect;
       delete card.dataset.connectOver;
@@ -1647,32 +1735,25 @@ const PbGraph = {
     );
   },
 
-  // A card the server just added, scrolled into the middle of the view when it is not all in it.
+  // A card the server just added, or one chosen in Layers, brought into view with the least
+  // scroll: the view moves only as far as it takes to show all of it, FIT_PAD px round it, and
+  // not at all when it is in view already.
   reveal(id) {
     if (!id) return;
     const card = this.card(id);
     const viewport = this.viewport();
     if (!card || !viewport) return;
-    const zoom = this.zoom();
-    const box = this.box(card);
-    const air = this.air();
-    const [left, top] = [air[0] + box.x * zoom, air[1] + box.y * zoom];
-    const [right, bottom] = [left + box.w * zoom, top + box.h * zoom];
-    const shown =
-      left >= viewport.scrollLeft &&
-      top >= viewport.scrollTop &&
-      right <= viewport.scrollLeft + viewport.clientWidth &&
-      bottom <= viewport.scrollTop + viewport.clientHeight;
-    if (shown) return;
-
-    const [x, y] = centreOn({
-      box,
-      zoom,
-      air,
+    const [left, top] = revealScroll({
+      box: this.box(card),
+      zoom: this.zoom(),
+      air: this.air(),
+      scroll: [viewport.scrollLeft, viewport.scrollTop],
       vw: viewport.clientWidth,
       vh: viewport.clientHeight,
+      pad: FIT_PAD,
     });
-    viewport.scrollTo({ left: x, top: y, behavior: "smooth" });
+    if (left === viewport.scrollLeft && top === viewport.scrollTop) return;
+    viewport.scrollTo({ left, top, behavior: "smooth" });
   },
 
   // The containers `ids` (every card on the stage when none are named) fill the view: the zoom
@@ -1789,6 +1870,6 @@ const PbGraph = {
   },
 };
 
-Object.assign(PbGraph, Pieces, Quick, Menu, Tree, Wire);
+Object.assign(PbGraph, Pieces, Quick, Menu, Tree, Wire, Reroute);
 
 export default PbGraph;

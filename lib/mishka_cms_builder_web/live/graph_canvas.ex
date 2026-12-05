@@ -74,6 +74,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   alias MishkaCmsBuilder.Graph.Container
   alias MishkaCmsBuilder.Graph.Layout
   alias MishkaCmsBuilder.Graph.Op
+  alias MishkaCmsBuilder.Graph.Route
   alias MishkaCmsBuilder.Graph.Scene
   alias MishkaCmsBuilder.Graph.Splice
   alias MishkaCmsBuilderWeb.Live.KindParts
@@ -145,22 +146,36 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
     w = Op.words(kind)
 
-    {:apply_all,
-     [%{kind: :add_container, item: group}, %{kind: :add_node, container: id, item: node}],
-     gettext("Added a %{container} with a %{node}", container: w.container, node: w.node)}
+    shown(
+      {:apply_all,
+       [%{kind: :add_container, item: group}, %{kind: :add_node, container: id, item: node}],
+       gettext("Added a %{container} with a %{node}", container: w.container, node: w.node)},
+      id
+    )
   end
 
   def run({:add, node, %{"container" => container} = at}, _session) when is_binary(container),
-    do: {:apply, %{kind: :add_node, container: container, item: node, index: at["index"]}}
+    do:
+      shown(
+        {:apply, %{kind: :add_node, container: container, item: node, index: at["index"]}},
+        container
+      )
 
   def run({:add, node, target}, %{document: graph, selection: selection}) do
     case target || selected_container(graph, selection) || first_container(graph) do
-      nil -> {:error, gettext("Add a group first, then a step into it.")}
-      container -> {:apply, %{kind: :add_node, container: container, item: node}}
+      nil ->
+        {:error, gettext("Add a group first, then a step into it.")}
+
+      container ->
+        shown({:apply, %{kind: :add_node, container: container, item: node}}, container)
     end
   end
 
   def run(_run, _session), do: :none
+
+  # A change that adds to the container `id`, then that container brought into view, the least
+  # scroll it takes (`pb:graph-reveal`).
+  defp shown(change, id), do: {:all, [change, {:push, "pb:graph-reveal", %{id: id}}]}
 
   # A new container's name, one no other container has: "New group", then "New group 2", …
   defp new_name(graph) do
@@ -355,9 +370,41 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     end
   end
 
-  def event("graph_reconnect", %{"id" => id, "end" => side, "to" => to}, _session, _scene, _ctx)
-      when side in ["from", "to"] and is_binary(to),
-      do: {:apply, %{kind: :set_edge, id: id, item: %{side => to}}}
+  def event(
+        "graph_reconnect",
+        %{"id" => id, "end" => end_, "to" => to} = params,
+        session,
+        _scene,
+        _ctx
+      )
+      when end_ in ["from", "to"] and is_binary(to) do
+    moved = %{kind: :set_edge, id: id, item: %{end_ => to}}
+
+    case pinned_side(session, params["side"]) do
+      nil ->
+        {:apply, moved}
+
+      side ->
+        {:apply_all, [moved, %{kind: :set_data, id: id, path: ["route", end_], value: side}],
+         Op.label(moved, Op.words(session.kind))}
+    end
+  end
+
+  def event("graph_route", %{"id" => id, "end" => end_, "side" => side}, session, _scene, _ctx)
+      when end_ in ["from", "to"] do
+    case pinned_side(session, side) do
+      nil -> :none
+      side -> routed(session, id, [end_], side)
+    end
+  end
+
+  def event("graph_route", %{"id" => id, "bend" => by}, session, _scene, _ctx)
+      when is_integer(by) do
+    case Enum.find(session.document.edges, &(&1.id == id)) do
+      nil -> :none
+      edge -> routed(session, id, ["bend"], (Route.route_of(edge)["bend"] || 0) + by)
+    end
+  end
 
   def event("graph_insert", %{"edge" => edge, "entry" => key}, session, _scene, ctx)
       when is_binary(edge) and is_binary(key) do
@@ -558,6 +605,21 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   defp context("remove", {type, id}, _params, _session, _ctx),
     do: {:apply, %{kind: remove(type), id: id}}
 
+  defp context("reset_route", {_type, id}, _params, session, _ctx) do
+    route = session.document.edges |> Enum.find(%{}, &(&1.id == id)) |> Route.route_of()
+
+    case map_size(route) do
+      0 ->
+        :none
+
+      _set ->
+        w = Op.words(session.kind)
+
+        {:apply_all, [%{kind: :set_data, id: id, path: ["route"], value: nil}],
+         gettext("Reset a %{edge}'s route", edge: w.edge)}
+    end
+  end
+
   defp context("tidy", _target, _params, session, _ctx),
     do: run(:tidy, %{document: session.document, kind: session.kind})
 
@@ -569,7 +631,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         opts = Keyword.put(Scene.options(session.kind), :at, {x, y})
         item = %{id: Op.new_id("c"), label: new_name(session.document)}
         {x, y} = opts[:layout].land(session.document, item, opts)
-        {:apply, %{kind: :add_container, item: Map.merge(item, %{x: x, y: y})}}
+        shown({:apply, %{kind: :add_container, item: Map.merge(item, %{x: x, y: y})}}, item.id)
 
       _anywhere ->
         run({:op, :add_container}, session)
@@ -769,6 +831,23 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       nil -> nil
       node -> node.id
     end
+  end
+
+  # A side the kind's ports allow, by its name, or `nil`.
+  defp pinned_side(session, side) when is_binary(side) do
+    Enum.find_value(Info.graph_ports!(session.kind)[:sides], fn allowed ->
+      if Atom.to_string(allowed) == side, do: side
+    end)
+  end
+
+  defp pinned_side(_session, _side), do: nil
+
+  # One `set_data` on the edge's route, one undo step in the kind's word for an edge.
+  defp routed(session, id, path, value) do
+    w = Op.words(session.kind)
+
+    {:apply_all, [%{kind: :set_data, id: id, path: ["route" | path], value: value}],
+     gettext("Moved a %{edge}'s route", edge: w.edge)}
   end
 
   defp shortcut("copy"), do: "⌘C"
@@ -1016,6 +1095,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         line: Info.graph_edge!(assigns.kind),
         snap: Info.graph_snap!(assigns.kind),
         edge_ends: edge_ends(assigns.editable?, session.selection, scene, session.document),
+        edge_bend:
+          edge_bend(assigns.editable?, session.selection, scene, Scene.options(assigns.kind)),
+        trunks: trunks(scene),
         badges: badges(session.document.edges, session.selection, assigns.editable?),
         connect?: assigns.editable? and Info.graph_connect!(assigns.kind),
         join: Info.graph_edges_join!(assigns.kind),
@@ -1030,6 +1112,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       phx-hook="PbGraph"
       data-editable={to_string(@editable?)}
       data-snap-guides={@snap[:guides]}
+      data-sides={Enum.join(@sides, " ")}
+      data-port-y={@port_y}
       data-snap-grid={@snap[:grid]}
       data-note-watching={gettext("You are only watching: nothing here can be moved.")}
       data-note-offline={
@@ -1164,6 +1248,16 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 marker-end={@line[:ends] == :arrow && "url(#pb-graph-arrow-#{edge.tone})"}
                 style={"--pb-edge-w:#{@line[:width]}px"}
                 class="transition-[stroke-width,opacity] data-[splice]:[stroke-width:calc(var(--pb-edge-w)+2.25px)] data-[walked=yes]:[stroke-width:calc(var(--pb-edge-w)+1.25px)] data-[walked=no]:opacity-55"
+              />
+              <path
+                :for={{{a, b}, ids} <- @trunks}
+                data-trunk-of={Enum.join(ids, " ")}
+                data-testid="graph-edge-trunk"
+                d={Route.d([a, b])}
+                aria-hidden="true"
+                fill="none"
+                stroke={tone(@tones, :plain).line}
+                stroke-width={@line[:width]}
               />
               <g :for={{edge, route} <- @routes} class="group/edge">
                 <path
@@ -1452,6 +1546,27 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   stroke-width="2"
                 />
               </g>
+              <rect
+                :for={{id, axis, {x, y}} <- @edge_bend}
+                id={"pb-graph-edge-bend-#{id}"}
+                data-testid="graph-edge-bend"
+                data-edge-bend={id}
+                data-axis={axis}
+                role="button"
+                tabindex="-1"
+                aria-label={gettext("Move this bend")}
+                x={x - if(axis == :y, do: 9, else: 4)}
+                y={y - if(axis == :y, do: 4, else: 9)}
+                width={if axis == :y, do: 18, else: 8}
+                height={if axis == :y, do: 8, else: 18}
+                rx="4"
+                fill="#fff"
+                stroke="#4f4bcc"
+                stroke-width="2"
+                pointer-events="all"
+                class={(axis == :y && "cursor-row-resize") || "cursor-col-resize"}
+                style="touch-action:none"
+              />
               <circle
                 :for={{edge, side, {x, y}} <- @edge_ends}
                 id={"pb-graph-edge-end-hit-#{edge.id}-#{side}"}
@@ -1513,7 +1628,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   # A PORT a line is drawn out of: a 24 px press area round its 12 px dot, so a press beside the
   # dot still starts a line rather than a pan. A free port shows on hover and on the chosen card;
   # a joined one always, unless the kind rings its lines' ends (`ends: :dots`): the ring stands for
-  # it, and its dot shows only under the pointer.
+  # it, and its dot shows only under the pointer. While a line's end is carried, every port of the
+  # card under the pointer shows, and the one it would land on is lit (`data-lit`).
   defp port(assigns) do
     ~H"""
     <span
@@ -1532,7 +1648,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       <span
         data-port-dot
         class={[
-          "size-3 rounded-full border-2 border-white shadow-[0_0_0_1px_#8b87ea] transition-opacity group-hover/port:opacity-100 group-focus-visible/port:opacity-100 group-focus-visible/port:ring-2 group-focus-visible/port:ring-[#4f4bcc]",
+          "size-3 rounded-full border-2 border-white shadow-[0_0_0_1px_#8b87ea] transition-opacity group-hover/port:opacity-100 group-focus-visible/port:opacity-100 group-focus-visible/port:ring-2 group-focus-visible/port:ring-[#4f4bcc] group-data-[connect-over]/card:opacity-100 group-data-[lit]/port:size-4 group-data-[lit]/port:bg-[#4f4bcc] group-data-[lit]/port:opacity-100 group-data-[lit]/port:ring-4 group-data-[lit]/port:ring-[#4f4bcc]/25",
           dot_look(@joined?, @dots?)
         ]}
       />
@@ -1791,6 +1907,71 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   end
 
   defp edge_ends(_editable?, _selection, _scene, _graph), do: []
+
+  # The chosen edge's bend: on the leg it turns on (neither its first nor its last), a handle an
+  # editor drags across that leg (`axis` `:y` for a level leg, `:x` for an upright one). It sits at
+  # the leg's middle, or beside the line's badge when the badge is there, so it never hides the
+  # badge's words: along the leg when the leg has room, else just past the badge.
+  defp edge_bend(true, {:edge, id}, scene, opts) do
+    with %{points: points} = route when length(points) >= 4 <- scene.routes[id],
+         index = div(length(points) - 1, 2) |> max(1) |> min(length(points) - 3),
+         {{x1, y1}, {x2, y2}} <- {Enum.at(points, index), Enum.at(points, index + 1)} do
+      axis = if y1 == y2, do: :y, else: :x
+      reach = badge_reach(Graph.get(scene.graph, id), opts)
+      [{id, axis, bend_at(axis, {x1, y1}, {x2, y2}, route.label, reach)}]
+    else
+      _none -> []
+    end
+  end
+
+  defp edge_bend(_editable?, _selection, _scene, _opts), do: []
+
+  @badge_tall 22
+
+  # Half the width of the badge a chosen line shows: its words, or the ghost badge's.
+  defp badge_reach(edge, opts) do
+    case Layout.label_text(edge, opts) do
+      text when is_binary(text) and text != "" -> div(Layout.label_width(text) + 18, 2)
+      _none -> 34
+    end
+  end
+
+  defp bend_at(:y, {x1, y}, {x2, _y}, {lx, ly}, reach) when abs(ly - y) < @badge_tall,
+    do: beside(min(x1, x2), max(x1, x2), round(lx), reach, &{&1, y}, {round(lx), y + @badge_tall})
+
+  defp bend_at(:x, {x, y1}, {_x, y2}, {lx, ly}, reach) when abs(lx - x) < reach,
+    do:
+      beside(
+        min(y1, y2),
+        max(y1, y2),
+        round(ly),
+        div(@badge_tall, 2),
+        &{x, &1},
+        {x + reach + 12, round(ly)}
+      )
+
+  defp bend_at(_axis, {x1, y1}, {x2, y2}, _label, _reach), do: {div(x1 + x2, 2), div(y1 + y2, 2)}
+
+  # The first spot on the leg from `low` to `high` clear of a badge centred at `at` reaching
+  # `reach` along it: the middle, then either side of the badge; `past` when none is.
+  defp beside(low, high, at, reach, point, past) do
+    clear = reach + 10
+
+    [div(low + high, 2), at - clear, at + clear]
+    |> Enum.find(&(&1 >= low + 4 and &1 <= high - 4 and abs(&1 - at) >= clear))
+    |> case do
+      nil -> past
+      spot -> point.(spot)
+    end
+  end
+
+  # Every shared trunk once, with the ids of the edges that run along it.
+  defp trunks(scene) do
+    scene.routes
+    |> Enum.flat_map(fn {id, route} -> Enum.map(Map.get(route, :trunks, []), &{&1, id}) end)
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Enum.sort()
+  end
 
   # Where a side port sits below a card's top: on the header line, or at the middle (`nil`).
   defp port_y(:header), do: div(Layout.metrics().header, 2)

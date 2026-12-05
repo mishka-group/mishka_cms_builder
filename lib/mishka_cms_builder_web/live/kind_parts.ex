@@ -343,7 +343,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   | Where | The builder's own items, by `key` |
   |---|---|
   | a card or a node | `rename`, `duplicate`, `copy`, `cut`, `paste`, `code`, `remove` |
-  | an edge | `insert`, `condition`, `remove` |
+  | an edge | `insert`, `condition`, `reset_route`, `remove` |
   | the canvas | `paste`, `add_container`, `tidy`, `fit` |
   """
   @spec context_actions(module(), map() | nil) :: [Descriptor.t()]
@@ -384,6 +384,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
       {:code, gettext_noop("Code"), "code", @cards},
       {:insert, gettext_noop("Add a step here"), "plus", [:edge]},
       {:condition, gettext_noop("Edit the condition"), "edit", [:edge]},
+      {:reset_route, gettext_noop("Reset the route"), "refresh", [:edge]},
       {:add_container, gettext_noop("Add a group"), "plus", [:canvas]},
       {:tidy, gettext_noop("Tidy up"), "grid", [:canvas]},
       {:fit, gettext_noop("Fit"), "frames", [:canvas]},

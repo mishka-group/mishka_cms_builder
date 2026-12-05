@@ -1125,7 +1125,7 @@ describe("PbGraph moves the chosen container with the arrow keys", () => {
 });
 
 describe("PbGraph scrolls a new container into view", () => {
-  it("scrolls to a container out of view, and leaves one in view alone", () => {
+  it("scrolls the least it takes to a container out of view, and leaves one in view alone", () => {
     const handlers = {};
     const el = markup();
     const hook = Object.create(hooks.PbGraph);
@@ -1145,7 +1145,7 @@ describe("PbGraph scrolls a new container into view", () => {
     handlers["pb:graph-reveal"]({ id: "done" });
 
     expect(calls.length).toBe(1);
-    expect(calls[0].left).toBe(430 + 131 - 200);
-    expect(calls[0].top).toBe(260 + 60 - 100);
+    expect(calls[0].left).toBe(430 + 262 + 32 - 400);
+    expect(calls[0].top).toBe(260 + 120 + 32 - 200);
   });
 });
