@@ -521,6 +521,13 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       assert_push_event(view, "pb:graph-tree-reveal", %{id: "fetch"})
     end
 
+    test "a row's trash button removes its part", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path <> "?left=layers")
+
+      view |> element("[data-tree-row=save] [data-tree-remove]") |> render_click()
+      refute Graph.get(graph(), "save")
+    end
+
     test "the fold buttons fold and unfold every group at once", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path <> "?left=layers")
 

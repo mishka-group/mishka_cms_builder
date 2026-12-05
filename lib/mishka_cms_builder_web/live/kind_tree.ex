@@ -34,6 +34,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsCore.Builder.Kind.Info
 
   attr(:id, :string, default: "pb-kind-tree")
@@ -195,6 +196,25 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
             title={dot_title(dot)}
             class={["size-2 flex-none rounded-full", dot_colour(dot)]}
           />
+          <button
+            :if={@editable? && row.id not in @fixed}
+            type="button"
+            tabindex="-1"
+            data-tree-remove
+            phx-click="ctx"
+            phx-value-action="remove"
+            phx-value-type={row.type}
+            phx-value-id={row.id}
+            title={gettext("Remove")}
+            aria-label={gettext("Remove %{name}", name: row.label)}
+            class={[
+              "size-5 flex-none place-items-center rounded-[6px] text-[#a8a5a0] hover:bg-[#fdf3f1] hover:text-[#c0473d]",
+              "group-hover/row:grid group-focus-within/row:grid",
+              (selected?(@selection, row) && "grid") || "hidden"
+            ]}
+          >
+            <Panels.icon name={:trash} size={12} />
+          </button>
         </div>
       </div>
     </div>
