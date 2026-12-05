@@ -361,7 +361,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       assert has_element?(view, "#pb-kind-stage-caret")
 
       refute Enum.any?(
-               held(view, :kind_host).commands,
+               KindHost.commands(held(view, :kind_host).commands, held(view, :may_publish?)),
                &(&1.config[:event] == "stage_publish")
              )
 
@@ -380,7 +380,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       on_exit(fn -> StageKind.Document.may(true, :set) end)
       {:ok, view, _html} = live(conn, @path)
       render_hook(view, "set_rail_tab", %{"tab" => "audit"})
-      assert has_element?(view, "#pb-kind-checks-note", "You may change this draft, but not publish it.")
+
+      assert has_element?(
+               view,
+               "#pb-kind-checks-note",
+               "You may change this draft, but not publish it."
+             )
 
       StageKind.Document.may(true, :set)
       KindHost.refresh_stage(view.pid)
@@ -390,12 +395,31 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       refute has_element?(view, "#pb-kind-checks-note")
     end
 
+    test "a person made a publisher while the page is open finds Publish in ⌘K", %{conn: conn} do
+      StageKind.Document.may(false, :set)
+      on_exit(fn -> StageKind.Document.may(true, :set) end)
+      {:ok, view, _html} = live(conn, @path)
+      render_hook(view, "shortcut", %{"key" => "command"})
+      refute has_element?(view, "#pb-command [id^=pb-cmd-][phx-click*=stage_publish]")
+
+      StageKind.Document.may(true, :set)
+      KindHost.refresh_stage(view.pid)
+      render(view)
+      render_async(view)
+
+      assert has_element?(view, "#pb-command [id^=pb-cmd-][phx-click*=stage_publish]")
+    end
+
     test "everyone may publish while the stage may says yes", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
 
       assert has_element?(view, "#pb-kind-stage-main")
       assert has_element?(view, "#pb-kind-stage-publish")
-      assert Enum.any?(held(view, :kind_host).commands, &(&1.config[:event] == "stage_publish"))
+
+      assert Enum.any?(
+               KindHost.commands(held(view, :kind_host).commands, held(view, :may_publish?)),
+               &(&1.config[:event] == "stage_publish")
+             )
     end
 
     test "a window that renamed the record puts the new title in place", %{conn: conn} do

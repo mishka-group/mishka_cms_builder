@@ -367,7 +367,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
       <Shell.command_palette
         :if={@command_open}
-        commands={@kind_host.commands}
+        commands={KindHost.commands(@kind_host.commands, @may_publish?)}
         goto={@kind_host.goto}
         command_query={@command_query}
         submit="command_run"

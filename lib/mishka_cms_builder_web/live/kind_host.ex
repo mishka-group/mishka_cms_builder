@@ -293,9 +293,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     end
   end
 
-  defp publishing(commands, true), do: commands
+  @doc """
+  The ⌘K commands and the shortcut sheet's rows of a kind's page: every command, less Publish while
+  this person may not publish, read from `may_publish?` as the page knows it now.
+  """
+  @spec commands(map(), boolean()) :: [map()]
+  def commands(commands, true), do: commands
 
-  defp publishing(commands, false),
+  def commands(commands, false),
     do: Enum.reject(commands, &match?(%{config: %{event: "stage_publish"}}, &1))
 
   defp found({:ok, kind}), do: {:ok, kind}
@@ -417,7 +422,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       loaded: loaded,
       path: nil,
       rails: rails,
-      commands: kind |> KindParts.commands(actor) |> publishing(may_publish?),
+      commands: KindParts.commands(kind, actor),
       toolbar: KindParts.toolbar(kind, actor),
       topbar: KindParts.topbar(kind),
       palette: KindParts.palette(kind, ctx(actor, %{"id" => session.resource_id}, nil)),
@@ -910,7 +915,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_event("command_run", %{"value" => query}, socket) when is_binary(query) do
     %{commands: commands, goto: goto} = socket.assigns.kind_host
-    {:halt, run_first(socket, Shell.first_match(commands, goto, String.trim(query)))}
+    shown = commands(commands, socket.assigns.may_publish?)
+    {:halt, run_first(socket, Shell.first_match(shown, goto, String.trim(query)))}
   end
 
   def handle_event("shortcut", %{"key" => "command"}, socket),
@@ -1910,7 +1916,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       session={@session}
       current_user={@current_user}
     />
-    <KindSheet.shortcuts open?={@shortcuts?} commands={@kind_host.commands} />
+    <KindSheet.shortcuts
+      open?={@shortcuts?}
+      commands={commands(@kind_host.commands, @may_publish?)}
+    />
     <KindCode.ask to={@code_state.leave} />
     """
   end
