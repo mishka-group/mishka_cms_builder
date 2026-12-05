@@ -340,7 +340,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       document: loaded.document,
       view: params["view"],
       views: kind |> KindParts.views(actor) |> Enum.map(& &1.key),
-      meta: Map.get(loaded, :meta, %{})
+      meta: Map.get(loaded, :meta, %{}),
+      saved_at: loaded[:saved_at]
     }
 
     case connected?(socket) do
@@ -351,10 +352,47 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp resumed(section, attrs) do
     case DocumentSession.resume(section, attrs.resource_id, attrs.actor_id) do
-      {:ok, session} -> {:ok, session}
+      {:ok, session} -> caught_up(session, attrs)
       :error -> DocumentSession.open(attrs)
     end
   end
+
+  # A SESSION LEFT OPEN CATCHES UP WITH THE RECORD. An admin's session outlives their page, so
+  # whoever saved the record after this session's last save (another admin, once this one left)
+  # wrote a newer draft than the one the session holds. A session with nothing unsaved takes the
+  # record's document; one with unsaved changes takes it as one undo step, so Undo brings the
+  # admin's own back and nothing is lost either way. The kind says when the record was written
+  # with `load/1`'s `saved_at`; without it the session goes on as it was.
+  defp caught_up(
+         %{saved_at: %DateTime{} = kept} = session,
+         %{saved_at: %DateTime{} = written} = attrs
+       ) do
+    case DateTime.compare(written, kept) do
+      :gt -> newer(session, attrs)
+      _same_or_older -> {:ok, session}
+    end
+  end
+
+  defp caught_up(session, _attrs), do: {:ok, session}
+
+  defp newer(%{dirty?: false} = session, attrs) do
+    with {:ok, document} <- session.document_module.cast(attrs.document) do
+      DocumentSession.adopt(session.token, document, saved_at: attrs.saved_at)
+    end
+  end
+
+  defp newer(%{document: %Graph{}} = session, attrs) do
+    case DocumentSession.apply_ops(
+           session.token,
+           [%{"kind" => "replace", "graph" => attrs.document}],
+           gettext("Took the newer saved draft")
+         ) do
+      {:ok, replaced} -> {:ok, replaced}
+      {:error, _refused} -> {:ok, session}
+    end
+  end
+
+  defp newer(session, _attrs), do: {:ok, session}
 
   defp mounted(socket, kind, canvas, actor, loaded, session) do
     if connected?(socket) do
