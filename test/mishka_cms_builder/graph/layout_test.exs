@@ -130,6 +130,38 @@ defmodule MishkaCmsBuilder.Graph.LayoutTest do
       assert at(tidy, "c").y >= at(tidy, "b").y
     end
 
+    test "direction :down lays a branch out as the design does: targets side by side under it, the join centred under them" do
+      edges = [{"decide", "publish"}, {"decide", "back"}, {"publish", "learn"}, {"back", "learn"}]
+      tidy = Layout.tidy(graph(~w(decide publish back learn), edges), direction: :down)
+      centre = &(at(tidy, &1).x + 131)
+
+      assert at(tidy, "publish").y == at(tidy, "back").y
+      assert at(tidy, "publish").y > at(tidy, "decide").y
+      assert at(tidy, "learn").y > at(tidy, "publish").y
+      assert centre.("publish") < centre.("decide") and centre.("decide") < centre.("back")
+      assert centre.("decide") - centre.("publish") == centre.("back") - centre.("decide")
+      assert centre.("learn") == centre.("decide")
+      assert at(tidy, "back").x - (at(tidy, "publish").x + 262) > 0
+    end
+
+    test "on :down the first container with no edge still leads: on top, centred over the first row" do
+      edges = [{"decide", "publish"}, {"decide", "back"}]
+      tidy = Layout.tidy(graph(~w(start decide publish back), edges), direction: :down)
+
+      assert at(tidy, "start").y == 8
+      assert at(tidy, "decide").y > at(tidy, "start").y
+      assert at(tidy, "start").x == at(tidy, "decide").x
+
+      right = Layout.tidy(graph(~w(start a b), [{"a", "b"}]))
+      assert at(right, "start").y > at(right, "a").y
+    end
+
+    test "a container with no edge that is not the first still goes in the row under the rest" do
+      tidy = Layout.tidy(graph(~w(a b loose), [{"a", "b"}]), direction: :down)
+
+      assert at(tidy, "loose").y > at(tidy, "b").y
+    end
+
     test "direction :down puts the ranks in rows, top to bottom" do
       tidy = Layout.tidy(graph(~w(a b c), [{"a", "b"}, {"b", "c"}]), direction: :down)
 

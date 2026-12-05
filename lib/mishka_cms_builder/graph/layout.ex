@@ -60,6 +60,8 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   @settle 16
   @lane 8
   @lanes 12
+  @down_gap 56
+  @apart_down 56
 
   @typedoc "A box on the stage: its top left corner and its size, in stage pixels."
   @type box :: %{x: integer(), y: integer(), w: pos_integer(), h: pos_integer()}
@@ -480,23 +482,36 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   each container level with the mean of the containers that lead into it where the column has
   room. The gap after a column is #{@gap_x} px plus #{@lane} px per edge that leaves it there (at
   most #{@lanes} lanes), and wide enough for the two widest labels there side by side. The containers with no edge
-  go in a row under the rest. With `direction: :down` ranks are rows, top to bottom.
+  go in a row under the rest.
+
+  With `direction: :down` ranks are rows, top to bottom, as a flow is drawn: a container sits
+  centred under the containers that lead into it, so a join sits under the middle of its
+  branches, and the containers of a row fed by the same ones stand side by side, centred under
+  them, so a branch's targets sit either side of the line down from it.
+
+  On `:down` the first container on the stage, in the graph's order, is where the graph starts (a
+  workflow's Start): with no edge it still goes first, centred over the first rank, never in the
+  row under the rest.
   """
   @spec tidy(Graph.t(), keyword()) :: Graph.t()
   def tidy(%Graph{containers: containers} = graph, opts \\ []) do
     boxes = boxes(graph, opts)
     links = Order.links(graph)
     linked = links |> Enum.flat_map(&Tuple.to_list/1) |> MapSet.new()
-
-    {joined, alone} =
-      graph |> Graph.top() |> Enum.map(& &1.id) |> Enum.split_with(&MapSet.member?(linked, &1))
+    tops = graph |> Graph.top() |> Enum.map(& &1.id)
+    {joined, alone} = Enum.split_with(tops, &MapSet.member?(linked, &1))
+    axis = axis(Keyword.get(opts, :direction, :right))
+    {lead, alone} = lead(tops, alone, joined, axis)
 
     ranks = Order.ranks(joined, links)
     columns = Order.columns(joined, ranks, links)
-    axis = axis(Keyword.get(opts, :direction, :right))
     gaps = gaps(graph, columns, ranks, links, axis, opts)
+    first = first_main(lead, boxes, axis)
 
-    places = level(columns, boxes, Order.forward(joined, links), gaps, axis)
+    places =
+      columns |> level(boxes, Order.forward(joined, links), gaps, axis, first) |> inside(axis)
+
+    places = Map.merge(places, led(lead, boxes, columns, places, axis))
     places = Map.merge(places, row(alone, boxes, places))
 
     %{
@@ -511,11 +526,68 @@ defmodule MishkaCmsBuilder.Graph.Layout do
     }
   end
 
+  # On `:down`, the first container on the stage, when no edge joins it and others are joined: it
+  # leads.
+  defp lead([first | _rest], alone, [_joined | _more], %{centre?: true}) do
+    case first in alone do
+      true -> {first, List.delete(alone, first)}
+      false -> {nil, alone}
+    end
+  end
+
+  defp lead(_tops, alone, _joined, _axis), do: {nil, alone}
+
+  defp first_main(nil, _boxes, _axis), do: @edge
+  defp first_main(id, boxes, axis), do: @edge + Map.fetch!(boxes[id], axis.main_size) + axis.gap
+
+  # The leading container at the stage's start, centred across the first rank (on `:down`) or
+  # level with its first container (on `:right`).
+  defp led(nil, _boxes, _columns, _places, _axis), do: %{}
+
+  defp led(id, boxes, [first | _rest], places, axis) do
+    box = boxes[id]
+
+    spans =
+      Enum.map(first, fn other ->
+        at = cross(places[other], axis)
+        {at, at + Map.fetch!(boxes[other], axis.cross_size)}
+      end)
+
+    low = spans |> Enum.map(&elem(&1, 0)) |> Enum.min()
+    high = spans |> Enum.map(&elem(&1, 1)) |> Enum.max()
+
+    at =
+      case axis.main do
+        :y -> max(@edge, round((low + high - box.w) / 2))
+        :x -> low
+      end
+
+    %{id => point(@edge, at, axis)}
+  end
+
+  defp led(id, _boxes, [], _places, axis), do: %{id => point(@edge, @edge, axis)}
+
   defp axis(:down),
-    do: %{main: :y, cross: :x, main_size: :h, cross_size: :w, gap: @gap_y, apart: @gap_x}
+    do: %{
+      main: :y,
+      cross: :x,
+      main_size: :h,
+      cross_size: :w,
+      gap: @gap_y + @down_gap,
+      apart: @apart_down,
+      centre?: true
+    }
 
   defp axis(_right),
-    do: %{main: :x, cross: :y, main_size: :w, cross_size: :h, gap: @gap_x, apart: @gap_y}
+    do: %{
+      main: :x,
+      cross: :y,
+      main_size: :w,
+      cross_size: :h,
+      gap: @gap_x,
+      apart: @gap_y,
+      centre?: false
+    }
 
   # The gap after each rank: the base, a lane per link that leaves the rank into the channel
   # (where its line turns), room for its labels.
@@ -561,17 +633,23 @@ defmodule MishkaCmsBuilder.Graph.Layout do
     end
   end
 
-  # Each rank at its place along the main axis, each container in it at the mean cross place of
-  # the containers leading into it, or the next free place in its rank.
-  defp level(columns, boxes, forward, gaps, axis) do
+  # Each rank at its place along the main axis, each container in it where it wants to be across:
+  # at the mean place of the containers leading into it (their middles on `:down`, their tops on
+  # `:right`), or right after the one before it in its rank when nothing leads into it. On `:down`
+  # containers that would overlap are pulled into one block, placed at the mean of what its members
+  # want, so siblings stand side by side round their source rather than all on one side of it.
+  defp level(columns, boxes, forward, gaps, axis, first) do
     sources = Enum.group_by(forward, &elem(&1, 1), &elem(&1, 0))
 
     {places, _main} =
       columns
       |> Enum.zip(gaps ++ [0])
-      |> Enum.reduce({%{}, @edge}, fn {column, gap}, {places, main} ->
-        {placed, _cursor} =
-          Enum.map_reduce(column, @edge, &level_one(&1, &2, {main, boxes, sources, places}, axis))
+      |> Enum.reduce({%{}, first}, fn {column, gap}, {places, main} ->
+        placed =
+          column
+          |> wanted(boxes, sources, places, axis)
+          |> blocks(axis)
+          |> Enum.map(fn {id, at} -> {id, point(main, at, axis)} end)
 
         size = column |> Enum.map(&Map.fetch!(boxes[&1], axis.main_size)) |> Enum.max(fn -> 0 end)
         {Map.merge(places, Map.new(placed)), main + size + gap}
@@ -580,18 +658,96 @@ defmodule MishkaCmsBuilder.Graph.Layout do
     places
   end
 
-  defp level_one(id, cursor, {main, boxes, sources, places}, axis) do
-    box = Map.fetch!(boxes, id)
+  # `{id, size, wanted}` of each container of a rank, in its order.
+  defp wanted(column, boxes, sources, places, axis) do
+    {items, _cursor} =
+      Enum.map_reduce(column, @edge, fn id, cursor ->
+        size = Map.fetch!(boxes[id], axis.cross_size)
 
-    wanted =
-      case sources |> Map.get(id, []) |> Enum.flat_map(&List.wrap(places[&1])) do
-        [] -> cursor
-        fed -> round(Enum.sum(Enum.map(fed, &cross(&1, axis))) / length(fed))
-      end
+        want =
+          case sources |> Map.get(id, []) |> Enum.filter(&is_map_key(places, &1)) do
+            [] ->
+              cursor
 
-    at = max(wanted, cursor)
-    {{id, point(main, at, axis)}, at + Map.fetch!(box, axis.cross_size) + axis.apart}
+            fed ->
+              round(
+                Enum.sum_by(fed, &anchor(places[&1], boxes[&1], axis)) / length(fed) -
+                  lift(size, axis)
+              )
+          end
+
+        {{id, size, want}, max(want, cursor) + size + axis.apart}
+      end)
+
+    items
   end
+
+  defp anchor({x, _y}, box, %{centre?: true}), do: x + box.w / 2
+  defp anchor({_x, y}, _box, _axis), do: y
+
+  defp lift(size, %{centre?: true}), do: size / 2
+  defp lift(_size, _axis), do: 0
+
+  # The containers of a rank placed apart. On `:down` overlapping ones are merged into blocks each
+  # at the mean of what its members want (pool adjacent violators), and a block may start before
+  # the stage's edge: `inside/2` moves every place in afterwards, so a branch keeps its shape round
+  # its source. On `:right` each goes where it wants or right after the one before it.
+  defp blocks(items, %{centre?: true, apart: apart}) do
+    items
+    |> Enum.reduce([], fn item, acc -> merge([block([item]) | acc], apart) end)
+    |> Enum.reverse()
+    |> Enum.flat_map_reduce(nil, fn %{items: members, start: start}, cursor ->
+      at = max(round(start), cursor || round(start))
+      Enum.map_reduce(members, at, fn {id, size, _want}, x -> {{id, x}, x + size + apart} end)
+    end)
+    |> elem(0)
+  end
+
+  defp blocks(items, %{apart: apart}) do
+    items
+    |> Enum.map_reduce(@edge, fn {id, size, want}, cursor ->
+      at = max(round(want), cursor)
+      {{id, at}, at + size + apart}
+    end)
+    |> elem(0)
+  end
+
+  defp block(items), do: %{items: items}
+
+  defp merge([last | rest], apart), do: merged([placed_block(last, apart) | rest], apart)
+
+  defp merged([last, before | rest], apart) do
+    case before.start + before.size + apart > last.start do
+      true -> merged([placed_block(%{items: before.items ++ last.items}, apart) | rest], apart)
+      false -> [last, before | rest]
+    end
+  end
+
+  defp merged(blocks, _apart), do: blocks
+
+  defp placed_block(%{items: items}, apart) do
+    {offsets, size} =
+      Enum.map_reduce(items, 0, fn {_id, item_size, _want}, at -> {at, at + item_size + apart} end)
+
+    start =
+      items
+      |> Enum.zip(offsets)
+      |> Enum.sum_by(fn {{_id, _size, want}, offset} -> want - offset end)
+      |> Kernel./(length(items))
+
+    %{items: items, start: start, size: size - apart}
+  end
+
+  # Every place moved across by the same amount so the first one across sits at the stage's edge.
+  defp inside(places, _axis) when map_size(places) == 0, do: places
+
+  defp inside(places, axis) do
+    low = places |> Map.values() |> Enum.map(&cross(&1, axis)) |> Enum.min()
+    Map.new(places, fn {id, {x, y}} -> {id, shift({x, y}, @edge - low, axis)} end)
+  end
+
+  defp shift({x, y}, by, %{cross: :x}), do: {x + by, y}
+  defp shift({x, y}, by, _axis), do: {x, y + by}
 
   defp cross({x, _y}, %{cross: :x}), do: x
   defp cross({_x, y}, _axis), do: y
