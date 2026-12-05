@@ -236,10 +236,16 @@ describe("PbGraph's view", () => {
     expect(pushed).toEqual([["graph_zoom", { zoom: 150 }]]);
   });
 
-  it("fits every card on the server's fit", () => {
+  it("fits every card on the server's fit, their middle at the view's middle", () => {
     const { hook, pushed } = mount(markup());
     hook.fit();
     expect(pushed).toEqual([["graph_zoom", { zoom: 90 }]]);
+
+    const viewport = $("viewport");
+    const zoom = 0.9;
+    const middle = [AIR + ((100 + 692) / 2) * zoom, AIR + ((40 + 380) / 2) * zoom];
+    expect(viewport.scrollLeft + 300).toBeCloseTo(middle[0], 0);
+    expect(viewport.scrollTop + 200).toBeCloseTo(middle[1], 0);
   });
 });
 
