@@ -506,6 +506,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
              |> LazyHTML.query("[data-face-selected]")
              |> LazyHTML.attribute("data-face-selected") ==
                ["false"]
+
+      assert html |> LazyHTML.query("[data-face-tree]") |> LazyHTML.attribute("data-face-tree") ==
+               ["true"]
     end
 
     test "a step chosen on the canvas unfolds its group in Layers and asks for its row in view",

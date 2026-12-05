@@ -79,6 +79,7 @@ defmodule MishkaCmsBuilder.Test.LiveKind.Document do
       data-live={@node.id}
       data-marked={to_string(marked?(@overlay, @node.id))}
       data-face-selected={to_string(@selected?)}
+      data-face-tree={to_string(assigns[:tree?] == true)}
     >
       {@node.label}
     </span>
