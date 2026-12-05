@@ -21,8 +21,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   (`MishkaCmsBuilderWeb.Live.KindParts.rails/2`).
 
   A panel draws a tab by its descriptor's `render`: a LiveComponent module, handed `session`,
-  `kind`, `id`, `current_user` (who acts, for the tab's own reads and writes) and `overlay` (the
-  live state the kind draws over its document, `MishkaCmsBuilderWeb.Live.KindHost`), or a
+  `kind`, `id`, `current_user` (who acts, for the tab's own reads and writes), `overlay` (the
+  live state the kind draws over its document, `MishkaCmsBuilderWeb.Live.KindHost`) and
+  `editable?` (`false` while this page only watches, looks at a version or runs a preview: a form
+  then shows its fields read-only; the session's funnel refuses its changes either way), or a
   `{module, function}` component handed the same assigns
   (`MishkaCmsCore.Builder.Descriptor.render/2`). A kind's window or drawer is handed the same, and
   `params`: what the change that opened it filled in ahead (`%{}` for a button). Layers,
@@ -94,6 +96,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         left_hidden?: Map.get(assigns, :left_hidden?, false),
         may_publish?: Map.get(assigns, :may_publish?, true),
         hold_editable?: Map.get(assigns, :holds?, assigns.hold.mine?),
+        editable?: assigns.hold.mine? and not read_only?(assigns),
         footer: footer(assigns.kind_host.kind),
         left_tabs: left_tabs(assigns.kind_host),
         right_tab: right_tab(assigns.kind_host.rails.right, assigns.rail.tab)
@@ -190,6 +193,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             findings={@findings}
             current_user={@current_user}
             overlay={@overlay}
+            editable?={@editable?}
           />
           <div
             :for={tab <- @kind_host.rails.left}
@@ -204,6 +208,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               findings={@findings}
               current_user={@current_user}
               overlay={@overlay}
+              editable?={@editable?}
             />
           </div>
         </Shell.side_panel>
@@ -303,6 +308,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             kind={@kind_host.kind}
             current_user={@current_user}
             overlay={@overlay}
+            editable?={@editable?}
           />
           <.notices flash={@flash} lifted?={@footer != nil and @session.view in [:canvas, :outline]} />
         </main>
@@ -336,6 +342,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               findings={@findings}
               current_user={@current_user}
               overlay={@overlay}
+              editable?={@editable?}
               layers={layers(assigns)}
               palette={@kind_host.palette}
             />
@@ -375,6 +382,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         kind={@kind_host.kind}
         current_user={@current_user}
         overlay={@overlay}
+        editable?={@editable?}
       />
     </div>
     """
@@ -387,6 +395,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   attr(:kind, :atom, required: true)
   attr(:current_user, :map, default: nil)
   attr(:overlay, :map, default: %{})
+  attr(:editable?, :boolean, default: true, doc: "whether this page may change the document now")
 
   defp plugin_view(%{view: %{render: module}} = assigns)
        when is_atom(module) and not is_nil(module) do
@@ -399,6 +408,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         kind={@kind}
         current_user={@current_user}
         overlay={@overlay}
+        editable?={@editable?}
       />
     </div>
     """
@@ -474,14 +484,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   attr(:findings, :list, default: [])
   attr(:current_user, :map, default: nil)
   attr(:overlay, :map, default: %{})
+  attr(:editable?, :boolean, default: true, doc: "whether this page may change the document now")
 
   @doc """
   The Inspector: the tab that follows what is chosen (`MishkaCmsBuilderWeb.Live.KindParts.follows?/1`),
   the one whose `selection` names the chosen part's type, or, with nothing chosen, the kind's tab
-  for that (`config.empty`), else the first of them. A head names what it shows: the tab's icon,
-  the part's kind in the tab's words ("Step") and the part's name (the document's `label/2`; an
-  edge with no name is named by the parts it joins, "Collect → Decide", from the canvas's
-  `tree/1`), or the document's own name while nothing is chosen.
+  for that (`config.empty`), else the first of them. While the page may not change the document
+  (`editable?` false) its body is `inert`: nothing in it takes a press or the keyboard. A head
+  names what it shows: the tab's icon, the part's kind in the tab's words ("Step") and the part's
+  name (the document's `label/2`; an edge with no name is named by the parts it joins,
+  "Collect → Decide", from the canvas's `tree/1`), or the document's own name while nothing is
+  chosen.
   """
   def inspector(assigns) do
     tab = chosen_tab(Enum.filter(assigns.rails, &KindParts.follows?/1), assigns.session.selection)
@@ -515,7 +528,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           </span>
         </span>
       </header>
-      <div class="min-h-0 flex-1 overflow-y-auto">
+      <div id="pb-kind-inspector-body" class="min-h-0 flex-1 overflow-y-auto" inert={!@editable?}>
         <.rail_body
           tab={@tab}
           session={@session}
@@ -523,6 +536,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           findings={@findings}
           current_user={@current_user}
           overlay={@overlay}
+          editable?={@editable?}
         />
       </div>
     </div>
@@ -743,6 +757,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   attr(:findings, :list, default: [])
   attr(:current_user, :map, default: nil)
   attr(:overlay, :map, default: %{})
+  attr(:editable?, :boolean, default: true, doc: "whether this page may change the document now")
   attr(:layers, :map, default: nil, doc: "what the Layers tab draws, while it is open")
   attr(:palette, :list, default: [], doc: "the kind's library, whose icons the Audit draws")
 
@@ -796,6 +811,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       kind={@kind}
       current_user={@current_user}
       overlay={@overlay}
+      editable?={@editable?}
     />
     """
   end
@@ -841,6 +857,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   attr(:kind, :atom, required: true)
   attr(:current_user, :map, default: nil)
   attr(:overlay, :map, default: %{})
+  attr(:editable?, :boolean, default: true, doc: "whether this page may change the document now")
 
   # A kind's `{:window, module}` or `{:drawer, module}` button: its LiveComponent, over the page. A
   # window is the kind's `chrome` `window` box (its width and corners), in the middle of the page
@@ -877,6 +894,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           kind={@kind}
           current_user={@current_user}
           overlay={@overlay}
+          editable?={@editable?}
           params={@window[:params] || %{}}
         />
       </div>

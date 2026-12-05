@@ -26,6 +26,10 @@ defmodule MishkaCmsBuilder.DocumentSession do
 
   `apply_op/3` is the only way a document changes:
 
+    0. a page that may not change the document refuses: the editor page that calls (or
+       `opts[:page]`) said with `lock/2` why it may not (it only watches, looks at a version or
+       runs a preview), and that sentence is the answer, whoever made the op (the page itself, a
+       kind's rail form, a plugin's menu item);
     1. the document module's `op/1` refuses a malformed op;
     2. `builder:node:before_<kind>` (`MishkaCmsCore.Builder.Events.before_node/3`) lets a plugin
        rewrite or refuse it, with `meta.section` the kind's key;
@@ -41,7 +45,8 @@ defmodule MishkaCmsBuilder.DocumentSession do
   label widens its gap, in the same undo step and through the same funnel, whether the change came
   from the canvas or from a kind's own form.
 
-  A refused op stores nothing and announces nothing. `apply_ops/4` folds a run of ops over one
+  A refused op stores nothing and announces nothing. Undo, redo and `go_to/2` keep the same
+  lock. `apply_ops/4` folds a run of ops over one
   document and keeps one undo step for all of them, refusing the whole run at its first refusal.
 
   A kind keeps no durable editor history: undo and redo are the journal alone.
@@ -90,6 +95,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
   alias MishkaCmsBuilder.States.EditorSessionState
 
   @typing_ms 2_000
+  @locks MishkaCmsBuilder.DocumentSession.Locks
 
   guardedstruct do
     field(:token, String.t(), enforce: true, derives: "validate(string, regex=^[a-z0-9]{32}$)")
@@ -214,7 +220,8 @@ defmodule MishkaCmsBuilder.DocumentSession do
   @doc """
   The one way the document changes; see "One funnel" above. `params` is raw event input.
 
-  `opts` may give `:actor` and `:params` for the kind's `check/3` context.
+  `opts` may give `:actor` and `:params` for the kind's `check/3` context, and `:page`, the editor
+  page the change is made for when it is not the calling process (see `lock/2`).
 
   Returns `{:ok, session}` with the change stored, or `{:error, reason}` with nothing stored:
   what the document module's `op/1` refused, or a sentence from a plugin, the kind or the document.
@@ -224,7 +231,9 @@ defmodule MishkaCmsBuilder.DocumentSession do
     step = make_ref()
 
     measured(token, :op, params, fn ->
-      commit(token, &one_op(&1, params, opts, step), steps: [step])
+      with :ok <- unlocked(token, opts) do
+        commit(token, &one_op(&1, params, opts, step), steps: [step])
+      end
     end)
   end
 
@@ -259,8 +268,51 @@ defmodule MishkaCmsBuilder.DocumentSession do
     step = make_ref()
 
     measured(token, :run, nil, fn ->
-      commit(token, &run_ops(&1, params_list, label, opts, step), steps: [step])
+      with :ok <- unlocked(token, opts) do
+        commit(token, &run_ops(&1, params_list, label, opts, step), steps: [step])
+      end
     end)
+  end
+
+  @doc """
+  Says why the calling page may not change `token`'s document (`sentence`), or that it may again
+  (`nil`). The page editor of a kind keeps it current: it only watches while another holds the
+  record, it looks at a version or a named draft, or a preview runs.
+
+  The lock is the page's own: an admin's other page of the same session keeps its own, and the
+  lock goes with the page's process. While it stands, `apply_op/3`, `apply_ops/4`, `undo/1`,
+  `redo/1` and `go_to/2` called from that page (or naming it in `opts[:page]`) answer
+  `{:error, sentence}` and change nothing.
+  """
+  @spec lock(String.t(), String.t() | nil) :: :ok
+  def lock(token, sentence) when is_binary(token) and (is_binary(sentence) or is_nil(sentence)) do
+    key = {token, self()}
+
+    case {locked(token), sentence} do
+      {same, same} -> :ok
+      {nil, why} -> registered(Registry.register(@locks, key, why))
+      {_was, nil} -> Registry.unregister(@locks, key)
+      {_was, why} -> registered(Registry.update_value(@locks, key, fn _was -> why end))
+    end
+  end
+
+  defp registered({:ok, _owner}), do: :ok
+  defp registered({_new, _old}), do: :ok
+
+  @doc "Why `page` (the calling process by default) may not change `token`'s document, or `nil`."
+  @spec locked(String.t(), pid()) :: String.t() | nil
+  def locked(token, page \\ self()) do
+    case Registry.lookup(@locks, {token, page}) do
+      [{_page, why}] -> why
+      [] -> nil
+    end
+  end
+
+  defp unlocked(token, opts) do
+    case locked(token, Keyword.get(opts, :page, self())) do
+      nil -> :ok
+      why -> {:error, why}
+    end
   end
 
   defp run_ops(session, params_list, label, opts, step) do
@@ -484,11 +536,15 @@ defmodule MishkaCmsBuilder.DocumentSession do
 
   @doc "Steps one change back. Nothing to undo leaves the session as it is."
   @spec undo(String.t()) :: {:ok, t()} | {:error, term()}
-  def undo(token), do: step(token, :undo)
+  def undo(token), do: locked_step(token, :undo)
 
   @doc "Steps one change forward."
   @spec redo(String.t()) :: {:ok, t()} | {:error, term()}
-  def redo(token), do: step(token, :redo)
+  def redo(token), do: locked_step(token, :redo)
+
+  defp locked_step(token, direction) do
+    with :ok <- unlocked(token, []), do: step(token, direction)
+  end
 
   defp step(token, direction) do
     kept = make_ref()
@@ -635,7 +691,8 @@ defmodule MishkaCmsBuilder.DocumentSession do
   """
   @spec go_to(String.t(), non_neg_integer()) :: {:ok, t()} | {:error, term()}
   def go_to(token, index) when is_integer(index) and index >= 0 do
-    with {:ok, session} <- fetch_or_gone(token) do
+    with :ok <- unlocked(token, []),
+         {:ok, session} <- fetch_or_gone(token) do
       done = length(session.past)
       target = min(index, done + length(session.future))
       steps = abs(target - done)

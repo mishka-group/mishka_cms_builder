@@ -26,7 +26,9 @@ defmodule MishkaCmsBuilder.Application do
     MishkaCmsBuilder.States.CardPreviewState,
     MishkaCmsBuilder.Presence,
     # Who holds a `:single` editor kind's record.
-    MishkaCmsBuilder.Hold
+    MishkaCmsBuilder.Hold,
+    # Why an editor page may not change its session's document.
+    {Registry, keys: :unique, name: MishkaCmsBuilder.DocumentSession.Locks}
   ]
 
   # `CardPreviewInvalidator` redraws the palette's card previews when a site's components recompile

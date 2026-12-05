@@ -533,6 +533,46 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
     end
   end
 
+  describe "a form beside the canvas" do
+    defp rename(view, id, label),
+      do:
+        DocumentSession.apply_op(
+          session(view).token,
+          %{"kind" => "rename", "id" => id, "label" => label},
+          page: view.pid
+        )
+
+    test "changes nothing while a snapshot is looked at, and changes again after", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      render_hook(view, "snapshot_look", %{"ref" => "version:v2"})
+      before = label(view, "fetch")
+
+      assert {:error, "You are looking at v2. Go back to the draft to change it."} =
+               rename(view, "fetch", "From a form")
+
+      assert label(view, "fetch") == before
+
+      render_hook(view, "snapshot_leave", %{})
+      assert {:ok, _session} = rename(view, "fetch", "From a form")
+      assert label(view, "fetch") == "From a form"
+    end
+
+    test "changes nothing while a preview runs", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      render_hook(view, "preview_toggle", %{})
+      assert_receive {:preview, :start, _params}
+      before = label(view, "fetch")
+
+      assert {:error, "The preview is running. Go back to editing to change it."} =
+               rename(view, "fetch", "From a form")
+
+      assert label(view, "fetch") == before
+
+      render_hook(view, "preview_toggle", %{})
+      assert {:ok, _session} = rename(view, "fetch", "From a form")
+    end
+  end
+
   describe "the code drawer" do
     test "says how to choose, then applies only the chosen part", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
@@ -879,6 +919,28 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
 
       render_hook(second, "open_sheet", %{"tab" => "history"})
       refute has_element?(second, "#pb-kind-sheet-go-0")
+    end
+
+    test "a form's change on the watching page is refused and changes neither session",
+         %{conn: conn, site: site} do
+      path = "/admin/dashboard/runtime/builder/test.held/demo"
+      {:ok, first, _html} = live(conn, path)
+      assert_receive {:builder_hold, %{reason: :claimed}}
+      edit(first, "fetch", "Held")
+
+      other = narrow_conn(site, ["admin:dashboard:runtime:page"])
+      {:ok, second, _html} = live(other, path)
+      watching = session(second)
+
+      assert {:error, "Someone else is editing this. You are watching."} =
+               DocumentSession.apply_op(
+                 watching.token,
+                 %{"kind" => "rename", "id" => "fetch", "label" => "From the watcher"},
+                 page: second.pid
+               )
+
+      assert label(first, "fetch") == "Held"
+      assert label(second, "fetch") == "Held"
     end
   end
 end

@@ -426,7 +426,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> attach_hook(:kind_host, :handle_event, &handle_event/3)
     |> attach_hook(:kind_host, :handle_info, &handle_info/2)
     |> attach_hook(:kind_host, :handle_async, &handle_async/3)
+    |> attach_hook(:kind_host, :after_render, &relocked/1)
     |> held()
+    |> relocked()
   end
 
   # The kind's own topics, and the first overlay message once the page is connected.
@@ -1390,18 +1392,25 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp funnelled(socket, result), do: {match?({:ok, _session}, result), applied(socket, result)}
 
-  defp watching(
-         %{assigns: %{hold: %{holder: %{actor_id: id}}, current_user: %{id: id}}} = socket
-       ),
-       do:
-         put_flash(
-           socket,
-           :error,
-           gettext("You are editing this in another tab. Press Edit here to edit it in this one.")
-         )
+  defp watching(socket), do: put_flash(socket, :error, watching_said(socket))
 
-  defp watching(socket),
-    do: put_flash(socket, :error, gettext("Someone else is editing this. You are watching."))
+  defp watching_said(%{assigns: %{hold: %{holder: %{actor_id: id}}, current_user: %{id: id}}}),
+    do: gettext("You are editing this in another tab. Press Edit here to edit it in this one.")
+
+  defp watching_said(_socket), do: gettext("Someone else is editing this. You are watching.")
+
+  # WHAT THIS PAGE MAY NOT CHANGE IS THE FUNNEL'S RULE TOO. The page keeps its reason in
+  # `DocumentSession.lock/2` after each render and as soon as a snapshot or a preview starts or
+  # ends, so a kind's rail form, a window or a plugin that applies through the session from this
+  # page is refused with the same sentence as the canvas.
+  defp relocked(%{assigns: %{session: %{token: token}}} = socket) do
+    if connected?(socket), do: DocumentSession.lock(token, lock_said(socket))
+    socket
+  end
+
+  defp lock_said(%{assigns: %{frozen: why}}) when is_binary(why), do: why
+  defp lock_said(%{assigns: %{hold: %{mine?: false}}} = socket), do: watching_said(socket)
+  defp lock_said(_socket), do: nil
 
   @doc false
   def applied(socket, {:ok, session}) do
@@ -1817,7 +1826,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp may_change(_socket), do: :ok
 
-  defp frozen(%{assigns: %{looking: %{label: label}}} = socket),
+  defp frozen(socket), do: socket |> frozen_said() |> relocked()
+
+  defp frozen_said(%{assigns: %{looking: %{label: label}}} = socket),
     do:
       assign(
         socket,
@@ -1825,7 +1836,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         gettext("You are looking at %{name}. Go back to the draft to change it.", name: label)
       )
 
-  defp frozen(%{assigns: %{preview: %{}}} = socket),
+  defp frozen_said(%{assigns: %{preview: %{}}} = socket),
     do:
       assign(
         socket,
@@ -1833,7 +1844,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         gettext("The preview is running. Go back to editing to change it.")
       )
 
-  defp frozen(%{assigns: %{frozen: why, flash: flash}} = socket) when is_binary(why) do
+  defp frozen_said(%{assigns: %{frozen: why, flash: flash}} = socket) when is_binary(why) do
     thawed = assign(socket, :frozen, nil)
 
     case Phoenix.Flash.get(flash, :error) do
@@ -1842,7 +1853,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     end
   end
 
-  defp frozen(socket), do: assign(socket, :frozen, nil)
+  defp frozen_said(socket), do: assign(socket, :frozen, nil)
 
   defp history_go(socket, index) do
     case may_change(socket) do

@@ -187,6 +187,36 @@ defmodule MishkaCmsBuilder.DocumentSessionTest do
     end
   end
 
+  describe "lock/2" do
+    test "a locked page changes nothing until it is unlocked; another page is not locked",
+         %{token: token} do
+      rename = %{"kind" => "rename", "id" => "fetch", "label" => "Locked"}
+      before = Graph.get(document(token), "fetch").label
+
+      :ok = DocumentSession.lock(token, "You are watching.")
+      assert DocumentSession.locked(token) == "You are watching."
+
+      assert {:error, "You are watching."} = DocumentSession.apply_op(token, rename)
+      assert {:error, "You are watching."} = DocumentSession.apply_ops(token, [rename], "Run")
+      assert {:error, "You are watching."} = DocumentSession.undo(token)
+      assert {:error, "You are watching."} = DocumentSession.go_to(token, 0)
+      assert Graph.get(document(token), "fetch").label == before
+
+      page = self()
+
+      other =
+        Task.async(fn ->
+          {DocumentSession.locked(token), DocumentSession.apply_op(token, rename, page: page)}
+        end)
+
+      assert {nil, {:error, "You are watching."}} = Task.await(other)
+
+      :ok = DocumentSession.lock(token, nil)
+      assert {:ok, _session} = DocumentSession.apply_op(token, rename)
+      assert Graph.get(document(token), "fetch").label == "Locked"
+    end
+  end
+
   describe "apply_ops/4" do
     test "is one undo step, and one refusal refuses the run", %{token: token} do
       assert {:ok, session} =

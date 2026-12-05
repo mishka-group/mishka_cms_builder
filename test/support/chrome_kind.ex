@@ -50,10 +50,10 @@ defmodule MishkaCmsBuilder.Test.ChromeKind.Document do
     """
   end
 
-  @doc "The tab shown while nothing is chosen."
+  @doc "The tab shown while nothing is chosen, saying whether it was handed `editable?`."
   def empty(assigns) do
     ~H"""
-    <p id="chrome-kind-body">the open tab</p>
+    <p id="chrome-kind-body" data-editable={to_string(@editable?)}>the open tab</p>
     """
   end
 end
