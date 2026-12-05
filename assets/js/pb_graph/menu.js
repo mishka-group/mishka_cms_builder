@@ -98,14 +98,16 @@ export const Menu = {
     pop.querySelector("button")?.focus({ preventScroll: true });
   },
 
-  // A press on the chosen arrow's badge opens the arrow's menu under the badge: the same items a
-  // right press on its line gives. A badge of an arrow not chosen yet chooses it (its own
-  // `phx-click`).
+  // A press on an arrow's badge opens the arrow's menu under the badge: the same items a right
+  // press on its line gives. A badge of an arrow not chosen yet chooses it too (its own
+  // `phx-click` goes on).
   badgeMenu(event) {
-    const badge = event.target.closest?.("[data-label-for][data-chosen]");
+    const badge = event.target.closest?.("[data-label-for]");
     if (!badge || !this.el.contains(badge) || this.el.dataset.editable !== "true") return false;
-    event.preventDefault();
-    event.stopPropagation();
+    if (badge.dataset.chosen !== undefined) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
     if (this.menu?.target.id === badge.dataset.labelFor) {
       this.closeMenu();
       return true;
@@ -216,7 +218,7 @@ export const Menu = {
 
   menuAway(event) {
     if (!this.menu || this.menu.pop.contains(event.target)) return;
-    const badge = event.target.closest?.("[data-label-for][data-chosen]");
+    const badge = event.target.closest?.("[data-label-for]");
     if (badge?.dataset.labelFor === this.menu.target.id) return;
     this.closeMenu();
   },

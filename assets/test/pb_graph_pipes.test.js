@@ -131,14 +131,33 @@ describe("the chosen pipe's badge", () => {
     expect(menu().hidden).toBe(true);
   });
 
-  it("the badge of a pipe not chosen opens nothing: its own press chooses it", async () => {
+  it("the badge of a pipe not chosen opens its menu too, and lets its own press choose it", async () => {
     const { pushed } = mount(markup({ chosen: false }), replies);
+    let chose = false;
+    document.addEventListener("click", () => (chose = true), { once: true });
 
     $("badge").click();
     await settle();
 
-    expect(menu().hidden).toBe(true);
-    expect(named(pushed, "graph_ctx_menu")).toEqual([]);
+    expect(menu().hidden).toBe(false);
+    expect(named(pushed, "graph_ctx_menu")).toEqual([
+      ["graph_ctx_menu", { type: "edge", id: "p1" }],
+    ]);
+    expect(chose).toBe(true);
+  });
+
+  it("a right press on the badge opens the same menu", async () => {
+    const { pushed } = mount(markup({ chosen: false }), replies);
+
+    $("badge").dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 400, clientY: 200 }),
+    );
+    await settle();
+
+    expect(menu().hidden).toBe(false);
+    expect(named(pushed, "graph_ctx_menu")).toEqual([
+      ["graph_ctx_menu", { type: "edge", id: "p1" }],
+    ]);
   });
 });
 
