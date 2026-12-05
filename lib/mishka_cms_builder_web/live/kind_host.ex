@@ -1296,16 +1296,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp answered(socket, {:reply, reply}), do: {:halt, reply, socket}
 
+  defp answered(socket, outcome) do
+    {made?, next} = made(socket, outcome)
+    {:halt, %{ok: made?}, next}
+  end
+
   defp kept_in_browser(socket, signed) do
     case Clipboard.keepable?(signed) do
       true -> push_event(socket, "pb:clip", %{token: signed})
       false -> socket
     end
-  end
-
-  defp answered(socket, outcome) do
-    {made?, next} = made(socket, outcome)
-    {:halt, %{ok: made?}, next}
   end
 
   # A PRESS RUNS ONLY WHAT THE MENU OFFERED THERE: the item shows on that kind of part
