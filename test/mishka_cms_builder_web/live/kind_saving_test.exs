@@ -180,7 +180,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
            |> has_element?("#pb-kind-watching", "You are editing it in another page of yours.")
   end
 
-  test "Edit here chooses again what the page's address names, which another page of the admin's changed",
+  test "Edit here keeps what the page's address names, which another page of the admin's never moves",
        %{conn: conn} do
     {:ok, first, _html} = live(conn, @path <> "?container=done")
     assert_receive {:builder_hold, %{reason: :claimed, holder_id: me}}
@@ -188,22 +188,31 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
     {:ok, second, _html} = live(conn, @path)
     render(second)
     assert_receive {:builder_hold, %{reason: :claimed, holder_id: ^me}}
-    render(first)
-    assert selection() == nil
+    render_click(second, "select", %{"type" => "node", "id" => "fetch"})
+    assert selection(second) == {:node, "fetch"}
+    assert selection(first) == {:container, "done"}
 
     first |> element("#pb-kind-take-over") |> render_click()
 
-    assert selection() == {:container, "done"}
+    assert selection(first) == {:container, "done"}
     assert first |> has_element?("#pb-graph[data-editable=true]")
   end
 
-  defp selection do
-    [session] =
-      for token <- EditorSessionState.tokens(),
-          {:ok, %{section: "test.held", resource_id: "demo"} = session} <-
-            [DocumentSession.fetch(token)],
-          do: session
+  test "two pages of one admin each keep their own choice, view and zoom", %{conn: conn} do
+    {:ok, first, _html} = live(conn, @path <> "?node=fetch")
+    assert_receive {:builder_hold, %{reason: :claimed}}
+    {:ok, second, _html} = live(conn, @path)
 
-    session.selection
+    render_click(second, "select", %{"type" => "container", "id" => "work"})
+    render_click(second, "set_view", %{"view" => "outline"})
+    second |> element("#pb-graph") |> render_hook("graph_zoom", %{"zoom" => 120})
+
+    page = :sys.get_state(first.pid).socket.assigns.session
+    assert {page.selection, page.view, page.zoom} == {{:node, "fetch"}, :canvas, 100}
+
+    other = :sys.get_state(second.pid).socket.assigns.session
+    assert {other.selection, other.zoom} == {{:container, "work"}, 120}
   end
+
+  defp selection(view), do: :sys.get_state(view.pid).socket.assigns.session.selection
 end

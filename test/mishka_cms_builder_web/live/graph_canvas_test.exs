@@ -42,6 +42,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
     :ok
   end
 
+  defp chosen(view), do: :sys.get_state(view.pid).socket.assigns.session.selection
+
   defp session do
     [token] =
       for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
@@ -77,7 +79,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       new = Graph.get(after_insert, p2.to)
       assert [%{type: "delay"}] = Graph.nodes_of(after_insert, new.id)
       assert Enum.any?(after_insert.edges, &(&1.from == new.id and &1.to == "check"))
-      assert session().selection == {:container, new.id}
+      assert chosen(view) == {:container, new.id}
 
       undo(view)
       assert graph().edges == before.edges

@@ -463,6 +463,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> assign(:address_choice, nil)
     |> assign(:stage, KindPublish.stage(kind, ctx(actor, %{"id" => session.resource_id}, nil)))
     |> assign(:may_publish?, may_publish?)
+    |> assign(:own, %{
+      selection: session.selection,
+      view: session.view,
+      zoom: session.zoom,
+      chosen_at: nil
+    })
     |> put_session(session)
     |> attach_hook(:kind_host, :handle_params, &handle_params/3)
     |> attach_hook(:kind_host, :handle_event, &handle_event/3)
@@ -541,7 +547,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         socket
 
       _other ->
-        stored(socket, DocumentSession.select(socket.assigns.session.token, choice, :address))
+        chose(socket, selection: choice)
     end
   end
 
@@ -614,10 +620,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp first_tab([]), do: nil
 
   defp put_session(socket, stored) do
-    session = shown(socket, stored)
+    {own, mine} = owned(socket, stored)
+    session = shown(socket, mine)
     scene = scene(socket, session)
 
     socket
+    |> assign(:own, own)
     |> assign(:scene, scene)
     |> assign(:session, session)
     |> assign(:editors, editors(socket, session))
@@ -625,6 +633,35 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> keep()
     |> assign(:code, code(socket, session))
     |> coded()
+  end
+
+  # WHAT IS CHOSEN, THE VIEW AND THE ZOOM ARE THE PAGE'S OWN (`@own`). An admin's pages of one
+  # record share one session, so the session keeps the document and its history, and each page
+  # keeps what it shows: a press, a view switch or a zoom in one tab never moves another. A page
+  # takes the session's choice only when it made it (`chosen.page`): a change of its own that chose
+  # what it made, or `DocumentSession.select/3` from its process (a kind's form). Its own choice
+  # is dropped when a change took the part away.
+  defp owned(%{assigns: %{own: own}}, stored) do
+    {selection, at} =
+      case stored.chosen do
+        %{page: page, selection: chosen, at: at} when page == self() and at != own.chosen_at ->
+          {chosen, at}
+
+        _other ->
+          {valid(stored, own.selection), own.chosen_at}
+      end
+
+    own = %{own | selection: selection, chosen_at: at}
+    {own, %{stored | selection: selection, view: own.view, zoom: own.zoom}}
+  end
+
+  defp chose(%{assigns: %{own: own, session: session}} = socket, changes) do
+    next = assign(socket, :own, Enum.into(changes, own))
+
+    case DocumentSession.fetch(session.token) do
+      {:ok, stored} -> put_session(next, stored)
+      :error -> put_session(next, session)
+    end
   end
 
   defp shown(%{assigns: %{looking: %{document: document}}}, session),
@@ -754,15 +791,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp viewed(%{assigns: %{session: session}} = socket, params) do
     view = DocumentSession.view(session.kind, params["view"], view_keys(socket))
 
-    case {connected?(socket), view == session.view} do
-      {true, false} ->
-        stored(socket, DocumentSession.set_view(session.token, view, view_keys(socket)))
-
-      {false, false} ->
-        assign(socket, :session, %{session | view: view})
-
-      _same ->
-        socket
+    case view == session.view do
+      false -> chose(socket, view: view)
+      true -> socket
     end
   end
 
@@ -772,15 +803,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     selection = from_address(session.kind, params)
 
     chosen =
-      case {connected?(socket), selection == session.selection} do
-        {true, false} ->
-          stored(socket, DocumentSession.select(session.token, selection, :address))
-
-        {false, false} ->
-          assign(socket, :session, %{session | selection: valid(session, selection)})
-
-        _same ->
-          socket
+      case selection == session.selection do
+        false -> chose(socket, selection: valid(session, selection))
+        true -> socket
       end
 
     case first? or selection != session.selection do
@@ -837,7 +862,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_event("set_view", %{"view" => view}, socket) do
     next =
       socket
-      |> stored(DocumentSession.set_view(socket.assigns.session.token, view, view_keys(socket)))
+      |> chose(view: DocumentSession.view(socket.assigns.session.kind, view, view_keys(socket)))
       |> patched()
 
     {:halt, next}
@@ -992,7 +1017,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     do: {:halt, zoomed(socket, String.to_integer(step))}
 
   def handle_event("graph_zoom", %{"zoom" => zoom}, socket) when is_integer(zoom),
-    do: {:halt, stored(socket, DocumentSession.set_zoom(socket.assigns.session.token, zoom))}
+    do: {:halt, chose(socket, zoom: in_range(socket.assigns.session.kind, zoom))}
 
   def handle_event("graph_fit", _params, socket), do: {:halt, press(socket, %{run: :fit})}
 
@@ -1422,7 +1447,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
     next =
       socket
-      |> stored(DocumentSession.select(socket.assigns.session.token, selection, :canvas))
+      |> chose(selection: valid(socket.assigns.session, selection))
       |> chosen_after(before)
 
     {true, next}
@@ -1509,7 +1534,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp select(socket, selection) do
     next =
       socket
-      |> stored(DocumentSession.select(socket.assigns.session.token, selection, :canvas))
+      |> chose(selection: valid(socket.assigns.session, selection))
       |> pressed(selection)
       |> patched()
 
@@ -2004,7 +2029,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp then_view(socket, view) when is_binary(view) and view != "" do
     socket
-    |> stored(DocumentSession.set_view(socket.assigns.session.token, view, view_keys(socket)))
+    |> chose(view: DocumentSession.view(socket.assigns.session.kind, view, view_keys(socket)))
     |> patched()
   end
 
@@ -2370,6 +2395,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp zoomed(%{assigns: %{session: session}} = socket, direction) do
     step = Info.graph_zoom!(session.kind)[:step]
-    stored(socket, DocumentSession.set_zoom(session.token, session.zoom + direction * step))
+    chose(socket, zoom: in_range(session.kind, session.zoom + direction * step))
+  end
+
+  defp in_range(kind, percent) do
+    range = Info.graph_zoom!(kind)
+    percent |> max(range[:min]) |> min(range[:max])
   end
 end

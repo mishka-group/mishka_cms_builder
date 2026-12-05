@@ -429,6 +429,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
       view
     end
 
+    defp chosen(view), do: :sys.get_state(view.pid).socket.assigns.session.selection
+
     defp session do
       [token] =
         for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
@@ -500,7 +502,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
       open_kind_audit(view)
 
       view |> element("#pb-kind-checks-row-empty-group-empty1-go") |> render_click()
-      assert session().selection == {:container, "empty1"}
+      assert chosen(view) == {:container, "empty1"}
       refute_push_event(view, "pb:focus", _any)
     end
 
@@ -510,7 +512,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
 
       view |> element("[data-testid=audit-go][phx-value-field=label]") |> render_click()
 
-      assert {:node, "twin" <> _n} = session().selection
+      assert {:node, "twin" <> _n} = chosen(view)
       assert_push_event(view, "pb:focus", %{to: ~s(#pb-kind-inspector [id$="-field-label"])})
     end
 

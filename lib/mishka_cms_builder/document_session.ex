@@ -113,6 +113,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
     field(:actor_id, String.t())
     field(:document, any())
     field(:selection, any())
+    field(:chosen, map())
     field(:view, atom() | String.t(), default: :canvas)
     field(:zoom, integer(), default: 100)
     field(:overlay, map(), default: %{})
@@ -250,7 +251,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
       next =
         session
         |> record(document, entry(op, document, session, step))
-        |> focus_on(focus)
+        |> focus_on(focus, Keyword.get(opts, :page, self()))
 
       {:store, next, {:op_applied, op.kind}, &announce_node(&1, op)}
     end
@@ -325,7 +326,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
       next =
         session
         |> record(document, run_entry(session, params_list, label, step, opts[:field]))
-        |> focus_on(focus)
+        |> focus_on(focus, Keyword.get(opts, :page, self()))
 
       run = %{ref: step, label: label}
       {:store, next, {:op_applied, :run}, &announce_run(&1, ops, run)}
@@ -539,11 +540,18 @@ defmodule MishkaCmsBuilder.DocumentSession do
     }
   end
 
-  defp focus_on(session, nil),
+  defp focus_on(session, nil, _page),
     do: %{session | selection: valid(session, session.document, session.selection)}
 
-  defp focus_on(session, id),
-    do: %{session | selection: session.document_module.selection(session.document, id)}
+  defp focus_on(session, id, page),
+    do: chose(session, session.document_module.selection(session.document, id), page)
+
+  defp chose(session, selection, page),
+    do: %{
+      session
+      | selection: selection,
+        chosen: %{page: page, selection: selection, at: System.unique_integer([:monotonic])}
+    }
 
   defp valid(session, document, {_type, id} = selection) when is_binary(id) do
     case session.document_module.selection(document, id) do
@@ -790,17 +798,24 @@ defmodule MishkaCmsBuilder.DocumentSession do
   Selects a node, a container or an edge (`{:node, id}`…), or nothing with `nil`. A selection
   naming something that is not in the document selects nothing. `origin` says where it came from
   (`:canvas`, `:outline`, `:address`) and is announced with it.
+
+  The choice is the calling page's (`chosen`): an editor page keeps what is chosen, the view and
+  the zoom as its own, and takes a choice from the session only when it made it (a part a change
+  of its own chose, or this call from its process). Another page of the same session keeps its
+  own.
   """
   @spec select(String.t(), selection(), atom()) :: {:ok, t()} | {:error, term()}
   def select(token, selection, origin \\ :canvas)
 
   def select(token, nil, origin),
-    do: commit(token, &{:store, %{&1 | selection: nil}, {:selection, nil, origin}})
+    do: commit(token, &{:store, chose(&1, nil, self()), {:selection, nil, origin}})
 
   def select(token, {type, id}, origin) when is_atom(type) and is_binary(id) do
+    page = self()
+
     commit(token, fn session ->
       selection = valid(session, session.document, {type, id})
-      {:store, %{session | selection: selection}, {:selection, selection, origin}}
+      {:store, chose(session, selection, page), {:selection, selection, origin}}
     end)
   end
 
