@@ -126,6 +126,35 @@ describe("PbGraph pans by the bare stage", () => {
     expect($("viewport").scrollLeft).toBe(0);
   });
 
+  it("pans from the air around the stage, which clears the choice only after a still press", () => {
+    const el = markup();
+    const air = document.createElement("div");
+    air.dataset.graphAir = "";
+    $("viewport").insertBefore(air, $("stage"));
+    air.appendChild($("stage"));
+    const { pushed } = mount(el);
+    let clicks = 0;
+    air.addEventListener("click", () => clicks++);
+    const click = () =>
+      air.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    const from = $("viewport").scrollLeft;
+
+    air.dispatchEvent(pointer("pointerdown", 300, 200));
+    window.dispatchEvent(pointer("pointermove", 260, 170));
+    window.dispatchEvent(pointer("pointerup", 260, 170));
+    click();
+
+    expect($("viewport").scrollLeft).toBe(from + 40);
+    expect(clicks).toBe(0);
+
+    air.dispatchEvent(pointer("pointerdown", 300, 200));
+    window.dispatchEvent(pointer("pointerup", 300, 200));
+    click();
+
+    expect(clicks).toBe(1);
+    expect(pushed).toEqual([]);
+  });
+
   it("does not pan from a card, which the card's own drag takes", () => {
     mount(markup());
     $("viewport").scrollLeft = 100;

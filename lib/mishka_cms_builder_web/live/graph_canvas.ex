@@ -1201,6 +1201,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         <div
           id="pb-graph-air"
           data-graph-air
+          phx-click="select"
           class="w-max [padding:100cqh_100cqw]"
         >
           <div
