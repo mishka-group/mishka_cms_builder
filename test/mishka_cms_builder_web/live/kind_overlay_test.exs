@@ -153,6 +153,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
     refute view |> has_element?("#pb-graph-node-fetch", "Named")
   end
 
+  test "an entry that sets something is handed the part the page has chosen", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    render_click(view, "select", %{"type" => "node", "id" => "log"})
+
+    view |> element("#pb-kind-entry-steps-name_fetch") |> render_click()
+
+    assert view |> has_element?("#pb-graph-node-log", "Named")
+    refute view |> has_element?("#pb-graph-node-fetch", "Named")
+  end
+
   test "the frame is drawn as the kind says: left panel width, window box, edge colours", %{
     conn: conn
   } do

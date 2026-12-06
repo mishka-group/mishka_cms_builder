@@ -1409,16 +1409,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   end
 
   # A library entry, made into a node by the kind's `new_node/3`, put where the canvas says; or
-  # the ops it answers instead, for an entry that sets something the document holds.
+  # the ops it answers instead, for an entry that sets something the document holds. Its ctx
+  # carries the page's own choice (`:selection`), which another page's choice never replaces.
   defp add(socket, key, target) do
     %{kind_host: %{kind: kind, canvas: canvas, palette: palette}, session: session} =
       socket.assigns
+
+    ctx = socket |> session_ctx(session) |> Map.put(:selection, session.selection)
 
     with %{config: entry} <- find_entry(palette, key),
          {:ok, node} <-
            kind
            |> Info.editor_document!()
-           |> apply(:new_node, [entry, plain(session), session_ctx(socket, session)]) do
+           |> apply(:new_node, [entry, plain(session), ctx]) do
       outcome(socket, canvas.run({:add, node, target}, session))
     else
       {:ops, ops, label} -> outcome(socket, {:apply_all, ops, label})
