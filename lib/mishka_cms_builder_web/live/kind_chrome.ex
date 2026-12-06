@@ -370,7 +370,20 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
       <Shell.command_palette
         :if={@command_open}
-        commands={KindHost.commands(@kind_host.commands, @may_publish?)}
+        commands={
+          KindHost.commands(
+            @kind_host.commands,
+            @may_publish?,
+            KindHost.hidden_actions(
+              @kind_host.topbar,
+              KindHost.action_ctx(%{
+                session: @session,
+                current_user: @current_user,
+                overlay: @overlay
+              })
+            )
+          )
+        }
         goto={@kind_host.goto}
         command_query={@command_query}
         submit="command_run"

@@ -305,13 +305,40 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   @doc """
   The ⌘K commands and the shortcut sheet's rows of a kind's page: every command, less Publish while
-  this person may not publish, read from `may_publish?` as the page knows it now.
+  this person may not publish, read from `may_publish?` as the page knows it now, and less the
+  top bar actions `hidden` names (`hidden_actions/2`).
   """
-  @spec commands(map(), boolean()) :: [map()]
-  def commands(commands, true), do: commands
+  @spec commands([map()], boolean(), [String.t()]) :: [map()]
+  def commands(commands, may_publish?, hidden \\ []) do
+    Enum.reject(commands, fn
+      %{config: %{event: "stage_publish"}} -> not may_publish?
+      %{config: %{event: "kind_action", value: %{key: key}}} -> key in hidden
+      _command -> false
+    end)
+  end
 
-  def commands(commands, false),
-    do: Enum.reject(commands, &match?(%{config: %{event: "stage_publish"}}, &1))
+  @doc """
+  What a `{module, function}` of a top bar control is handed: the editor's ctx (`ctx/3`) with the
+  session and the kind's live overlay, read from the page's assigns.
+  """
+  @spec action_ctx(map()) :: map()
+  def action_ctx(%{session: session} = assigns) do
+    assigns[:current_user]
+    |> ctx(%{"id" => session.resource_id}, session.token)
+    |> Map.merge(%{session: session, overlay: assigns[:overlay] || %{}})
+  end
+
+  @doc """
+  The keys of the kind's top bar actions this person does not see: each one whose `shown` answers
+  anything but `true` when asked with `ctx` (`action_ctx/1`). The bar does not draw them, the ⌘K
+  palette leaves them out and a press on one is refused. An action without `shown` is always seen.
+  """
+  @spec hidden_actions([map()], map()) :: [String.t()]
+  def hidden_actions(topbar, ctx) do
+    for %{config: %{shown: {module, function}}} = action <- topbar,
+        apply(module, function, [ctx]) != true,
+        do: action.key
+  end
 
   defp found({:ok, kind}), do: {:ok, kind}
   defp found(:error), do: {:error, :unknown}
@@ -946,7 +973,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_event("command_run", %{"value" => query}, socket) when is_binary(query) do
     %{commands: commands, goto: goto} = socket.assigns.kind_host
-    shown = commands(commands, socket.assigns.may_publish?)
+    hidden = hidden_actions(socket.assigns.kind_host.topbar, action_ctx(socket.assigns))
+    shown = commands(commands, socket.assigns.may_publish?, hidden)
     {:halt, run_first(socket, Shell.first_match(shown, goto, String.trim(query)))}
   end
 
@@ -1022,8 +1050,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_event("kind_action", %{"key" => key}, socket) do
     %{toolbar: toolbar, topbar: topbar} = socket.assigns.kind_host
+    hidden = hidden_actions(topbar, action_ctx(socket.assigns))
 
-    case Enum.find(toolbar ++ topbar, &(&1.key == key)) do
+    case Enum.find(toolbar ++ topbar, &(&1.key == key and &1.key not in hidden)) do
       nil -> {:halt, socket}
       action -> {:halt, press(socket, action)}
     end
@@ -2004,7 +2033,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     />
     <KindSheet.shortcuts
       open?={@shortcuts?}
-      commands={commands(@kind_host.commands, @may_publish?)}
+      commands={
+        commands(
+          @kind_host.commands,
+          @may_publish?,
+          (@shortcuts? &&
+             hidden_actions(
+               @kind_host.topbar,
+               action_ctx(%{session: @session, current_user: @current_user, overlay: @overlay})
+             )) || []
+        )
+      }
     />
     <KindCode.ask to={@code_state.leave} />
     """

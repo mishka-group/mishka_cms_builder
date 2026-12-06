@@ -409,8 +409,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
 
   @doc """
   The kind's own controls of the top bar: its `topbar` section, each a descriptor whose `config`
-  carries `primary`, `label` (text or `{module, function}`), `place` (`:bar`, `:status` or
-  `:title`) and `tone` (the `{module, function}` that tints a `:status` chip, or `nil`).
+  carries `primary`, `label` (text or `{module, function}`), `place` (`:bar`, `:status`, `:title`
+  or `:more`), `tone` (the `{module, function}` that tints a `:status` chip, or `nil`) and `shown`
+  (the `{module, function}` that answers whether this person sees it, or `nil`).
   """
   @spec topbar(module()) :: [Descriptor.t()]
   def topbar(kind), do: actions(Info.editor_key!(kind), Info.topbar(kind))
@@ -426,7 +427,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
           primary: action.primary,
           label: action.label,
           place: action.place,
-          tone: action.tone
+          tone: action.tone,
+          shown: action.shown
         }
       )
     end)

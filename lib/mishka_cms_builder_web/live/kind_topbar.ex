@@ -14,16 +14,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
       versions), the kind's `place: :status` actions as chips tinted by their `tone`, the one
       count of what to fix (a press opens the rail's Audit) and, for a `:single` kind, the
       watching line.
-    * the ••• menu | the views (`Shell.segment/1`) | the preview (`Info.preview?/1`), History and
-      the kind's `place: :bar` actions (`Shell.bar_button/1`) | the publish button and its menu
-      (`Info.stage?/1`, `Shell.stage/1`), then everyone with the record open.
+    * the ••• menu, which opens with the kind's `place: :more` actions | the views
+      (`Shell.segment/1`) | the preview (`Info.preview?/1`), History and the kind's `place: :bar`
+      actions (`Shell.bar_button/1`) | the publish button and its menu (`Info.stage?/1`,
+      `Shell.stage/1`), then everyone with the record open.
 
   The page hands it what the host keeps; the bar reads nothing else. `stage` is the host's
   `%{label, pill, locked, state}` (`MishkaCmsBuilderWeb.Live.KindPublish.stage/2`), `nil` for a kind with
   no stage, or `:read` to read the kind's `stage` section here.
 
-  The ••• menu holds the steps of this session, the sheet, the palette and the views, and the
-  status chips again for a narrow bar, which hides them. The sheet's drafts tab is the one whose
+  The ••• menu holds the kind's `place: :more` actions (their icon and label), the status chips
+  again for a narrow bar, which hides them, then the steps of this session, the sheet, the palette
+  and the views. An action whose `shown` does not answer `true` with the editor's ctx is drawn
+  nowhere (`KindHost.hidden_actions/2`). The sheet's drafts tab is the one whose
   descriptor says `drafts: true`, else the first a plugin adds after History.
   """
   use Phoenix.Component
@@ -63,8 +66,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
 
   @doc "The whole top bar."
   def bar(assigns) do
-    %{kind_host: %{topbar: topbar, loaded: loaded}} = assigns
-    ctx = action_ctx(assigns)
+    %{kind_host: %{topbar: every, loaded: loaded}} = assigns
+    ctx = KindHost.action_ctx(assigns)
+    hidden = KindHost.hidden_actions(every, ctx)
+    topbar = Enum.reject(every, &(&1.key in hidden))
 
     assigns =
       assign(assigns,
@@ -77,6 +82,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
         title_action: Enum.find(topbar, &(place(&1) == :title)),
         status_actions: status_actions(topbar, ctx),
         bar_actions: Enum.filter(topbar, &(place(&1) == :bar)),
+        more_actions: Enum.filter(topbar, &(place(&1) == :more)),
         drafts: drafts_tab(assigns.kind_host.sheet_tabs)
       )
 
@@ -310,7 +316,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
     """
   end
 
-  defp place(%{config: %{place: place}}) when place in [:bar, :status, :title], do: place
+  defp place(%{config: %{place: place}}) when place in [:bar, :status, :title, :more], do: place
   defp place(_action), do: :bar
 
   # A `:status` action is a chip: its words and its tint, each a `{module, function}` or plain.
@@ -335,14 +341,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
   end
 
   defp tone(_action, _ctx), do: :neutral
-
-  # What a `{module, function}` of a top bar control is handed: the editor's ctx
-  # (`MishkaCmsBuilderWeb.Live.KindHost.ctx/3`), with the session and the kind's live overlay.
-  defp action_ctx(%{session: session} = assigns) do
-    assigns[:current_user]
-    |> KindHost.ctx(%{"id" => session.resource_id}, session.token)
-    |> Map.merge(%{session: session, overlay: assigns[:overlay] || %{}})
-  end
 
   # THE SAVED STATE IN WORDS, beside the dot: what the last save said, or that one is running, or
   # that a change is not saved yet. The server writes the time in UTC
@@ -396,8 +394,24 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
     do: key |> String.replace("_", " ") |> String.capitalize()
 
   defp more_items(assigns) do
-    %{session: session, kind_host: %{kind: kind, sheet_tabs: tabs}} = assigns
-    status_items(assigns.status_actions) ++ steps_items(session, kind, tabs)
+    %{session: session, overlay: overlay, kind_host: %{kind: kind, sheet_tabs: tabs}} = assigns
+
+    more_items(assigns.more_actions, session, overlay) ++
+      status_items(assigns.status_actions) ++ steps_items(session, kind, tabs)
+  end
+
+  defp more_items([], _session, _overlay), do: []
+
+  defp more_items(actions, session, overlay) do
+    Enum.map(actions, fn action ->
+      %{
+        id: "pb-kind-more-#{action.key}",
+        event: "kind_action",
+        value: %{key: action.key},
+        icon: (action.icon && Panels.icon_name(action.icon)) || :sliders,
+        label: action_label(action, session, overlay)
+      }
+    end) ++ [:divider]
   end
 
   defp status_items([]), do: []
