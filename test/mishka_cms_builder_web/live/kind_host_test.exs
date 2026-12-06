@@ -73,6 +73,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostTest do
       assert_patch(view, path <> "?view=canvas")
       refute view |> has_element?(".ring-2")
     end
+
+    test "#{path} clears the choice on a press in the air around the stage", %{conn: conn} do
+      path = unquote(path)
+      {:ok, view, _html} = live(conn, path <> "?node=fetch")
+      assert view |> has_element?("#pb-graph-node-fetch.ring-2")
+
+      view |> element("#pb-graph-air") |> render_click()
+      assert_patch(view, path <> "?view=canvas")
+      refute view |> has_element?(".ring-2")
+    end
   end
 
   test "the view is switched and kept in the address", %{conn: conn} do

@@ -30,8 +30,15 @@ defmodule MishkaCmsBuilder.Test.LiveKind.Document do
   defdelegate problems(document, ctx), to: GraphDemo.Document
 
   @impl true
-  def new_node(%{key: "name_fetch"}, _document, _ctx),
-    do: {:ops, [%{"kind" => "rename", "id" => "fetch", "label" => "Named"}], "Named it"}
+  def new_node(%{key: "name_fetch"}, _document, ctx) do
+    id =
+      case ctx.selection do
+        {:node, chosen} -> chosen
+        _none -> "fetch"
+      end
+
+    {:ops, [%{"kind" => "rename", "id" => id, "label" => "Named"}], "Named it"}
+  end
 
   def new_node(entry, document, ctx), do: GraphDemo.Document.new_node(entry, document, ctx)
 
@@ -57,7 +64,14 @@ defmodule MishkaCmsBuilder.Test.LiveKind.Document do
         svg: "M4 4h16"
       },
       %{type: "log", label: "Log", section: "b", section_label: "Logic", icon: "list"},
-      %{key: "name_fetch", label: "Name it", section: "b", section_label: "Logic", pick: false}
+      %{
+        key: "name_fetch",
+        label: "Name it",
+        section: "b",
+        section_label: "Logic",
+        pick: false,
+        drag_tip: "Press it to name the fetch."
+      }
     ]
   end
 

@@ -1,5 +1,6 @@
 # Changelog for MishkaCmsBuilder 0.0.3
 
+- An editor kind's marks (`marks/2`) show as small pills beside the name on its nodes and containers, on the canvas and in the outline, and are handed to its `node_component` and `container_component` (and the Layers rows' node face) as `marks`; they are asked again each time the document changes (a change, undo, redo, another page's change), never on a press that only chooses, pans or zooms
 - On a phone (below 560px) an editor kind's page shows that it needs a larger screen, in the kind's `narrow_notice` words or the builder's, with the way back
 - "Saved · time" on an editor kind's page and the page editor's draft chip are in the admin's own time zone: the server names the moment and the new `PbLocalTime` hook writes it with the browser's clock, in the page's language
 - An editor kind's page is drawn as the kind's `chrome` and `edge_colours` say: the library's width, the window's box (its width and corners, in the middle of the page, never taller than the screen, the whole screen on a phone) and each edge tone's colour; a library tile's name wraps instead of being cut short

@@ -22,9 +22,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
   (choose), F2 (rename) and Delete (remove). A row shows a dot for what is wrong with its part
   (`findings`, the kind's problems) and for its run state (the row's `dots`). A node's row that
   carries its node (`item`) is drawn with the kind's `graph` `node_component`, handed the node,
-  `selected?: false`, the `overlay` and `tree?: true`, the same face its card has, so steps that
-  share a name are told apart by their type's icon; with `tree?` the face leaves out what the row
-  draws itself, such as a run dot beside the row's own. The row draws the selection itself, full width
+  `selected?: false`, the `overlay`, its `marks` and `tree?: true`, the same face its card has,
+  so steps that share a name are told apart by their type's icon; with `tree?` the face leaves out
+  what the row draws itself, such as a run dot beside the row's own. The row draws the selection itself, full width
   and rounded as the page editor's Layers row does, so the face's own margins and tint are left
   out. A node component is drawn twice on the page (the card and the row), so it sets no DOM `id`.
 
@@ -66,6 +66,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
   )
 
   attr(:overlay, :map, default: %{}, doc: "the live state the kind draws over its nodes")
+
+  attr(:marks, :map,
+    default: %{},
+    doc: "the kind's `marks/2` by part id, a node's handed to its face as `marks`"
+  )
 
   attr(:findings, :list,
     default: [],
@@ -194,6 +199,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
               node={row.item}
               selected?={false}
               overlay={@overlay}
+              marks={Map.get(@marks, row.id, [])}
               tree?={true}
             />
             <span

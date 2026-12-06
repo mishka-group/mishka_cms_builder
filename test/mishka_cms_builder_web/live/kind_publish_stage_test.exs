@@ -6,8 +6,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublishStageTest do
   @moduledoc """
   The stage the top bar draws (`MishkaCmsBuilderWeb.Live.KindPublish.stage/2`) carries the look
   its button takes: what the kind's `stage state` answers, `:changes` when it says nothing or
-  answers something the builder does not know. The top bar's controls carry their place and tone
-  (`MishkaCmsBuilderWeb.Live.KindParts.topbar/1`).
+  answers something the builder does not know. A refused publish names the first error
+  (`MishkaCmsBuilderWeb.Live.KindPublish.refusal/2`). The top bar's controls carry their place and
+  tone (`MishkaCmsBuilderWeb.Live.KindParts.topbar/1`).
   """
   use ExUnit.Case, async: false
 
@@ -40,6 +41,23 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublishStageTest do
     assert %{state: :changes} = KindPublish.stage(StageKind, @ctx)
     assert %{state: :changes} = KindPublish.stage(ChromeKind, @ctx)
     assert KindPublish.stage(LiveKind, @ctx) == nil
+  end
+
+  test "a refused publish names the first error and how many more there are" do
+    findings = [
+      %{level: :warning, message: "Name is long."},
+      %{level: :error, message: "URL is required."},
+      %{level: :error, message: "Body is empty."},
+      %{level: :error, message: "Key is taken."}
+    ]
+
+    assert KindPublish.refusal(findings, true) ==
+             {:fix, "Fix 3 things first: URL is required, and 2 more."}
+
+    assert KindPublish.refusal(Enum.take(findings, 2), true) ==
+             {:fix, "Fix 1 thing first: URL is required."}
+
+    assert KindPublish.refusal(Enum.take(findings, 1), true) == nil
   end
 
   test "a top bar control carries its place and tone, the bar's place when it says nothing" do

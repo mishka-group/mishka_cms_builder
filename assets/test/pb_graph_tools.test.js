@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import hooks from "../js/index.js";
 import { nearestEdge } from "../js/pb_graph.js";
 
@@ -10,7 +10,8 @@ import { nearestEdge } from "../js/pb_graph.js";
 // box, and beside it a Layers tree with the two groups and a step.
 function markup({ editable = true } = {}) {
   document.body.innerHTML = `
-    <div id="pb-graph" data-editable="${editable}" data-note-splice="Drop to put it here">
+    <div id="pb-graph" data-editable="${editable}" data-note-splice="Drop to put it here"
+      data-note-press-only="This is not dragged.">
       <p data-graph-note></p>
       <div id="quick" data-graph-quick data-placeholder="Search" data-empty="None" hidden></div>
       <div id="menu" data-graph-menu hidden></div>
@@ -43,7 +44,10 @@ function markup({ editable = true } = {}) {
       <div id="row-done" data-tree-row="done" data-tree-type="container" data-tree-label="Done"
         tabindex="-1"><button data-tree-pick>Done</button></div>
     </div>
-    <button id="entry" data-graph-entry="steps:log" draggable="true">Log</button>`;
+    <button id="entry" data-graph-entry="steps:log" draggable="true">Log</button>
+    <button id="pressed" data-graph-entry="steps:name" draggable="false"
+      data-drag-tip="Press it to name it.">Name</button>
+    <button id="plain" data-graph-entry="steps:plain" draggable="false">Plain</button>`;
 
   document.getElementById("stage").getBoundingClientRect = () => ({ left: 0, top: 0 });
   document.getElementById("viewport").getBoundingClientRect = () => ({
@@ -139,6 +143,101 @@ describe("a piece held over an arrow", () => {
 
     expect(named(pushed, "graph_insert")).toEqual([]);
     expect($("pipe").dataset.splice).toBeUndefined();
+  });
+});
+
+describe("a library tile carried to the viewport's edge", () => {
+  it("scrolls nothing over the library, and only after two seconds held in the edge zone", () => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    mount(markup());
+    const viewport = $("viewport");
+    viewport.scrollLeft = 300;
+
+    $("entry").dispatchEvent(pointer("pointerdown", -200, 300));
+    window.dispatchEvent(pointer("pointermove", -150, 300));
+    for (let i = 0; i < 200; i++) vi.advanceTimersToNextFrame();
+    expect(viewport.scrollLeft).toBe(300);
+
+    window.dispatchEvent(pointer("pointermove", 10, 300));
+    for (let i = 0; i < 100; i++) vi.advanceTimersToNextFrame();
+    expect(viewport.scrollLeft).toBe(300);
+
+    for (let i = 0; i < 40; i++) vi.advanceTimersToNextFrame();
+    expect(viewport.scrollLeft).toBeLessThan(300);
+
+    window.dispatchEvent(pointer("pointerup", 10, 300));
+    vi.useRealTimers();
+  });
+
+  it("scrolls at once at any edge after it has been out on the canvas, and marks the edge", () => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    mount(markup());
+    const viewport = $("viewport");
+    viewport.scrollLeft = 300;
+
+    $("entry").dispatchEvent(pointer("pointerdown", -200, 300));
+    window.dispatchEvent(pointer("pointermove", 10, 300));
+    vi.advanceTimersToNextFrame();
+    expect(viewport.dataset.edge).toBe("left");
+    expect(viewport.dataset.edgeWait).toBe("");
+
+    window.dispatchEvent(pointer("pointermove", 400, 300));
+    for (let i = 0; i < 3; i++) vi.advanceTimersToNextFrame();
+    expect(viewport.dataset.edge).toBeUndefined();
+
+    window.dispatchEvent(pointer("pointermove", 10, 300));
+    for (let i = 0; i < 3; i++) vi.advanceTimersToNextFrame();
+    expect(viewport.scrollLeft).toBeLessThan(300);
+    expect(viewport.dataset.edge).toBe("left");
+    expect(viewport.dataset.edgeWait).toBeUndefined();
+
+    window.dispatchEvent(pointer("pointerup", 10, 300));
+    vi.advanceTimersToNextFrame();
+    expect(viewport.dataset.edge).toBeUndefined();
+    vi.useRealTimers();
+  });
+});
+
+describe("a library tile that is only pressed", () => {
+  const note = () => document.querySelector("[data-graph-note]");
+
+  it("says so in its own words when carried a little, and the release presses nothing", () => {
+    const { pushed } = mount(markup());
+    let pressed = 0;
+    document.addEventListener("click", () => pressed++);
+
+    $("pressed").dispatchEvent(pointer("pointerdown", 10, 10));
+    window.dispatchEvent(pointer("pointermove", 16, 12));
+    expect(note().textContent).toBe("Press it to name it.");
+    expect(note().dataset.shown).toBe("true");
+
+    window.dispatchEvent(pointer("pointerup", 16, 12));
+    $("pressed").click();
+    expect(pressed).toBe(0);
+    expect(pushed).toEqual([]);
+  });
+
+  it("says nothing for a press that did not travel, and the press goes through", () => {
+    mount(markup());
+    let pressed = 0;
+    document.addEventListener("click", () => pressed++);
+
+    $("pressed").dispatchEvent(pointer("pointerdown", 10, 10));
+    window.dispatchEvent(pointer("pointermove", 11, 10));
+    window.dispatchEvent(pointer("pointerup", 11, 10));
+    $("pressed").click();
+
+    expect(note().dataset.shown).toBeUndefined();
+    expect(pressed).toBe(1);
+  });
+
+  it("falls back to the canvas's words when the tile has none", () => {
+    mount(markup());
+
+    $("plain").dispatchEvent(pointer("pointerdown", 10, 10));
+    window.dispatchEvent(pointer("pointermove", 30, 10));
+
+    expect(note().textContent).toBe("This is not dragged.");
   });
 });
 

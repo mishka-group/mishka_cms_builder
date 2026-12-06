@@ -141,6 +141,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
     {:ok, view, _html} = live(conn, @path)
     entry = "#pb-kind-entry-steps-name_fetch"
     assert view |> has_element?(entry <> "[draggable=false]")
+    assert view |> has_element?(entry <> "[data-drag-tip='Press it to name the fetch.']")
+    assert view |> has_element?("#pb-graph[data-note-press-only]")
 
     view |> element(entry) |> render_click()
 
@@ -148,6 +150,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
     refute view |> has_element?("#pb-kind-library-picked")
 
     view |> element("#pb-root") |> render_hook("shortcut", %{"key" => "undo"})
+    refute view |> has_element?("#pb-graph-node-fetch", "Named")
+  end
+
+  test "an entry that sets something is handed the part the page has chosen", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    render_click(view, "select", %{"type" => "node", "id" => "log"})
+
+    view |> element("#pb-kind-entry-steps-name_fetch") |> render_click()
+
+    assert view |> has_element?("#pb-graph-node-log", "Named")
     refute view |> has_element?("#pb-graph-node-fetch", "Named")
   end
 

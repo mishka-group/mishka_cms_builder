@@ -82,9 +82,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   first the panel has when unset), `@left_width`, `@inspector_dot?` (a dot on the Inspector's tab
   while it is not open: a part was just added and chosen), `@stage` (`%{label, pill}`, else read
   here from the kind's `stage` section), `@code_view` (the Code view's
-  `MishkaCmsBuilderWeb.Live.KindCode.editor/1`; without it the text is shown as it is) and
-  `@part_code` (the drawer under the canvas). The host draws the History sheet, the shortcut sheet
-  and the preview and snapshot bars over this page.
+  `MishkaCmsBuilderWeb.Live.KindCode.editor/1`; without it the text is shown as it is),
+  `@part_code` (the drawer under the canvas) and `@marks` (the kind's marks, handed to the canvas
+  and the Layers rows). The host draws the History sheet, the shortcut sheet and the preview and
+  snapshot bars over this page.
   """
   def page(assigns) do
     assigns =
@@ -95,6 +96,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         read_only?: read_only?(assigns),
         left_hidden?: Map.get(assigns, :left_hidden?, false),
         may_publish?: Map.get(assigns, :may_publish?, true),
+        marks: Map.get(assigns, :marks, %{}),
         hold_editable?: Map.get(assigns, :holds?, assigns.hold.mine?),
         editable?: assigns.hold.mine? and not read_only?(assigns),
         footer: footer(assigns.kind_host.kind),
@@ -260,6 +262,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             editable?={@hold.mine? and not @read_only?}
             problems={@findings}
             overlay={@overlay}
+            marks={@marks}
           />
           <div
             :if={@footer && @session.view in [:canvas, :outline]}
@@ -581,7 +584,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       tree: assigns.tree,
       actions: kind_host.context_actions,
       editable?: assigns.hold.mine? and not assigns.read_only?,
-      fixed: fixed_rows(kind_host.canvas, session, assigns.current_user)
+      fixed: fixed_rows(kind_host.canvas, session, assigns.current_user),
+      marks: assigns.marks
     }
   end
 
@@ -684,6 +688,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               data-testid="kind-entry"
               data-graph-entry={entry.key}
               draggable={to_string(entry.config[:pick] != false)}
+              data-drag-tip={entry.config[:drag_tip]}
               phx-click={
                 JS.push((entry.config[:pick] == false && "add_entry") || "pick_entry")
                 |> JS.remove_attribute("data-open-library", to: "#pb-kind-body")
@@ -800,6 +805,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         fixed={@fixed}
         kind={@kind}
         overlay={@overlay}
+        marks={@marks}
       />
     </div>
     """

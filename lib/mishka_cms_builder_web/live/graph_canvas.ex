@@ -29,6 +29,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   through the `graph` section's `node_component`, `container_component` and
   `edge_label_component`; each is called with the item and `selected?`, and a node with the
   kind's `overlay` too (`MishkaCmsBuilderWeb.Live.KindHost`), so it can draw a live state on it.
+  A node and a container are also handed their `marks`, the words the kind's `marks/2` answers
+  for them (`[]` for none); the builder's own chrome draws each as a small pill beside the name
+  (`data-testid="node-mark"`, `"container-mark"`), on the card and in the outline.
   An edge is drawn as the kind's `graph edge` says: its `width` (one more when chosen), and its
   `ends` — `:arrow`, an arrowhead where it enters, or `:dots`, no arrowhead and an 11 px ringed
   port at each end, always shown, above the cards. Its line, ends and badge take its tone's
@@ -1064,6 +1067,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   attr(:picked, :any, default: nil, doc: "the library entry picked to be placed with a press")
   attr(:problems, :list, default: [], doc: "what is wrong, each pinned to its `node` or `edge`")
   attr(:overlay, :map, default: %{}, doc: "the live state the kind draws over its nodes")
+
+  attr(:marks, :map,
+    default: %{},
+    doc: "the kind's `marks/2`: the words drawn on each node and container, by its id"
+  )
+
   attr(:scene, Scene, default: nil, doc: "the `MishkaCmsBuilder.Graph.Scene` the host built")
 
   @doc "The stage: containers, their nodes and the edges between them."
@@ -1120,6 +1129,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         gettext("The move was not saved: the page lost its connection. The card went back.")
       }
       data-note-splice={gettext("Drop to put it here")}
+      data-note-press-only={gettext("This is not dragged: press it to use it.")}
       data-note-wire-start={
         gettext("Drawing a line: the arrow keys choose where it goes, Enter joins, Escape stops.")
       }
@@ -1186,11 +1196,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       <div
         id="pb-graph-viewport"
         data-graph-viewport
-        class="relative min-h-0 flex-1 touch-none select-none overflow-auto bg-[#f7f6f2] [container-type:size] data-[space-held]:cursor-grab data-[panning]:cursor-grabbing data-[drop-stage]:outline-dashed data-[drop-stage]:outline-2 data-[drop-stage]:-outline-offset-4 data-[drop-stage]:outline-[#8b87ea] [background-image:radial-gradient(#d9d6ce_1px,transparent_1px)] [background-size:18px_18px]"
+        class="relative min-h-0 flex-1 touch-none select-none overflow-auto bg-[#f7f6f2] [container-type:size] data-[space-held]:cursor-grab data-[panning]:cursor-grabbing data-[drop-stage]:outline-dashed data-[drop-stage]:outline-2 data-[drop-stage]:-outline-offset-4 data-[drop-stage]:outline-[#8b87ea] transition-shadow data-[edge=left]:shadow-[inset_36px_0_28px_-20px_rgba(139,135,234,0.8)] data-[edge=right]:shadow-[inset_-36px_0_28px_-20px_rgba(139,135,234,0.8)] data-[edge=top]:shadow-[inset_0_36px_28px_-20px_rgba(139,135,234,0.8)] data-[edge=bottom]:shadow-[inset_0_-36px_28px_-20px_rgba(139,135,234,0.8)] data-[edge=left]:data-[edge-wait]:shadow-[inset_36px_0_28px_-20px_rgba(139,135,234,0.35)] data-[edge=right]:data-[edge-wait]:shadow-[inset_-36px_0_28px_-20px_rgba(139,135,234,0.35)] data-[edge=top]:data-[edge-wait]:shadow-[inset_0_36px_28px_-20px_rgba(139,135,234,0.35)] data-[edge=bottom]:data-[edge-wait]:shadow-[inset_0_-36px_28px_-20px_rgba(139,135,234,0.35)] [background-image:radial-gradient(#d9d6ce_1px,transparent_1px)] [background-size:18px_18px]"
       >
         <div
           id="pb-graph-air"
           data-graph-air
+          phx-click="select"
           class="w-max [padding:100cqh_100cqw]"
         >
           <div
@@ -1415,10 +1426,16 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   component={@container_component}
                   container={container}
                   selected?={selected?(@selection, :container, container.id)}
+                  marks={Map.get(@marks, container.id, [])}
                 >
                   <span class="min-w-0 flex-1 truncate text-[13px] font-bold text-[#23221e]">
                     {container.label}
                   </span>
+                  <.mark
+                    :for={mark <- Map.get(@marks, container.id, [])}
+                    testid="container-mark"
+                    words={mark}
+                  />
                   <span
                     :if={container.badge}
                     class="flex-none rounded-full bg-[#f2f1ec] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[#6d6a63]"
@@ -1467,8 +1484,18 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   node={node}
                   selected?={selected?(@selection, :node, node.id)}
                   overlay={@overlay}
+                  marks={Map.get(@marks, node.id, [])}
                 >
-                  <span class="truncate text-[12.5px] font-semibold text-[#23221e]">{node.label}</span>
+                  <span class="flex min-w-0 items-center gap-1.5">
+                    <span class="truncate text-[12.5px] font-semibold text-[#23221e]">
+                      {node.label}
+                    </span>
+                    <.mark
+                      :for={mark <- Map.get(@marks, node.id, [])}
+                      testid="node-mark"
+                      words={mark}
+                    />
+                  </span>
                   <span :if={node.line} class="truncate text-[11px] text-[#7a776f]">{node.line}</span>
                 </.part>
               </button>
@@ -1742,6 +1769,21 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   defp part(assigns), do: ~H"{render_slot(@inner_block)}"
 
+  attr(:words, :string, required: true)
+  attr(:testid, :string, required: true)
+
+  # One of the kind's marks, a small pill beside the name in the builder's own chrome.
+  defp mark(assigns) do
+    ~H"""
+    <span
+      data-testid={@testid}
+      class="flex-none whitespace-nowrap rounded-full bg-[#eeedfb] px-1.5 py-px text-[10px] font-semibold text-[#4f4bcc]"
+    >
+      {@words}
+    </span>
+    """
+  end
+
   # A `graph` option the kind may leave out, read as its value or `nil`.
   defp set({:ok, value}), do: value
   defp set(_unset), do: nil
@@ -1749,6 +1791,11 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   attr(:session, :map, required: true, doc: "the `MishkaCmsBuilder.DocumentSession`")
   attr(:kind, :atom, default: nil)
   attr(:overlay, :map, default: %{}, doc: "the live state the kind draws over its nodes")
+
+  attr(:marks, :map,
+    default: %{},
+    doc: "the kind's `marks/2`: the words drawn on each node and container, by its id"
+  )
 
   @doc """
   The graph as a nested list: every container with its nodes under it, then where its edges go
@@ -1791,8 +1838,14 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               component={@container_component}
               container={container}
               selected?={selected?(@selection, :container, container.id)}
+              marks={Map.get(@marks, container.id, [])}
             >
               {container.label}
+              <.mark
+                :for={mark <- Map.get(@marks, container.id, [])}
+                testid="container-mark"
+                words={mark}
+              />
             </.part>
           </button>
           <ul class="ml-4 mt-1 space-y-1">
@@ -1813,8 +1866,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   node={node}
                   selected?={selected?(@selection, :node, node.id)}
                   overlay={@overlay}
+                  marks={Map.get(@marks, node.id, [])}
                 >
                   {node.label}
+                  <.mark :for={mark <- Map.get(@marks, node.id, [])} testid="node-mark" words={mark} />
                 </.part>
               </button>
             </li>
