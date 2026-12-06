@@ -46,6 +46,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   canvas, to the node component, to every rail tab and window and to a `{module, function}` button
   label.
 
+  ## Marks
+
+  A kind whose document answers `marks/2` (`MishkaCmsCore.Builder.Kind.Info.marks?/1`) puts small
+  badges on its nodes and containers that only the whole document can tell, such as "Lines meet"
+  on the step where two lines join. They are asked again each time the document changes (a change,
+  a delete, undo, redo, another page's change, a snapshot drawn in its place), never on a press
+  that only chooses a part, pans or zooms, and kept in `@marks` (`%{part_id => [words]}`, `%{}`
+  for a kind without them). The canvas draws a part's marks as pills in its own node and container
+  chrome, and hands them to the kind's `node_component` and `container_component` as `marks`.
+
   ## The sheet, the tree, the code drawer and the right-press menu
 
   `open_sheet` `{tab}` and `close_sheet` open and close the History sheet (`@sheet`, the open
@@ -635,6 +645,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> assign(:session, session)
     |> assign(:editors, editors(socket, session))
     |> assign(:findings, kept_findings(socket, session, scene))
+    |> assign(:marks, kept_marks(socket, session))
     |> keep()
     |> assign(:code, code(socket, session))
     |> coded()
@@ -780,6 +791,26 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp drawn_problems(%Scene{} = scene, %Graph{} = graph), do: Scene.problems(scene, graph)
   defp drawn_problems(_scene, _document), do: []
+
+  # The kind's marks are asked again only when the document changed, as the scene is: a press that
+  # chooses a part, a zoom, a pan or a view switch keeps them.
+  defp kept_marks(
+         %{assigns: %{session: %{document: document}, marks: marks}},
+         %{document: document}
+       ),
+       do: marks
+
+  defp kept_marks(socket, %{kind: kind} = session) do
+    case Info.marks?(kind) do
+      true ->
+        kind
+        |> Info.editor_document!()
+        |> apply(:marks, [plain(session), session_ctx(socket, session)])
+
+      false ->
+        %{}
+    end
+  end
 
   defp editors(socket, session) do
     case connected?(socket) do
