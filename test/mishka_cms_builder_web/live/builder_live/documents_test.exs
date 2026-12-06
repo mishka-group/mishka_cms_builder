@@ -98,13 +98,21 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
     end
 
     test "a picked permission name is written to the page", %{conn: conn, page: page} do
-      permission = create_permission!(name: "admin:dashboard:runtime:page")
+      permission = named_permission!("admin:dashboard:runtime:page")
 
       {:ok, view, _html} = open_builder(conn, page)
       open_settings(view)
 
       picker = "#multi-select-pb-settings-page-permissions"
       view |> element(picker) |> render_hook("relation_focus", %{"filter" => "permissions"})
+
+      view
+      |> form(settings_form("page"))
+      |> render_change(%{
+        "_target" => ["_search_permissions"],
+        "_search_permissions" => permission.name
+      })
+
       view |> element("#{picker} [phx-value-id='#{permission.name}']") |> render_click()
 
       view |> form(settings_form("page")) |> render_submit()
@@ -117,7 +125,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       conn: conn,
       site: site
     } do
-      permission = create_permission!(name: "admin:dashboard:runtime:page")
+      permission = named_permission!("admin:dashboard:runtime:page")
 
       page =
         create_page!(site_id: site.id, template: @template, permissions: [permission.name])
