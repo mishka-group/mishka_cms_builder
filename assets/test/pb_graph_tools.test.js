@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import hooks from "../js/index.js";
 import { nearestEdge } from "../js/pb_graph.js";
 
@@ -139,6 +139,30 @@ describe("a piece held over an arrow", () => {
 
     expect(named(pushed, "graph_insert")).toEqual([]);
     expect($("pipe").dataset.splice).toBeUndefined();
+  });
+});
+
+describe("a library tile carried to the viewport's edge", () => {
+  it("scrolls nothing over the library, and only after two seconds held in the edge zone", () => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    mount(markup());
+    const viewport = $("viewport");
+    viewport.scrollLeft = 300;
+
+    $("entry").dispatchEvent(pointer("pointerdown", -200, 300));
+    window.dispatchEvent(pointer("pointermove", -150, 300));
+    for (let i = 0; i < 200; i++) vi.advanceTimersToNextFrame();
+    expect(viewport.scrollLeft).toBe(300);
+
+    window.dispatchEvent(pointer("pointermove", 10, 300));
+    for (let i = 0; i < 100; i++) vi.advanceTimersToNextFrame();
+    expect(viewport.scrollLeft).toBe(300);
+
+    for (let i = 0; i < 40; i++) vi.advanceTimersToNextFrame();
+    expect(viewport.scrollLeft).toBeLessThan(300);
+
+    window.dispatchEvent(pointer("pointerup", 10, 300));
+    vi.useRealTimers();
   });
 });
 

@@ -152,6 +152,9 @@ const ASK_EVERY = 50;
 const ZOOM_REST = 150;
 const EDGE_ZONE = 40;
 const EDGE_SPEED = 12;
+// How long a library entry is held inside the viewport's edge zone before the viewport scrolls, in
+// ms: one carried out of the library crosses the left edge on its way in.
+const ENTRY_EDGE_WAIT = 2000;
 const ROOM = 160;
 // The screen px kept round the cards a fit shows.
 const FIT_PAD = 32;
@@ -690,10 +693,11 @@ const PbGraph = {
 
   // Near the viewport's edge the viewport scrolls, once a frame, while the pointer stays there:
   // `state.client` is where the pointer is, `again` draws what follows it once more, and the loop
-  // stops when `state` is no longer the pointer's.
+  // stops when `state` is no longer the pointer's. A library entry scrolls it only from inside
+  // the viewport, once held in the edge zone for ENTRY_EDGE_WAIT ms (`edgeHeld`).
   edgeScroll(state, again) {
     if (state.scrolling) return;
-    const step = () => {
+    const step = (time) => {
       state.scrolling = null;
       const viewport = this.viewport();
       if (!viewport || !this.following(state)) return;
@@ -703,7 +707,14 @@ const PbGraph = {
       const edge = { zone: EDGE_ZONE, speed: EDGE_SPEED };
       const sx = edgeSpeed({ at: cx, from: rect.left, to: rect.right, ...edge });
       const sy = edgeSpeed({ at: cy, from: rect.top, to: rect.bottom, ...edge });
-      if (sx === 0 && sy === 0) return;
+      if (sx === 0 && sy === 0) {
+        state.edgeSince = null;
+        return;
+      }
+      if (state.kind === "entry" && !this.edgeHeld(state, rect, cx, cy, time)) {
+        state.scrolling = requestAnimationFrame(step);
+        return;
+      }
 
       viewport.scrollLeft += sx;
       viewport.scrollTop += sy;
@@ -711,6 +722,18 @@ const PbGraph = {
       state.scrolling = requestAnimationFrame(step);
     };
     state.scrolling = requestAnimationFrame(step);
+  },
+
+  // Whether a library entry has been held inside the viewport's edge zone long enough to scroll
+  // it; over the library, outside the viewport, it never has.
+  edgeHeld(state, rect, cx, cy, time) {
+    const inside = cx >= rect.left && cx <= rect.right && cy >= rect.top && cy <= rect.bottom;
+    if (!inside) {
+      state.edgeSince = null;
+      return false;
+    }
+    state.edgeSince ??= time;
+    return time - state.edgeSince >= ENTRY_EDGE_WAIT;
   },
 
   following(state) {
