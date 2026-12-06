@@ -263,7 +263,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   is a tile, two in a row; an `svg` is the `d` of its icon's path, drawn in place of a builder
   icon; and `line` is the hint shown over it. An entry with `pick: false` is made at once when
   pressed, never picked or dragged: its `new_node/3` answers the ops it makes
-  (`MishkaCmsCore.Builder.Kind.Document`).
+  (`MishkaCmsCore.Builder.Kind.Document`). Carried a little, it shows a note on the canvas: its
+  `drag_tip` when it has one, else the builder's own.
   """
   @spec palette(module(), map()) :: [{String.t(), String.t(), [Descriptor.t()]}]
   def palette(kind, ctx) do

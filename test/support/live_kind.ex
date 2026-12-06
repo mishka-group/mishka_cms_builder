@@ -57,7 +57,14 @@ defmodule MishkaCmsBuilder.Test.LiveKind.Document do
         svg: "M4 4h16"
       },
       %{type: "log", label: "Log", section: "b", section_label: "Logic", icon: "list"},
-      %{key: "name_fetch", label: "Name it", section: "b", section_label: "Logic", pick: false}
+      %{
+        key: "name_fetch",
+        label: "Name it",
+        section: "b",
+        section_label: "Logic",
+        pick: false,
+        drag_tip: "Press it to name the fetch."
+      }
     ]
   end
 

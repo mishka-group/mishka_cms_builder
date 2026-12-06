@@ -684,6 +684,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               data-testid="kind-entry"
               data-graph-entry={entry.key}
               draggable={to_string(entry.config[:pick] != false)}
+              data-drag-tip={entry.config[:drag_tip]}
               phx-click={
                 JS.push((entry.config[:pick] == false && "add_entry") || "pick_entry")
                 |> JS.remove_attribute("data-open-library", to: "#pb-kind-body")

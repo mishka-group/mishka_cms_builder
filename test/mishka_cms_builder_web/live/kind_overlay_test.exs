@@ -141,6 +141,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
     {:ok, view, _html} = live(conn, @path)
     entry = "#pb-kind-entry-steps-name_fetch"
     assert view |> has_element?(entry <> "[draggable=false]")
+    assert view |> has_element?(entry <> "[data-drag-tip='Press it to name the fetch.']")
+    assert view |> has_element?("#pb-graph[data-note-press-only]")
 
     view |> element(entry) |> render_click()
 

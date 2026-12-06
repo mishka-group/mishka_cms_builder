@@ -240,6 +240,7 @@ const PbGraph = {
       const entry = event.target.closest && event.target.closest("[data-graph-entry]");
       if (entry && entry.getAttribute("draggable") !== "false")
         this.pieceDown(event, entry, "entry");
+      else if (entry) this.pressOnlyDown(event, entry);
       else this.treeDown(event);
     };
     this.onTreeMove = (event) => this.treeMove(event);
@@ -910,6 +911,36 @@ const PbGraph = {
         this.putBack(drag);
         this.note(this.el.dataset.noteOffline);
       });
+  },
+
+  // A library entry that is only pressed (`draggable="false"`), carried a little: the canvas's
+  // note says so, in the entry's own words (`data-drag-tip`) or the canvas's
+  // (`data-note-press-only`), and the release does not press it.
+  pressOnlyDown(event, entry) {
+    if (event.button !== 0) return;
+    const [startX, startY] = [event.clientX, event.clientY];
+
+    const move = (moved) => {
+      if (Math.hypot(moved.clientX - startX, moved.clientY - startY) < TRAVEL) return;
+      stop();
+      this.note(entry.dataset.dragTip || this.el.dataset.notePressOnly);
+      const swallow = (click) => {
+        click.preventDefault();
+        click.stopPropagation();
+      };
+      entry.addEventListener("click", swallow, { capture: true, once: true });
+      window.addEventListener(
+        "pointerup",
+        () => setTimeout(() => entry.removeEventListener("click", swallow, true), 0),
+        { once: true },
+      );
+    };
+    const stop = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", stop);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop);
   },
 
   // A short line over the canvas saying why a move did nothing, gone after NOTE_FOR ms.

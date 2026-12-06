@@ -1120,6 +1120,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         gettext("The move was not saved: the page lost its connection. The card went back.")
       }
       data-note-splice={gettext("Drop to put it here")}
+      data-note-press-only={gettext("This is not dragged: press it to use it.")}
       data-note-wire-start={
         gettext("Drawing a line: the arrow keys choose where it goes, Enter joins, Escape stops.")
       }
