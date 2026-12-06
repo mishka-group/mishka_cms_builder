@@ -168,6 +168,34 @@ describe("a library tile carried to the viewport's edge", () => {
     window.dispatchEvent(pointer("pointerup", 10, 300));
     vi.useRealTimers();
   });
+
+  it("scrolls at once at any edge after it has been out on the canvas, and marks the edge", () => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    mount(markup());
+    const viewport = $("viewport");
+    viewport.scrollLeft = 300;
+
+    $("entry").dispatchEvent(pointer("pointerdown", -200, 300));
+    window.dispatchEvent(pointer("pointermove", 10, 300));
+    vi.advanceTimersToNextFrame();
+    expect(viewport.dataset.edge).toBe("left");
+    expect(viewport.dataset.edgeWait).toBe("");
+
+    window.dispatchEvent(pointer("pointermove", 400, 300));
+    for (let i = 0; i < 3; i++) vi.advanceTimersToNextFrame();
+    expect(viewport.dataset.edge).toBeUndefined();
+
+    window.dispatchEvent(pointer("pointermove", 10, 300));
+    for (let i = 0; i < 3; i++) vi.advanceTimersToNextFrame();
+    expect(viewport.scrollLeft).toBeLessThan(300);
+    expect(viewport.dataset.edge).toBe("left");
+    expect(viewport.dataset.edgeWait).toBeUndefined();
+
+    window.dispatchEvent(pointer("pointerup", 10, 300));
+    vi.advanceTimersToNextFrame();
+    expect(viewport.dataset.edge).toBeUndefined();
+    vi.useRealTimers();
+  });
 });
 
 describe("a library tile that is only pressed", () => {

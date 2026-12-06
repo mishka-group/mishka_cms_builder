@@ -148,12 +148,28 @@ export {
 };
 
 const TRAVEL = 3;
+
+// Whether the client point is inside `rect`.
+function inside(rect, cx, cy) {
+  return cx >= rect.left && cx <= rect.right && cy >= rect.top && cy <= rect.bottom;
+}
+
+// Marks the edge the viewport scrolls towards (`data-edge`: left, right, top or bottom) and whether
+// a library entry still waits there (`data-edge-wait`); none when both speeds are 0.
+function edgeShown(viewport, sx, sy, waiting) {
+  const edge = sx < 0 ? "left" : sx > 0 ? "right" : sy < 0 ? "top" : sy > 0 ? "bottom" : null;
+  if (edge) viewport.dataset.edge = edge;
+  else delete viewport.dataset.edge;
+  if (waiting) viewport.dataset.edgeWait = "";
+  else delete viewport.dataset.edgeWait;
+}
 const ASK_EVERY = 50;
 const ZOOM_REST = 150;
 const EDGE_ZONE = 40;
 const EDGE_SPEED = 12;
 // How long a library entry is held inside the viewport's edge zone before the viewport scrolls, in
-// ms: one carried out of the library crosses the left edge on its way in.
+// ms: one carried out of the library crosses the left edge on its way in. Once it has been inside,
+// past the edge zone, every edge scrolls at once, as for any other drag.
 const ENTRY_EDGE_WAIT = 2000;
 const ROOM = 160;
 // The screen px kept round the cards a fit shows.
@@ -695,13 +711,18 @@ const PbGraph = {
   // Near the viewport's edge the viewport scrolls, once a frame, while the pointer stays there:
   // `state.client` is where the pointer is, `again` draws what follows it once more, and the loop
   // stops when `state` is no longer the pointer's. A library entry scrolls it only from inside
-  // the viewport, once held in the edge zone for ENTRY_EDGE_WAIT ms (`edgeHeld`).
+  // the viewport, once held in the edge zone for ENTRY_EDGE_WAIT ms (`edgeHeld`), until it has
+  // been out on the canvas. The viewport's `data-edge` names the edge it scrolls towards and
+  // `data-edge-wait` says the entry still waits there, so the canvas can show it.
   edgeScroll(state, again) {
     if (state.scrolling) return;
     const step = (time) => {
       state.scrolling = null;
       const viewport = this.viewport();
-      if (!viewport || !this.following(state)) return;
+      if (!viewport || !this.following(state)) {
+        if (viewport) edgeShown(viewport, 0, 0, false);
+        return;
+      }
 
       const rect = viewport.getBoundingClientRect();
       const [cx, cy] = state.client;
@@ -709,14 +730,18 @@ const PbGraph = {
       const sx = edgeSpeed({ at: cx, from: rect.left, to: rect.right, ...edge });
       const sy = edgeSpeed({ at: cy, from: rect.top, to: rect.bottom, ...edge });
       if (sx === 0 && sy === 0) {
+        if (inside(rect, cx, cy)) state.edgeFree = true;
         state.edgeSince = null;
+        edgeShown(viewport, 0, 0, false);
         return;
       }
       if (state.kind === "entry" && !this.edgeHeld(state, rect, cx, cy, time)) {
+        edgeShown(viewport, sx, sy, inside(rect, cx, cy));
         state.scrolling = requestAnimationFrame(step);
         return;
       }
 
+      edgeShown(viewport, sx, sy, false);
       viewport.scrollLeft += sx;
       viewport.scrollTop += sy;
       again();
@@ -726,13 +751,14 @@ const PbGraph = {
   },
 
   // Whether a library entry has been held inside the viewport's edge zone long enough to scroll
-  // it; over the library, outside the viewport, it never has.
+  // it; over the library, outside the viewport, it never has. One that has been out on the canvas
+  // scrolls at once.
   edgeHeld(state, rect, cx, cy, time) {
-    const inside = cx >= rect.left && cx <= rect.right && cy >= rect.top && cy <= rect.bottom;
-    if (!inside) {
+    if (!inside(rect, cx, cy)) {
       state.edgeSince = null;
       return false;
     }
+    if (state.edgeFree) return true;
     state.edgeSince ??= time;
     return time - state.edgeSince >= ENTRY_EDGE_WAIT;
   },
