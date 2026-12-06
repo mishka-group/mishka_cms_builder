@@ -11,7 +11,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish do
 
   A kind publishes when its document answers `publish/3` (`MishkaCmsCore.Builder.Kind.Info.stage?/1`).
   `stage_publish` saves what is not saved yet, then stops while `problems/2` finds an `:error`
-  ("Fix 2 things first", and the Checks tab opens). With a `stage publish {:window, module}` the
+  ("Fix 2 things first: URL is required, and 1 more.", and the Checks tab opens). With a `stage publish {:window, module}` the
   kind's form opens next, and sends what it asked with `MishkaCmsBuilderWeb.Live.KindHost.publish/1`;
   without one the kind publishes at once with `%{}`. `publish/4` then runs `builder:publish:before`
   (a plugin refuses with its sentence), the kind's `publish/3` and `builder:publish:after`, the
@@ -165,16 +165,29 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish do
   def refusal(_findings, false), do: {:watching, gettext("Only the editor publishes.")}
 
   def refusal(findings, true) do
-    case Enum.count(findings, &(&1[:level] == :error)) do
-      0 -> nil
-      count -> {:fix, fix(count)}
+    case Enum.filter(findings, &(&1[:level] == :error)) do
+      [] -> nil
+      [first | _more] = errors -> {:fix, fix(length(errors), first[:message])}
     end
   end
 
-  @doc "\"Fix 2 things first\": what stops a publish or a preview while the document has errors."
-  @spec fix(pos_integer()) :: String.t()
-  def fix(count),
-    do: ngettext("Fix 1 thing first.", "Fix %{count} things first.", count, count: count)
+  @doc """
+  What stops a publish or a preview while the document has `count` errors, naming the first one's
+  `message`: "Fix 3 things first: URL is required, and 2 more."
+  """
+  @spec fix(pos_integer(), String.t() | nil) :: String.t()
+  def fix(count, first) when is_binary(first) and first != "" do
+    ngettext(
+      "Fix 1 thing first: %{first}.",
+      "Fix %{count} things first: %{first}, and %{more} more.",
+      count,
+      first: String.trim_trailing(first, "."),
+      more: count - 1
+    )
+  end
+
+  def fix(count, _first),
+    do: ngettext("Fix 1 thing first.", "Fix %{count} things first.", count)
 
   @doc """
   Publishes `document` (plain maps) with the form's `params`: `builder:publish:before`, the kind's

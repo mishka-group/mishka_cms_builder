@@ -254,7 +254,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
 
       html = render_hook(view, "stage_publish", %{})
 
-      assert html =~ "Fix 1 thing first."
+      assert html =~ "Fix 1 thing first: Broken is broken."
       assert held(view, :rail).tab == "audit"
       refute has_element?(view, "#pb-kind-window")
     end
@@ -735,7 +735,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       {:ok, view, _html} = live(conn, @path)
       edit(view, "work", "Broken")
 
-      assert render_hook(view, "preview_toggle", %{}) =~ "Fix 1 thing first."
+      assert render_hook(view, "preview_toggle", %{}) =~ "Fix 1 thing first: Broken is broken."
       refute_received {:preview, :start, _params}
     end
   end
