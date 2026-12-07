@@ -80,5 +80,8 @@ defmodule MishkaCmsBuilder do
 
     # Another: the rows of the Audit, folded from the findings the editor works out in memory.
     resource MishkaCmsBuilder.AuditFinding
+
+    # Another: the entries of an editor kind's Library, worked out in memory from the kind's palette.
+    resource MishkaCmsBuilder.LibraryEntry
   end
 end

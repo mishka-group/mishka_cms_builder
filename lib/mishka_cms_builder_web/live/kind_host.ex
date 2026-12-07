@@ -180,6 +180,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   alias MishkaCmsBuilder.Graph.Scene
   alias MishkaCmsBuilder.EditorSession.Keeper
   alias MishkaCmsBuilder.Hold
+  alias MishkaCmsBuilder.LibraryEntry
   alias MishkaCmsBuilder.EditorSession
   alias MishkaCmsBuilder.Presence
   alias MishkaCmsBuilderWeb.Canvas
@@ -1072,12 +1073,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     {:halt, next}
   end
 
-  def handle_event("palette_tab", %{"tab" => tab}, socket),
-    do: {:halt, assign(socket, :palette_tab, tab)}
-
-  def handle_event("palette_query", %{"value" => value}, socket),
-    do: {:halt, assign(socket, :palette_query, value)}
-
   # PICK AND DROP: a press on a library entry picks it, a press on a container puts it there, and
   # a second press on the entry puts it down again. Dragging it onto a container does both at once.
   def handle_event("pick_entry", %{"key" => key}, socket),
@@ -1886,6 +1881,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   end
 
   def handle_info({:kind_overlay, :opened}, socket), do: {:halt, overlaid(socket, :opened)}
+
+  def handle_info({LibraryEntry, :filtered, values}, socket),
+    do: {:halt, assign(socket, palette_tab: values[:tab], palette_query: values[:search] || "")}
 
   def handle_info(message, socket), do: {:halt, overlaid(socket, message)}
 

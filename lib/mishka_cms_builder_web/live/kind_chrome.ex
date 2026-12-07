@@ -40,6 +40,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsBuilder.LibraryEntry
   alias MishkaCmsBuilderWeb.Live.KindAssistant
   alias MishkaCmsBuilderWeb.Live.KindAudit
   alias MishkaCmsBuilderWeb.Live.KindCode
@@ -181,10 +182,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           <.library
             :if={@left_tab == "library"}
             palette={@kind_host.palette}
-            tab={@palette_tab || elem(hd(@kind_host.palette), 0)}
+            tab={@palette_tab}
             query={@palette_query}
             picked={@picked}
             class={@read_only? && "pointer-events-none opacity-50"}
+            current_user={@current_user}
           />
           <.inspector
             :if={@left_tab == "inspector"}
@@ -632,164 +634,32 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   end
 
   attr(:palette, :list, required: true)
-  attr(:tab, :string, required: true)
-  attr(:query, :string, default: "")
+
+  attr(:tab, :string,
+    default: nil,
+    doc: "the palette tab the reader chose last, the one it opens on"
+  )
+
+  attr(:query, :string, default: "", doc: "the words the reader searched by last")
   attr(:picked, :string, default: nil)
   attr(:class, :any, default: nil)
+  attr(:current_user, :map, default: nil)
 
-  # THE LIBRARY: the kind's palette tabs, a search, and the entries in their groups. Pressing an
-  # entry picks it (a press on a container then puts it there, a second press on it puts it back);
-  # dragging it onto a container puts it there at once, through `PbGraph`'s drop. The note that
-  # says an entry is picked floats over the panel's foot, so no entry moves under the pointer.
+  # The Library: a MishkaGervaz table over `MishkaCmsBuilder.LibraryEntry`, drawn by
+  # `MishkaCmsBuilderWeb.Templates.Library`. It is taken out of the DOM while another left tab is
+  # open, so it opens with the tab and the words the reader chose last, which the kind's host keeps
+  # from the table's `on_filter` hook.
   defp library(assigns) do
-    assigns =
-      assign(assigns,
-        entries:
-          assigns.palette
-          |> List.keyfind(assigns.tab, 0, hd(assigns.palette))
-          |> elem(2)
-          |> matching(assigns.query)
-      )
-
     ~H"""
-    <div id="pb-kind-library-body" class={["relative flex min-h-0 flex-1 flex-col", @class]}>
-      <div :if={length(@palette) > 1} class="flex flex-none gap-0.5 px-3.5 pt-3">
-        <div class="flex min-w-0 flex-1 gap-0.5 rounded-[10px] bg-[#f2f1ec] p-[3px]">
-          <button
-            :for={{name, label, _entries} <- @palette}
-            type="button"
-            id={"pb-kind-library-tab-#{name}"}
-            phx-click="palette_tab"
-            phx-value-tab={name}
-            class={[
-              "h-[30px] min-w-0 flex-1 truncate rounded-[8px] px-1 text-[10.5px] font-bold",
-              (name == @tab && "bg-white text-[#4f4bcc] shadow-[0_1px_3px_rgba(30,28,24,.12)]") ||
-                "text-[#6d6a63]"
-            ]}
-          >
-            {label}
-          </button>
-        </div>
-      </div>
-      <form
-        id="pb-kind-library-search"
-        phx-change="palette_query"
-        phx-submit="palette_query"
-        class="flex-none px-3.5 pt-3"
-      >
-        <input
-          type="text"
-          name="value"
-          value={@query}
-          phx-debounce="80"
-          aria-label={gettext("Search the library")}
-          placeholder={gettext("Search…")}
-          autocomplete="off"
-          class="h-8 w-full rounded-[9px] border border-[#ecebe6] bg-[#faf9f6] px-2.5 text-[12px] outline-none focus:border-[#8b87ea]"
-        />
-      </form>
-      <div class={["min-h-0 flex-1 space-y-1 overflow-y-auto px-3.5 py-3", @picked && "pb-14"]}>
-        <p :if={@entries == []} class="py-6 text-center text-[12px] font-medium text-[#6d6a63]">
-          {gettext("Nothing in the library matches.")}
-        </p>
-        <section
-          :for={{section, entries} <- sections(@entries)}
-          data-testid="kind-library-section"
-          class="pb-2"
-        >
-          <h3
-            :if={section}
-            class="mb-1.5 mt-1 text-[10.5px] font-bold uppercase tracking-[0.06em] text-[#7a776f]"
-          >
-            {translate(section)}
-          </h3>
-          <div class={(tiles?(entries) && "grid grid-cols-2 gap-[7px]") || "space-y-1"}>
-            <button
-              :for={entry <- entries}
-              type="button"
-              id={"pb-kind-entry-#{String.replace(entry.key, ":", "-")}"}
-              data-testid="kind-entry"
-              data-graph-entry={entry.key}
-              draggable={to_string(entry.config[:pick] != false)}
-              data-drag-tip={entry.config[:drag_tip]}
-              phx-click={
-                JS.push((entry.config[:pick] == false && "add_entry") || "pick_entry")
-                |> JS.remove_attribute("data-open-library", to: "#pb-kind-body")
-              }
-              phx-value-key={entry.key}
-              aria-pressed={to_string(entry.key == @picked)}
-              title={entry.config[:line]}
-              class={[
-                "flex w-full min-w-0 touch-pan-y select-none items-center gap-2 border text-left font-semibold",
-                (entry.config[:tile] &&
-                   "min-h-[44px] rounded-[11px] px-2 py-1.5 text-[11.5px] leading-[1.25]") ||
-                  "rounded-[10px] px-2.5 py-2 text-[12px]",
-                (entry.key == @picked && "border-[#8b87ea] bg-[#f2f1fc] text-[#4f4bcc]") ||
-                  "border-[#ecebe6] bg-white text-[#23221e] hover:border-[#c9c6bd]"
-              ]}
-            >
-              <span
-                :if={entry.config[:svg]}
-                class="grid size-[26px] flex-none place-items-center rounded-[8px]"
-                style={"background:#{entry.config[:tile] || "#f2f1ec"};color:#{entry.config[:ink] || "#5c5a54"}"}
-              >
-                <svg
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path d={entry.config[:svg]} />
-                </svg>
-              </span>
-              <Panels.icon
-                :if={entry.icon && !entry.config[:svg]}
-                name={Panels.icon_name(entry.icon)}
-                size={13}
-                class="flex-none text-[#6d6a63]"
-              />
-              <span class={[
-                "min-w-0",
-                (entry.config[:tile] && "break-words [hyphens:auto]") || "truncate"
-              ]}>
-                {translate(entry.label)}
-              </span>
-            </button>
-          </div>
-        </section>
-      </div>
-      <p
-        :if={@picked}
-        id="pb-kind-library-picked"
-        phx-window-keydown="unpick_entry"
-        phx-key="Escape"
-        class="absolute inset-x-3.5 bottom-3 z-10 rounded-[9px] bg-[#f2f1fc] px-2.5 py-1.5 text-[11px] font-semibold text-[#4f4bcc] shadow-[0_4px_14px_rgba(30,28,24,.12)]"
-      >
-        {gettext("Press a group to put it there, or Escape to put it back.")}
-      </p>
-    </div>
+    <.live_component
+      module={MishkaGervaz.Table.Web.Live}
+      id="pb-kind-library-body"
+      resource={LibraryEntry}
+      current_user={@current_user}
+      filters={%{tab: @tab, search: @query}}
+      url_state={%{path_params: %{palette: @palette, picked: @picked, class: @class}}}
+    />
     """
-  end
-
-  # A kind's entries that name a `section` in their config are drawn under its heading, in the
-  # order the entries come; an entry with a `tile` colour is drawn as a tile, two in a row.
-  defp sections(entries),
-    do: entries |> Enum.chunk_by(& &1.config[:section]) |> Enum.map(&{section_label(&1), &1})
-
-  defp section_label([entry | _rest]), do: entry.config[:section_label]
-
-  defp tiles?(entries), do: Enum.all?(entries, & &1.config[:tile])
-
-  defp matching(entries, ""), do: entries
-
-  defp matching(entries, query) do
-    needle = String.downcase(query)
-    Enum.filter(entries, &String.contains?(String.downcase(translate(&1.label) || ""), needle))
   end
 
   attr(:tab, :map, required: true)

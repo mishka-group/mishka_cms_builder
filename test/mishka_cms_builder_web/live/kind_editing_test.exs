@@ -121,7 +121,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
 
     assert Enum.map(Graph.nodes_of(graph(), "start"), & &1.type) == ["trigger", "log"]
 
-    view |> element("#pb-kind-library-search") |> render_change(%{"value" => "mail"})
+    view |> element("#pb-kind-library-search") |> render_change(%{"search" => "mail"})
     assert count(view, "[data-testid=kind-entry]") == 1
   end
 
