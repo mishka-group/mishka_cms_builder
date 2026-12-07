@@ -2465,7 +2465,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeControlsTest do
 
       view |> element("#pb-mobtab-inspector") |> render_click()
 
-      assert has_element?(view, "#pb-lefttab-inspector.bg-white")
+      assert has_element?(view, "#pb-lefttab-inspector.bg-\\(--pb-float\\)")
     end
 
     test "the mobile bar's overlay tabs open overlays, not panels", %{conn: conn, page: page} do

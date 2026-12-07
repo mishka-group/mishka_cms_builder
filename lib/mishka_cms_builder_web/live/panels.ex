@@ -436,14 +436,14 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       id={@id}
       data-testid="graph-empty"
       class={[
-        "flex flex-col items-center gap-3 rounded-[16px] border border-dashed border-[#e0ddd5] bg-[#faf9f6] px-6 py-8 text-center [background-image:radial-gradient(#d9d6ce_1px,transparent_1px)] [background-size:18px_18px]",
+        "flex flex-col items-center gap-3 rounded-[16px] border border-dashed border-(--pb-border-dashed-2) bg-(--pb-subtle) px-6 py-8 text-center [background-image:radial-gradient(var(--pb-dot)_1px,transparent_1px)] [background-size:18px_18px]",
         @class
       ]}
     >
-      <span class="grid size-11 place-items-center rounded-[12px] border border-[#ecebe6] bg-white text-[#4f4bcc] shadow-[0_1px_2px_rgba(0,0,0,.05)]">
+      <span class="grid size-11 place-items-center rounded-[12px] border border-(--pb-border) bg-(--pb-float) text-(--pb-focus) shadow-[0_1px_2px_rgba(0,0,0,.05)]">
         <.icon name={@icon} size={20} />
       </span>
-      <p class="m-0 max-w-[260px] text-[12.5px] font-medium leading-[1.45] text-[#3a382f]">
+      <p class="m-0 max-w-[260px] text-[12.5px] font-medium leading-[1.45] text-(--pb-text-2)">
         {@said}
       </p>
       <div :if={@editable?} class="flex flex-wrap justify-center gap-2">
@@ -455,7 +455,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             JS.push("set_left_tab", value: %{tab: "library"})
             |> JS.set_attribute({"data-open-library", "true"}, to: "#pb-kind-body")
           }
-          class="inline-flex h-8 items-center gap-1.5 rounded-[9px] bg-[#4f4bcc] px-3 text-[12px] font-semibold text-white hover:bg-[#3f3bb8]"
+          class="inline-flex h-8 items-center gap-1.5 rounded-[9px] bg-(--pb-focus) px-3 text-[12px] font-semibold text-(--pb-on-signal) hover:bg-(--pb-focus-strong)"
         >
           <.icon name={:plus} size={14} />
           {gettext("Add the first %{node}", node: @words.node)}
@@ -464,7 +464,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           type="button"
           data-testid="graph-empty-group"
           phx-click={JS.push("ctx", value: %{action: "add_container"})}
-          class="inline-flex h-8 items-center gap-1.5 rounded-[9px] border border-[#e6e4de] bg-white px-3 text-[12px] font-semibold text-[#3a382f] hover:border-[#8b87ea] hover:text-[#4f4bcc]"
+          class="inline-flex h-8 items-center gap-1.5 rounded-[9px] border border-(--pb-border-strong) bg-(--pb-float) px-3 text-[12px] font-semibold text-(--pb-text-2) hover:border-(--pb-focus-glow) hover:text-(--pb-focus)"
         >
           <.icon name={:frames} size={14} />
           {gettext("Add a %{container}", container: @words.container)}
@@ -707,7 +707,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       aria-label={gettext("Clear this field")}
       title={gettext("Clear")}
       phx-click={clear_push(@event, @params, @target)}
-      class="absolute right-[8px] top-1/2 grid size-[18px] -translate-y-1/2 place-items-center rounded-full text-[#a8a5a0] hover:bg-[#f0efea] hover:text-[#3a382f] peer-placeholder-shown:hidden"
+      class="absolute right-[8px] top-1/2 grid size-[18px] -translate-y-1/2 place-items-center rounded-full text-(--pb-text-faint) hover:bg-(--pb-divider) hover:text-(--pb-text-2) peer-placeholder-shown:hidden"
     >
       <.icon name={:close} size={11} />
     </button>

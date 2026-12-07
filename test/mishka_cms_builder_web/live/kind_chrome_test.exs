@@ -97,7 +97,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
             [{"node", "fetch", "step"}, {"container", "work", "group"}, {"edge", "p1", "pipe"}] do
         render_click(view, "select", %{"type" => type, "id" => id})
 
-        assert attribute(view, "#pb-lefttab-inspector", "class") =~ "bg-white"
+        assert attribute(view, "#pb-lefttab-inspector", "class") =~ "bg-(--pb-float)"
 
         assert attribute(view, "#pb-kind-inspector", "data-tab") == tab
         assert attribute(view, "#pb-rail-audit", "aria-selected") == "true"

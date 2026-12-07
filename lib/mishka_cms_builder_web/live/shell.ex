@@ -22,6 +22,327 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   alias MishkaCmsCore.Sidebar
   alias Phoenix.LiveView.JS
 
+  # The design tokens, one `[--pb-<name>:light-dark(<light>,<dark>)]` each, light first. A token
+  # whose two values are the same is written once.
+  @tokens ~w"""
+  [--pb-chrome:light-dark(#ffffff,#141414)]
+  [--pb-toolbox:light-dark(#ffffff,#141414)]
+  [--pb-inspector:light-dark(#ffffff,#141414)]
+  [--pb-float:light-dark(#ffffff,#141414)]
+  [--pb-work:light-dark(#f6f5f2,#1e1d1a)]
+  [--pb-work-canvas:light-dark(#f7f6f2,#1d1c19)]
+  [--pb-fill:light-dark(#f2f1ec,#21201c)]
+  [--pb-fill-2:light-dark(#f4f3ee,#201f1b)]
+  [--pb-hover:light-dark(#f7f6f3,#1d1c19)]
+  [--pb-subtle:light-dark(#faf9f6,#1a1917)]
+  [--pb-toast:light-dark(#17161a,#2e2c33)]
+  [--pb-scrim:#17161a]
+  [--pb-inverse:light-dark(#17161a,#d8d7db)]
+  [--pb-inverse-hover:light-dark(#2e2c33,#c6c4ca)]
+  [--pb-on-inverse:light-dark(#ffffff,#141414)]
+  [--pb-toast-action:#ffffff]
+  [--pb-toast-action-hover:#f2f1ec]
+  [--pb-border:light-dark(#ecebe6,#262521)]
+  [--pb-border-strong:light-dark(#e6e4de,#2d2b26)]
+  [--pb-divider:light-dark(#f0efea,#23221e)]
+  [--pb-divider-2:light-dark(#f5f4f0,#1f1e1a)]
+  [--pb-border-hover:light-dark(#c9c6bd,#47443d)]
+  [--pb-border-dashed:light-dark(#dedbd3,#35332c)]
+  [--pb-border-dashed-2:light-dark(#e0ddd5,#33312a)]
+  [--pb-handle:light-dark(#cfcdc6,#403f39)]
+  [--pb-dot:light-dark(#d9d6ce,#393730)]
+  [--pb-ink:light-dark(#17161a,#d8d7db)]
+  [--pb-text:light-dark(#1b1a18,#d5d5d3)]
+  [--pb-text-code:light-dark(#23221e,#cfcecb)]
+  [--pb-text-2:light-dark(#3a382f,#bebcb4)]
+  [--pb-text-3:light-dark(#5c5a54,#a19f9a)]
+  [--pb-text-muted:light-dark(#6d6a63,#94918b)]
+  [--pb-text-hint:light-dark(#6f6d68,#918f8b)]
+  [--pb-text-muted-2:light-dark(#7a776f,#898780)]
+  [--pb-text-muted-3:light-dark(#8a877f,#7c7972)]
+  [--pb-text-faint-2:light-dark(#9a978f,#6e6c65)]
+  [--pb-text-faint:light-dark(#a8a5a0,#62605b)]
+  [--pb-text-disabled:light-dark(#c3c0b8,#4c4942)]
+  [--pb-on-signal:light-dark(#ffffff,#141414)]
+  [--pb-focus:light-dark(#4f4bcc,#9e9bff)]
+  [--pb-focus-strong:light-dark(#3f3bb8,#aca8ff)]
+  [--pb-focus-ink:light-dark(#2e2b6b,#c0bef3)]
+  [--pb-focus-from:light-dark(#6d69e6,#8582eb)]
+  [--pb-focus-dot:light-dark(#6f6bf0,#837fef)]
+  [--pb-focus-glow:light-dark(#8b87ea,#6f6cbf)]
+  [--pb-focus-line:light-dark(#dcdbf5,#302f45)]
+  [--pb-focus-line-2:light-dark(#d9d6f5,#35324c)]
+  [--pb-focus-line-3:light-dark(#c3c1f0,#44426a)]
+  [--pb-focus-line-4:light-dark(#c9c6f2,#403e63)]
+  [--pb-focus-hover:light-dark(#e4e2f7,#2b2a3b)]
+  [--pb-focus-soft:light-dark(#f2f1fc,#1f1e28)]
+  [--pb-focus-soft-2:light-dark(#eeedfb,#22212d)]
+  [--pb-focus-soft-3:light-dark(#f4f3fd,#1e1d25)]
+  [--pb-focus-soft-hover:light-dark(#e9e7fa,#272636)]
+  [--pb-success:light-dark(#177a53,#59ac8c)]
+  [--pb-success-2:light-dark(#21704a,#6bad8d)]
+  [--pb-success-solid:light-dark(#1f9d6b,#309a70)]
+  [--pb-success-dot:light-dark(#2f8a57,#519d73)]
+  [--pb-success-soft:light-dark(#e6f6ee,#15231c)]
+  [--pb-success-soft-2:light-dark(#f1f9f4,#161d19)]
+  [--pb-success-line:light-dark(#cfe6d8,#203328)]
+  [--pb-success-line-2:light-dark(#e3f1e9,#1a261f)]
+  [--pb-warning:light-dark(#7a5200,#c3a15c)]
+  [--pb-warning-2:light-dark(#5c4300,#c6b179)]
+  [--pb-warning-3:light-dark(#8a5514,#c59861)]
+  [--pb-warning-4:light-dark(#a5691a,#b98644)]
+  [--pb-warning-5:light-dark(#b45309,#dd8b4d)]
+  [--pb-warning-solid:light-dark(#cf8a24,#a46a15)]
+  [--pb-warning-solid-2:light-dark(#d68a1c,#a9690c)]
+  [--pb-warning-hit:light-dark(#e3b341,#795100)]
+  [--pb-warning-soft:light-dark(#fdf8ea,#1e1a0e)]
+  [--pb-warning-soft-2:light-dark(#fdf3e3,#251d0f)]
+  [--pb-warning-soft-3:light-dark(#fbf1df,#271f10)]
+  [--pb-warning-soft-4:light-dark(#fffaf0,#1c1810)]
+  [--pb-warning-line:light-dark(#f0e1b8,#3a2d0b)]
+  [--pb-warning-line-2:light-dark(#efe1bd,#392d0f)]
+  [--pb-warning-line-3:light-dark(#e8d6a8,#45360f)]
+  [--pb-warning-line-4:light-dark(#f0e3c9,#352a15)]
+  [--pb-danger:light-dark(#a23a52,#e992a6)]
+  [--pb-danger-2:light-dark(#a3554f,#ca8883)]
+  [--pb-danger-3:light-dark(#9a3412,#f49f82)]
+  [--pb-danger-4:light-dark(#c2410c,#f98c60)]
+  [--pb-danger-5:light-dark(#c0473d,#eb857c)]
+  [--pb-danger-count:light-dark(#c3373c,#ff8a8e)]
+  [--pb-danger-solid:light-dark(#d64545,#f77d7d)]
+  [--pb-danger-soft:light-dark(#fdf4f6,#221a1c)]
+  [--pb-danger-soft-2:light-dark(#fbeaee,#2e1f23)]
+  [--pb-danger-soft-3:light-dark(#fdf3f1,#241b19)]
+  [--pb-danger-soft-4:light-dark(#fdf2f1,#251c1b)]
+  [--pb-danger-soft-5:light-dark(#f8e1dc,#392622)]
+  [--pb-danger-line:light-dark(#f0d5dc,#442d33)]
+  [--pb-danger-line-2:light-dark(#f0dcd8,#3c2b28)]
+  [--pb-danger-line-3:light-dark(#f6d8d2,#442b26)]
+  [--pb-code:#17161a]
+  [--pb-code-2:#1b1a1f]
+  [--pb-code-deep:#141317]
+  [--pb-code-grip:#1d1b21]
+  [--pb-code-hover:#232128]
+  [--pb-code-line:#262429]
+  [--pb-code-line-2:#232228]
+  [--pb-code-raised:#2e2c33]
+  [--pb-code-handle:#4a4852]
+  [--pb-code-text-faint:#7e7c86]
+  [--pb-code-text-muted:#a3a1ad]
+  [--pb-code-text:#c9c7d1]
+  [--pb-code-focus:#8b86ff]
+  [--pb-code-violet:#bdb9ff]
+  [--pb-code-success-soft:#1f2b25]
+  [--pb-code-success:#8ee0b8]
+  [--pb-code-success-solid:#2f7d5b]
+  [--pb-code-success-hover:#37916a]
+  [--pb-code-warning:#e0bd80]
+  [--pb-code-danger-soft:#2a1f1f]
+  [--pb-code-danger-line:#3a2a2a]
+  [--pb-code-danger:#e2938a]
+  """
+
+  @forced_colours ~w"""
+  forced-colors:[--pb-chrome:Canvas]
+  forced-colors:[--pb-toolbox:Canvas]
+  forced-colors:[--pb-inspector:Canvas]
+  forced-colors:[--pb-float:Canvas]
+  forced-colors:[--pb-work:Canvas]
+  forced-colors:[--pb-work-canvas:Canvas]
+  forced-colors:[--pb-fill:Canvas]
+  forced-colors:[--pb-fill-2:Canvas]
+  forced-colors:[--pb-hover:Canvas]
+  forced-colors:[--pb-subtle:Canvas]
+  forced-colors:[--pb-toast:Canvas]
+  forced-colors:[--pb-scrim:Canvas]
+  forced-colors:[--pb-inverse:ButtonFace]
+  forced-colors:[--pb-inverse-hover:ButtonFace]
+  forced-colors:[--pb-on-inverse:ButtonText]
+  forced-colors:[--pb-toast-action:Canvas]
+  forced-colors:[--pb-toast-action-hover:Canvas]
+  forced-colors:[--pb-border:GrayText]
+  forced-colors:[--pb-border-strong:GrayText]
+  forced-colors:[--pb-divider:GrayText]
+  forced-colors:[--pb-divider-2:GrayText]
+  forced-colors:[--pb-border-hover:GrayText]
+  forced-colors:[--pb-border-dashed:GrayText]
+  forced-colors:[--pb-border-dashed-2:GrayText]
+  forced-colors:[--pb-handle:GrayText]
+  forced-colors:[--pb-dot:GrayText]
+  forced-colors:[--pb-ink:CanvasText]
+  forced-colors:[--pb-text:CanvasText]
+  forced-colors:[--pb-text-code:CanvasText]
+  forced-colors:[--pb-text-2:CanvasText]
+  forced-colors:[--pb-text-3:CanvasText]
+  forced-colors:[--pb-text-muted:GrayText]
+  forced-colors:[--pb-text-hint:GrayText]
+  forced-colors:[--pb-text-muted-2:GrayText]
+  forced-colors:[--pb-text-muted-3:GrayText]
+  forced-colors:[--pb-text-faint-2:GrayText]
+  forced-colors:[--pb-text-faint:GrayText]
+  forced-colors:[--pb-text-disabled:GrayText]
+  forced-colors:[--pb-on-signal:HighlightText]
+  forced-colors:[--pb-focus:Highlight]
+  forced-colors:[--pb-focus-strong:Highlight]
+  forced-colors:[--pb-focus-ink:Highlight]
+  forced-colors:[--pb-focus-from:Highlight]
+  forced-colors:[--pb-focus-dot:Highlight]
+  forced-colors:[--pb-focus-glow:Highlight]
+  forced-colors:[--pb-focus-line:GrayText]
+  forced-colors:[--pb-focus-line-2:GrayText]
+  forced-colors:[--pb-focus-line-3:GrayText]
+  forced-colors:[--pb-focus-line-4:GrayText]
+  forced-colors:[--pb-focus-hover:Canvas]
+  forced-colors:[--pb-focus-soft:Canvas]
+  forced-colors:[--pb-focus-soft-2:Canvas]
+  forced-colors:[--pb-focus-soft-3:Canvas]
+  forced-colors:[--pb-focus-soft-hover:Canvas]
+  forced-colors:[--pb-success:CanvasText]
+  forced-colors:[--pb-success-2:CanvasText]
+  forced-colors:[--pb-success-solid:CanvasText]
+  forced-colors:[--pb-success-dot:CanvasText]
+  forced-colors:[--pb-success-soft:Canvas]
+  forced-colors:[--pb-success-soft-2:Canvas]
+  forced-colors:[--pb-success-line:GrayText]
+  forced-colors:[--pb-success-line-2:GrayText]
+  forced-colors:[--pb-warning:CanvasText]
+  forced-colors:[--pb-warning-2:CanvasText]
+  forced-colors:[--pb-warning-3:CanvasText]
+  forced-colors:[--pb-warning-4:CanvasText]
+  forced-colors:[--pb-warning-5:CanvasText]
+  forced-colors:[--pb-warning-solid:CanvasText]
+  forced-colors:[--pb-warning-solid-2:CanvasText]
+  forced-colors:[--pb-warning-hit:CanvasText]
+  forced-colors:[--pb-warning-soft:Canvas]
+  forced-colors:[--pb-warning-soft-2:Canvas]
+  forced-colors:[--pb-warning-soft-3:Canvas]
+  forced-colors:[--pb-warning-soft-4:Canvas]
+  forced-colors:[--pb-warning-line:GrayText]
+  forced-colors:[--pb-warning-line-2:GrayText]
+  forced-colors:[--pb-warning-line-3:GrayText]
+  forced-colors:[--pb-warning-line-4:GrayText]
+  forced-colors:[--pb-danger:CanvasText]
+  forced-colors:[--pb-danger-2:CanvasText]
+  forced-colors:[--pb-danger-3:CanvasText]
+  forced-colors:[--pb-danger-4:CanvasText]
+  forced-colors:[--pb-danger-5:CanvasText]
+  forced-colors:[--pb-danger-count:CanvasText]
+  forced-colors:[--pb-danger-solid:CanvasText]
+  forced-colors:[--pb-danger-soft:Canvas]
+  forced-colors:[--pb-danger-soft-2:Canvas]
+  forced-colors:[--pb-danger-soft-3:Canvas]
+  forced-colors:[--pb-danger-soft-4:Canvas]
+  forced-colors:[--pb-danger-soft-5:Canvas]
+  forced-colors:[--pb-danger-line:GrayText]
+  forced-colors:[--pb-danger-line-2:GrayText]
+  forced-colors:[--pb-danger-line-3:GrayText]
+  forced-colors:[--pb-code:Canvas]
+  forced-colors:[--pb-code-2:Canvas]
+  forced-colors:[--pb-code-deep:Canvas]
+  forced-colors:[--pb-code-grip:Canvas]
+  forced-colors:[--pb-code-hover:Canvas]
+  forced-colors:[--pb-code-line:GrayText]
+  forced-colors:[--pb-code-line-2:GrayText]
+  forced-colors:[--pb-code-raised:Canvas]
+  forced-colors:[--pb-code-handle:GrayText]
+  forced-colors:[--pb-code-text-faint:CanvasText]
+  forced-colors:[--pb-code-text-muted:CanvasText]
+  forced-colors:[--pb-code-text:CanvasText]
+  forced-colors:[--pb-code-focus:Highlight]
+  forced-colors:[--pb-code-violet:CanvasText]
+  forced-colors:[--pb-code-success-soft:Canvas]
+  forced-colors:[--pb-code-success:CanvasText]
+  forced-colors:[--pb-code-success-solid:CanvasText]
+  forced-colors:[--pb-code-success-hover:CanvasText]
+  forced-colors:[--pb-code-warning:CanvasText]
+  forced-colors:[--pb-code-danger-soft:Canvas]
+  forced-colors:[--pb-code-danger-line:GrayText]
+  forced-colors:[--pb-code-danger:CanvasText]
+  """
+
+  @access ~w"""
+  [:where(&)_:where(:focus-visible:not(input,textarea,select,[contenteditable]))]:[outline:2px_solid_var(--pb-focus)]
+  [:where(&)_:where(:focus-visible)]:[outline-offset:2px]
+  motion-reduce:[&_*]:[animation-duration:0.01ms]!
+  motion-reduce:[&_*]:[animation-iteration-count:1]!
+  motion-reduce:[&_*]:[transition-duration:0.01ms]!
+  motion-reduce:[&_*]:[scroll-behavior:auto]!
+  """
+
+  @theme Enum.join(["contents" | @tokens ++ @forced_colours ++ @access], " ")
+
+  @island "[[data-theme=dark]_&]:[color-scheme:light] [[data-theme=dark]_&]:[filter:invert(0.92)_hue-rotate(180deg)]"
+
+  attr(:dark, :atom,
+    values: [:tokens, :filter],
+    required: true,
+    doc:
+      "how the editor goes dark: `:tokens` reads each token's dark value, `:filter` keeps the light values under the page's own invert filter"
+  )
+
+  slot(:inner_block, required: true)
+
+  @doc """
+  The editor's design tokens, around everything an editor draws: the page, its sheets and its
+  overlays. A `display: contents` box, so it adds no layout.
+
+  Every colour of the shared chrome is a token, read as `bg-(--pb-work)`, `text-(--pb-text)` or,
+  inside another value, `var(--pb-focus)`; no part of the chrome types a colour of its own. Each
+  token holds a light and a dark value (`light-dark()`), and the box's `color-scheme` picks one.
+
+    * Surfaces, in four tiers and two floating ones: `chrome` (the top bar and the toolbar),
+      `toolbox` (the left panel), `inspector` (the right rail), `work` and `work-canvas` (the work
+      area), `float` (menus, popovers, windows and cards) and `toast` (the dark strip of a
+      notice). `fill`, `fill-2`, `hover` and `subtle` are the quiet fills on them, `scrim` the
+      shade under a window, and `inverse` the dark button on a light surface (`on-inverse` its
+      words).
+    * Lines: `border`, `border-strong`, `divider` and the few named for what they draw (`handle`,
+      `dot`, `border-dashed`).
+    * Words: `ink` and `text` (primary), `text-2` and `text-3` (secondary), `text-muted`, then
+      `text-faint` and `text-disabled`; `on-signal` is the words on a filled signal.
+    * Four signals and no other colour: `focus` (the violet of what is chosen and of the one
+      main action), `success`, `warning` and `danger`, each with its `-soft` fill, its `-line`
+      border and its `-solid` dot. A signal is never the only mark: a chip carries its words or
+      an icon, a dot sits beside a label or a count.
+    * `code-*`: the code drawers and editors, dark in both modes.
+
+  `dark` says how the editor goes dark under `[data-theme=dark]` on `<html>` (the theme toggle,
+  kept in `localStorage`). `:tokens` sets `color-scheme: dark`, so each token takes its dark value
+  and nothing is filtered: an editor kind's page. `:filter` keeps the light values for a page
+  that inverts itself as a whole: the page editor, whose root carries the invert filter. A
+  token's dark value is the colour that filter makes of its light one, so a part drawn either way
+  looks the same.
+
+  Also here, once for every editor: under `forced-colors: active` each token maps to a system
+  colour (`Canvas`, `CanvasText`, `GrayText`, `Highlight`); a keyboard focus is a 2px ring in
+  `focus`, 2px off the element, on everything that draws no focus look of its own (a text field
+  keeps its own); and under `prefers-reduced-motion: reduce` animations and transitions end at
+  once.
+  """
+  def theme(assigns) do
+    assigns = assign(assigns, :class, [@theme, theme_scheme(assigns.dark)])
+
+    ~H"""
+    <div data-role="pb-theme" class={@class}>{render_slot(@inner_block)}</div>
+    """
+  end
+
+  defp theme_scheme(:tokens), do: "[[data-theme=dark]_&]:[color-scheme:dark]"
+  defp theme_scheme(:filter), do: "[[data-theme=dark]_&]:[color-scheme:light]"
+
+  @doc """
+  The classes of a region inside a `:tokens` page that a plugin or another library draws with
+  colours of its own (`data-pb-island` goes on the same element): in dark mode it keeps the light
+  values and inverts itself, as the whole page did before the tokens, so its colours match the
+  tokens' dark ones around it. A `position: fixed` element inside it is placed against the
+  region in dark mode, since a filter holds its fixed children.
+
+  A part that stays dark in both modes and sits inside such a region turns itself back with
+  `[[data-theme=dark]_[data-pb-island]_&]:`.
+  """
+  @spec island() :: String.t()
+  def island, do: @island
+
   slot(:inner_block, required: true)
 
   @doc """
@@ -31,7 +352,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   """
   def top_bar(assigns) do
     ~H"""
-    <header class="@container/topbar flex h-14 flex-none items-center gap-2 border-b border-[#e6e4de] bg-white px-4 max-[1060px]:gap-1.5 max-[1060px]:px-2.5">
+    <header class="@container/topbar flex h-14 flex-none items-center gap-2 border-b border-(--pb-border-strong) bg-(--pb-chrome) px-4 max-[1060px]:gap-1.5 max-[1060px]:px-2.5">
       {render_slot(@inner_block)}
     </header>
     """
@@ -46,7 +367,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
     <.link
       id="pb-back"
       {@link}
-      class="grid size-8 flex-none place-items-center rounded-[9px] border border-[#ecebe6] bg-[#f6f5f2] text-[#5c5a54] hover:bg-[#f2f1fc] hover:text-[#4f4bcc]"
+      class="grid size-8 flex-none place-items-center rounded-[9px] border border-(--pb-border) bg-(--pb-work) text-(--pb-text-3) hover:bg-(--pb-focus-soft) hover:text-(--pb-focus)"
       title={@title || gettext("Back")}
       aria-label={@title || gettext("Back")}
     >
@@ -65,7 +386,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       title={@title}
       class={[
         "size-[5px] flex-none rounded-full",
-        (@dirty? && "bg-[#cf8a24]") || "bg-[#1f9d6b]"
+        (@dirty? && "bg-(--pb-warning-solid)") || "bg-(--pb-success-solid)"
       ]}
     />
     """
@@ -134,7 +455,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       <span
         :if={@count > 0}
         id={"#{@id}-count"}
-        class="flex h-4 min-w-4 items-center justify-center rounded-[9px] bg-[#c3373c] px-1 text-[10px] font-bold text-white"
+        class="flex h-4 min-w-4 items-center justify-center rounded-[9px] bg-(--pb-danger-count) px-1 text-[10px] font-bold text-(--pb-on-signal)"
       >
         {@count}
       </span>
@@ -146,15 +467,18 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   defp bar_click(%JS{} = js, _value), do: js
 
   defp bar_look(true, _active, _tone),
-    do: "border-[#4f4bcc] bg-[#4f4bcc] text-white hover:bg-[#3f3bb8]"
+    do: "border-(--pb-focus) bg-(--pb-focus) text-(--pb-on-signal) hover:bg-(--pb-focus-strong)"
 
   defp bar_look(false, true, tone), do: bar_active(tone)
 
   defp bar_look(false, false, _tone),
-    do: "border-[#ecebe6] bg-white text-[#5c5a54] hover:bg-[#f2f1fc] hover:text-[#4f4bcc]"
+    do:
+      "border-(--pb-border) bg-(--pb-chrome) text-(--pb-text-3) hover:bg-(--pb-focus-soft) hover:text-(--pb-focus)"
 
-  defp bar_active(:green), do: "border-[#cfe6d8] bg-[#e6f6ee] text-[#177a53]"
-  defp bar_active(_violet), do: "border-[#dcdbf5] bg-[#f2f1fc] text-[#4f4bcc]"
+  defp bar_active(:green),
+    do: "border-(--pb-success-line) bg-(--pb-success-soft) text-(--pb-success)"
+
+  defp bar_active(_violet), do: "border-(--pb-focus-line) bg-(--pb-focus-soft) text-(--pb-focus)"
 
   defp bar_shape(:always, icon) when not is_nil(icon), do: "w-8 justify-center px-0"
   defp bar_shape(:bar, icon) when not is_nil(icon), do: "px-3 max-[1000px]:px-2"
@@ -177,7 +501,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
     <span
       aria-hidden="true"
       data-role="pb-divider"
-      class={["mx-1 h-5 w-px flex-none bg-[#e6e4de]", @class]}
+      class={["mx-1 h-5 w-px flex-none bg-(--pb-border-strong)", @class]}
     />
     """
   end
@@ -250,17 +574,20 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       chip_tone(tone)
     ]
 
-  defp chip_tone(:info), do: "border-[#dcdbf5] bg-[#f2f1fc] text-[#4f4bcc]"
-  defp chip_tone(:ok), do: "border-[#cfe6d8] bg-[#e6f6ee] text-[#177a53]"
-  defp chip_tone(:warning), do: "border-[#f0e1b8] bg-[#fdf8ea] text-[#7a5200]"
-  defp chip_tone(:error), do: "border-[#f0d5dc] bg-[#fdf4f6] text-[#a23a52]"
-  defp chip_tone(_neutral), do: "border-[#ecebe6] bg-[#f2f1ec] text-[#5c5a54]"
+  defp chip_tone(:info), do: "border-(--pb-focus-line) bg-(--pb-focus-soft) text-(--pb-focus)"
+  defp chip_tone(:ok), do: "border-(--pb-success-line) bg-(--pb-success-soft) text-(--pb-success)"
 
-  defp chip_dot(:info), do: "bg-[#4f4bcc]"
-  defp chip_dot(:ok), do: "bg-[#1f9d6b]"
-  defp chip_dot(:warning), do: "bg-[#cf8a24]"
-  defp chip_dot(:error), do: "bg-[#d64545]"
-  defp chip_dot(_neutral), do: "bg-[#8a877f]"
+  defp chip_tone(:warning),
+    do: "border-(--pb-warning-line) bg-(--pb-warning-soft) text-(--pb-warning)"
+
+  defp chip_tone(:error), do: "border-(--pb-danger-line) bg-(--pb-danger-soft) text-(--pb-danger)"
+  defp chip_tone(_neutral), do: "border-(--pb-border) bg-(--pb-fill) text-(--pb-text-3)"
+
+  defp chip_dot(:info), do: "bg-(--pb-focus)"
+  defp chip_dot(:ok), do: "bg-(--pb-success-solid)"
+  defp chip_dot(:warning), do: "bg-(--pb-warning-solid)"
+  defp chip_dot(:error), do: "bg-(--pb-danger-solid)"
+  defp chip_dot(_neutral), do: "bg-(--pb-text-muted-3)"
 
   attr(:id, :string, default: "pb-title-block")
   attr(:title, :string, required: true, doc: "the document's name")
@@ -296,7 +623,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
           id={@title_id || "#{@id}-title"}
           phx-click={bar_click(@title_event, @title_value)}
           title={@title_hint || @title}
-          class="group inline-flex min-w-0 items-center gap-1 rounded-[6px] font-['Manrope'] text-[15px] font-extrabold leading-tight text-[#17161a] hover:text-[#4f4bcc] focus-visible:text-[#4f4bcc]"
+          class="group inline-flex min-w-0 items-center gap-1 rounded-[6px] font-['Manrope'] text-[15px] font-extrabold leading-tight text-(--pb-ink) hover:text-(--pb-focus) focus-visible:text-(--pb-focus)"
         >
           <span class="truncate">{@title}</span>
           <Panels.icon
@@ -308,7 +635,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         <h1
           :if={is_nil(@title_event)}
           id={@title_id || "#{@id}-title"}
-          class="truncate font-['Manrope'] text-[15px] font-extrabold leading-tight text-[#17161a]"
+          class="truncate font-['Manrope'] text-[15px] font-extrabold leading-tight text-(--pb-ink)"
         >
           {@title}
         </h1>
@@ -316,7 +643,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       </div>
       <div
         :if={@status != []}
-        class="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-[#6d6a63]"
+        class="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-(--pb-text-muted)"
       >
         {render_slot(@status)}
       </div>
@@ -350,7 +677,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       data-event={@event}
       class="flex items-center gap-1.5 px-2 py-2"
     >
-      <span class="flex-1 text-[10.5px] font-bold uppercase tracking-[0.08em] text-[#6d6a63]">
+      <span class="flex-1 text-[10.5px] font-bold uppercase tracking-[0.08em] text-(--pb-text-muted)">
         {gettext("Zoom")}
       </span>
       <button
@@ -359,7 +686,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         data-zoom-step="-10"
         title={gettext("Zoom out")}
         disabled={@zoom <= @min}
-        class="grid size-[26px] place-items-center rounded-[7px] border border-[#ecebe6] bg-white text-[#5c5a54] hover:bg-[#f7f6f3] disabled:cursor-not-allowed disabled:text-[#c3c0b8]"
+        class="grid size-[26px] place-items-center rounded-[7px] border border-(--pb-border) bg-(--pb-float) text-(--pb-text-3) hover:bg-(--pb-hover) disabled:cursor-not-allowed disabled:text-(--pb-text-disabled)"
       >
         <Panels.icon name={:minus} size={13} />
       </button>
@@ -367,7 +694,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         type="button"
         id={"#{@id}-reset"}
         data-zoom-reset="100"
-        class="h-[26px] min-w-12 rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] font-['Space_Grotesk'] text-[11px] font-bold text-[#3a382f] hover:bg-[#f2f1ec]"
+        class="h-[26px] min-w-12 rounded-[7px] border border-(--pb-border) bg-(--pb-subtle) font-['Space_Grotesk'] text-[11px] font-bold text-(--pb-text-2) hover:bg-(--pb-fill)"
       >
         <span data-zoom-label={@kind}>{@zoom}%</span>
       </button>
@@ -377,7 +704,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         data-zoom-step="10"
         title={gettext("Zoom in")}
         disabled={@zoom >= @max}
-        class="grid size-[26px] place-items-center rounded-[7px] border border-[#ecebe6] bg-white text-[#5c5a54] hover:bg-[#f7f6f3] disabled:cursor-not-allowed disabled:text-[#c3c0b8]"
+        class="grid size-[26px] place-items-center rounded-[7px] border border-(--pb-border) bg-(--pb-float) text-(--pb-text-3) hover:bg-(--pb-hover) disabled:cursor-not-allowed disabled:text-(--pb-text-disabled)"
       >
         <Panels.icon name={:plus} size={13} />
       </button>
@@ -408,7 +735,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         aria-label={chip.name}
         title={chip.name}
         class={[
-          "grid size-[26px] place-items-center rounded-full border-2 border-white font-['Space_Grotesk'] text-[10px] font-bold [&:not(:first-child)]:-ml-2",
+          "grid size-[26px] place-items-center rounded-full border-2 border-(--pb-chrome) font-['Space_Grotesk'] text-[10px] font-bold [&:not(:first-child)]:-ml-2",
           chip.tone
         ]}
       >
@@ -429,7 +756,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       role="img"
       aria-label={avatars_title(@editors) <> ": " <> editor_names(@current_user, @editors)}
       title={editor_names(@current_user, @editors)}
-      class="hidden h-[26px] flex-none items-center gap-1 rounded-full bg-[#f2f1fc] px-2 font-['Space_Grotesk'] text-[11px] font-bold text-[#4f4bcc] max-[1180px]:flex max-[560px]:hidden"
+      class="hidden h-[26px] flex-none items-center gap-1 rounded-full bg-(--pb-focus-soft) px-2 font-['Space_Grotesk'] text-[11px] font-bold text-(--pb-focus) max-[1180px]:flex max-[560px]:hidden"
     >
       <Panels.icon name={:people} size={13} class="flex-none" />{length(@editors) + 1}
     </span>
@@ -489,9 +816,9 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       aria-valuenow={@value}
       title={gettext("Drag to resize")}
       class={[
-        "w-1.5 flex-none cursor-col-resize focus-visible:bg-[#c9c6f2] focus-visible:outline-none",
+        "w-1.5 flex-none cursor-col-resize focus-visible:bg-(--pb-focus-line-4) focus-visible:outline-none",
         @class,
-        "hover:bg-[#e4e2f7] max-[900px]:hidden"
+        "hover:bg-(--pb-focus-hover) max-[900px]:hidden"
       ]}
     />
     """
@@ -556,14 +883,14 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         id={@id}
         style={"width:var(#{@var}, #{@width}px)"}
         class={[
-          "flex flex-none flex-col border-r border-[#e6e4de] bg-white",
+          "flex flex-none flex-col border-r border-(--pb-border-strong) bg-(--pb-toolbox)",
           @class
         ]}
       >
         <div class="flex flex-none items-center gap-1 px-3.5 pt-3">
           <div
             data-role={"#{@id}tabs"}
-            class="flex min-w-0 flex-1 gap-0.5 rounded-[10px] bg-[#f2f1ec] p-[3px]"
+            class="flex min-w-0 flex-1 gap-0.5 rounded-[10px] bg-(--pb-fill) p-[3px]"
           >
             <%!-- The label carries `truncate`, not the button. `truncate` on a flex CONTAINER does
                   nothing: the bare text is an anonymous flex item that refuses to shrink past its
@@ -579,8 +906,9 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
               title={label}
               class={[
                 "relative flex h-[30px] min-w-0 flex-1 items-center justify-center gap-1 overflow-hidden rounded-[8px] px-1 text-[10.5px] font-bold",
-                (@tab == key && "bg-white text-[#4f4bcc] shadow-[0_1px_3px_rgba(30,28,24,.12)]") ||
-                  "text-[#6d6a63]"
+                (@tab == key &&
+                   "bg-(--pb-float) text-(--pb-focus) shadow-[0_1px_3px_rgba(30,28,24,.12)]") ||
+                  "text-(--pb-text-muted)"
               ]}
             >
               <Panels.icon name={icon} size={12} class="flex-none" />
@@ -589,7 +917,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
                 :if={to_string(key) in Enum.map(@marked, &to_string/1)}
                 id={"#{@id}tab-#{key}-mark"}
                 aria-hidden="true"
-                class="absolute right-1 top-1 size-1.5 rounded-full bg-[#6f6bf0]"
+                class="absolute right-1 top-1 size-1.5 rounded-full bg-(--pb-focus-dot)"
               />
             </button>
           </div>
@@ -597,7 +925,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
             type="button"
             phx-click={@toggle_event}
             title={gettext("Collapse panel")}
-            class="grid h-[30px] w-5 flex-none place-items-center text-[#a8a5a0] hover:text-[#4f4bcc]"
+            class="grid h-[30px] w-5 flex-none place-items-center text-(--pb-text-faint) hover:text-(--pb-focus)"
           >
             <Panels.icon name={:chevron} size={13} class="rotate-180" />
           </button>
@@ -678,7 +1006,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       id={@id}
       style={"width:var(#{@var}, #{@width}px)"}
       class={[
-        "flex flex-none flex-col border-l border-[#e6e4de] bg-white",
+        "flex flex-none flex-col border-l border-(--pb-border-strong) bg-(--pb-inspector)",
         @class
       ]}
     >
@@ -687,7 +1015,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
           type="button"
           phx-click={@toggle_event}
           title={gettext("Collapse panel")}
-          class="grid h-[30px] w-5 flex-none place-items-center text-[#a8a5a0] hover:text-[#4f4bcc]"
+          class="grid h-[30px] w-5 flex-none place-items-center text-(--pb-text-faint) hover:text-(--pb-focus)"
         >
           <Panels.icon name={:chevron} size={13} />
         </button>
@@ -743,7 +1071,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       data-fit={@fit}
       phx-hook="PbFit"
       phx-mounted={JS.ignore_attributes(["data-fit"])}
-      class="group/strip flex min-w-0 flex-1 gap-0.5 overflow-hidden rounded-[10px] bg-[#f2f1ec] p-[3px]"
+      class="group/strip flex min-w-0 flex-1 gap-0.5 overflow-hidden rounded-[10px] bg-(--pb-fill) p-[3px]"
     >
       <button
         :for={tab <- @tabs}
@@ -757,8 +1085,9 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         aria-selected={to_string(@tab == tab.key)}
         class={[
           "relative flex h-[30px] min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[8px] px-1 text-[10.5px] font-bold group-data-[fit=labels]/strip:min-w-fit group-data-[fit=labels]/strip:basis-0 group-data-[fit=labels]/strip:px-2",
-          (@tab == tab.key && "bg-white text-[#4f4bcc] shadow-[0_1px_3px_rgba(30,28,24,.12)]") ||
-            "text-[#6d6a63] hover:text-[#4f4bcc]"
+          (@tab == tab.key &&
+             "bg-(--pb-float) text-(--pb-focus) shadow-[0_1px_3px_rgba(30,28,24,.12)]") ||
+            "text-(--pb-text-muted) hover:text-(--pb-focus)"
         ]}
       >
         <Panels.icon :if={tab[:icon]} name={tab.icon} size={13} class="flex-none" />
@@ -767,7 +1096,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
           :if={(tab[:count] || 0) > 0}
           data-testid={"rail-tab-count-#{tab.key}"}
           class={[
-            "inline-flex h-[15px] min-w-[15px] flex-none items-center justify-center rounded-full bg-[#d64545] px-[4px] font-['Space_Grotesk'] text-[9px] font-bold leading-none text-white",
+            "inline-flex h-[15px] min-w-[15px] flex-none items-center justify-center rounded-full bg-(--pb-danger-solid) px-[4px] font-['Space_Grotesk'] text-[9px] font-bold leading-none text-(--pb-on-signal)",
             "group-data-[fit=icons]/strip:absolute group-data-[fit=icons]/strip:right-0 group-data-[fit=icons]/strip:top-0"
           ]}
         >
@@ -837,17 +1166,18 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       id={@id}
       title={@title}
       class={[
-        "w-[34px] flex-none flex-col items-center gap-3 bg-white py-3 hover:bg-[#faf9f6]",
-        (@side == :left && "border-r border-[#e6e4de]") || "border-l border-[#e6e4de]",
+        "w-[34px] flex-none flex-col items-center gap-3 bg-(--pb-toolbox) py-3 hover:bg-(--pb-subtle)",
+        (@side == :left && "border-r border-(--pb-border-strong)") ||
+          "border-l border-(--pb-border-strong)",
         @class
       ]}
     >
       <Panels.icon
         name={:chevron}
         size={15}
-        class={(@side == :right && "rotate-180 text-[#4f4bcc]") || "text-[#4f4bcc]"}
+        class={(@side == :right && "rotate-180 text-(--pb-focus)") || "text-(--pb-focus)"}
       />
-      <span class="text-[10px] font-bold uppercase tracking-[0.13em] text-[#6d6a63] [writing-mode:vertical-rl]">
+      <span class="text-[10px] font-bold uppercase tracking-[0.13em] text-(--pb-text-muted) [writing-mode:vertical-rl]">
         {@label}
       </span>
     </button>
@@ -894,7 +1224,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
     <div
       id={@id}
       role="group"
-      class="flex h-8 flex-none items-center gap-0.5 rounded-[10px] bg-[#f2f1ec] p-[2px]"
+      class="flex h-8 flex-none items-center gap-0.5 rounded-[10px] bg-(--pb-fill) p-[2px]"
       {@rest}
     >
       <button
@@ -910,8 +1240,8 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
           "relative inline-flex h-7 min-w-[34px] items-center justify-center gap-1.5 rounded-lg text-[12px] font-semibold max-[1060px]:min-w-[30px]",
           (@labels == :wide && "px-2 @min-[1280px]/topbar:px-2.5") || "px-0",
           (to_string(@value) == to_string(item.key) &&
-             "bg-white text-[#4f4bcc] shadow-[0_1px_3px_rgba(20,18,26,.12)]") ||
-            "text-[#6d6a63] hover:text-[#4f4bcc]"
+             "bg-(--pb-float) text-(--pb-focus) shadow-[0_1px_3px_rgba(20,18,26,.12)]") ||
+            "text-(--pb-text-muted) hover:text-(--pb-focus)"
         ]}
       >
         <Panels.icon name={segment_icon(item.icon)} size={15} class="flex-none" />
@@ -919,7 +1249,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         <span
           :if={to_string(item.key) in Enum.map(@marked, &to_string/1)}
           data-testid={"segment-marked-#{item.key}"}
-          class="absolute right-1 top-1 size-[6px] rounded-full bg-[#cf8a24]"
+          class="absolute right-1 top-1 size-[6px] rounded-full bg-(--pb-warning-solid)"
         />
       </button>
     </div>
@@ -1018,7 +1348,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
           :if={@look == :blocked}
           id={"#{@id}-blocked"}
           aria-hidden="true"
-          class="absolute -right-[3px] -top-[3px] size-2 rounded-full bg-[#d64545] ring-2 ring-white"
+          class="absolute -right-[3px] -top-[3px] size-2 rounded-full bg-(--pb-danger-solid) ring-2 ring-(--pb-chrome)"
         />
       </button>
       <button
@@ -1042,7 +1372,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         role="menu"
         phx-window-keydown={Panels.menu_close(@menu)}
         phx-key="escape"
-        class="absolute right-0 top-[40px] z-[70] hidden w-64 rounded-xl border border-[#ecebe6] bg-white p-[5px] shadow-[0_16px_44px_rgba(20,18,26,.2)]"
+        class="absolute right-0 top-[40px] z-[70] hidden w-64 rounded-xl border border-(--pb-border) bg-(--pb-float) p-[5px] shadow-[0_16px_44px_rgba(20,18,26,.2)]"
       >
         <button
           :for={item <- @items}
@@ -1051,18 +1381,18 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
           id={"#{@id}-#{item.key}"}
           disabled={item[:disabled] == true}
           phx-click={Panels.menu_close(@menu) |> JS.push(item.event, value: item[:value] || %{})}
-          class="flex w-full items-start gap-[9px] rounded-[9px] px-2.5 py-[9px] text-left hover:bg-[#f6f5f2] disabled:opacity-50"
+          class="flex w-full items-start gap-[9px] rounded-[9px] px-2.5 py-[9px] text-left hover:bg-(--pb-work) disabled:opacity-50"
         >
-          <span class="grid size-[26px] flex-none place-items-center rounded-[8px] bg-[#f2f1ec] text-[#6d6a63]">
+          <span class="grid size-[26px] flex-none place-items-center rounded-[8px] bg-(--pb-fill) text-(--pb-text-muted)">
             <Panels.icon name={item[:icon] || :chevron} size={13} />
           </span>
           <span class="min-w-0 flex-1">
-            <span class="block font-['Space_Grotesk'] text-[12px] font-bold text-[#1b1a18]">
+            <span class="block font-['Space_Grotesk'] text-[12px] font-bold text-(--pb-text)">
               {item.label}
             </span>
             <span
               :if={item[:description]}
-              class="mt-0.5 block text-[10.5px] font-medium leading-[1.45] text-[#6d6a63]"
+              class="mt-0.5 block text-[10.5px] font-medium leading-[1.45] text-(--pb-text-muted)"
             >
               {item.description}
             </span>
@@ -1077,23 +1407,25 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   defp stage_look(true, problems, _state) when problems > 0, do: :blocked
   defp stage_look(true, _problems, state), do: state
 
-  @gradient "bg-[linear-gradient(140deg,#6d69e6,#4f4bcc)] text-white shadow-[0_4px_12px_rgba(79,75,204,.28)]"
-  @quiet "border border-[#dcdbf5] bg-[#f2f1fc] text-[#4f4bcc] hover:bg-[#e9e7fa]"
-  @dulled "border border-[#ecebe6] bg-[#f6f5f2] text-[#a8a5a0]"
-  @held "border border-[#f0d5dc] bg-[#fdf4f6] text-[#a23a52] hover:bg-[#fbeaee]"
+  @gradient "bg-[linear-gradient(140deg,var(--pb-focus-from),var(--pb-focus))] text-(--pb-on-signal) shadow-[0_4px_12px_rgba(79,75,204,.28)]"
+  @quiet "border border-(--pb-focus-line) bg-(--pb-focus-soft) text-(--pb-focus) hover:bg-(--pb-focus-soft-hover)"
+  @dulled "border border-(--pb-border) bg-(--pb-work) text-(--pb-text-faint)"
+  @held "border border-(--pb-danger-line) bg-(--pb-danger-soft) text-(--pb-danger) hover:bg-(--pb-danger-soft-2)"
 
   defp stage_face(:live), do: [@quiet, "border-r-0"]
   defp stage_face(:locked), do: [@dulled, "border-r-0"]
   defp stage_face(:blocked), do: [@held, "border-r-0"]
   defp stage_face(_publishable), do: ["border-0", @gradient]
 
-  defp stage_caret(:live), do: [@quiet, "border-l-[#dcdbf5]"]
-  defp stage_caret(:blocked), do: [@held, "border-l-[#f0d5dc]"]
+  defp stage_caret(:live), do: [@quiet, "border-l-(--pb-focus-line)"]
+  defp stage_caret(:blocked), do: [@held, "border-l-(--pb-danger-line)"]
 
   defp stage_caret(:locked),
-    do: "border border-[#ecebe6] bg-white text-[#5c5a54] hover:bg-[#f2f1fc] hover:text-[#4f4bcc]"
+    do:
+      "border border-(--pb-border) bg-(--pb-chrome) text-(--pb-text-3) hover:bg-(--pb-focus-soft) hover:text-(--pb-focus)"
 
-  defp stage_caret(_publishable), do: ["border-0 border-l border-l-white/[.28]", @gradient]
+  defp stage_caret(_publishable),
+    do: ["border-0 border-l border-l-(--pb-on-signal)/[.28]", @gradient]
 
   defp stage_icon(:live), do: :check
   defp stage_icon(:locked), do: :lock
@@ -1140,7 +1472,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         disabled={is_nil(@undo)}
         title={(@undo && gettext("Undo: %{change}", change: @undo)) || gettext("Nothing to undo")}
         aria-label={gettext("Undo")}
-        class="grid size-[30px] place-items-center rounded-[9px] border border-[#ecebe6] bg-white text-[#3a382f] hover:bg-[#f7f6f3] disabled:cursor-not-allowed disabled:text-[#c3c0b8] disabled:hover:bg-white"
+        class="grid size-[30px] place-items-center rounded-[9px] border border-(--pb-border) bg-(--pb-chrome) text-(--pb-text-2) hover:bg-(--pb-hover) disabled:cursor-not-allowed disabled:text-(--pb-text-disabled) disabled:hover:bg-(--pb-chrome)"
       >
         <Panels.icon name={:undo} size={14} />
       </button>
@@ -1151,7 +1483,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         disabled={is_nil(@redo)}
         title={(@redo && gettext("Redo: %{change}", change: @redo)) || gettext("Nothing to redo")}
         aria-label={gettext("Redo")}
-        class="grid size-[30px] place-items-center rounded-[9px] border border-[#ecebe6] bg-white text-[#3a382f] hover:bg-[#f7f6f3] disabled:cursor-not-allowed disabled:text-[#c3c0b8] disabled:hover:bg-white"
+        class="grid size-[30px] place-items-center rounded-[9px] border border-(--pb-border) bg-(--pb-chrome) text-(--pb-text-2) hover:bg-(--pb-hover) disabled:cursor-not-allowed disabled:text-(--pb-text-disabled) disabled:hover:bg-(--pb-chrome)"
       >
         <Panels.icon name={:redo} size={14} />
       </button>
@@ -1190,7 +1522,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         phx-click={Panels.menu_toggle(@menu)}
         title={gettext("More")}
         aria-haspopup="menu"
-        class="grid size-8 place-items-center rounded-[9px] border border-[#ecebe6] bg-white text-[#5c5a54] hover:bg-[#f2f1fc] hover:text-[#4f4bcc]"
+        class="grid size-8 place-items-center rounded-[9px] border border-(--pb-border) bg-(--pb-chrome) text-(--pb-text-3) hover:bg-(--pb-focus-soft) hover:text-(--pb-focus)"
       >
         <Panels.icon name={:more} size={16} />
       </button>
@@ -1202,13 +1534,13 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         phx-window-keydown={Panels.menu_close(@menu)}
         phx-key="escape"
         class={[
-          "absolute top-[38px] z-[70] hidden max-h-[calc(100vh-56px)] w-[236px] overflow-y-auto rounded-[13px] border border-[#ecebe6] bg-white p-1.5 shadow-[0_18px_46px_rgba(20,18,26,.22)]",
+          "absolute top-[38px] z-[70] hidden max-h-[calc(100vh-56px)] w-[236px] overflow-y-auto rounded-[13px] border border-(--pb-border) bg-(--pb-float) p-1.5 shadow-[0_18px_46px_rgba(20,18,26,.22)]",
           (@align == :left && "left-0") || "right-0"
         ]}
       >
         {render_slot(@inner_block)}
         <%= for item <- @items do %>
-          <span :if={item == :divider} class="mx-1.5 my-1 block h-px bg-[#f0efea]" />
+          <span :if={item == :divider} class="mx-1.5 my-1 block h-px bg-(--pb-divider)" />
           <.more_item :if={item != :divider} menu={@menu} {item} />
         <% end %>
       </div>
@@ -1255,25 +1587,25 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       role="menuitem"
       disabled={@disabled}
       phx-click={Panels.menu_close(@menu) |> JS.push(@event, value: @value)}
-      class="flex w-full items-start gap-2.5 rounded-[9px] p-[9px] text-left hover:bg-[#f6f5f2] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+      class="flex w-full items-start gap-2.5 rounded-[9px] p-[9px] text-left hover:bg-(--pb-work) disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
     >
       <Panels.icon
         name={@icon}
         size={15}
-        class={"mt-[1px] flex-none " <> ((@accent && "text-[#4f4bcc]") || "text-[#6d6a63]")}
+        class={"mt-[1px] flex-none " <> ((@accent && "text-(--pb-focus)") || "text-(--pb-text-muted)")}
       />
       <span class="min-w-0 flex-1">
-        <span class="block text-[12px] font-semibold text-[#1b1a18]">{@label}</span>
+        <span class="block text-[12px] font-semibold text-(--pb-text)">{@label}</span>
         <span
           :if={@description}
-          class="mt-0.5 block text-[10.5px] font-medium leading-[1.45] text-[#6d6a63]"
+          class="mt-0.5 block text-[10.5px] font-medium leading-[1.45] text-(--pb-text-muted)"
         >
           {@description}
         </span>
       </span>
       <span
         :if={@hint}
-        class="mt-[2px] font-['Space_Grotesk'] text-[9.5px] font-medium text-[#a8a5a0]"
+        class="mt-[2px] font-['Space_Grotesk'] text-[9.5px] font-medium text-(--pb-text-faint)"
       >
         {@hint}
       </span>
@@ -1281,7 +1613,8 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         :if={@badge}
         class={[
           "mt-[1px] flex-none rounded-[5px] px-1.5 py-0.5 font-['Space_Grotesk'] text-[9.5px] font-bold",
-          (@state_badge && "bg-[#f2f1fc] text-[#4f4bcc]") || "bg-[#f2f1ec] text-[#6d6a63]"
+          (@state_badge && "bg-(--pb-focus-soft) text-(--pb-focus)") ||
+            "bg-(--pb-fill) text-(--pb-text-muted)"
         ]}
       >
         {@badge}
@@ -1309,7 +1642,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
     ~H"""
     <div
       id="pb-command"
-      class="fixed inset-0 z-[95] flex items-start justify-center bg-[#17161a]/[.44] px-5 pt-[11vh]"
+      class="fixed inset-0 z-[95] flex items-start justify-center bg-(--pb-scrim)/[.44] px-5 pt-[11vh]"
       phx-mounted={Panels.modal_in("#pb-command > div")}
       phx-remove={Panels.modal_out("#pb-command > div")}
     >
@@ -1318,10 +1651,10 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
             the Studio did nothing. --%>
       <div
         phx-click-away="toggle_command"
-        class="flex max-h-[70vh] w-full max-w-[560px] flex-col overflow-hidden rounded-[16px] bg-white shadow-[0_30px_80px_rgba(20,18,26,.42)]"
+        class="flex max-h-[70vh] w-full max-w-[560px] flex-col overflow-hidden rounded-[16px] bg-(--pb-float) shadow-[0_30px_80px_rgba(20,18,26,.42)]"
       >
-        <div class="flex items-center gap-2.5 border-b border-[#f0efea] px-4 py-3">
-          <Panels.icon name={:search} size={17} class="text-[#a8a5a0]" />
+        <div class="flex items-center gap-2.5 border-b border-(--pb-divider) px-4 py-3">
+          <Panels.icon name={:search} size={17} class="text-(--pb-text-faint)" />
           <%!-- A form for the same reason as the palette's search: see `palette/1`. --%>
           <form
             id="pb-command-form"
@@ -1338,7 +1671,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
               phx-debounce="80"
               placeholder={gettext("Jump to a page, or run a command…")}
               autocomplete="off"
-              class="peer w-full pr-[26px] text-[13.5px] font-medium text-[#17161a] outline-none"
+              class="peer w-full pr-[26px] text-[13.5px] font-medium text-(--pb-ink) outline-none"
             />
             <Panels.clear_field
               field="pb-command-input"
@@ -1346,13 +1679,13 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
               params={%{"value" => ""}}
             />
           </form>
-          <span class="rounded-[5px] bg-[#f2f1ec] px-1.5 py-0.5 font-['Space_Grotesk'] text-[9.5px] font-bold text-[#6d6a63]">
+          <span class="rounded-[5px] bg-(--pb-fill) px-1.5 py-0.5 font-['Space_Grotesk'] text-[9.5px] font-bold text-(--pb-text-muted)">
             ESC
           </span>
         </div>
         <div class="min-h-0 flex-1 overflow-y-auto p-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <div :if={matching_commands(@commands, @command_query) != []} class="mb-1.5">
-            <h3 class="px-2.5 pb-1.5 pt-2 text-[9.5px] font-bold uppercase tracking-[0.11em] text-[#6d6a63]">
+            <h3 class="px-2.5 pb-1.5 pt-2 text-[9.5px] font-bold uppercase tracking-[0.11em] text-(--pb-text-muted)">
               {gettext("Actions")}
             </h3>
             <button
@@ -1360,25 +1693,25 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
               type="button"
               id={"pb-cmd-#{command.key}"}
               phx-click={command_click(command)}
-              class="flex w-full items-center gap-[11px] rounded-[10px] px-2.5 py-[9px] text-left hover:bg-[#f6f5f2]"
+              class="flex w-full items-center gap-[11px] rounded-[10px] px-2.5 py-[9px] text-left hover:bg-(--pb-work)"
             >
-              <span class="grid size-[26px] flex-none place-items-center rounded-[8px] bg-[#f4f3ee] text-[#6d6a63]">
+              <span class="grid size-[26px] flex-none place-items-center rounded-[8px] bg-(--pb-fill-2) text-(--pb-text-muted)">
                 <Panels.icon name={Panels.icon_name(command.icon)} size={14} />
               </span>
               <span class="min-w-0 flex-1">
-                <span class="block truncate text-[12.5px] font-semibold text-[#1b1a18]">
+                <span class="block truncate text-[12.5px] font-semibold text-(--pb-text)">
                   {translate(command.label)}
                 </span>
                 <span
                   :if={command.description}
-                  class="mt-px block truncate text-[10.5px] font-medium text-[#6d6a63]"
+                  class="mt-px block truncate text-[10.5px] font-medium text-(--pb-text-muted)"
                 >
                   {translate(command.description)}
                 </span>
               </span>
               <span
                 :if={command.shortcut}
-                class="flex-none rounded-[5px] bg-[#f2f1ec] px-1.5 py-0.5 font-['Space_Grotesk'] text-[9.5px] font-bold text-[#6d6a63]"
+                class="flex-none rounded-[5px] bg-(--pb-fill) px-1.5 py-0.5 font-['Space_Grotesk'] text-[9.5px] font-bold text-(--pb-text-muted)"
               >
                 {command.shortcut}
               </span>
@@ -1388,23 +1721,23 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
           <%!-- "Go to" is the real admin menu, permission-filtered by `MishkaCmsCore.Sidebar.menu/1`,
                 so the palette can never offer someone a page they would be refused. --%>
           <div :if={matching_targets(@goto, @command_query) != []}>
-            <h3 class="px-2.5 pb-1.5 pt-2 text-[9.5px] font-bold uppercase tracking-[0.11em] text-[#6d6a63]">
+            <h3 class="px-2.5 pb-1.5 pt-2 text-[9.5px] font-bold uppercase tracking-[0.11em] text-(--pb-text-muted)">
               {gettext("Go to")}
             </h3>
             <.link
               :for={target <- matching_targets(@goto, @command_query)}
               href={target.path}
               id={"pb-goto-#{target.key}"}
-              class="flex w-full items-center gap-[11px] rounded-[10px] px-2.5 py-[9px] text-left hover:bg-[#f6f5f2]"
+              class="flex w-full items-center gap-[11px] rounded-[10px] px-2.5 py-[9px] text-left hover:bg-(--pb-work)"
             >
-              <span class="grid size-[26px] flex-none place-items-center rounded-[8px] bg-[#f2f1fc] text-[#4f4bcc]">
+              <span class="grid size-[26px] flex-none place-items-center rounded-[8px] bg-(--pb-focus-soft) text-(--pb-focus)">
                 <Panels.icon name={goto_icon(target)} size={14} />
               </span>
               <span class="min-w-0 flex-1">
-                <span class="block truncate text-[12.5px] font-semibold text-[#1b1a18]">
+                <span class="block truncate text-[12.5px] font-semibold text-(--pb-text)">
                   {translate(target.label)}
                 </span>
-                <span class="mt-px block truncate font-['Space_Grotesk'] text-[10.5px] font-medium text-[#6d6a63]">
+                <span class="mt-px block truncate font-['Space_Grotesk'] text-[10.5px] font-medium text-(--pb-text-muted)">
                   {target.path}
                 </span>
               </span>
@@ -1416,7 +1749,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
               matching_commands(@commands, @command_query) == [] &&
                 matching_targets(@goto, @command_query) == []
             }
-            class="px-2.5 py-10 text-center text-[12.5px] font-medium text-[#6d6a63]"
+            class="px-2.5 py-10 text-center text-[12.5px] font-medium text-(--pb-text-muted)"
           >
             {gettext("No matches.")}
           </p>
@@ -1589,7 +1922,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       %{
         initials: "+#{length(rest)}",
         name: Enum.map_join(rest, ", ", & &1.name),
-        tone: "bg-[#f2f1ec] text-[#6d6a63]"
+        tone: "bg-(--pb-fill) text-(--pb-text-muted)"
       }
     ]
 

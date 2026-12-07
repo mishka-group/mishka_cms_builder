@@ -3323,7 +3323,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       view |> form("#pb-palette-search-form", %{"search" => "pricing"}) |> render_change()
       view |> element("#pb-palette-blocks-open") |> render_click()
 
-      assert has_element?(view, "#pb-lefttab-blocks.bg-white")
+      assert has_element?(view, "#pb-lefttab-blocks.bg-\\(--pb-float\\)")
       assert has_element?(view, ~s(#pb-block-search[value="pricing"]))
       assert has_element?(view, "#pb-block-pricing-three")
     end

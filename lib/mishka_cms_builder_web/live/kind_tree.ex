@@ -41,6 +41,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
 
   alias MishkaCmsBuilder.Graph.Op
   alias MishkaCmsBuilderWeb.Live.Panels
+  alias MishkaCmsBuilderWeb.Live.Shell
   alias MishkaCmsCore.Builder.Kind.Info
 
   attr(:id, :string, default: "pb-kind-tree")
@@ -115,7 +116,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
           aria-label={gettext("Find a step or a group")}
           placeholder={gettext("Find…")}
           autocomplete="off"
-          class="h-8 w-full min-w-0 flex-1 rounded-[9px] border border-[#ecebe6] bg-[#faf9f6] px-2.5 text-[12px] outline-none focus:border-[#8b87ea]"
+          class="h-8 w-full min-w-0 flex-1 rounded-[9px] border border-(--pb-border) bg-(--pb-subtle) px-2.5 text-[12px] outline-none focus:border-(--pb-focus-glow)"
         />
         <button
           :for={{fold, label, path} <- folds()}
@@ -125,7 +126,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
           phx-value-fold={fold}
           title={label}
           aria-label={label}
-          class="grid size-8 flex-none place-items-center rounded-[9px] text-[#6d6a63] hover:bg-[#f2f1ec] hover:text-[#4f4bcc]"
+          class="grid size-8 flex-none place-items-center rounded-[9px] text-(--pb-text-muted) hover:bg-(--pb-fill) hover:text-(--pb-focus)"
         >
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d={path} stroke="currentColor" stroke-width="2" stroke-linecap="round" />
@@ -142,11 +143,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
       />
       <p
         :if={@shown == [] and @rows != []}
-        class="px-3.5 py-6 text-center text-[12px] font-medium text-[#6d6a63]"
+        class="px-3.5 py-6 text-center text-[12px] font-medium text-(--pb-text-muted)"
       >
         {gettext("Nothing matches.")}
       </p>
-      <div role="tree" aria-label={gettext("Layers")} class="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+      <div
+        role="tree"
+        aria-label={gettext("Layers")}
+        data-pb-island
+        class={["min-h-0 flex-1 overflow-y-auto px-2 py-2", Shell.island()]}
+      >
         <div
           :for={row <- @shown}
           id={"#{@id}-#{row.type}-#{row.id}"}
@@ -164,9 +170,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
           aria-expanded={row.children? && to_string(row.id not in @collapsed)}
           tabindex={(row.id == @focus && "0") || "-1"}
           class={[
-            "group/row relative flex min-h-[30px] select-none items-center gap-1 rounded-[9px] border py-[3px] pr-[9px] text-[12px] outline-none data-[tree-hit]:shadow-[inset_3px_0_0_#e3b341] focus-visible:ring-2 focus-visible:ring-[#8b87ea] data-[tree-lifted]:opacity-40 data-[tree-into]:bg-[#f2f1fc] data-[tree-into]:ring-2 data-[tree-into]:ring-[#8b87ea]",
-            (selected?(@selection, row) && "border-[#dcdbf5] bg-[#f2f1fc] text-[#4f4bcc]") ||
-              "border-transparent text-[#3a382f] hover:bg-[#f7f6f3]"
+            "group/row relative flex min-h-[30px] select-none items-center gap-1 rounded-[9px] border py-[3px] pr-[9px] text-[12px] outline-none data-[tree-hit]:shadow-[inset_3px_0_0_var(--pb-warning-hit)] focus-visible:ring-2 focus-visible:ring-(--pb-focus-glow) data-[tree-lifted]:opacity-40 data-[tree-into]:bg-(--pb-focus-soft) data-[tree-into]:ring-2 data-[tree-into]:ring-(--pb-focus-glow)",
+            (selected?(@selection, row) &&
+               "border-(--pb-focus-line) bg-(--pb-focus-soft) text-(--pb-focus)") ||
+              "border-transparent text-(--pb-text-2) hover:bg-(--pb-hover)"
           ]}
           style={"padding-left:#{6 + row.depth * 14}px"}
         >
@@ -178,7 +185,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
             phx-click="tree_toggle"
             phx-value-id={row.id}
             aria-label={(row.id in @collapsed && gettext("Unfold")) || gettext("Fold")}
-            class="grid size-4 flex-none place-items-center text-[#9a978f] hover:text-[#3a382f]"
+            class="grid size-4 flex-none place-items-center text-(--pb-text-faint-2) hover:text-(--pb-text-2)"
           >
             <svg
               width="10"
@@ -202,7 +209,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
               "min-w-0 flex-1 truncate text-left [&>*]:mx-0!",
               row.type == :container && "font-bold",
               row.type == :node && "font-medium",
-              row.type == :edge && "text-[#6d6a63]"
+              row.type == :edge && "text-(--pb-text-muted)"
             ]}
           >
             <.node_face
@@ -246,7 +253,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
             title={gettext("Remove")}
             aria-label={gettext("Remove %{name}", name: row.label)}
             class={[
-              "size-5 flex-none place-items-center rounded-[6px] text-[#a8a5a0] hover:bg-[#fdf3f1] hover:text-[#c0473d]",
+              "size-5 flex-none place-items-center rounded-[6px] text-(--pb-text-faint) hover:bg-(--pb-danger-soft-3) hover:text-(--pb-danger-5)",
               "group-hover/row:grid group-focus-within/row:grid",
               (selected?(@selection, row) && "grid") || "hidden"
             ]}
@@ -367,13 +374,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
 
   defp dots(row, flagged), do: Enum.uniq(List.wrap(flagged[row.id]) ++ (row.dots || []))
 
-  defp dot_colour(:error), do: "bg-[#c2410c]"
-  defp dot_colour(:warning), do: "bg-[#cf8a24]"
-  defp dot_colour(:running), do: "bg-[#4f4bcc] animate-pulse"
-  defp dot_colour(:waiting), do: "bg-[#cf8a24]"
-  defp dot_colour(:done), do: "bg-[#2f8a57]"
-  defp dot_colour(:failed), do: "bg-[#c2410c]"
-  defp dot_colour(_dot), do: "bg-[#9a978f]"
+  defp dot_colour(:error), do: "bg-(--pb-danger-4)"
+  defp dot_colour(:warning), do: "bg-(--pb-warning-solid)"
+  defp dot_colour(:running), do: "bg-(--pb-focus) animate-pulse"
+  defp dot_colour(:waiting), do: "bg-(--pb-warning-solid)"
+  defp dot_colour(:done), do: "bg-(--pb-success-dot)"
+  defp dot_colour(:failed), do: "bg-(--pb-danger-4)"
+  defp dot_colour(_dot), do: "bg-(--pb-text-faint-2)"
 
   defp dot_title(:error), do: gettext("Something here must be fixed")
   defp dot_title(:warning), do: gettext("Something here could be better")

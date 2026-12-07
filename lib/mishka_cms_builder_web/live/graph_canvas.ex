@@ -85,6 +85,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsBuilderWeb.Live.KindParts
   alias MishkaCmsBuilderWeb.Live.Panels
+  alias MishkaCmsBuilderWeb.Live.Shell
   alias MishkaCmsCore.Builder.Kind.Info
 
   @node_keys ~w(id type label line tone icon data)
@@ -1548,7 +1549,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         data-empty={gettext("Nothing in the library matches.")}
         phx-update="ignore"
         hidden
-        class="fixed z-[95] w-[248px] rounded-[13px] border border-[#ecebe6] bg-white p-2 shadow-[0_18px_46px_rgba(20,18,26,.22)]"
+        class="fixed z-[95] w-[248px] rounded-[13px] border border-(--pb-border) bg-(--pb-float) p-2 shadow-[0_18px_46px_rgba(20,18,26,.22)]"
       >
       </div>
       <div
@@ -1558,7 +1559,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         phx-update="ignore"
         hidden
         aria-label={gettext("Actions")}
-        class="fixed z-[95] max-h-[min(70vh,440px)] w-[232px] overflow-y-auto overscroll-contain rounded-[13px] border border-[#ecebe6] bg-white p-1.5 shadow-[0_18px_46px_rgba(20,18,26,.22)]"
+        class="fixed z-[95] max-h-[min(70vh,440px)] w-[232px] overflow-y-auto overscroll-contain rounded-[13px] border border-(--pb-border) bg-(--pb-float) p-1.5 shadow-[0_18px_46px_rgba(20,18,26,.22)]"
       >
       </div>
       <div
@@ -1570,7 +1571,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         data-remove={gettext("Remove")}
         phx-update="ignore"
         hidden
-        class="absolute left-1/2 top-16 z-[96] w-[300px] -translate-x-1/2 rounded-[14px] border border-[#ecebe6] bg-white p-4 shadow-[0_18px_46px_rgba(20,18,26,.22)]"
+        class="absolute left-1/2 top-16 z-[96] w-[300px] -translate-x-1/2 rounded-[14px] border border-(--pb-border) bg-(--pb-float) p-4 shadow-[0_18px_46px_rgba(20,18,26,.22)]"
       >
       </div>
       <p
@@ -1579,7 +1580,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         role="status"
         aria-live="polite"
         phx-update="ignore"
-        class="pointer-events-none absolute left-1/2 top-3 z-40 m-0 hidden -translate-x-1/2 rounded-lg bg-[#17161a] px-3 py-1.5 text-[12px] font-semibold text-white data-[shown]:block"
+        class="pointer-events-none absolute left-1/2 top-3 z-40 m-0 hidden -translate-x-1/2 rounded-lg bg-(--pb-toast) px-3 py-1.5 text-[12px] font-semibold text-white data-[shown]:block"
       >
       </p>
       <div
@@ -1597,7 +1598,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       <div
         id="pb-graph-viewport"
         data-graph-viewport
-        class="relative min-h-0 flex-1 touch-none select-none overflow-auto bg-[#f7f6f2] [container-type:size] data-[space-held]:cursor-grab data-[panning]:cursor-grabbing data-[drop-stage]:outline-dashed data-[drop-stage]:outline-2 data-[drop-stage]:-outline-offset-4 data-[drop-stage]:outline-[#8b87ea] transition-shadow data-[edge=left]:shadow-[inset_36px_0_28px_-20px_rgba(139,135,234,0.8)] data-[edge=right]:shadow-[inset_-36px_0_28px_-20px_rgba(139,135,234,0.8)] data-[edge=top]:shadow-[inset_0_36px_28px_-20px_rgba(139,135,234,0.8)] data-[edge=bottom]:shadow-[inset_0_-36px_28px_-20px_rgba(139,135,234,0.8)] data-[edge=left]:data-[edge-wait]:shadow-[inset_36px_0_28px_-20px_rgba(139,135,234,0.35)] data-[edge=right]:data-[edge-wait]:shadow-[inset_-36px_0_28px_-20px_rgba(139,135,234,0.35)] data-[edge=top]:data-[edge-wait]:shadow-[inset_0_36px_28px_-20px_rgba(139,135,234,0.35)] data-[edge=bottom]:data-[edge-wait]:shadow-[inset_0_-36px_28px_-20px_rgba(139,135,234,0.35)] [background-image:radial-gradient(#d9d6ce_1px,transparent_1px)] [background-size:18px_18px]"
+        class="relative min-h-0 flex-1 touch-none select-none overflow-auto bg-(--pb-work-canvas) [container-type:size] data-[space-held]:cursor-grab data-[panning]:cursor-grabbing data-[drop-stage]:outline-dashed data-[drop-stage]:outline-2 data-[drop-stage]:-outline-offset-4 data-[drop-stage]:outline-(--pb-focus-glow) transition-shadow data-[edge=left]:shadow-[inset_36px_0_28px_-20px_rgba(139,135,234,0.8)] data-[edge=right]:shadow-[inset_-36px_0_28px_-20px_rgba(139,135,234,0.8)] data-[edge=top]:shadow-[inset_0_36px_28px_-20px_rgba(139,135,234,0.8)] data-[edge=bottom]:shadow-[inset_0_-36px_28px_-20px_rgba(139,135,234,0.8)] data-[edge=left]:data-[edge-wait]:shadow-[inset_36px_0_28px_-20px_rgba(139,135,234,0.35)] data-[edge=right]:data-[edge-wait]:shadow-[inset_-36px_0_28px_-20px_rgba(139,135,234,0.35)] data-[edge=top]:data-[edge-wait]:shadow-[inset_0_36px_28px_-20px_rgba(139,135,234,0.35)] data-[edge=bottom]:data-[edge-wait]:shadow-[inset_0_-36px_28px_-20px_rgba(139,135,234,0.35)] [background-image:radial-gradient(var(--pb-dot)_1px,transparent_1px)] [background-size:18px_18px]"
       >
         <div
           id="pb-graph-air"
@@ -1617,7 +1618,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             data-max={@range[:max]}
             data-step={@range[:step]}
             phx-click="select"
-            class={["relative", @picked && "[&_[data-card]]:cursor-copy"]}
+            data-pb-island
+            class={["relative", Shell.island(), @picked && "[&_[data-card]]:cursor-copy"]}
             style={"--pb-graph-zoom:#{@zoom / 100}; zoom:var(--pb-graph-zoom); width:#{@bounds.w + 160}px; height:#{@bounds.h + 160}px"}
           >
             <svg
@@ -1659,7 +1661,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 stroke-dasharray={if edge.tone == :loop, do: "5 4"}
                 marker-end={@line[:ends] == :arrow && "url(#pb-graph-arrow-#{edge.tone})"}
                 style={"--pb-edge-w:#{@line[:width]}px"}
-                class="transition-[stroke-width,opacity] data-[splice]:[stroke-width:calc(var(--pb-edge-w)+2.25px)] data-[splice]:stroke-[#4f4bcc] data-[splice]:[filter:drop-shadow(0_0_1.5px_#8b87ea)_drop-shadow(0_0_3px_#8b87ea)] data-[walked=yes]:[stroke-width:calc(var(--pb-edge-w)+1.25px)] data-[walked=no]:opacity-55"
+                class="transition-[stroke-width,opacity] data-[splice]:[stroke-width:calc(var(--pb-edge-w)+2.25px)] data-[splice]:stroke-(--pb-focus) data-[splice]:[filter:drop-shadow(0_0_1.5px_var(--pb-focus-glow))_drop-shadow(0_0_3px_var(--pb-focus-glow))] data-[walked=yes]:[stroke-width:calc(var(--pb-edge-w)+1.25px)] data-[walked=no]:opacity-55"
               />
               <path
                 :for={{{a, b}, ids} <- @trunks}
@@ -1711,12 +1713,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   ]}
                 >
                   <title>{gettext("Add a step on this line")}</title>
-                  <circle r="9" fill="#fff" stroke="#4f4bcc" stroke-width="1.5" />
+                  <circle r="9" stroke-width="1.5" class="fill-(--pb-float) stroke-(--pb-focus)" />
                   <path
                     d="M-4 0 H4 M0 -4 V4"
-                    stroke="#4f4bcc"
                     stroke-width="1.8"
                     stroke-linecap="round"
+                    class="stroke-(--pb-focus)"
                   />
                 </g>
               </g>
@@ -1730,8 +1732,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               data-problem-for={edge.id}
               title={@edge_flags[edge.id].message}
               class={[
-                "pointer-events-auto absolute z-10 grid size-4 -translate-x-1/2 -translate-y-[150%] place-items-center rounded-full text-[10px] font-bold text-white",
-                (@edge_flags[edge.id].level == :error && "bg-[#c2410c]") || "bg-[#cf8a24]"
+                "pointer-events-auto absolute z-10 grid size-4 -translate-x-1/2 -translate-y-[150%] place-items-center rounded-full text-[10px] font-bold text-(--pb-on-signal)",
+                (@edge_flags[edge.id].level == :error && "bg-(--pb-danger-4)") ||
+                  "bg-(--pb-warning-solid)"
               ]}
               style={"left:#{elem(route.label, 0)}px; top:#{elem(route.label, 1)}px"}
             >
@@ -1755,8 +1758,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               phx-value-type="edge"
               phx-value-id={edge.id}
               class={[
-                "absolute z-[12] inline-flex h-6 -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 whitespace-nowrap rounded-[12px] border px-2.5 text-[11px] font-bold shadow-[0_1px_2px_rgba(30,28,24,.08)] outline-none focus-visible:ring-2 focus-visible:ring-[#8b87ea] data-[ghost]:border-dashed",
-                selected?(@selection, :edge, edge.id) && "ring-2 ring-[#4f4bcc]"
+                "absolute z-[12] inline-flex h-6 -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 whitespace-nowrap rounded-[12px] border px-2.5 text-[11px] font-bold shadow-[0_1px_2px_rgba(30,28,24,.08)] outline-none focus-visible:ring-2 focus-visible:ring-(--pb-focus-glow) data-[ghost]:border-dashed",
+                selected?(@selection, :edge, edge.id) && "ring-2 ring-(--pb-focus)"
               ]}
               style={badge_style(route, tone(@tones, edge.tone))}
             >
@@ -1804,9 +1807,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               phx-click={@picked && "graph_place_picked"}
               phx-value-container={container.id}
               class={[
-                "group/card absolute flex flex-col rounded-[14px] border bg-white shadow-[0_1px_2px_rgba(0,0,0,.05)] transition-opacity data-[dragging]:z-10 data-[dragging]:shadow-[0_14px_34px_rgba(30,28,24,.18)] data-[drop-target]:ring-2 data-[drop-target]:ring-[#8b87ea] data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-[#8b87ea] data-[connect-over]:ring-4 data-[connect-over]:ring-[#4f4bcc] data-[nest-target]:bg-[#f2f1fc] data-[nest-target]:ring-4 data-[nest-target]:ring-[#4f4bcc] data-[chosen]:ring-2 data-[chosen]:ring-[#4f4bcc]/60",
+                "group/card absolute flex flex-col rounded-[14px] border bg-(--pb-float) shadow-[0_1px_2px_rgba(0,0,0,.05)] transition-opacity data-[dragging]:z-10 data-[dragging]:shadow-[0_14px_34px_rgba(30,28,24,.18)] data-[drop-target]:ring-2 data-[drop-target]:ring-(--pb-focus-glow) data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-(--pb-focus-glow) data-[connect-over]:ring-4 data-[connect-over]:ring-(--pb-focus) data-[nest-target]:bg-(--pb-focus-soft) data-[nest-target]:ring-4 data-[nest-target]:ring-(--pb-focus) data-[chosen]:ring-2 data-[chosen]:ring-(--pb-focus)/60",
                 (selected?(@selection, :container, container.id) &&
-                   "border-[#4f4bcc] ring-2 ring-[#4f4bcc]/30") || "border-[#e6e4de]"
+                   "border-(--pb-focus) ring-2 ring-(--pb-focus)/30") || "border-(--pb-border-strong)"
               ]}
               style={"left:#{@boxes[container.id].x}px; top:#{@boxes[container.id].y}px; width:#{@boxes[container.id].w}px; height:#{@boxes[container.id].h}px"}
             >
@@ -1830,7 +1833,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   selected?={selected?(@selection, :container, container.id)}
                   marks={Map.get(@marks, container.id, [])}
                 >
-                  <span class="min-w-0 flex-1 truncate text-[13px] font-bold text-[#23221e]">
+                  <span class="min-w-0 flex-1 truncate text-[13px] font-bold text-(--pb-text-code)">
                     {container.label}
                   </span>
                   <.mark
@@ -1840,7 +1843,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   />
                   <span
                     :if={container.badge}
-                    class="flex-none rounded-full bg-[#f2f1ec] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[#6d6a63]"
+                    class="flex-none rounded-full bg-(--pb-fill) px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-(--pb-text-muted)"
                   >
                     {container.badge}
                   </span>
@@ -1872,10 +1875,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   phx-value-type="node"
                   phx-value-id={member.id}
                   class={[
-                    "mx-[10px] mb-[8px] flex flex-none touch-none select-none flex-col justify-center rounded-[10px] border px-3 text-left data-[lifted]:opacity-40 data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-[#8b87ea] data-[connect-over]:ring-4 data-[connect-over]:ring-[#4f4bcc]",
+                    "mx-[10px] mb-[8px] flex flex-none touch-none select-none flex-col justify-center rounded-[10px] border px-3 text-left data-[lifted]:opacity-40 data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-(--pb-focus-glow) data-[connect-over]:ring-4 data-[connect-over]:ring-(--pb-focus)",
                     (selected?(@selection, :node, member.id) &&
-                       "border-[#4f4bcc] ring-2 ring-[#4f4bcc]/30") ||
-                      "border-[#ecebe6] bg-[#faf9f6] hover:border-[#c9c6bd]"
+                       "border-(--pb-focus) ring-2 ring-(--pb-focus)/30") ||
+                      "border-(--pb-border) bg-(--pb-subtle) hover:border-(--pb-border-hover)"
                   ]}
                   style={"height:#{@metrics.row - @metrics.gap}px"}
                 >
@@ -1885,7 +1888,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                     title={@flagged[member.id].message}
                     class={[
                       "absolute right-[18px] mt-[-14px] size-2 rounded-full",
-                      (@flagged[member.id].level == :error && "bg-[#c2410c]") || "bg-[#cf8a24]"
+                      (@flagged[member.id].level == :error && "bg-(--pb-danger-4)") ||
+                        "bg-(--pb-warning-solid)"
                     ]}
                   />
                   <.part
@@ -1896,7 +1900,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                     marks={Map.get(@marks, member.id, [])}
                   >
                     <span class="flex min-w-0 items-center gap-1.5">
-                      <span class="truncate text-[12.5px] font-semibold text-[#23221e]">
+                      <span class="truncate text-[12.5px] font-semibold text-(--pb-text-code)">
                         {member.label}
                       </span>
                       <.mark
@@ -1905,12 +1909,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                         words={mark}
                       />
                     </span>
-                    <span :if={member.line} class="truncate text-[11px] text-[#7a776f]">{member.line}</span>
+                    <span :if={member.line} class="truncate text-[11px] text-(--pb-text-muted-2)">{member.line}</span>
                   </.part>
                 </button>
               <% end %>
               <div
-                class="mx-[10px] mb-[10px] grid flex-1 place-items-center rounded-[10px] border border-dashed border-[#dedbd3] text-[11px] text-[#9a978f]"
+                class="mx-[10px] mb-[10px] grid flex-1 place-items-center rounded-[10px] border border-dashed border-(--pb-border-dashed) text-[11px] text-(--pb-text-faint-2)"
                 title={container.note}
               >
                 {container.note || gettext("Drop a %{node} here", node: @words.node)}
@@ -1948,7 +1952,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 data-port-plus={container.id}
                 title={gettext("Add the next group")}
                 aria-label={gettext("Add the next group")}
-                class="absolute z-20 grid size-5 -translate-y-1/2 place-items-center rounded-full border border-[#c9c6bd] bg-white text-[13px] font-bold leading-none text-[#4f4bcc] opacity-0 transition-opacity hover:border-[#4f4bcc] focus:opacity-100 group-hover/card:opacity-100"
+                class="absolute z-20 grid size-5 -translate-y-1/2 place-items-center rounded-full border border-(--pb-border-hover) bg-(--pb-float) text-[13px] font-bold leading-none text-(--pb-focus) opacity-0 transition-opacity hover:border-(--pb-focus) focus:opacity-100 group-hover/card:opacity-100"
                 style={"left:calc(100% + 14px); top:#{side_top(@port_y)}"}
               >
                 +
@@ -1971,8 +1975,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   cx={x}
                   cy={y}
                   r="4.5"
-                  fill="#fff"
                   stroke={tone(@tones, edge.tone).line}
+                  class="fill-(--pb-float)"
                   stroke-width="2"
                 />
               </g>
@@ -1990,11 +1994,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 width={if axis == :y, do: 18, else: 8}
                 height={if axis == :y, do: 8, else: 18}
                 rx="4"
-                fill="#fff"
-                stroke="#4f4bcc"
                 stroke-width="2"
                 pointer-events="all"
-                class={(axis == :y && "cursor-row-resize") || "cursor-col-resize"}
+                class={[
+                  "fill-(--pb-float) stroke-(--pb-focus)",
+                  (axis == :y && "cursor-row-resize") || "cursor-col-resize"
+                ]}
                 style="touch-action:none"
               />
               <circle
@@ -2022,11 +2027,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 cx={x}
                 cy={y}
                 r="6"
-                fill="#fff"
-                stroke="#4f4bcc"
                 stroke-width="2"
                 pointer-events="all"
-                class="cursor-grab outline-none focus-visible:[stroke-width:4]"
+                class="cursor-grab fill-(--pb-float) stroke-(--pb-focus) outline-none focus-visible:[stroke-width:4]"
                 style="touch-action:none"
               />
             </svg>
@@ -2078,7 +2081,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       <span
         data-port-dot
         class={[
-          "size-3 rounded-full border-2 border-white shadow-[0_0_0_1px_#8b87ea] transition-opacity group-hover/port:opacity-100 group-focus-visible/port:opacity-100 group-focus-visible/port:ring-2 group-focus-visible/port:ring-[#4f4bcc] group-data-[connect-over]/card:opacity-100 group-data-[lit]/port:size-4 group-data-[lit]/port:bg-[#4f4bcc] group-data-[lit]/port:opacity-100 group-data-[lit]/port:ring-4 group-data-[lit]/port:ring-[#4f4bcc]/25",
+          "size-3 rounded-full border-2 border-(--pb-float) shadow-[0_0_0_1px_var(--pb-focus-glow)] transition-opacity group-hover/port:opacity-100 group-focus-visible/port:opacity-100 group-focus-visible/port:ring-2 group-focus-visible/port:ring-(--pb-focus) group-data-[connect-over]/card:opacity-100 group-data-[lit]/port:size-4 group-data-[lit]/port:bg-(--pb-focus) group-data-[lit]/port:opacity-100 group-data-[lit]/port:ring-4 group-data-[lit]/port:ring-(--pb-focus)/25",
           dot_look(@joined?, @dots?)
         ]}
       />
@@ -2088,12 +2091,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   # A joined port is lit; with ringed ends the ring stands for it, and its dot shows only under
   # the pointer. A free port shows on the card's hover, focus and choice.
-  defp dot_look(true, false), do: "bg-[#8b87ea] opacity-100"
-  defp dot_look(true, true), do: "bg-[#4f4bcc] opacity-0"
+  defp dot_look(true, false), do: "bg-(--pb-focus-glow) opacity-100"
+  defp dot_look(true, true), do: "bg-(--pb-focus) opacity-0"
 
   defp dot_look(false, _dots?),
     do:
-      "bg-[#4f4bcc] opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 group-data-[selected]/card:opacity-100"
+      "bg-(--pb-focus) opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 group-data-[selected]/card:opacity-100"
 
   attr(:graph, Graph, required: true)
   attr(:bounds, :map, required: true)
@@ -2112,11 +2115,11 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     ~H"""
     <div
       id="pb-graph-minimap"
-      class="absolute bottom-3.5 right-3.5 z-20 w-[150px] rounded-[12px] border border-[#e6e4de] bg-white p-2 shadow-[0_6px_18px_rgba(30,28,24,0.08)] @max-[720px]/graph:w-auto @max-[720px]/graph:p-1"
+      class="absolute bottom-3.5 right-3.5 z-20 w-[150px] rounded-[12px] border border-(--pb-border-strong) bg-(--pb-float) p-2 shadow-[0_6px_18px_rgba(30,28,24,0.08)] @max-[720px]/graph:w-auto @max-[720px]/graph:p-1"
     >
       <div
         data-minimap
-        class="relative cursor-pointer overflow-hidden rounded-[8px] bg-[#f6f5f2] @max-[720px]/graph:hidden"
+        class="relative cursor-pointer overflow-hidden rounded-[8px] bg-(--pb-work) @max-[720px]/graph:hidden"
         style={"height:#{max(round((@bounds.h + 160) * @scale), 40)}px"}
       >
         <span
@@ -2124,16 +2127,17 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
           data-testid="graph-minimap-box"
           class={[
             "absolute rounded-[3px]",
-            (selected?(@selection, :container, container.id) && "bg-[#8b87ea]") || "bg-[#cfcdc6]"
+            (selected?(@selection, :container, container.id) && "bg-(--pb-focus-glow)") ||
+              "bg-(--pb-handle)"
           ]}
           style={"left:#{round(container.x * @scale)}px; top:#{round(container.y * @scale)}px; width:#{max(round(@boxes[container.id].w * @scale), 4)}px; height:#{max(round(@boxes[container.id].h * @scale), 4)}px"}
         />
         <span
           data-minimap-frame
-          class="pointer-events-none absolute rounded-[3px] border border-[#4f4bcc]/60 bg-[#4f4bcc]/5"
+          class="pointer-events-none absolute rounded-[3px] border border-(--pb-focus)/60 bg-(--pb-focus)/5"
         />
       </div>
-      <div class="mt-1.5 flex items-center justify-between gap-1 font-['JetBrains_Mono',monospace] text-[10px] text-[#5c5a54] @max-[720px]/graph:mt-0">
+      <div class="mt-1.5 flex items-center justify-between gap-1 font-['JetBrains_Mono',monospace] text-[10px] text-(--pb-text-3) @max-[720px]/graph:mt-0">
         <button
           type="button"
           id="pb-graph-zoom-out"
@@ -2141,7 +2145,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
           phx-value-step="-1"
           disabled={@zoom <= @range[:min]}
           aria-label={gettext("Smaller")}
-          class="px-1 disabled:text-[#c3c0b8]"
+          class="px-1 disabled:text-(--pb-text-disabled)"
         >
           −
         </button>
@@ -2153,7 +2157,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
           phx-value-step="1"
           disabled={@zoom >= @range[:max]}
           aria-label={gettext("Larger")}
-          class="px-1 disabled:text-[#c3c0b8]"
+          class="px-1 disabled:text-(--pb-text-disabled)"
         >
           +
         </button>
@@ -2180,7 +2184,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     ~H"""
     <span
       data-testid={@testid}
-      class="flex-none whitespace-nowrap rounded-full bg-[#eeedfb] px-1.5 py-px text-[10px] font-semibold text-[#4f4bcc]"
+      class="flex-none whitespace-nowrap rounded-full bg-(--pb-focus-soft-2) px-1.5 py-px text-[10px] font-semibold text-(--pb-focus)"
     >
       {@words}
     </span>
@@ -2228,7 +2232,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       )
 
     ~H"""
-    <div id="pb-graph-outline" class="min-h-0 flex-1 overflow-auto bg-[#f7f6f2] p-6">
+    <div id="pb-graph-outline" class="min-h-0 flex-1 overflow-auto bg-(--pb-work-canvas) p-6">
       <Panels.empty_card
         :if={@graph.containers == []}
         id="pb-outline-empty"
@@ -2239,7 +2243,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       />
       <div
         :if={@graph.containers != []}
-        class="mx-auto max-w-xl rounded-[14px] border border-[#e6e4de] bg-white p-2 shadow-[0_1px_2px_rgba(0,0,0,.05)]"
+        class="mx-auto max-w-xl rounded-[14px] border border-(--pb-border-strong) bg-(--pb-float) p-2 shadow-[0_1px_2px_rgba(0,0,0,.05)]"
       >
         <ul role="tree" aria-label={gettext("Outline")} class="space-y-px">
           <.outline_branch
@@ -2302,7 +2306,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
           />
           <span
             :if={@container.badge}
-            class="flex-none rounded-full bg-[#f2f1ec] px-1.5 py-px text-[9.5px] font-semibold uppercase tracking-[0.06em] text-[#6d6a63]"
+            class="flex-none rounded-full bg-(--pb-fill) px-1.5 py-px text-[9.5px] font-semibold uppercase tracking-[0.06em] text-(--pb-text-muted)"
           >
             {@container.badge}
           </span>
@@ -2311,7 +2315,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       <ul
         :if={@members != [] or @edges != []}
         role="group"
-        class="relative space-y-px before:absolute before:inset-y-1 before:left-[var(--pb-outline-guide)] before:w-px before:bg-[#ecebe6]"
+        class="relative space-y-px before:absolute before:inset-y-1 before:left-[var(--pb-outline-guide)] before:w-px before:bg-(--pb-border)"
         style={"--pb-outline-guide:#{outline_guide(@depth)}px"}
       >
         <%= for member <- @members do %>
@@ -2369,14 +2373,14 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             aria-current={to_string(selected?(@tree.selection, :edge, edge.id))}
             class={[
               outline_row(selected?(@tree.selection, :edge, edge.id), "font-medium"),
-              "text-[#5c5a54]"
+              "text-(--pb-text-3)"
             ]}
             style={outline_indent(@depth + 1)}
           >
-            <span class="grid size-[15px] flex-none place-items-center text-[#a8a5a0]">
+            <span class="grid size-[15px] flex-none place-items-center text-(--pb-text-faint)">
               <Panels.icon name={:arrow_right} size={12} />
             </span>
-            <span class="flex-none font-semibold text-[#23221e]">
+            <span class="flex-none font-semibold text-(--pb-text-code)">
               {target_label(@tree.graph, edge.to)}
             </span>
             <span :if={edge.label || edge.max_visits} class="min-w-0 truncate">
@@ -2399,14 +2403,14 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   # The page editor's Layers row: full width, rounded, the chosen one tinted.
   defp outline_row(chosen?, weight) do
     [
-      "flex min-h-[30px] w-full items-center gap-2 rounded-[9px] border py-[5px] pr-[9px] text-left font-['Space_Grotesk'] text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-[#8b87ea]",
-      (chosen? && "border-[#dcdbf5] bg-[#f2f1fc] font-bold text-[#2e2b6b]") ||
-        "border-transparent text-[#3a382f] hover:bg-[#f7f6f3] #{weight}"
+      "flex min-h-[30px] w-full items-center gap-2 rounded-[9px] border py-[5px] pr-[9px] text-left font-['Space_Grotesk'] text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-(--pb-focus-glow)",
+      (chosen? && "border-(--pb-focus-line) bg-(--pb-focus-soft) font-bold text-(--pb-focus-ink)") ||
+        "border-transparent text-(--pb-text-2) hover:bg-(--pb-hover) #{weight}"
     ]
   end
 
-  defp outline_glyph(true), do: "text-[#4f4bcc]"
-  defp outline_glyph(false), do: "text-[#6d6a63]"
+  defp outline_glyph(true), do: "text-(--pb-focus)"
+  defp outline_glyph(false), do: "text-(--pb-text-muted)"
 
   defp outline_indent(depth), do: "padding-left:#{9 + depth * 16}px"
 

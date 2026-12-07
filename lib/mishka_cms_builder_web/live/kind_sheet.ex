@@ -60,7 +60,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
       id={@id}
       data-role="pb-sheet"
       data-pb-modal
-      class="fixed inset-0 z-[80] flex justify-end bg-[#17161a]/30"
+      class="fixed inset-0 z-[80] flex justify-end bg-(--pb-scrim)/30"
       phx-mounted={Panels.overlay_in("##{@id} > section")}
       phx-remove={Panels.overlay_out("##{@id} > section")}
       phx-window-keydown="close_sheet"
@@ -68,10 +68,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
     >
       <section
         phx-click-away="close_sheet"
-        class="flex h-full w-[440px] max-w-[94vw] flex-col border-l border-[#e6e4de] bg-white shadow-[-18px_0_50px_rgba(20,18,26,.18)]"
+        class="flex h-full w-[440px] max-w-[94vw] flex-col border-l border-(--pb-border-strong) bg-(--pb-float) shadow-[-18px_0_50px_rgba(20,18,26,.18)]"
       >
-        <header class="flex flex-none items-center gap-3 border-b border-[#f0efea] px-[18px] py-4">
-          <h2 class="flex-1 font-['Space_Grotesk'] text-[14px] font-bold text-[#17161a]">
+        <header class="flex flex-none items-center gap-3 border-b border-(--pb-divider) px-[18px] py-4">
+          <h2 class="flex-1 font-['Space_Grotesk'] text-[14px] font-bold text-(--pb-ink)">
             {gettext("History and versions")}
           </h2>
           <button
@@ -80,7 +80,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
             phx-click="close_sheet"
             title={gettext("Close")}
             aria-label={gettext("Close")}
-            class="grid size-[30px] flex-none place-items-center rounded-[9px] text-[#6d6a63] hover:bg-[#f7f6f3] hover:text-[#1b1a18] focus-visible:outline-2 focus-visible:outline-[#4f4bcc]"
+            class="grid size-[30px] flex-none place-items-center rounded-[9px] text-(--pb-text-muted) hover:bg-(--pb-hover) hover:text-(--pb-text) focus-visible:outline-2 focus-visible:outline-(--pb-focus)"
           >
             <Panels.icon name={:close} size={18} />
           </button>
@@ -89,7 +89,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
           <div
             :if={length(@tabs) > 1}
             role="tablist"
-            class="mb-3.5 flex gap-1 rounded-[9px] bg-[#f2f1ec] p-[3px]"
+            class="mb-3.5 flex gap-1 rounded-[9px] bg-(--pb-fill) p-[3px]"
           >
             <button
               :for={tab <- @tabs}
@@ -100,9 +100,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
               phx-click="open_sheet"
               phx-value-tab={tab.key}
               class={[
-                "h-7 min-w-0 flex-1 truncate rounded-[7px] px-2 font-['Space_Grotesk'] text-[11.5px] font-bold focus-visible:outline-2 focus-visible:outline-[#4f4bcc]",
-                (tab.key == @tab && "bg-white text-[#1b1a18] shadow-[0_1px_2px_rgba(30,28,24,.1)]") ||
-                  "text-[#6d6a63] hover:text-[#1b1a18]"
+                "h-7 min-w-0 flex-1 truncate rounded-[7px] px-2 font-['Space_Grotesk'] text-[11.5px] font-bold focus-visible:outline-2 focus-visible:outline-(--pb-focus)",
+                (tab.key == @tab &&
+                   "bg-(--pb-float) text-(--pb-text) shadow-[0_1px_2px_rgba(30,28,24,.1)]") ||
+                  "text-(--pb-text-muted) hover:text-(--pb-text)"
               ]}
             >
               {tab_label(tab)}
@@ -145,7 +146,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
 
   defp history(assigns) do
     ~H"""
-    <p class="-mt-1 mb-3 text-[11px] font-medium leading-[1.5] text-[#6d6a63]">
+    <p class="-mt-1 mb-3 text-[11px] font-medium leading-[1.5] text-(--pb-text-muted)">
       {gettext(
         "Every change made since the editor opened. Going back keeps the later ones: Redo brings them again, until you make a new change."
       )}
@@ -153,7 +154,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
     <p
       :if={@entries == []}
       id={"#{@id}-history-empty"}
-      class="py-8 text-center text-[12px] font-medium text-[#a8a5a0]"
+      class="py-8 text-center text-[12px] font-medium text-(--pb-text-faint)"
     >
       {gettext("No changes yet. Each change you make shows here.")}
     </p>
@@ -168,21 +169,23 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
         data-undone={to_string(entry.undone?)}
         class={[
           "group flex items-start gap-2.5 rounded-[10px] border px-3 py-2.5",
-          (entry.current? && "border-[#c3c1f0] bg-[#f4f3fd]") || "border-[#f0efea] bg-white",
+          (entry.current? && "border-(--pb-focus-line-3) bg-(--pb-focus-soft-3)") ||
+            "border-(--pb-divider) bg-(--pb-float)",
           entry.undone? && "opacity-60"
         ]}
       >
         <span class={[
           "mt-0.5 grid size-[22px] flex-none place-items-center rounded-[7px] font-['Space_Grotesk'] text-[10px] font-bold",
-          (entry.current? && "bg-[#4f4bcc] text-white") || "bg-[#f2f1ec] text-[#6d6a63]"
+          (entry.current? && "bg-(--pb-focus) text-(--pb-on-signal)") ||
+            "bg-(--pb-fill) text-(--pb-text-muted)"
         ]}>
           {entry.index || "·"}
         </span>
         <span class="min-w-0 flex-1">
-          <span class="block truncate text-[12.5px] font-semibold text-[#1b1a18]">
+          <span class="block truncate text-[12.5px] font-semibold text-(--pb-text)">
             {sentence(entry)}
           </span>
-          <span class="mt-0.5 block truncate text-[10.5px] font-medium text-[#7a776f]">
+          <span class="mt-0.5 block truncate text-[10.5px] font-medium text-(--pb-text-muted-2)">
             {who(entry, @ctx)} ·
             <time
               id={"#{@id}-history-#{entry.index || "note-#{entry[:id]}"}-at"}
@@ -195,7 +198,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
         </span>
         <span
           :if={entry.current?}
-          class="flex-none rounded-full bg-[#4f4bcc] px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.08em] text-white"
+          class="flex-none rounded-full bg-(--pb-focus) px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.08em] text-(--pb-on-signal)"
         >
           {gettext("Now")}
         </span>
@@ -205,7 +208,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
           id={"#{@id}-go-#{entry.index}"}
           phx-click="history_go"
           phx-value-index={entry.index}
-          class="h-[24px] flex-none rounded-[7px] border border-[#e6e4de] bg-white px-2 text-[10.5px] font-bold text-[#3a382f] opacity-0 hover:bg-[#f7f6f3] focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[#4f4bcc] group-hover:opacity-100"
+          class="h-[24px] flex-none rounded-[7px] border border-(--pb-border-strong) bg-(--pb-float) px-2 text-[10.5px] font-bold text-(--pb-text-2) opacity-0 hover:bg-(--pb-hover) focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-(--pb-focus) group-hover:opacity-100"
         >
           {gettext("Go back to here")}
         </button>
@@ -216,7 +219,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
           id={"#{@id}-go-0"}
           phx-click="history_go"
           phx-value-index="0"
-          class="text-[10.5px] font-bold text-[#6d6a63] underline-offset-2 hover:text-[#1b1a18] hover:underline"
+          class="text-[10.5px] font-bold text-(--pb-text-muted) underline-offset-2 hover:text-(--pb-text) hover:underline"
         >
           {gettext("Go back to how it was when the editor opened")}
         </button>
@@ -281,7 +284,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
       role="dialog"
       aria-modal="true"
       aria-labelledby={"#{@id}-title"}
-      class="fixed inset-0 z-[95] flex items-start justify-center bg-[#17161a]/[.44] px-5 pt-[9vh]"
+      class="fixed inset-0 z-[95] flex items-start justify-center bg-(--pb-scrim)/[.44] px-5 pt-[9vh]"
       phx-mounted={Panels.modal_in("##{@id} > div")}
       phx-remove={Panels.modal_out("##{@id} > div")}
       phx-window-keydown="close_shortcuts"
@@ -289,12 +292,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
     >
       <div
         phx-click-away="close_shortcuts"
-        class="flex max-h-[78vh] w-full max-w-[600px] flex-col overflow-hidden rounded-[16px] bg-white shadow-[0_30px_80px_rgba(20,18,26,.42)]"
+        class="flex max-h-[78vh] w-full max-w-[600px] flex-col overflow-hidden rounded-[16px] bg-(--pb-float) shadow-[0_30px_80px_rgba(20,18,26,.42)]"
       >
-        <header class="flex flex-none items-center gap-3 border-b border-[#f0efea] px-5 py-3.5">
+        <header class="flex flex-none items-center gap-3 border-b border-(--pb-divider) px-5 py-3.5">
           <h2
             id={"#{@id}-title"}
-            class="flex-1 font-['Space_Grotesk'] text-[14px] font-bold text-[#17161a]"
+            class="flex-1 font-['Space_Grotesk'] text-[14px] font-bold text-(--pb-ink)"
           >
             {gettext("Keyboard shortcuts")}
           </h2>
@@ -303,25 +306,25 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
             phx-click="close_shortcuts"
             title={gettext("Close")}
             aria-label={gettext("Close")}
-            class="grid size-[30px] place-items-center rounded-[9px] text-[#6d6a63] hover:bg-[#f7f6f3]"
+            class="grid size-[30px] place-items-center rounded-[9px] text-(--pb-text-muted) hover:bg-(--pb-hover)"
           >
             <Panels.icon name={:close} size={18} />
           </button>
         </header>
         <div class="grid min-h-0 flex-1 grid-cols-2 gap-x-6 gap-y-4 overflow-y-auto px-5 py-4 max-[620px]:grid-cols-1">
           <section :for={{title, keys} <- @groups}>
-            <h3 class="mb-1.5 text-[9.5px] font-bold uppercase tracking-[0.11em] text-[#6d6a63]">
+            <h3 class="mb-1.5 text-[9.5px] font-bold uppercase tracking-[0.11em] text-(--pb-text-muted)">
               {title}
             </h3>
             <dl class="flex flex-col">
               <div
                 :for={{label, key} <- keys}
                 data-testid="kind-shortcut"
-                class="flex items-center justify-between gap-3 border-b border-[#f5f4f0] py-1.5 last:border-0"
+                class="flex items-center justify-between gap-3 border-b border-(--pb-divider-2) py-1.5 last:border-0"
               >
-                <dt class="min-w-0 truncate text-[12px] font-medium text-[#3a382f]">{label}</dt>
+                <dt class="min-w-0 truncate text-[12px] font-medium text-(--pb-text-2)">{label}</dt>
                 <dd class="flex-none">
-                  <kbd class="rounded-[6px] border border-[#e6e4de] bg-[#f7f6f3] px-1.5 py-0.5 font-['Space_Grotesk'] text-[10.5px] font-bold text-[#3a382f]">
+                  <kbd class="rounded-[6px] border border-(--pb-border-strong) bg-(--pb-hover) px-1.5 py-0.5 font-['Space_Grotesk'] text-[10.5px] font-bold text-(--pb-text-2)">
                     {key}
                   </kbd>
                 </dd>

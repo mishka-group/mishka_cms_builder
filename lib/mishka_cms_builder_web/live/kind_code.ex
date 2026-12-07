@@ -35,6 +35,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaCmsBuilderWeb.Live.Panels
+  alias MishkaCmsBuilderWeb.Live.Shell
   alias Phoenix.LiveView.JS
 
   attr(:id, :string, default: "pb-kind-code")
@@ -69,7 +70,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
       data-writable={to_string(@writable?)}
       phx-hook="PbCodeGuard"
       phx-mounted={JS.ignore_attributes(["data-dirty"])}
-      class="group/code flex min-h-0 flex-1 flex-col bg-[#f7f6f2] p-5 max-[900px]:p-3"
+      data-pb-island
+      class={[
+        "group/code flex min-h-0 flex-1 flex-col bg-(--pb-work-canvas) p-5 max-[900px]:p-3",
+        Shell.island()
+      ]}
     >
       <span
         :if={@writable?}
@@ -78,21 +83,21 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
         data-unapplied={gettext("Your code is not applied yet. Leave and lose it?")}
         hidden
       ></span>
-      <div class="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col overflow-hidden rounded-[12px] border border-[#e6e4de] bg-white shadow-[0_1px_2px_rgba(30,28,24,.04)]">
-        <div class="flex flex-none flex-wrap items-center gap-2 border-b border-[#f0efea] px-4 py-2.5">
-          <span class="rounded-[6px] bg-[#f2f1ec] px-1.5 py-0.5 font-['Space_Grotesk'] text-[10px] font-bold uppercase tracking-[0.08em] text-[#6d6a63]">
+      <div class="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col overflow-hidden rounded-[12px] border border-(--pb-border-strong) bg-(--pb-float) shadow-[0_1px_2px_rgba(30,28,24,.04)]">
+        <div class="flex flex-none flex-wrap items-center gap-2 border-b border-(--pb-divider) px-4 py-2.5">
+          <span class="rounded-[6px] bg-(--pb-fill) px-1.5 py-0.5 font-['Space_Grotesk'] text-[10px] font-bold uppercase tracking-[0.08em] text-(--pb-text-muted)">
             {@language}
           </span>
-          <span class="min-w-0 flex-1 truncate text-[12px] font-semibold text-[#6d6a63] max-[1280px]:invisible">
+          <span class="min-w-0 flex-1 truncate text-[12px] font-semibold text-(--pb-text-muted) max-[1280px]:invisible">
             {(@writable? &&
                 gettext("The whole document. Change it and apply, or paste one in.")) ||
               gettext("The whole document, to read, copy or download.")}
           </span>
           <span
             id={"#{@id}-unapplied"}
-            class="hidden items-center gap-1.5 rounded-full bg-[#fdf3e3] px-2 py-0.5 text-[10.5px] font-bold text-[#8a5514] group-data-[dirty=true]/code:inline-flex"
+            class="hidden items-center gap-1.5 rounded-full bg-(--pb-warning-soft-2) px-2 py-0.5 text-[10.5px] font-bold text-(--pb-warning-3) group-data-[dirty=true]/code:inline-flex"
           >
-            <span class="size-[6px] rounded-full bg-[#d68a1c]"></span>
+            <span class="size-[6px] rounded-full bg-(--pb-warning-solid-2)"></span>
             {gettext("Not applied")}
           </span>
           <button
@@ -140,7 +145,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
           :if={@said && @findings == []}
           id={"#{@id}-said"}
           role="status"
-          class="flex-none border-b border-[#e3f1e9] bg-[#f1f9f4] px-4 py-2 text-[11.5px] font-bold text-[#21704a] group-data-[dirty=true]/code:hidden"
+          class="flex-none border-b border-(--pb-success-line-2) bg-(--pb-success-soft-2) px-4 py-2 text-[11.5px] font-bold text-(--pb-success-2) group-data-[dirty=true]/code:hidden"
         >
           {@said}
         </p>
@@ -168,7 +173,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
               spellcheck="false"
               readonly={not @writable?}
               aria-label={gettext("The document's code")}
-              class="h-full w-full resize-none border-0 bg-transparent p-4 font-['JetBrains_Mono',monospace] text-[12px] leading-[1.55] text-[#23221e] outline-none"
+              class="h-full w-full resize-none border-0 bg-transparent p-4 font-['JetBrains_Mono',monospace] text-[12px] leading-[1.55] text-(--pb-text-code) outline-none"
             >{@text}</textarea>
           </div>
         </form>
@@ -207,16 +212,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
       phx-hook="PbCodeGuard"
       phx-mounted={JS.ignore_attributes(["data-dirty"])}
       aria-label={gettext("Code of the chosen part")}
-      class="group/part flex h-[260px] flex-none flex-col border-t border-[#262429] bg-[#1b1a1f] text-[#c9c7d1]"
+      class="group/part flex h-[260px] flex-none flex-col border-t border-(--pb-code-line) bg-(--pb-code-2) text-(--pb-code-text)"
     >
-      <header class="flex flex-none items-center gap-2.5 border-b border-[#262429] px-4 py-2">
-        <span class="font-['Space_Grotesk'] text-[11px] font-bold text-[#8ee0b8]">
+      <header class="flex flex-none items-center gap-2.5 border-b border-(--pb-code-line) px-4 py-2">
+        <span class="font-['Space_Grotesk'] text-[11px] font-bold text-(--pb-code-success)">
           {gettext("Code")}
         </span>
-        <span class="min-w-0 flex-1 truncate font-['Space_Grotesk'] text-[10.5px] font-medium text-[#a3a1ad]">
+        <span class="min-w-0 flex-1 truncate font-['Space_Grotesk'] text-[10.5px] font-medium text-(--pb-code-text-muted)">
           {title(@target, @label)}
         </span>
-        <span class="hidden text-[10px] font-bold text-[#e0bd80] group-data-[dirty=true]/part:inline">
+        <span class="hidden text-[10px] font-bold text-(--pb-code-warning) group-data-[dirty=true]/part:inline">
           {gettext("Not applied")}
         </span>
         <button
@@ -225,7 +230,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
           form={"#{@id}-form"}
           id={"#{@id}-apply"}
           title={gettext("Apply this code (⌘↵)")}
-          class="hidden h-[22px] flex-none items-center gap-1.5 rounded-[7px] bg-[#2f7d5b] px-2.5 font-['Space_Grotesk'] text-[10.5px] font-bold text-white hover:bg-[#37916a] group-data-[dirty=true]/part:inline-flex"
+          class="hidden h-[22px] flex-none items-center gap-1.5 rounded-[7px] bg-(--pb-code-success-solid) px-2.5 font-['Space_Grotesk'] text-[10.5px] font-bold text-white hover:bg-(--pb-code-success-hover) group-data-[dirty=true]/part:inline-flex"
         >
           {gettext("Apply")} <span class="text-[9.5px] font-medium opacity-70">⌘↵</span>
         </button>
@@ -235,7 +240,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
           phx-click="toggle_code"
           title={gettext("Close the code (⌘/)")}
           aria-label={gettext("Close the code")}
-          class="grid size-7 flex-none place-items-center rounded-[8px] text-[#7e7c86] hover:bg-[#232128] hover:text-white"
+          class="grid size-7 flex-none place-items-center rounded-[8px] text-(--pb-code-text-faint) hover:bg-(--pb-code-hover) hover:text-white"
         >
           <Panels.icon name={:close} size={15} />
         </button>
@@ -243,14 +248,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
       <p
         :if={@target == nil}
         id={"#{@id}-none"}
-        class="px-4 py-6 text-center text-[12px] font-medium text-[#a3a1ad]"
+        class="px-4 py-6 text-center text-[12px] font-medium text-(--pb-code-text-muted)"
       >
         {gettext("Choose a step, a group or a pipe.")}
       </p>
       <p
         :if={@target != nil and @text == nil}
         id={"#{@id}-nothing"}
-        class="px-4 py-6 text-center text-[12px] font-medium text-[#a3a1ad]"
+        class="px-4 py-6 text-center text-[12px] font-medium text-(--pb-code-text-muted)"
       >
         {gettext("This part has no code of its own.")}
       </p>
@@ -258,7 +263,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
         :if={@said && @text && @findings == []}
         id={"#{@id}-said"}
         role="status"
-        class="flex-none border-b border-[#262429] bg-[#1f2b25] px-4 py-1.5 text-[11px] font-bold text-[#8ee0b8] group-data-[dirty=true]/part:hidden"
+        class="flex-none border-b border-(--pb-code-line) bg-(--pb-code-success-soft) px-4 py-1.5 text-[11px] font-bold text-(--pb-code-success) group-data-[dirty=true]/part:hidden"
       >
         {@said}
       </p>
@@ -288,7 +293,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
             spellcheck="false"
             readonly={not @writable?}
             aria-label={gettext("The chosen part's code")}
-            class="h-full w-full resize-none border-0 bg-transparent py-2.5 font-['JetBrains_Mono',monospace] text-[11.5px] leading-[1.7] text-[#c9c7d1] outline-none"
+            class="h-full w-full resize-none border-0 bg-transparent py-2.5 font-['JetBrains_Mono',monospace] text-[11.5px] leading-[1.7] text-(--pb-code-text) outline-none"
           >{@text}</textarea>
         </div>
       </form>
@@ -336,12 +341,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
     >
       <div
         :if={@writable?}
-        class="flex flex-none items-center justify-end gap-2.5 border-b border-[#262429] px-4 py-1.5"
+        class="flex flex-none items-center justify-end gap-2.5 border-b border-(--pb-code-line) px-4 py-1.5"
       >
-        <span class="flex-1 text-[10.5px] font-medium text-[#a3a1ad]">
+        <span class="flex-1 text-[10.5px] font-medium text-(--pb-code-text-muted)">
           {gettext("Change it and apply.")}
         </span>
-        <span class="hidden text-[10px] font-bold text-[#e0bd80] group-data-[dirty=true]/box:inline">
+        <span class="hidden text-[10px] font-bold text-(--pb-code-warning) group-data-[dirty=true]/box:inline">
           {gettext("Not applied")}
         </span>
         <button
@@ -349,7 +354,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
           form={"#{@id}-form"}
           id={"#{@id}-apply"}
           title={gettext("Apply this code (⌘↵)")}
-          class="hidden h-[22px] flex-none items-center gap-1.5 rounded-[7px] bg-[#2f7d5b] px-2.5 font-['Space_Grotesk'] text-[10.5px] font-bold text-white hover:bg-[#37916a] group-data-[dirty=true]/box:inline-flex"
+          class="hidden h-[22px] flex-none items-center gap-1.5 rounded-[7px] bg-(--pb-code-success-solid) px-2.5 font-['Space_Grotesk'] text-[10.5px] font-bold text-white hover:bg-(--pb-code-success-hover) group-data-[dirty=true]/box:inline-flex"
         >
           {gettext("Apply")} <span class="text-[9.5px] font-medium opacity-70">⌘↵</span>
         </button>
@@ -358,7 +363,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
         :if={@said && @findings == []}
         id={"#{@id}-said"}
         role="status"
-        class="flex-none border-b border-[#262429] bg-[#1f2b25] px-4 py-1.5 text-[11px] font-bold text-[#8ee0b8] group-data-[dirty=true]/box:hidden"
+        class="flex-none border-b border-(--pb-code-line) bg-(--pb-code-success-soft) px-4 py-1.5 text-[11px] font-bold text-(--pb-code-success) group-data-[dirty=true]/box:hidden"
       >
         {@said}
       </p>
@@ -387,7 +392,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
             spellcheck="false"
             readonly={not @writable?}
             aria-label={@label}
-            class="h-full w-full resize-none border-0 bg-transparent py-2.5 font-['JetBrains_Mono',monospace] text-[11.5px] leading-[1.7] text-[#c9c7d1] outline-none"
+            class="h-full w-full resize-none border-0 bg-transparent py-2.5 font-['JetBrains_Mono',monospace] text-[11.5px] leading-[1.7] text-(--pb-code-text) outline-none"
           >{@text}</textarea>
         </div>
       </form>
@@ -413,18 +418,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
       role="alertdialog"
       aria-modal="true"
       aria-labelledby={"#{@id}-title"}
-      class="fixed inset-0 z-[96] flex items-center justify-center bg-[#17161a]/[.44] px-5"
+      class="fixed inset-0 z-[96] flex items-center justify-center bg-(--pb-scrim)/[.44] px-5"
       phx-window-keydown="code_stay"
       phx-key="Escape"
     >
       <div
         phx-click-away="code_stay"
-        class="w-full max-w-[420px] rounded-[16px] bg-white p-5 shadow-[0_30px_80px_rgba(20,18,26,.42)]"
+        class="w-full max-w-[420px] rounded-[16px] bg-(--pb-float) p-5 shadow-[0_30px_80px_rgba(20,18,26,.42)]"
       >
-        <h2 id={"#{@id}-title"} class="font-['Space_Grotesk'] text-[15px] font-bold text-[#17161a]">
+        <h2 id={"#{@id}-title"} class="font-['Space_Grotesk'] text-[15px] font-bold text-(--pb-ink)">
           {gettext("Apply your code first?")}
         </h2>
-        <p class="mt-1.5 text-[12.5px] font-medium leading-[1.55] text-[#5c5a54]">
+        <p class="mt-1.5 text-[12.5px] font-medium leading-[1.55] text-(--pb-text-3)">
           {gettext("You changed the code and did not apply it. Apply it, or throw the change away.")}
         </p>
         <div class="mt-4 flex flex-wrap justify-end gap-2">
@@ -469,7 +474,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
       role="alert"
       class={[
         "max-h-[34%] flex-none overflow-y-auto border-b",
-        (@dark? && "border-[#3a2a2a] bg-[#2a1f1f]") || "border-[#f6d8d2] bg-[#fdf3f1]"
+        (@dark? && "border-(--pb-code-danger-line) bg-(--pb-code-danger-soft)") ||
+          "border-(--pb-danger-line-3) bg-(--pb-danger-soft-3)"
       ]}
     >
       <li
@@ -479,14 +485,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
         data-line={finding[:line]}
         class={[
           "flex items-start gap-2.5 px-4 py-1.5 text-[11.5px] font-semibold",
-          (@dark? && "text-[#e2938a]") || "text-[#9a3412]"
+          (@dark? && "text-(--pb-code-danger)") || "text-(--pb-danger-3)"
         ]}
       >
         <span
           :if={finding[:line]}
           class={[
             "mt-px flex-none rounded-[5px] px-1.5 font-['Space_Grotesk'] text-[10px] font-bold",
-            (@dark? && "bg-[#3a2a2a]") || "bg-[#f8e1dc]"
+            (@dark? && "bg-(--pb-code-danger-line)") || "bg-(--pb-danger-soft-5)"
           ]}
         >
           {gettext("Line %{line}", line: finding[:line])}
@@ -515,15 +521,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
 
   defp button_class(:quiet),
     do:
-      "inline-flex h-[26px] flex-none items-center gap-1.5 rounded-[8px] border border-[#ecebe6] bg-white px-2.5 text-[11.5px] font-bold text-[#3a382f] hover:bg-[#f7f6f3] focus-visible:outline-2 focus-visible:outline-[#4f4bcc]"
+      "inline-flex h-[26px] flex-none items-center gap-1.5 rounded-[8px] border border-(--pb-border) bg-(--pb-float) px-2.5 text-[11.5px] font-bold text-(--pb-text-2) hover:bg-(--pb-hover) focus-visible:outline-2 focus-visible:outline-(--pb-focus)"
 
   defp button_class(:primary),
     do:
-      "inline-flex h-[26px] flex-none items-center gap-1.5 rounded-[8px] bg-[#17161a] px-2.5 text-[11.5px] font-bold text-white hover:bg-[#2e2c33] focus-visible:outline-2 focus-visible:outline-[#4f4bcc]"
+      "inline-flex h-[26px] flex-none items-center gap-1.5 rounded-[8px] bg-(--pb-inverse) px-2.5 text-[11.5px] font-bold text-(--pb-on-inverse) hover:bg-(--pb-inverse-hover) focus-visible:outline-2 focus-visible:outline-(--pb-focus)"
 
   defp button_class(:danger),
     do:
-      "inline-flex h-[26px] flex-none items-center gap-1.5 rounded-[8px] border border-[#f0dcd8] bg-white px-2.5 text-[11.5px] font-bold text-[#a3554f] hover:bg-[#fdf2f1] focus-visible:outline-2 focus-visible:outline-[#4f4bcc]"
+      "inline-flex h-[26px] flex-none items-center gap-1.5 rounded-[8px] border border-(--pb-danger-line-2) bg-(--pb-float) px-2.5 text-[11.5px] font-bold text-(--pb-danger-2) hover:bg-(--pb-danger-soft-4) focus-visible:outline-2 focus-visible:outline-(--pb-focus)"
 
   @doc "The file a download of text in `language` is saved as: `name` and the language's extension."
   @spec file_name(String.t(), String.t()) :: String.t()

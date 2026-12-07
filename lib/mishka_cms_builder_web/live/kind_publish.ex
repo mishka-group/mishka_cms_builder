@@ -285,15 +285,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish.DraftWindow do
 
     ~H"""
     <div id={@id} data-testid="kind-draft-window" class="flex flex-col">
-      <header class="flex items-start gap-3 border-b border-[#f0efea] px-5 py-4">
-        <span class="grid size-9 flex-none place-items-center rounded-[10px] bg-[#f2f1ec] text-[#4f4bcc]">
+      <header class="flex items-start gap-3 border-b border-(--pb-divider) px-5 py-4">
+        <span class="grid size-9 flex-none place-items-center rounded-[10px] bg-(--pb-fill) text-(--pb-focus)">
           <Panels.icon name={:layers} size={18} />
         </span>
         <span class="min-w-0 flex-1">
-          <h2 class="font-['Space_Grotesk'] text-[15px] font-bold text-[#17161a]">
+          <h2 class="font-['Space_Grotesk'] text-[15px] font-bold text-(--pb-ink)">
             {gettext("Save a named draft")}
           </h2>
-          <p class="mt-0.5 text-[12px] font-medium leading-[1.5] text-[#6d6a63]">
+          <p class="mt-0.5 text-[12px] font-medium leading-[1.5] text-(--pb-text-muted)">
             {gettext(
               "Keeps the canvas as it is now under a name. Open it again from History and versions."
             )}
@@ -304,7 +304,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish.DraftWindow do
           phx-click="close_window"
           title={gettext("Close")}
           aria-label={gettext("Close")}
-          class="grid size-[30px] flex-none place-items-center rounded-[9px] text-[#6d6a63] hover:bg-[#f7f6f3]"
+          class="grid size-[30px] flex-none place-items-center rounded-[9px] text-(--pb-text-muted) hover:bg-(--pb-hover)"
         >
           <Panels.icon name={:close} size={18} />
         </button>
@@ -313,9 +313,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish.DraftWindow do
         :if={@clash}
         id="pb-kind-draft-clash"
         role="alert"
-        class="mx-5 mt-4 rounded-[10px] border border-[#f0e3c9] bg-[#fbf1df] px-3 py-2.5"
+        class="mx-5 mt-4 rounded-[10px] border border-(--pb-warning-line-4) bg-(--pb-warning-soft-3) px-3 py-2.5"
       >
-        <p class="text-[12px] font-semibold leading-[1.5] text-[#8a5514]">
+        <p class="text-[12px] font-semibold leading-[1.5] text-(--pb-warning-3)">
           {gettext("A draft called “%{name}” already exists.", name: @clash.name)}
         </p>
         <div class="mt-2 flex items-center gap-2">
@@ -325,7 +325,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish.DraftWindow do
             phx-click="draft_save_as"
             phx-value-name={@clash.name}
             phx-value-replace={@clash.id}
-            class="h-7 rounded-[8px] bg-[#17161a] px-2.5 text-[11px] font-bold text-white hover:bg-[#2e2c33]"
+            class="h-7 rounded-[8px] bg-(--pb-inverse) px-2.5 text-[11px] font-bold text-(--pb-on-inverse) hover:bg-(--pb-inverse-hover)"
           >
             {gettext("Update it")}
           </button>
@@ -334,7 +334,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish.DraftWindow do
             id="pb-kind-draft-copy"
             phx-click="draft_save_as"
             phx-value-name={KindPublish.copy_name(@clash.name)}
-            class="h-7 rounded-[8px] border border-[#e6e4de] bg-white px-2.5 text-[11px] font-bold text-[#5c5a54] hover:bg-[#f7f6f3]"
+            class="h-7 rounded-[8px] border border-(--pb-border-strong) bg-(--pb-float) px-2.5 text-[11px] font-bold text-(--pb-text-3) hover:bg-(--pb-hover)"
           >
             {gettext("Save as a copy")}
           </button>
@@ -357,7 +357,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish.DraftWindow do
           data-field="name"
           data-max="60"
           aria-live="polite"
-          class="mt-1.5 text-right font-['Space_Grotesk'] text-[11px] font-bold text-[#6d6a63] data-[full]:text-[#c2410c]"
+          class="mt-1.5 text-right font-['Space_Grotesk'] text-[11px] font-bold text-(--pb-text-muted) data-[full]:text-(--pb-danger-4)"
         >
           0 / 60
         </p>

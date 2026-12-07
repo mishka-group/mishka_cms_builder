@@ -1,0 +1,132 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilderWeb.Live.ShellThemeTest do
+  @moduledoc """
+  The editor's design tokens (`MishkaCmsBuilderWeb.Live.Shell.theme/1`): every colour the shared
+  chrome draws is a token, every token it reads is declared with a light and a dark value and a
+  forced-colours one, and the theme box sets the dark colour scheme only where the page reads the
+  tokens' dark values.
+  """
+  use ExUnit.Case, async: true
+
+  import Phoenix.Component, only: [sigil_H: 2]
+  import Phoenix.LiveViewTest
+
+  alias MishkaCmsBuilderWeb.Live.Shell
+
+  @moduletag :unit
+
+  @chrome ~w(shell.ex graph_canvas.ex kind_assistant.ex kind_chrome.ex kind_code.ex kind_drawer.ex
+             kind_preview.ex kind_publish.ex kind_sheet.ex kind_topbar.ex kind_tree.ex)
+
+  # A person's colour on a disc (`Shell.avatar_tint/1`) and a notice's background are data, the
+  # same in both modes, with white words on them.
+  @data_colours ~w(#5b57d6 #1f9d6b #c07a2a #b5495f #2f7fb5 #16a34a #2563eb #b45309 #dc2626)
+
+  defp theme_classes(dark) do
+    assigns = %{dark: dark}
+
+    ~H"""
+    <Shell.theme dark={@dark}>
+      <p>x</p>
+    </Shell.theme>
+    """
+    |> rendered_to_string()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-role=pb-theme]")
+    |> LazyHTML.attribute("class")
+    |> hd()
+    |> String.split()
+  end
+
+  defp declared(classes) do
+    for class <- classes,
+        [_, name, value] <- [Regex.run(~r/^\[--pb-([a-z0-9-]+):(.+)\]$/, class)],
+        into: %{},
+        do: {name, value}
+  end
+
+  defp source(file), do: File.read!(Path.join("lib/mishka_cms_builder_web/live", file))
+
+  test "every token the chrome reads is declared, with a forced-colours value" do
+    classes = theme_classes(:tokens)
+    tokens = declared(classes)
+
+    forced =
+      for class <- classes,
+          [_, name] <- [Regex.run(~r/^forced-colors:\[--pb-([a-z0-9-]+):[A-Za-z]+\]$/, class)],
+          do: name
+
+    read =
+      for file <- @chrome ++ ["panels.ex"],
+          [_, name] <- Regex.scan(~r/[\(]--pb-([a-z0-9-]+)\)/, source(file)),
+          not String.ends_with?(name, ["-w", "-h", "-zoom", "-guide"]),
+          uniq: true,
+          do: name
+
+    assert read != []
+    assert read -- Map.keys(tokens) == []
+    assert Map.keys(tokens) -- forced == []
+  end
+
+  test "a token holds its light value first and its dark value second" do
+    tokens = declared(theme_classes(:tokens))
+
+    assert tokens["work"] == "light-dark(#f6f5f2,#1e1d1a)"
+    assert tokens["focus"] =~ ~r/^light-dark\(#4f4bcc,#[0-9a-f]{6}\)$/
+    assert tokens["code"] == "#17161a"
+
+    for {name, value} <- tokens do
+      assert value =~ ~r/^(light-dark\(#[0-9a-f]{6},#[0-9a-f]{6}\)|#[0-9a-f]{6})$/, name
+    end
+  end
+
+  test "four signals and no other chromatic family" do
+    families =
+      theme_classes(:tokens)
+      |> declared()
+      |> Map.keys()
+      |> Enum.map(&(&1 |> String.split("-") |> hd()))
+      |> Enum.uniq()
+
+    assert Enum.sort(families -- ~w(chrome toolbox inspector float work fill hover subtle toast
+                                   scrim inverse on border divider handle dot ink text code)) ==
+             ~w(danger focus success warning)
+  end
+
+  test "only a page that reads the dark values turns the colour scheme dark" do
+    assert "[[data-theme=dark]_&]:[color-scheme:dark]" in theme_classes(:tokens)
+    refute "[[data-theme=dark]_&]:[color-scheme:dark]" in theme_classes(:filter)
+    assert "[[data-theme=dark]_&]:[color-scheme:light]" in theme_classes(:filter)
+  end
+
+  test "the box adds no layout, and carries the focus ring and the reduced motion" do
+    classes = theme_classes(:tokens)
+
+    assert "contents" in classes
+
+    assert Enum.any?(
+             classes,
+             &(&1 =~ ":focus-visible" and &1 =~ "outline:2px_solid_var(--pb-focus)")
+           )
+
+    assert Enum.any?(
+             classes,
+             &String.starts_with?(&1, "motion-reduce:[&_*]:[transition-duration")
+           )
+  end
+
+  test "the shared chrome types no colour of its own" do
+    for file <- @chrome,
+        {line, number} <- file |> source() |> String.split("\n") |> Enum.with_index(1),
+        not String.starts_with?(String.trim_leading(line), "#"),
+        hex <- Regex.scan(~r/-\[#[0-9a-fA-F]{3,8}\]|\[[^\]\s"]*#[0-9a-fA-F]{6}[^\]\s"]*\]/, line),
+        hex = hd(hex),
+        not String.starts_with?(hex, "[--pb-"),
+        not Enum.any?(@data_colours, &String.contains?(hex, &1)) do
+      flunk("#{file}:#{number} types #{hex}; read a token from `Shell.theme/1` instead")
+    end
+  end
+end

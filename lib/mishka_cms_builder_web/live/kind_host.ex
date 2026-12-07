@@ -2050,33 +2050,35 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     assigns = assign(assigns, :chrome, chrome(assigns))
 
     ~H"""
-    {KindChrome.page(@chrome)}
-    <KindSheet.sheet
-      tab={@sheet}
-      tabs={@kind_host.sheet_tabs}
-      entries={(@sheet && DocumentSession.entries(@session)) || []}
-      ctx={ctx(@current_user, %{"id" => @session.resource_id}, @session.token)}
-      document={(@sheet && plain(@session)) || %{}}
-      kind={@kind_host.kind}
-      editable?={@hold.mine? and is_nil(@frozen)}
-      session={@session}
-      current_user={@current_user}
-    />
-    <KindSheet.shortcuts
-      open?={@shortcuts?}
-      commands={
-        commands(
-          @kind_host.commands,
-          @may_publish?,
-          (@shortcuts? &&
-             hidden_actions(
-               @kind_host.topbar,
-               action_ctx(%{session: @session, current_user: @current_user, overlay: @overlay})
-             )) || []
-        )
-      }
-    />
-    <KindCode.ask to={@code_state.leave} />
+    <Shell.theme dark={:tokens}>
+      {KindChrome.page(@chrome)}
+      <KindSheet.sheet
+        tab={@sheet}
+        tabs={@kind_host.sheet_tabs}
+        entries={(@sheet && DocumentSession.entries(@session)) || []}
+        ctx={ctx(@current_user, %{"id" => @session.resource_id}, @session.token)}
+        document={(@sheet && plain(@session)) || %{}}
+        kind={@kind_host.kind}
+        editable?={@hold.mine? and is_nil(@frozen)}
+        session={@session}
+        current_user={@current_user}
+      />
+      <KindSheet.shortcuts
+        open?={@shortcuts?}
+        commands={
+          commands(
+            @kind_host.commands,
+            @may_publish?,
+            (@shortcuts? &&
+               hidden_actions(
+                 @kind_host.topbar,
+                 action_ctx(%{session: @session, current_user: @current_user, overlay: @overlay})
+               )) || []
+          )
+        }
+      />
+      <KindCode.ask to={@code_state.leave} />
+    </Shell.theme>
     """
   end
 

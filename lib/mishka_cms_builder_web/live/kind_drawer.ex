@@ -68,9 +68,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindDrawer do
       title={gettext("Drag to resize")}
       phx-mounted={Panels.drawer_in()}
       phx-remove={Panels.drawer_out()}
-      class="flex h-2 flex-none cursor-row-resize items-center justify-center bg-[#1d1b21] hover:bg-[#262429] focus-visible:outline-2 focus-visible:outline-[#8b86ff]"
+      class="flex h-2 flex-none cursor-row-resize items-center justify-center bg-(--pb-code-grip) hover:bg-(--pb-code-line) focus-visible:outline-2 focus-visible:outline-(--pb-code-focus)"
     >
-      <span class="h-[3px] w-[34px] rounded-[2px] bg-[#4a4852]"></span>
+      <span class="h-[3px] w-[34px] rounded-[2px] bg-(--pb-code-handle)"></span>
     </div>
     <section
       id={@id}
@@ -80,10 +80,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindDrawer do
       phx-mounted={Panels.drawer_in()}
       phx-remove={Panels.drawer_out()}
       style={"height:var(#{@var}, #{@height}px)"}
-      class="flex flex-none flex-col overflow-hidden border-t border-[#262429] bg-[#17161a] text-[#c9c7d1] [[data-theme=dark]_&]:[filter:invert(1)_hue-rotate(180deg)] [[data-theme=dark]_&]:!bg-[#141317] [[data-theme=dark]_&]:!border-[#232228]"
+      class="flex flex-none flex-col overflow-hidden border-t border-(--pb-code-line) bg-(--pb-code) text-(--pb-code-text) [[data-theme=dark]_[data-pb-island]_&]:[filter:invert(1)_hue-rotate(180deg)] [[data-theme=dark]_[data-pb-island]_&]:!bg-(--pb-code-deep) [[data-theme=dark]_[data-pb-island]_&]:!border-(--pb-code-line-2)"
       {@rest}
     >
-      <header class="flex min-w-0 flex-none items-center gap-3 border-b border-[#262429] px-4 py-[9px]">
+      <header class="flex min-w-0 flex-none items-center gap-3 border-b border-(--pb-code-line) px-4 py-[9px]">
         <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
           {render_slot(@head)}
         </div>
@@ -96,7 +96,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindDrawer do
           aria-label={@close_label || gettext("Close")}
           aria-expanded="true"
           aria-controls={@id}
-          class="grid size-7 flex-none place-items-center rounded-[8px] text-[#7e7c86] hover:bg-[#232128] hover:text-white focus-visible:outline-2 focus-visible:outline-[#8b86ff]"
+          class="grid size-7 flex-none place-items-center rounded-[8px] text-(--pb-code-text-faint) hover:bg-(--pb-code-hover) hover:text-white focus-visible:outline-2 focus-visible:outline-(--pb-code-focus)"
         >
           <Panels.icon name={:chevron_down} size={16} />
         </button>

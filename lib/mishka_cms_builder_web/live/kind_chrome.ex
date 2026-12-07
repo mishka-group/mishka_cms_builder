@@ -115,7 +115,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       phx-hook="PbShortcuts"
       data-kind={@session.section}
       data-selection={selection_key(@session.selection)}
-      class="flex h-screen flex-col overflow-hidden bg-[#f6f5f2] font-[Manrope,ui-sans-serif,system-ui,sans-serif] text-[#1b1a18] antialiased [&_button]:cursor-pointer [&_button:disabled]:cursor-not-allowed [[data-theme=dark]_&]:[filter:invert(0.92)_hue-rotate(180deg)]"
+      class="flex h-screen flex-col overflow-hidden bg-(--pb-work) font-[Manrope,ui-sans-serif,system-ui,sans-serif] text-(--pb-text) antialiased [&_button]:cursor-pointer [&_button:disabled]:cursor-not-allowed"
     >
       <span id="pb-kind-clip" phx-hook="PbClip" data-kind={@session.section} hidden></span>
       <KindTopbar.bar
@@ -185,7 +185,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             tab={@palette_tab}
             query={@palette_query}
             picked={@picked}
-            class={@read_only? && "pointer-events-none opacity-50"}
+            class={[Shell.island(), @read_only? && "pointer-events-none opacity-50"]}
             current_user={@current_user}
           />
           <.inspector
@@ -223,14 +223,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             :if={@session.view == :canvas}
             id="pb-kind-toolbar"
             class={[
-              "flex flex-none items-center gap-2 overflow-x-auto border-b border-[#e6e4de] bg-white px-3.5 py-[9px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+              "flex flex-none items-center gap-2 overflow-x-auto border-b border-(--pb-border-strong) bg-(--pb-chrome) px-3.5 py-[9px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
               @read_only? && "pointer-events-none opacity-50"
             ]}
           >
             <Shell.history_buttons undo={undo_line(@session)} redo={redo_line(@session)} />
             <span
               :if={@kind_host.toolbar != []}
-              class="mx-0.5 h-5 w-px flex-none bg-[#ecebe6]"
+              class="mx-0.5 h-5 w-px flex-none bg-(--pb-border)"
             />
             <KindTopbar.action
               :for={action <- @kind_host.toolbar}
@@ -243,7 +243,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             <span
               :if={is_binary(@kind_host.loaded[:hint])}
               id="pb-kind-toolbar-hint"
-              class="ml-auto min-w-0 truncate pl-3 text-[11.5px] font-medium text-[#6f6d68] max-[1060px]:hidden"
+              class="ml-auto min-w-0 truncate pl-3 text-[11.5px] font-medium text-(--pb-text-hint) max-[1060px]:hidden"
             >
               {@kind_host.loaded[:hint]}
             </span>
@@ -272,7 +272,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           <div
             :if={@footer && @session.view in [:canvas, :outline]}
             id="pb-kind-footer"
-            class="flex-none"
+            data-pb-island
+            class={["flex-none", Shell.island()]}
           >
             <.drawn
               part={@footer}
@@ -287,24 +288,24 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           <div
             :if={@session.view == :code and is_nil(assigns[:code_view])}
             id="pb-kind-code"
-            class="min-h-0 flex-1 overflow-auto bg-[#f7f6f2] p-6"
+            class="min-h-0 flex-1 overflow-auto bg-(--pb-work-canvas) p-6"
           >
-            <div class="mx-auto max-w-3xl rounded-[12px] border border-[#e6e4de] bg-white">
-              <div class="flex items-center gap-2 border-b border-[#f0efea] px-4 py-2.5 text-[12px] font-semibold text-[#6d6a63]">
+            <div class="mx-auto max-w-3xl rounded-[12px] border border-(--pb-border-strong) bg-(--pb-float)">
+              <div class="flex items-center gap-2 border-b border-(--pb-divider) px-4 py-2.5 text-[12px] font-semibold text-(--pb-text-muted)">
                 <span class="flex-1">{gettext("The document as data, as a save writes it.")}</span>
                 <button
                   type="button"
                   id="pb-kind-code-copy"
                   phx-hook="PbCopy"
                   data-copy={@code}
-                  class="rounded-[8px] border border-[#ecebe6] px-2.5 py-1 text-[11.5px] font-bold text-[#3a382f]"
+                  class="rounded-[8px] border border-(--pb-border) px-2.5 py-1 text-[11.5px] font-bold text-(--pb-text-2)"
                 >
                   {gettext("Copy")}
                 </button>
               </div>
               <pre
                 id="pb-kind-code-text"
-                class="overflow-auto p-4 font-['JetBrains_Mono',monospace] text-[12px] leading-[1.55] text-[#23221e]"
+                class="overflow-auto p-4 font-['JetBrains_Mono',monospace] text-[12px] leading-[1.55] text-(--pb-text-code)"
               >{@code}</pre>
             </div>
           </div>
@@ -432,7 +433,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   defp plugin_view(%{view: %{render: module}} = assigns)
        when is_atom(module) and not is_nil(module) do
     ~H"""
-    <div id={"pb-kind-view-body-#{@view.key}"} class="min-h-0 flex-1 overflow-auto">
+    <div
+      id={"pb-kind-view-body-#{@view.key}"}
+      data-pb-island
+      class={["min-h-0 flex-1 overflow-auto", Shell.island()]}
+    >
       <.live_component
         module={@view.render}
         id={"pb-kind-view-#{@view.key}-body"}
@@ -448,7 +453,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
   defp plugin_view(assigns) do
     ~H"""
-    <div id={"pb-kind-view-body-#{@view.key}"} class="min-h-0 flex-1 overflow-auto">
+    <div
+      id={"pb-kind-view-body-#{@view.key}"}
+      data-pb-island
+      class={["min-h-0 flex-1 overflow-auto", Shell.island()]}
+    >
       {Descriptor.render(@view, assigns)}
     </div>
     """
@@ -541,13 +550,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     <div id="pb-kind-inspector" data-tab={@tab.key} class="flex min-h-0 flex-1 flex-col">
       <header
         id="pb-kind-inspector-head"
-        class="mx-3.5 mt-3 flex flex-none items-center gap-2.5 rounded-[11px] border border-[#ecebe6] bg-[#faf9f6] px-2.5 py-2"
+        class="mx-3.5 mt-3 flex flex-none items-center gap-2.5 rounded-[11px] border border-(--pb-border) bg-(--pb-subtle) px-2.5 py-2"
       >
-        <span class="grid size-[26px] flex-none place-items-center rounded-[8px] bg-[#f2f1fc] text-[#4f4bcc]">
+        <span class="grid size-[26px] flex-none place-items-center rounded-[8px] bg-(--pb-focus-soft) text-(--pb-focus)">
           <Panels.icon name={Panels.known_icon(@tab.icon) || :sliders} size={14} />
         </span>
         <span class="flex min-w-0 flex-col">
-          <span class="text-[10px] font-bold uppercase tracking-[0.06em] text-[#7a776f]">
+          <span class="text-[10px] font-bold uppercase tracking-[0.06em] text-(--pb-text-muted-2)">
             {translate(@tab.label)}
           </span>
           <span
@@ -556,7 +565,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             data-rename-id={renamed(@session.selection, :id)}
             data-rename-type={renamed(@session.selection, :type)}
             data-rename-label={@name}
-            class="truncate text-[13px] font-bold text-[#1b1a18]"
+            class="truncate text-[13px] font-bold text-(--pb-text)"
             title={@name}
           >
             {@name}
@@ -721,37 +730,54 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
   defp rail_body(%{tab: %{key: "audit", render: nil}} = assigns) do
     ~H"""
-    <KindAudit.tab
-      session={@session}
-      kind={@kind}
-      findings={@findings}
-      current_user={@current_user}
-      overlay={@overlay}
-      palette={@palette}
-      may_publish?={@may_publish?}
-      refusal={@refusal}
-      locked={@stage[:locked]}
-      stage={@stage}
-    />
+    <.island>
+      <KindAudit.tab
+        session={@session}
+        kind={@kind}
+        findings={@findings}
+        current_user={@current_user}
+        overlay={@overlay}
+        palette={@palette}
+        may_publish?={@may_publish?}
+        refusal={@refusal}
+        locked={@stage[:locked]}
+        stage={@stage}
+      />
+    </.island>
     """
   end
 
   defp rail_body(%{tab: %{render: module}} = assigns)
        when is_atom(module) and not is_nil(module) do
     ~H"""
-    <.live_component
-      module={@tab.render}
-      id={"pb-kind-rail-#{@tab.key}"}
-      session={@session}
-      kind={@kind}
-      current_user={@current_user}
-      overlay={@overlay}
-      editable?={@editable?}
-    />
+    <.island>
+      <.live_component
+        module={@tab.render}
+        id={"pb-kind-rail-#{@tab.key}"}
+        session={@session}
+        kind={@kind}
+        current_user={@current_user}
+        overlay={@overlay}
+        editable?={@editable?}
+      />
+    </.island>
     """
   end
 
-  defp rail_body(%{tab: tab} = assigns), do: Descriptor.render(tab, assigns)
+  defp rail_body(assigns) do
+    ~H"""
+    <.island>{Descriptor.render(@tab, assigns)}</.island>
+    """
+  end
+
+  slot(:inner_block, required: true)
+
+  # A plugin's or a library's tab body, which draws with colours of its own: `Shell.island/0`.
+  defp island(assigns) do
+    ~H"""
+    <div data-pb-island class={["h-full", Shell.island()]}>{render_slot(@inner_block)}</div>
+    """
+  end
 
   attr(:kind, :atom, required: true)
   attr(:title, :string, required: true)
@@ -766,15 +792,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     <div
       id="pb-kind-narrow"
       role="alert"
-      class="fixed inset-0 z-[95] hidden flex-col items-stretch justify-center gap-3 bg-[#f6f5f2] p-6 max-[560px]:flex"
+      class="fixed inset-0 z-[95] hidden flex-col items-stretch justify-center gap-3 bg-(--pb-work) p-6 max-[560px]:flex"
     >
-      <h2 class="m-0 text-[17px] font-bold text-[#17161a]">{@title}</h2>
-      <p class="m-0 rounded-[12px] bg-[#f2f1ec] px-3 py-2.5 text-[13px] font-semibold leading-[1.5] text-[#5c5a54]">
+      <h2 class="m-0 text-[17px] font-bold text-(--pb-ink)">{@title}</h2>
+      <p class="m-0 rounded-[12px] bg-(--pb-fill) px-3 py-2.5 text-[13px] font-semibold leading-[1.5] text-(--pb-text-3)">
         {@notice}
       </p>
       <a
         href={@back}
-        class="inline-flex h-11 items-center justify-center rounded-[12px] border border-[#ecebe6] bg-white text-[13.5px] font-bold text-[#3a382f]"
+        class="inline-flex h-11 items-center justify-center rounded-[12px] border border-(--pb-border) bg-(--pb-float) text-[13.5px] font-bold text-(--pb-text-2)"
       >
         {gettext("Back")}
       </a>
@@ -804,19 +830,21 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     <div
       id="pb-kind-window"
       class={[
-        "fixed inset-0 z-[90] flex bg-[#17161a]/[.42]",
+        "fixed inset-0 z-[90] flex bg-(--pb-scrim)/[.42]",
         (@window.as == :drawer && "justify-end") ||
           "items-center justify-center px-6 py-8 max-[560px]:p-0"
       ]}
     >
       <div
         id="pb-kind-window-box"
+        data-pb-island
         phx-click-away="close_window"
         style={
           @window.as != :drawer && "max-width:#{@box[:width]}px; border-radius:#{@box[:radius]}px"
         }
         class={[
-          "overflow-y-auto bg-white",
+          "overflow-y-auto bg-(--pb-float)",
+          Shell.island(),
           (@window.as == :drawer &&
              "h-full w-full max-w-[480px] shadow-[0_30px_80px_rgba(20,18,26,.42)]") ||
             "max-h-[calc(100vh-64px)] w-full shadow-[0_30px_80px_rgba(23,22,26,.32)] max-[560px]:h-full max-[560px]:max-h-none max-[560px]:!rounded-none"

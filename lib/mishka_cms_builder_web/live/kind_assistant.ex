@@ -41,14 +41,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
       id="pb-kind-assistant"
       class="flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-7 py-10 text-center"
     >
-      <span class="grid size-12 place-items-center rounded-[14px] border border-[#ecebe6] bg-[#faf9f6] text-[#a8a5a0]">
+      <span class="grid size-12 place-items-center rounded-[14px] border border-(--pb-border) bg-(--pb-subtle) text-(--pb-text-faint)">
         <Panels.icon name={:sparkle} size={20} />
       </span>
-      <p class="m-0 mt-1 font-['Space_Grotesk'] text-[14px] font-bold text-[#1b1a18]">
+      <p class="m-0 mt-1 font-['Space_Grotesk'] text-[14px] font-bold text-(--pb-text)">
         {gettext("No assistant is connected")}
       </p>
-      <p class="m-0 max-w-[240px] text-[12px] font-medium leading-[1.55] text-[#5c5a54]">{@note}</p>
-      <p class="m-0 max-w-[240px] text-[11px] font-medium leading-[1.55] text-[#8a877f]">
+      <p class="m-0 max-w-[240px] text-[12px] font-medium leading-[1.55] text-(--pb-text-3)">
+        {@note}
+      </p>
+      <p class="m-0 max-w-[240px] text-[11px] font-medium leading-[1.55] text-(--pb-text-muted-3)">
         {gettext(
           "What it changes is an undo step like your own, shown in History, and checked before it is kept."
         )}
@@ -57,7 +59,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
         :if={@install_path}
         id="pb-kind-assistant-install"
         href={@install_path}
-        class="mt-1 inline-flex h-8 items-center gap-1.5 rounded-[9px] border border-[#ecebe6] bg-white px-3 text-[12px] font-semibold text-[#4f4bcc] hover:bg-[#f2f1fc]"
+        class="mt-1 inline-flex h-8 items-center gap-1.5 rounded-[9px] border border-(--pb-border) bg-(--pb-float) px-3 text-[12px] font-semibold text-(--pb-focus) hover:bg-(--pb-focus-soft)"
       >
         {gettext("Find one among the extensions")}
       </a>

@@ -231,9 +231,9 @@ export const Pieces = {
       zIndex: "2147483000",
       opacity: "0.92",
       boxShadow: "0 14px 34px rgba(30,28,24,.18)",
-      background: "#fff",
+      background: "var(--pb-float, #fff)",
     });
-    document.body.appendChild(ghost);
+    (el.closest("[data-role='pb-theme']") || document.body).appendChild(ghost);
     return ghost;
   },
 

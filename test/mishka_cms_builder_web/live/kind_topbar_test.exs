@@ -87,7 +87,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbarTest do
       {:ok, view, _html} = live(conn, @path)
 
       assert has_element?(view, "#pb-kind-chip-0[title='The project']", "Blog")
-      assert attribute(view, "#pb-kind-chip-0", "class") =~ "text-[#4f4bcc]"
+      assert attribute(view, "#pb-kind-chip-0", "class") =~ "text-(--pb-focus)"
     end
   end
 
@@ -98,7 +98,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbarTest do
       {:ok, view, _html} = live(conn, @path)
 
       assert has_element?(view, "button#pb-kind-top-level", "L1 · asks every time")
-      assert attribute(view, "#pb-kind-top-level", "class") =~ "text-[#7a5200]"
+      assert attribute(view, "#pb-kind-top-level", "class") =~ "text-(--pb-warning)"
 
       view |> element("#pb-kind-top-level") |> render_click()
       assert has_element?(view, "[data-window]")
@@ -109,7 +109,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbarTest do
       {:ok, view, _html} = live(conn, @path)
 
       assert has_element?(view, "#pb-kind-top-level", "L2")
-      assert attribute(view, "#pb-kind-top-level", "class") =~ "text-[#177a53]"
+      assert attribute(view, "#pb-kind-top-level", "class") =~ "text-(--pb-success)"
     end
 
     test "a bar action is a 32px bar button that runs the action", %{conn: conn} do

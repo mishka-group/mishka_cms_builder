@@ -52,7 +52,7 @@ defmodule MishkaCmsBuilderWeb.Live.ShellPartsTest do
         )
 
       assert attribute(html, "#pb-x-try", "aria-pressed") == "true"
-      assert attribute(html, "#pb-x-try", "class") =~ "text-[#177a53]"
+      assert attribute(html, "#pb-x-try", "class") =~ "text-(--pb-success)"
       assert html |> doc() |> LazyHTML.query("#pb-x-try-count") |> LazyHTML.text() =~ "2"
     end
   end
@@ -110,7 +110,7 @@ defmodule MishkaCmsBuilderWeb.Live.ShellPartsTest do
       html = stage(state: :live, label: "v3 is live")
 
       assert attribute(html, "#pb-x-stage", "data-state") == "live"
-      assert attribute(html, "#pb-x-stage-main", "class") =~ "bg-[#f2f1fc]"
+      assert attribute(html, "#pb-x-stage-main", "class") =~ "bg-(--pb-focus-soft)"
       assert attribute(html, "#pb-x-stage-main", "title") == "Nothing new to publish"
     end
 
@@ -146,9 +146,9 @@ defmodule MishkaCmsBuilderWeb.Live.ShellPartsTest do
       label = render_component(&Shell.status_chip/1, id: "pb-x-scope", label: "site-b")
 
       assert button |> doc() |> LazyHTML.query("button#pb-x-count") |> Enum.count() == 1
-      assert attribute(button, "#pb-x-count", "class") =~ "text-[#a23a52]"
+      assert attribute(button, "#pb-x-count", "class") =~ "text-(--pb-danger)"
       assert label |> doc() |> LazyHTML.query("span#pb-x-scope") |> Enum.count() == 1
-      assert attribute(label, "#pb-x-scope", "class") =~ "text-[#5c5a54]"
+      assert attribute(label, "#pb-x-scope", "class") =~ "text-(--pb-text-3)"
     end
   end
 
