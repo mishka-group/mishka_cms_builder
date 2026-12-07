@@ -146,7 +146,7 @@ export const Tree = {
       right: "6px",
       height: "2px",
       borderRadius: "2px",
-      background: "#4f4bcc",
+      background: "var(--pb-focus, #4f4bcc)",
       pointerEvents: "none",
       [before ? "top" : "bottom"]: "-1px",
     });
@@ -261,7 +261,7 @@ export const Tree = {
     input.value = label || "";
     input.maxLength = 200;
     input.className =
-      "h-6 min-w-0 rounded-[6px] border border-[#8b87ea] bg-white px-1.5 text-[12px] outline-none";
+      "h-6 min-w-0 rounded-[6px] border border-(--pb-focus-glow) bg-(--pb-float) px-1.5 text-[12px] text-(--pb-text) outline-none";
     Object.assign(input.style, {
       position: "fixed",
       left: `${rect.left}px`,
@@ -269,7 +269,7 @@ export const Tree = {
       width: `${Math.max(rect.width, 140)}px`,
       zIndex: "2147483000",
     });
-    document.body.append(input);
+    (document.querySelector("[data-role='pb-theme']") || document.body).append(input);
     input.focus();
     input.select();
 

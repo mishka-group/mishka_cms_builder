@@ -600,6 +600,22 @@ describe("the Layers tree", () => {
     expect(named(pushed, "tree_rename").length).toBe(1);
   });
 
+  it("draws the rename field in the editor's colour tokens, inside the theme box", () => {
+    mount(markup());
+    const theme = document.createElement("div");
+    theme.dataset.role = "pb-theme";
+    document.body.append(theme);
+
+    $("row-fetch").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    const input = document.querySelector("[data-tree-rename]");
+
+    expect(input.parentElement).toBe(theme);
+    expect(input.className).toContain("bg-(--pb-float)");
+    expect(input.className).toContain("border-(--pb-focus-glow)");
+    expect(input.className).not.toMatch(/#[0-9a-f]{3,6}|bg-white/i);
+    theme.remove();
+  });
+
   it("keeps the field and what was typed when a patch redraws the row, and leaving it sends", () => {
     const { pushed } = mount(markup());
 

@@ -756,6 +756,18 @@ describe("PbGraph carries a node or an entry to an exact place", () => {
     expect($("done").dataset.dropTarget).toBe(undefined);
   });
 
+  it("draws the line that shows where a node lands in the focus token", () => {
+    mount(withPieces());
+
+    $("lone").dispatchEvent(pointer("pointerdown", 450, 100));
+    window.dispatchEvent(pointer("pointermove", 480, 200));
+    window.dispatchEvent(pointer("pointermove", 500, 345));
+
+    const line = document.querySelector("[data-graph-insert]");
+    expect(line.style.background).toContain("var(--pb-focus");
+    window.dispatchEvent(pointer("pointerup", 500, 345));
+  });
+
   it("carries a library entry out of its drawer onto a container, first of its nodes", () => {
     const { pushed } = mount(withPieces());
 

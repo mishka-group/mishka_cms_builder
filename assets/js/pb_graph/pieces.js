@@ -204,7 +204,7 @@ export const Pieces = {
       top: `${Math.round(y)}px`,
       height: "2px",
       borderRadius: "2px",
-      background: "#4f4bcc",
+      background: "var(--pb-focus, #4f4bcc)",
       pointerEvents: "none",
       zIndex: "25",
     });
