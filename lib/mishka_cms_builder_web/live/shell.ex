@@ -343,19 +343,58 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   @spec island() :: String.t()
   def island, do: @island
 
+  attr(:id, :string, default: "pb-topbar")
   slot(:inner_block, required: true)
 
   @doc """
   The 56px top bar. Its children are laid out in one row, 8px apart, in groups split by
   `divider/1` (12px of air on each side of the line); the one that should give way when the
   screen is narrow (`title_block/1`) carries `min-w-0 flex-1`, and every other one `flex-none`.
+
+  It stays one row: the `PbFit` hook measures it, and while it does not fit (its buttons run past
+  its edge, or the title block is narrower than 180px) the buttons with the highest `priority`
+  leave it for the ••• menu, right to left (`overflow_bar/1` has the rule).
   """
   def top_bar(assigns) do
     ~H"""
-    <header class="@container/topbar flex h-14 flex-none items-center gap-2 border-b border-(--pb-border-strong) bg-(--pb-chrome) px-4 max-[1060px]:gap-1.5 max-[1060px]:px-2.5">
+    <header
+      id={@id}
+      phx-hook="PbFit"
+      data-overflow
+      data-identity-min="180"
+      class="@container/topbar flex h-14 flex-none items-center gap-2 border-b border-(--pb-border-strong) bg-(--pb-chrome) px-4 max-[1060px]:gap-1.5 max-[1060px]:px-2.5"
+    >
       {render_slot(@inner_block)}
     </header>
     """
+  end
+
+  @doc """
+  What a bar does when it is too narrow for one row, for a bar that carries `phx-hook="PbFit"`
+  and `data-overflow` (`top_bar/1`, an editor kind's toolbar).
+
+  Each `bar_button/1` has a `priority`: 1 never leaves, 2 leaves after every 3. While the bar does
+  not fit, the buttons leave one at a time, the highest priority first and, within one priority,
+  the rightmost first, and each is drawn instead as its entry in the bar's ••• menu
+  (`more_menu/1`'s `overflow`, with the same icon, label, pressed state and shortcut, doing the
+  same thing). When the bar has room again they come back. A button leaves only when the menu
+  holds its entry. LiveView cannot measure, so this is the hook's: it marks a button that left
+  `data-overflowed` and shows its entry, and a patch keeps both (`JS.ignore_attributes/1`).
+
+  The bar's rules, which a test holds every bar to: at most one primary (filled) action, and no
+  more than 14 controls in the row.
+  """
+  @spec overflow_bar(map()) :: map()
+  def overflow_bar(%{id: id, icon: icon, label: label, event: event} = item) do
+    %{
+      for: id,
+      icon: icon,
+      label: label,
+      event: event,
+      value: item[:value] || %{},
+      checked: item[:active] == true,
+      badge: item[:shortcut]
+    }
   end
 
   attr(:link, :map, required: true, doc: "the attributes of the `<.link>`, such as `navigate`")
@@ -421,6 +460,13 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       "when the label gives way to the icon: `:bar` below a 1000px screen, `:canvas` while the canvas column is narrower than 720px, `:never` keeps it, `:always` draws a 32px square icon button whose label is its title"
   )
 
+  attr(:priority, :integer,
+    default: 1,
+    values: [1, 2, 3],
+    doc:
+      "when it leaves a bar too narrow for it for the ••• menu: 1 never, 3 first (`overflow_bar/1`)"
+  )
+
   attr(:class, :any, default: nil, doc: "more classes, such as when it hides on a narrow screen")
   attr(:rest, :global)
 
@@ -441,8 +487,12 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       aria-label={@label}
       aria-pressed={@active && "true"}
       disabled={@disabled}
+      data-bar-action
+      data-primary={@primary && "true"}
+      data-priority={@priority > 1 && @priority}
+      phx-mounted={@priority > 1 && JS.ignore_attributes(["data-overflowed"])}
       class={[
-        "inline-flex h-8 flex-none items-center gap-1.5 border text-[12px] font-semibold disabled:cursor-not-allowed disabled:opacity-50",
+        "inline-flex h-8 flex-none items-center gap-1.5 border text-[12px] font-semibold disabled:cursor-not-allowed disabled:opacity-50 data-overflowed:hidden",
         bar_shape(@fold, @icon),
         (@joined && "rounded-l-[9px] border-r-0") || "rounded-[9px]",
         bar_look(@primary, @active, @tone),
@@ -1323,12 +1373,15 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
     <div
       id={@id}
       data-state={@look}
+      role="group"
+      aria-label={@label}
       class="relative flex flex-none"
       phx-click-away={Panels.menu_close(@menu)}
     >
       <button
         type="button"
         id={"#{@id}-main"}
+        data-primary={@look == :changes && "true"}
         phx-click={@look != :locked && @event}
         disabled={@look == :locked or @refusal != nil}
         title={@refusal || stage_title(@look, @problems, @locked)}
@@ -1505,17 +1558,36 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       "`%{event, value, icon, label}` for each item, with an optional `id`, `badge`, `hint` and `description`; `:divider` draws a line"
   )
 
+  attr(:overflow, :list,
+    default: [],
+    doc:
+      "the bar's buttons that may leave it for this menu, each `overflow_bar/1` of the button; drawn only while it is out"
+  )
+
+  attr(:only_overflow, :boolean,
+    default: false,
+    doc: "the ••• holds nothing else, so it shows only while a button is out (a toolbar's)"
+  )
+
   slot(:inner_block, doc: "drawn above the items, such as the page editor's own entries")
 
   @doc """
   The ••• button of the top bar and its menu. The menu is the browser's to open and close
   (`MishkaCmsBuilderWeb.Live.Panels.menu_toggle/1`); each item closes it and pushes its event.
+  The bar's buttons that left it (`overflow_bar/1`) are its first entries while they are out.
   """
   def more_menu(assigns) do
     assigns = assign(assigns, :menu, "##{assigns.id}-menu")
 
     ~H"""
-    <div data-role="pb-more" class="relative flex-none" phx-click-away={Panels.menu_close(@menu)}>
+    <div
+      data-role="pb-more"
+      data-overflow-more={@only_overflow && "true"}
+      hidden={@only_overflow}
+      phx-mounted={@only_overflow && JS.ignore_attributes(["hidden"])}
+      class="relative flex-none"
+      phx-click-away={Panels.menu_close(@menu)}
+    >
       <button
         id={"#{@id}-btn"}
         type="button"
@@ -1538,6 +1610,20 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
           (@align == :left && "left-0") || "right-0"
         ]}
       >
+        <.more_item
+          :for={item <- @overflow}
+          id={"#{item.for}-overflow"}
+          menu={@menu}
+          data-overflow-for={item.for}
+          hidden
+          phx-mounted={JS.ignore_attributes(["hidden"])}
+          event={item.event}
+          value={item.value}
+          icon={item.icon}
+          label={item.label}
+          checked={item.checked}
+          badge={item.badge}
+        />
         {render_slot(@inner_block)}
         <%= for item <- @items do %>
           <span :if={item == :divider} class="mx-1.5 my-1 block h-px bg-(--pb-divider)" />
@@ -1550,7 +1636,12 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
 
   attr(:id, :string, default: nil)
   attr(:menu, :string, default: "#pb-more-menu", doc: "the menu the item closes when pressed")
-  attr(:event, :string, required: true)
+
+  attr(:event, :any,
+    required: true,
+    doc: "the event pushed with `value`, or a `Phoenix.LiveView.JS`"
+  )
+
   attr(:value, :map, default: %{})
   attr(:icon, :atom, required: true)
   attr(:label, :string, required: true)
@@ -1570,6 +1661,13 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   attr(:accent, :boolean, default: false, doc: "a violet glyph — the palette's own entry")
   attr(:state_badge, :boolean, default: false, doc: "the badge reports state, not a shortcut")
 
+  attr(:checked, :boolean,
+    default: nil,
+    doc: "a toggle's state (`aria-checked`), with a check while on: a pressed bar button's entry"
+  )
+
+  attr(:rest, :global)
+
   @doc """
   One item of the ••• menu: its icon, its label with a sentence under it, and a state note or a
   shortcut at its end. Pressing it closes the menu and pushes `event` with `value`.
@@ -1584,10 +1682,12 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
     <button
       id={@id}
       type="button"
-      role="menuitem"
+      role={(is_nil(@checked) && "menuitem") || "menuitemcheckbox"}
+      aria-checked={@checked != nil && to_string(@checked)}
       disabled={@disabled}
-      phx-click={Panels.menu_close(@menu) |> JS.push(@event, value: @value)}
+      phx-click={JS.concat(Panels.menu_close(@menu), bar_click(@event, @value))}
       class="flex w-full items-start gap-2.5 rounded-[9px] p-[9px] text-left hover:bg-(--pb-work) disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+      {@rest}
     >
       <Panels.icon
         name={@icon}
@@ -1609,6 +1709,12 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       >
         {@hint}
       </span>
+      <Panels.icon
+        :if={@checked}
+        name={:check}
+        size={13}
+        class="mt-[1px] flex-none text-(--pb-focus)"
+      />
       <span
         :if={@badge}
         class={[

@@ -182,7 +182,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
           </span>
         </:status>
       </Shell.title_block>
-      <Shell.more_menu id="pb-kind-more" items={more_items(assigns)} />
+      <Shell.more_menu id="pb-kind-more" items={more_items(assigns)} overflow={overflow(assigns)} />
       <Shell.divider :if={length(@kind_host.views) > 1} />
       <Shell.segment
         :if={length(@kind_host.views) > 1}
@@ -205,6 +205,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
         active={@preview != nil}
         tone={:green}
         fold={:bar}
+        priority={2}
       />
       <Shell.bar_button
         id="pb-kind-history"
@@ -213,6 +214,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
         event="open_sheet"
         value={%{tab: "history"}}
         fold={:always}
+        priority={3}
       />
       <.action
         :for={action <- @bar_actions}
@@ -300,8 +302,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
   @doc """
   One kind button of a bar, drawn with `Shell.bar_button/1`: a `topbar` or `toolbar` action's
   descriptor (`MishkaCmsBuilderWeb.Live.KindParts.topbar/1`, `toolbar/2`), pushing `kind_action`
-  with its key. A `primary` action is solid violet. The canvas's toolbar draws its buttons with it
-  too.
+  with its key. A `primary` action is solid violet and never leaves a narrow bar; any other leaves
+  it for the ••• menu at priority 2 (`Shell.overflow_bar/1`, `overflow_action/4`). The canvas's
+  toolbar draws its buttons with it too.
   """
   def action(assigns) do
     assigns =
@@ -318,8 +321,58 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
       event={JS.push("kind_action", value: %{key: @action.key})}
       primary={@action.config[:primary] == true}
       fold={@fold || :bar}
+      priority={action_priority(@action)}
     />
     """
+  end
+
+  defp action_priority(%{config: %{primary: true}}), do: 1
+  defp action_priority(_action), do: 2
+
+  @doc """
+  The ••• menu's entry for the bar button `id` that `action/1` draws for `action`, should a
+  narrow bar hand it over (`MishkaCmsBuilderWeb.Live.Shell.overflow_bar/1`).
+  """
+  @spec overflow_action(map(), String.t(), map(), map()) :: map()
+  def overflow_action(action, id, session, overlay) do
+    Shell.overflow_bar(%{
+      id: id,
+      icon: (action.icon && Panels.icon_name(action.icon)) || :sliders,
+      label: action_label(action, session, overlay),
+      event: JS.push("kind_action", value: %{key: action.key}),
+      shortcut: action.shortcut
+    })
+  end
+
+  # The bar's buttons that a narrow bar hands to the ••• menu: the preview, History and the
+  # kind's `place: :bar` actions that are not primary.
+  defp overflow(assigns) do
+    preview =
+      Info.preview?(assigns.kind_host.kind) &&
+        Shell.overflow_bar(%{
+          id: "pb-kind-preview",
+          icon: :play,
+          label: translate(Info.preview_label!(assigns.kind_host.kind)),
+          event: "preview_toggle",
+          active: assigns.preview != nil,
+          shortcut: "⌘P"
+        })
+
+    history =
+      Shell.overflow_bar(%{
+        id: "pb-kind-history",
+        icon: :history,
+        label: gettext("History"),
+        event: "open_sheet",
+        value: %{tab: "history"}
+      })
+
+    actions =
+      for action <- assigns.bar_actions, action_priority(action) > 1 do
+        overflow_action(action, "pb-kind-top-#{action.key}", assigns.session, assigns.overlay)
+      end
+
+    Enum.reject([preview, history | actions], &(&1 in [nil, false]))
   end
 
   defp place(%{config: %{place: place}}) when place in [:bar, :status, :title, :more], do: place

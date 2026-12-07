@@ -11,7 +11,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   canvas type's drawing of the document; the two panels; the ⌘K palette; and a kind's window or
   drawer. The canvas column is a CSS container (`canvas`): while it is narrower than 720px a
   toolbar button with an icon shows the icon alone, named by its title and `aria-label`, so the
-  toolbar never cuts a label.
+  toolbar never cuts a label; a toolbar still too narrow hands its buttons other than the primary
+  one to a ••• menu at its end (`MishkaCmsBuilderWeb.Live.Shell.overflow_bar/1`).
 
   The panels are laid out as the page editor's. The left panel (`Shell.side_panel/1`, the kind's
   `chrome left_width` wide, 260 to 560 pixels by its grip) holds the Library and the Inspector:
@@ -70,7 +71,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   canvas keeps the screen: the two panels leave the row and become drawers over it, each opened
   and closed by pressing its 34px strip on the screen's edge (`Phoenix.LiveView.JS` sets
   `data-open-library` or `data-open-rail` on the body, and the press opens the panel if it was
-  folded), and the toolbar stays one row that scrolls sideways. One drawer is open at a time:
+  folded), and the toolbar stays one row: what does not fit moves into its own ••• menu
+  (`Shell.overflow_bar/1`). One drawer is open at a time:
   opening one closes the other, and Escape closes both. Picking a library entry closes the
   drawer, so the group it goes into can be pressed.
 
@@ -222,8 +224,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           <div
             :if={@session.view == :canvas}
             id="pb-kind-toolbar"
+            phx-hook="PbFit"
+            data-overflow
             class={[
-              "flex flex-none items-center gap-2 overflow-x-auto border-b border-(--pb-border-strong) bg-(--pb-chrome) px-3.5 py-[9px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+              "flex flex-none items-center gap-2 border-b border-(--pb-border-strong) bg-(--pb-chrome) px-3.5 py-[9px]",
               @read_only? && "pointer-events-none opacity-50"
             ]}
           >
@@ -247,6 +251,21 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             >
               {@kind_host.loaded[:hint]}
             </span>
+            <Shell.more_menu
+              id="pb-kind-toolbar-more"
+              only_overflow
+              overflow={
+                for action <- @kind_host.toolbar,
+                    action.config[:primary] != true,
+                    do:
+                      KindTopbar.overflow_action(
+                        action,
+                        "pb-kind-tool-#{action.key}",
+                        @session,
+                        @overlay
+                      )
+              }
+            />
           </div>
           <div id="pb-kind-bars" class="contents">
             <KindPreview.looking_bar looking={assigns[:looking]} editable?={@hold_editable?} />

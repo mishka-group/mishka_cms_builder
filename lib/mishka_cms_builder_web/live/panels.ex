@@ -851,7 +851,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         </:status>
       </Shell.title_block>
 
-      <Shell.more_menu id="pb-more" align={:left}>
+      <Shell.more_menu id="pb-more" align={:left} overflow={bar_overflow(assigns)}>
         <%!-- Stepped in the browser by `PbZoom`, which tells the server through `zoom_set`. --%>
         <Shell.zoom_control
           zoom={@zoom}
@@ -1013,6 +1013,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           icon={:refresh}
           label={gettext("Reload the canvas")}
           fold={:always}
+          priority={3}
         />
         <Shell.bar_button
           id="pb-assets"
@@ -1022,7 +1023,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           icon={:image}
           label={gettext("Assets")}
           fold={:always}
-          class="max-[1080px]:hidden"
+          priority={3}
         />
 
         <button
@@ -1055,6 +1056,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
 
         <div
           data-role="pb-dir"
+          role="group"
+          aria-label={gettext("Writing direction")}
           class="flex flex-none rounded-[9px] bg-[#f2f1ec] p-0.5 max-[1080px]:hidden"
         >
           <button
@@ -1085,6 +1088,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           icon={:comment}
           label={gettext("Review")}
           count={@open_bugs}
+          priority={2}
         />
         <Shell.bar_button
           id="pb-history"
@@ -1094,6 +1098,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           icon={:history}
           label={gettext("Record history")}
           fold={:always}
+          priority={3}
         />
 
         <%!-- THE TOP BAR'S CODE IS THE PAGE'S SOURCE, in a window big enough to read it in. It used
@@ -1107,6 +1112,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           icon={:code}
           label={gettext("Code")}
           active={@source_modal}
+          priority={2}
         />
         <%!-- PREVIEW IS A TOGGLE, and on most pages that is all it is: press it to see the page
               itself, press it again to come back. The caret used to be there always, holding two
@@ -1197,12 +1203,15 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
               the case where you want to force one. --%>
         <div
           data-role="pb-publish"
+          role="group"
+          aria-label={gettext("Publish")}
           class="relative flex flex-none"
           phx-click-away={menu_close("#pb-stage-ways")}
         >
           <button
             id="pb-stage"
             type="button"
+            data-primary="true"
             phx-click={(@stage == @applied_stage && menu_toggle("#pb-stage-ways")) || "apply_stage"}
             data-unapplied={
               (@stage == :published and @applied_stage != :published) && unapplied_text()
@@ -1414,6 +1423,50 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   # A DRAFT IS THE ONLY THING WITH A SECOND WAY TO PREVIEW IT: a URL somebody who is not editing can
   # open. Without one there is nothing behind the caret, and a caret with nothing behind it turns a
   # one-click toggle into a choice.
+  # The top bar's buttons a narrow bar hands to the ••• menu (`Shell.overflow_bar/1`), as the bar
+  # draws them.
+  defp bar_overflow(assigns) do
+    Enum.map(
+      [
+        %{
+          id: "pb-reload",
+          icon: :refresh,
+          label: gettext("Reload the canvas"),
+          event: "reload_canvas"
+        },
+        %{
+          id: "pb-assets",
+          icon: :image,
+          label: gettext("Assets"),
+          event: "open_sheet",
+          value: %{sheet: "assets"}
+        },
+        %{
+          id: "pb-review",
+          icon: :comment,
+          label: gettext("Review"),
+          event: "open_sheet",
+          value: %{sheet: "review"}
+        },
+        %{
+          id: "pb-history",
+          icon: :history,
+          label: gettext("Record history"),
+          event: "open_sheet",
+          value: %{sheet: "history"}
+        },
+        %{
+          id: "pb-code",
+          icon: :code,
+          label: gettext("Code"),
+          event: "open_source",
+          active: assigns[:source_modal] == true
+        }
+      ],
+      &Shell.overflow_bar/1
+    )
+  end
+
   defp shareable_draft?(%{preview_token: token}) when is_binary(token) and token != "", do: true
   defp shareable_draft?(_none), do: false
 
