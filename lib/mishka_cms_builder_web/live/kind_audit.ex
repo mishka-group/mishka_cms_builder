@@ -430,6 +430,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit.Live do
       |> assign_new(:insights, fn -> [] end)
       |> assign_new(:insight_assigns, fn -> %{} end)
       |> assign_new(:template, fn -> nil end)
+      |> assign_new(:ui_adapter, fn -> nil end)
       |> assign_new(:current_user, fn -> nil end)
       |> changed(before)
       |> in_context()
@@ -547,8 +548,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit.Live do
         publish_event: assigns[:publish_event],
         may_publish?: assigns[:may_publish?] != false,
         selection: assigns[:selection],
-        refused: assigns.refused,
-        ui_adapter: assigns[:ui_adapter]
+        refused: assigns.refused
       })
 
   defp note(true, _locked), do: nil
@@ -590,6 +590,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit.Live do
         resource={AuditFinding}
         current_user={@current_user}
         template={@template}
+        ui_adapter={@ui_adapter}
         url_state={%{path_params: @context}}
       >
         <:before_table :for={insight <- @insights}>

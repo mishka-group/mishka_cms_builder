@@ -29,10 +29,10 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
 
   ## How it looks
 
-  Each piece is drawn by a UI adapter's `audit_*` function: the one the context names (an editor
-  kind's `audit ui_adapter`) when it defines that function, else the resource's,
-  `MishkaCmsBuilderWeb.UIAdapters.Audit`. The skeleton drawn while the rows are read is the
-  table's adapter's `skeleton/1`.
+  Each piece is drawn by the table's UI adapter's `audit_*` function: the adapter the Audit is
+  mounted with (an editor kind's `audit ui_adapter`), else the resource's,
+  `MishkaCmsBuilderWeb.UIAdapters.Audit`, whose pieces a kind's adapter takes by falling back to
+  it. The skeleton drawn while the rows are read is the same adapter's `skeleton/1`.
   """
 
   use MishkaGervaz.Table.Behaviours.Template
@@ -42,16 +42,6 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
 
   alias MishkaCmsBuilder.AuditFinding
   alias MishkaGervaz.Table.Templates.Shared
-
-  @pieces [
-    :audit_summary,
-    :audit_chip,
-    :audit_group_head,
-    :audit_row,
-    :audit_passed_row,
-    :audit_fix_button,
-    :audit_note
-  ]
 
   @words %{"error" => "errors", "warning" => "warnings", "ok" => "passed"}
 
@@ -85,7 +75,7 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
       assign(assigns,
         row: record,
         id: static.id,
-        ui: pieces(state.path_params[:ui_adapter], static.ui_adapter),
+        ui: static.ui_adapter,
         context: state.path_params
       )
 
@@ -103,7 +93,7 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
         context: context,
         summary: summary,
         filter: filter,
-        ui: pieces(context[:ui_adapter], static.ui_adapter),
+        ui: static.ui_adapter,
         findings?: (context[:findings] || []) != [],
         insights: assigns[:before_table] || [],
         shown: shown(summary.groups, assigns.rows, filter)
@@ -117,7 +107,7 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
       class="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto p-3.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       <.dynamic_component
-        module={@ui.audit_summary}
+        module={@ui}
         function={:audit_summary}
         id={@id}
         counts={@summary.counts}
@@ -145,7 +135,7 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
       >
         <.dynamic_component
           :for={{value, level, label, tone, count} <- chips(@summary.counts, @filter)}
-          module={@ui.audit_chip}
+          module={@ui}
           function={:audit_chip}
           id={"#{@id}-filter-#{value}"}
           label={label}
@@ -168,7 +158,7 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
 
       <section :for={group <- @shown} id={"#{@id}-group-#{group.slug}"} class="flex-none">
         <.dynamic_component
-          module={@ui.audit_group_head}
+          module={@ui}
           function={:audit_group_head}
           id={"#{@id}-group-#{group.slug}-head"}
           badge_id={"#{@id}-badge-#{group.slug}"}
@@ -180,7 +170,7 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
           <.render_item :for={row <- group.rows} record={row} static={@static} state={@state} />
           <.dynamic_component
             :if={group.rows == []}
-            module={@ui.audit_note}
+            module={@ui}
             function={:audit_note}
             text={gettext("Nothing to report.")}
           />
@@ -189,7 +179,7 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
 
       <.dynamic_component
         :if={@rows != nil and @shown == [] and @findings?}
-        module={@ui.audit_note}
+        module={@ui}
         function={:audit_note}
         id={"#{@id}-empty-filter"}
         text={empty_filter(@filter)}
@@ -203,13 +193,13 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
 
   attr(:row, :map, required: true)
   attr(:id, :string, required: true)
-  attr(:ui, :map, required: true)
+  attr(:ui, :atom, required: true)
   attr(:context, :map, required: true)
 
   defp finding(%{row: %{level: :ok}} = assigns) do
     ~H"""
     <.dynamic_component
-      module={@ui.audit_passed_row}
+      module={@ui}
       function={:audit_passed_row}
       id={row_id(@id, @row)}
       message={@row.message}
@@ -232,7 +222,7 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
 
     ~H"""
     <.dynamic_component
-      module={@ui.audit_row}
+      module={@ui}
       function={:audit_row}
       id={row_id(@id, @row)}
       level={@row.level}
@@ -248,7 +238,7 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
       <:fixes :if={fixes?(@row)}>
         <.dynamic_component
           :for={{fix, index} <- Enum.with_index(@row.fixes)}
-          module={@ui.audit_fix_button}
+          module={@ui}
           function={:audit_fix_button}
           id={fix_id(@id, @row, fix, index)}
           label={fix_label(fix, @row.count)}
@@ -260,7 +250,7 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
       </:fixes>
       <:fixes :if={@row.fixes == [] and @row.targets != []}>
         <.dynamic_component
-          module={@ui.audit_fix_button}
+          module={@ui}
           function={:audit_fix_button}
           id={"#{row_id(@id, @row)}-show"}
           kind={:show}
@@ -271,11 +261,6 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
       </:fixes>
     </.dynamic_component>
     """
-  end
-
-  defp pieces(own, default) do
-    loaded? = is_atom(own) and not is_nil(own) and Code.ensure_loaded?(own)
-    Map.new(@pieces, &{&1, ((loaded? and function_exported?(own, &1, 1)) && own) || default})
   end
 
   defp filter_word(%{level: level}), do: Map.get(@words, to_string(level), "all")

@@ -71,8 +71,7 @@ defmodule MishkaCmsBuilder.AuditFinding do
   What the Audit's table is handed in its `path_params`: the findings and their `parts` the read
   folds, the `groups` its headings stand in, the `summary` of them, the editor's words (`heading`,
   `note`), its events (`rerun_event`, `publish_event`), whether this person `may_publish?`, the
-  part chosen now (`selection`), the refusals said under rows (`refused`) and the UI adapter that
-  paints the pieces (`ui_adapter`, the resource's when `nil`).
+  part chosen now (`selection`) and the refusals said under rows (`refused`).
   """
   @type context :: %{
           findings: [map()],
@@ -85,8 +84,7 @@ defmodule MishkaCmsBuilder.AuditFinding do
           publish_event: String.t() | nil,
           may_publish?: boolean(),
           selection: {atom(), String.t()} | nil,
-          refused: %{String.t() => String.t()},
-          ui_adapter: module() | nil
+          refused: %{String.t() => String.t()}
         }
 
   mishka_gervaz do

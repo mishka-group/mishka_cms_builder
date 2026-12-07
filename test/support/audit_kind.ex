@@ -132,9 +132,9 @@ end
 defmodule MishkaCmsBuilder.Test.OwnAudit.Adapter do
   @moduledoc """
   A kind's own Audit adapter: it paints the group heads alone and leaves every other piece to the
-  builder's.
+  builder's, by falling back to it.
   """
-  use MishkaGervaz.Behaviours.UIAdapter, fallback: MishkaCmsCoreWeb.UIAdapters.Admin
+  use MishkaGervaz.Behaviours.UIAdapter, fallback: MishkaCmsBuilderWeb.UIAdapters.Audit
 
   def audit_group_head(assigns) do
     ~H"""

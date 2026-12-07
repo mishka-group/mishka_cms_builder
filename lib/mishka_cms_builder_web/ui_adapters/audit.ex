@@ -21,12 +21,29 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Audit do
   A level is one of `:error`, `:warning`, `:note` and `:ok`. Every other component, such as the
   `skeleton/1` drawn while the rows are read, is `MishkaCmsCoreWeb.UIAdapters.Admin`'s.
 
-  An editor kind names its own adapter in its `audit` section; the template draws each `audit_*`
-  piece with it when it defines that function, else with this one, so an adapter overrides only
-  what it wants to look different.
+  An editor kind names its own adapter in its `audit` section, and the Audit is mounted with it.
+  That adapter falls back to this one, which passes its `audit_*` pieces on, so it overrides only
+  what it wants to look different:
+
+      defmodule MyKindWeb.AuditAdapter do
+        use MishkaGervaz.Behaviours.UIAdapter, fallback: MishkaCmsBuilderWeb.UIAdapters.Audit
+
+        def audit_chip(assigns), do: ...
+      end
   """
 
-  use MishkaGervaz.Behaviours.UIAdapter, fallback: MishkaCmsCoreWeb.UIAdapters.Admin
+  use MishkaGervaz.Behaviours.UIAdapter,
+    fallback: MishkaCmsCoreWeb.UIAdapters.Admin,
+    pieces: [
+      :audit_summary,
+      :audit_chip,
+      :audit_group_head,
+      :audit_row,
+      :audit_passed_row,
+      :audit_fix_button,
+      :audit_note
+    ]
+
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaCmsBuilderWeb.Live.Panels
