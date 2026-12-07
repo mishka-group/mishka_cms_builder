@@ -113,7 +113,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
     |> element("#pb-graph")
     |> render_hook("graph_move", %{"id" => "end", "container" => "work"})
 
-    view |> element("#pb-rail-audit") |> render_click()
+    open_audit(view)
     assert view |> has_element?("#pb-kind-checks", "Done has no step.")
   end
 

@@ -236,7 +236,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbarTest do
       assert attribute(view, "#pb-kind-stage-main", "title") ==
                "A project publisher publishes it."
 
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
       assert has_element?(view, "#pb-kind-checks-note", "A project publisher publishes it.")
     end
   end

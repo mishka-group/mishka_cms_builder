@@ -32,7 +32,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorSectionsTest do
   """
   use MishkaCmsCore.ConnCase
 
-  import MishkaCmsBuilder.LiveCase, only: [actor: 1, live_assigns: 1, token: 1]
+  import MishkaCmsBuilder.LiveCase, only: [actor: 1, live_assigns: 1, open_audit: 1, token: 1]
 
   import Phoenix.LiveViewTest
   import MishkaCmsCore.Test.Factory
@@ -810,7 +810,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorSectionsTest do
           "template" => ~s(<input type="text" name="field" />)
         })
 
-        view |> element("#pb-rail-audit") |> render_click()
+        open_audit(view)
 
         refute has_element?(view, "#pb-audit-group-forms"),
                "the Forms group ran where a form cannot exist"
@@ -834,7 +834,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorSectionsTest do
           "template" => ~s(<form action="/search"><input type="text" name="q" /></form>)
         })
 
-        view |> element("#pb-rail-audit") |> render_click()
+        open_audit(view)
 
         assert has_element?(view, "#pb-audit-group-forms")
         assert has_element?(view, ~s([data-rule="form-no-submit"]))
@@ -867,7 +867,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorSectionsTest do
         )
 
       view = open_record(conn, :page, page)
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
 
       assert has_element?(view, "#pb-audit-group-forms")
       assert has_element?(view, ~s([data-rule="field-no-form"]))

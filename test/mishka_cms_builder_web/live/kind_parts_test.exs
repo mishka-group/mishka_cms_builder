@@ -98,7 +98,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindPartsTest do
   test "the Audit tab lists the document's problems", %{conn: conn} do
     {:ok, view, _html} = live(conn, @builder)
 
-    view |> element("#pb-rail-audit") |> render_click()
+    open_audit(view)
     assert view |> has_element?("#pb-kind-checks", "Nothing to fix.")
   end
 end

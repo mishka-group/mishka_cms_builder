@@ -1923,7 +1923,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.FormsTest do
         )
 
       {:ok, view, _html} = open_builder(conn, page)
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
       view |> element(~s([data-rule="field-no-form"])) |> render_click()
 
       assert_receive {FormCreatedProbe, %{how: :fixed, seed: "form", node_id: id}}
@@ -1960,7 +1960,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.FormsTest do
         )
 
       {:ok, view, _html} = open_builder(conn, page)
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
 
       view
       |> element(~s([data-rule="form-no-source"][phx-value-id="#{dom(view, "bare-form").id}"]))
@@ -2290,6 +2290,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.FormsTest do
              )
 
       view |> element("#pb-audit-fix-form-no-submit-#{form.id}-typing") |> render_click()
+      audit_read(view)
 
       assert view |> node_again(form.id) |> PageForms.as_typed?()
       refute has_element?(view, "#pb-audit-fix-form-no-submit-#{form.id}")
@@ -2301,6 +2302,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.FormsTest do
 
       undo!(view)
       refute view |> node_again(form.id) |> PageForms.as_typed?()
+      audit_read(view)
 
       view |> element("#pb-audit-fix-form-no-submit-#{form.id}") |> render_click()
       assert [_send] = buttons_in(view, form.id)

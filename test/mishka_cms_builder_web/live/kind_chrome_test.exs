@@ -91,7 +91,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
     test "choosing a node, a container or an edge opens the Inspector on its tab and leaves the right rail",
          %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
 
       for {type, id, tab} <-
             [{"node", "fetch", "step"}, {"container", "work", "group"}, {"edge", "p1", "pipe"}] do
@@ -193,7 +193,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       refute has_element?(view, "[data-testid=rail-tab-count-audit]")
 
       view |> element("#pb-kind-tool-add_group") |> render_click()
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
 
       assert view |> query("[data-testid=kind-finding]") |> Enum.count() == 1
 
