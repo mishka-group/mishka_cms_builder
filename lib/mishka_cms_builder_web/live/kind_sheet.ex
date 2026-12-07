@@ -347,6 +347,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
          {gettext("Choose everything"), "⌘A"},
          {gettext("Remove what is chosen"), "Delete"}
        ]},
+      {gettext("Groups and steps"),
+       [
+         {gettext("Group what is chosen"), "⌘G"},
+         {gettext("Ungroup, its parts kept in place"), "⇧⌘G"},
+         {gettext("Go into a group"), "↵"},
+         {gettext("Go to its group"), "⇧↵"},
+         {gettext("Rename"), "F2"},
+         {gettext("Move a group on the canvas"), "← ↑ → ↓"},
+         {gettext("Move it further"), "⇧ ← ↑ → ↓"}
+       ]},
       {gettext("The editor"),
        [
          {gettext("Save a named draft"), "⌘S"},

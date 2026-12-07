@@ -421,7 +421,39 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
         config: %{on: on}
       )
     end)
+    |> Enum.concat(grouping_seed(key))
   end
+
+  # Grouping and walking in and out of groups, between Fit and Remove.
+  defp grouping_seed(key) do
+    [
+      {:group, gettext_noop("Group"), "frames", "arrange", %{on: @cards}},
+      {:ungroup, gettext_noop("Ungroup"), "frame", "arrange", %{on: [:container]}},
+      {:into, gettext_noop("Choose what is inside"), "chevron_down", "view", %{on: [:container]}},
+      {:out, gettext_noop("Choose its group"), "chevron_up", "view",
+       %{on: @cards, shown: {__MODULE__, :inside?}}}
+    ]
+    |> Enum.with_index(1)
+    |> Enum.map(fn {{name, label, icon, group, config}, index} ->
+      descriptor(key, :context_action, name, label, 120 + index,
+        icon: icon,
+        group: group,
+        config: config
+      )
+    end)
+  end
+
+  @doc """
+  Whether the part pressed sits inside a group: a node always does, a container when it has a
+  parent. The `shown` of the menu's "Choose its group".
+  """
+  @spec inside?(map()) :: boolean()
+  def inside?(%{type: :node}), do: true
+
+  def inside?(%{type: :container, id: id, document: %{containers: containers}}),
+    do: Enum.any?(containers, &(Map.get(&1, :id) == id and is_binary(Map.get(&1, :parent))))
+
+  def inside?(_target), do: false
 
   @doc "The buttons over the canvas of `kind` that `actor` may see, the kind's own first."
   @spec toolbar(module(), map() | nil) :: [Descriptor.t()]

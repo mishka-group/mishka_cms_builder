@@ -266,7 +266,15 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     * `tree_rename` (`id`, `value`) and `tree_drop` (`type`, `id`, `parent`, `index`) — the Layers
       tab's rename and drag: one `rename`, `move_node` or `nest`; `tree_fixed` (`id`) — a row the
       kind keeps where it is was dragged: answers the `note` the kind's `check/3` refuses its move
-      with (`nil` when it gave no words), and changes nothing.
+      with (`nil` when it gave no words), and changes nothing;
+    * `graph_group` (`ids`, ⌘G) — the chosen steps or groups, side by side in one container or
+      all on the stage, put in a new group at the place of the first of them, in their order, as
+      one undo step; the new group is chosen;
+    * `graph_ungroup` (`id`, ⌘⇧G) — a group inside another gives what it holds to that one, at
+      its own place and in its order, and goes, as one undo step; a group on the stage that holds
+      only groups lets them out onto the stage where it stood;
+    * `graph_step` (`id`, `to`) — Enter (`"in"`) chooses the first of what a group holds,
+      Shift+Enter (`"out"`) the group a step or group sits in.
   """
   @impl MishkaCmsBuilderWeb.Canvas
   def event("graph_drag", %{"ids" => ids, "dx" => dx, "dy" => dy} = params, session, scene, _ctx)
@@ -556,6 +564,16 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     context(action, target, params, session, ctx)
   end
 
+  def event("graph_group", %{"ids" => ids}, session, _scene, _ctx) when is_list(ids),
+    do: grouped(session, ids)
+
+  def event("graph_ungroup", %{"id" => id}, session, _scene, _ctx) when is_binary(id),
+    do: ungrouped(session, id)
+
+  def event("graph_step", %{"id" => id, "to" => to}, session, _scene, _ctx)
+      when is_binary(id) and to in ~w(in out),
+      do: stepped(session.document, id, to)
+
   def event("tree_rename", %{"id" => id, "value" => value}, session, _scene, _ctx)
       when is_binary(id) and is_binary(value) do
     case {String.trim(value), Graph.get(session.document, id)} do
@@ -612,6 +630,24 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   defp context("remove", {type, id}, _params, session, ctx),
     do: removed(session, type, id, ctx)
+
+  defp context("group", {type, id}, params, session, _ctx) when type in [:node, :container] do
+    ids =
+      case params["ids"] do
+        [_ | _] = ids -> if id in ids, do: ids, else: [id]
+        _one -> [id]
+      end
+
+    grouped(session, ids)
+  end
+
+  defp context("ungroup", {:container, id}, _params, session, _ctx), do: ungrouped(session, id)
+
+  defp context("into", {:container, id}, _params, session, _ctx),
+    do: stepped(session.document, id, "in")
+
+  defp context("out", {_type, id}, _params, session, _ctx),
+    do: stepped(session.document, id, "out")
 
   defp context("reset_route", {_type, id}, _params, session, _ctx) do
     route = session.document.edges |> Enum.find(%{}, &(&1.id == id)) |> Route.route_of()
@@ -910,6 +946,11 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   defp shortcut("duplicate"), do: "⌘D"
   defp shortcut("code"), do: "⌘/"
   defp shortcut("remove"), do: "⌫"
+  defp shortcut("rename"), do: "F2"
+  defp shortcut("group"), do: "⌘G"
+  defp shortcut("ungroup"), do: "⇧⌘G"
+  defp shortcut("into"), do: "↵"
+  defp shortcut("out"), do: "⇧↵"
   defp shortcut("fit"), do: "⇧1"
   defp shortcut(_key), do: nil
 
@@ -999,6 +1040,139 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       points: Enum.map(route.points, &Tuple.to_list/1),
       label: Tuple.to_list(route.label)
     }
+
+  # GROUPING FROM THE KEYBOARD AND THE MENU. What is grouped sits side by side: every one in the
+  # same container (steps and groups alike), or every one a group on the stage.
+  defp grouped(%{document: graph, kind: kind}, ids) do
+    items = ids |> Enum.uniq() |> Enum.map(&Graph.get(graph, &1))
+    homes = items |> Enum.map(&home/1) |> Enum.uniq()
+    w = Op.words(kind)
+    id = Op.new_id("c")
+    label = gettext("Grouped into a %{container}", container: w.container)
+
+    case homes do
+      [:none] -> {:error, gettext("Choose steps or groups to group.")}
+      [nil] -> grouped_on_stage(graph, items, id, label)
+      [parent] when is_binary(parent) -> grouped_inside(graph, parent, items, id, label)
+      _apart -> {:error, gettext("Choose steps or groups that sit side by side.")}
+    end
+  end
+
+  defp grouped_on_stage(graph, items, id, label) do
+    containers = Enum.sort_by(items, &{&1.y, &1.x})
+    x = containers |> Enum.map(& &1.x) |> Enum.min()
+    y = containers |> Enum.map(& &1.y) |> Enum.min()
+    group = %{kind: :add_container, item: %{id: id, label: new_name(graph), x: x, y: y}}
+    nests = for %{id: inner} <- containers, do: %{kind: :nest, id: inner, container: id}
+
+    chose({:apply_all, [group | nests], label}, id)
+  end
+
+  defp grouped_inside(graph, parent, items, id, label) do
+    chosen = MapSet.new(items, & &1.id)
+    members = Graph.members(graph, parent)
+    at = Enum.find_index(members, &MapSet.member?(chosen, &1.id))
+
+    moves =
+      members
+      |> Enum.filter(&MapSet.member?(chosen, &1.id))
+      |> Enum.with_index()
+      |> Enum.map(fn {item, index} -> placed(item, id, index) end)
+
+    ops = [
+      %{kind: :add_container, item: %{id: id, label: new_name(graph)}},
+      %{kind: :nest, id: id, container: parent, index: at} | moves
+    ]
+
+    chose({:apply_all, ops, label}, id)
+  end
+
+  defp home(%Container{parent: parent}), do: parent
+  defp home(%Graph.Node{container: container}) when is_binary(container), do: container
+  defp home(_other), do: :none
+
+  # The op that puts a member at `index` among what the container `into` holds.
+  defp placed(%Graph.Node{id: id}, into, index),
+    do: %{kind: :move_node, id: id, container: into, index: index}
+
+  defp placed(%Container{id: id}, into, index),
+    do: %{kind: :nest, id: id, container: into, index: index}
+
+  defp chose(apply, id),
+    do: {:all, [apply, {:select, {:container, id}}, {:push, "pb:graph-reveal", %{id: id}}]}
+
+  defp ungrouped(%{document: graph, kind: kind}, id) do
+    w = Op.words(kind)
+    label = gettext("Ungrouped a %{container}", container: w.container)
+
+    case Graph.get(graph, id) do
+      %Container{parent: nil} = group -> ungrouped_on_stage(graph, group, label)
+      %Container{parent: parent} -> ungrouped_inside(graph, id, parent, label)
+      _other -> {:error, gettext("Choose a group to ungroup.")}
+    end
+  end
+
+  defp ungrouped_inside(graph, id, parent, label) do
+    at = graph |> Graph.members(parent) |> Enum.find_index(&(&1.id == id))
+
+    moves =
+      graph
+      |> Graph.members(id)
+      |> Enum.with_index(at)
+      |> Enum.map(fn {item, index} -> placed(item, parent, index) end)
+
+    {:apply_all, moves ++ [%{kind: :remove_container, id: id}], label}
+  end
+
+  defp ungrouped_on_stage(graph, %Container{id: id, x: x, y: y}, label) do
+    case Graph.nodes_of(graph, id) do
+      [] ->
+        outs =
+          graph
+          |> Graph.children(id)
+          |> Enum.with_index()
+          |> Enum.flat_map(fn {%{id: inner}, index} ->
+            [
+              %{kind: :nest, id: inner, container: ""},
+              %{kind: :place, id: inner, x: x + index * 24, y: y + index * 24}
+            ]
+          end)
+
+        {:apply_all, outs ++ [%{kind: :remove_container, id: id}], label}
+
+      _steps ->
+        {:error, gettext("Steps stay in a group. Ungroup a group that sits inside another.")}
+    end
+  end
+
+  # Enter goes into a group, to the first of what it holds; Shift+Enter out, to the group it sits in.
+  defp stepped(graph, id, "in") do
+    case Graph.get(graph, id) do
+      %Container{} -> graph |> Graph.members(id) |> List.first() |> chosen_part()
+      _other -> :none
+    end
+  end
+
+  defp stepped(graph, id, "out") do
+    case Graph.get(graph, id) do
+      %Graph.Node{container: container} when is_binary(container) ->
+        chosen_part(Graph.get(graph, container))
+
+      %Container{parent: parent} when is_binary(parent) ->
+        chosen_part(Graph.get(graph, parent))
+
+      _other ->
+        :none
+    end
+  end
+
+  defp chosen_part(%Container{id: id}),
+    do: {:all, [{:select, {:container, id}}, {:push, "pb:graph-reveal", %{selected: true}}]}
+
+  defp chosen_part(%Graph.Node{id: id}),
+    do: {:all, [{:select, {:node, id}}, {:push, "pb:graph-reveal", %{selected: true}}]}
+
+  defp chosen_part(_none), do: :none
 
   # Delete on one node or container. When exactly one edge comes into it from outside and one
   # goes out (edges between its own nodes not counted), the two not joining the same cards

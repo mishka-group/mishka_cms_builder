@@ -1006,6 +1006,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
 
       render_hook(view, "shortcut", %{"key" => "help"})
       assert has_element?(view, "#pb-kind-shortcuts [data-testid=kind-shortcut]", "⌘P")
+
+      for key <- ["⌘G", "⇧⌘G", "⇧↵", "F2", "⇧ ← ↑ → ↓"],
+          do: assert(has_element?(view, "#pb-kind-shortcuts [data-testid=kind-shortcut]", key))
+
       render_hook(view, "close_shortcuts", %{})
       refute has_element?(view, "#pb-kind-shortcuts")
 

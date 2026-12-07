@@ -16,7 +16,8 @@
 //     sends the id back (`graph_paste`, `clip`, and the stage point last pointed at, or `into` the
 //     chosen container for steps alone), and the server checks every step it adds. "Add a step here" opens the
 //     quick add on the arrow, Rename turns the menu into a field (Enter or a press away keeps, Escape leaves),
-//     Code chooses the part and opens the code drawer, Edit the condition chooses the arrow.
+//     Code chooses the part and opens the code drawer, Edit the condition chooses the arrow,
+//     Group sends the containers chosen together when the pressed one is among them (`ids`).
 //     Every other item is pushed as `ctx` (`action`, `type`, `id`, and the point on the canvas),
 //     for the builder or the plugin that added it.
 //   * ⌘C, ⌘X, ⌘V and ⌘D do the same on what is chosen (several containers chosen together, or the
@@ -260,6 +261,11 @@ export const Menu = {
         return this.cut(ids);
       case "paste":
         return this.paste(point, target.type === "container" ? target.id : null);
+      case "group": {
+        const chosen = this.chosenIds();
+        const ids = chosen.includes(target.id) ? chosen : [target.id];
+        return this.pushEvent("ctx", { action, type: target.type, id: target.id, ids });
+      }
       case "insert":
         return this.openQuick(menu.client[0], menu.client[1], { edge: target.id });
       case "condition":

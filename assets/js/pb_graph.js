@@ -44,7 +44,7 @@
 //     pressed). Dragging one of them moves them all, and the release pushes `graph_place_many`
 //     once, one undo step. Delete with several chosen asks once, in the canvas's own window
 //     (`data-graph-ask`, not the browser's), then pushes `graph_remove_many`.
-//   * The arrow keys move the chosen container (or the containers chosen together) 8 px, 40 px
+//   * The arrow keys move the chosen container (or the containers chosen together) 8 px, 32 px
 //     with Shift; its lines follow as in a drag, and once the keys rest for 500 ms the hook pushes
 //     the place once, so a burst of presses is one undo step.
 //   * A line is drawn, a chosen arrow's end carried and an arrow chosen with the keyboard alone
@@ -61,7 +61,8 @@
 //   * ⌘A (the host's `graph_select_all`, answered with `pb:graph-choose`) chooses every container
 //     on the stage, as a Shift-drag box would.
 //   * Quick add (`./pb_graph/quick.js`), the right-press menu and the clipboard
-//     (`./pb_graph/menu.js`), the Layers tree's hands (`./pb_graph/tree.js`) and a line's route
+//     (`./pb_graph/menu.js`), the grouping keys ⌘G, ⇧⌘G, Enter, Shift+Enter and F2
+//     (`./pb_graph/keys.js`), the Layers tree's hands (`./pb_graph/tree.js`) and a line's route
 //     set by hand, its bend dragged and its ends carried to another port (`./pb_graph/reroute.js`),
 //     are mixed in.
 //   * "Fit" asks for the zoom at which the whole stage fits the viewport: only the browser knows the
@@ -84,6 +85,7 @@
 //
 // Pure geometry is exported so it can be tested without a page.
 
+import { Keys } from "./pb_graph/keys.js";
 import { Menu } from "./pb_graph/menu.js";
 import { Pieces } from "./pb_graph/pieces.js";
 import { Quick } from "./pb_graph/quick.js";
@@ -296,12 +298,14 @@ const PbGraph = {
     this.onWireKey = (event) => this.wireKey(event);
     this.onWireAway = () => this.wireAway();
     this.onRename = (event) => this.renameFrom(event);
+    this.onGroupKey = (event) => this.groupKey(event);
 
     this.el.addEventListener("pointerdown", this.onDown);
     window.addEventListener("keydown", this.onWireKey, true);
     document.addEventListener("pointerdown", this.onWireAway, true);
     window.addEventListener("keydown", this.onDeleteKey, true);
     window.addEventListener("keydown", this.onNudgeKey);
+    window.addEventListener("keydown", this.onGroupKey);
     this.el.addEventListener("click", this.onClickCapture, true);
     document.addEventListener("dragstart", this.onDragStart);
     document.addEventListener("selectstart", this.onSelectStart);
@@ -364,6 +368,7 @@ const PbGraph = {
     document.removeEventListener("pointerdown", this.onWireAway, true);
     window.removeEventListener("keydown", this.onDeleteKey, true);
     window.removeEventListener("keydown", this.onNudgeKey);
+    window.removeEventListener("keydown", this.onGroupKey);
     clearTimeout(this.drag?.rest);
     this.endMarquee();
     this.el.removeEventListener("click", this.onClickCapture, true);
@@ -1033,7 +1038,7 @@ const PbGraph = {
       drag.nudging = true;
     }
 
-    const size = event.shiftKey ? 40 : 8;
+    const size = event.shiftKey ? 32 : 8;
     drag.dx += step[0] * size;
     drag.dy += step[1] * size;
     this.paint();
@@ -1971,6 +1976,6 @@ const PbGraph = {
   },
 };
 
-Object.assign(PbGraph, Pieces, Quick, Menu, Tree, Wire, Reroute);
+Object.assign(PbGraph, Pieces, Quick, Menu, Tree, Wire, Reroute, Keys);
 
 export default PbGraph;

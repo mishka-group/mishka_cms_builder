@@ -1147,7 +1147,7 @@ describe("PbGraph selects no page text while a hand gesture runs", () => {
 });
 
 describe("PbGraph moves the chosen container with the arrow keys", () => {
-  it("moves it 8 px a press, 40 px with Shift, and places it once the keys rest", () => {
+  it("moves it 8 px a press, 32 px with Shift, and places it once the keys rest", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { pushed } = mount(markup());
     $("work").dataset.selected = "true";
@@ -1157,7 +1157,7 @@ describe("PbGraph moves the chosen container with the arrow keys", () => {
     document.body.dispatchEvent(down);
 
     expect(down.defaultPrevented).toBe(true);
-    expect($("work").style.transform).toBe("translate(24px, 40px)");
+    expect($("work").style.transform).toBe("translate(24px, 32px)");
     expect(sent(pushed, "graph_place")).toEqual([]);
 
     vi.advanceTimersByTime(300);
@@ -1166,7 +1166,7 @@ describe("PbGraph moves the chosen container with the arrow keys", () => {
     expect(sent(pushed, "graph_place")).toEqual([]);
 
     vi.advanceTimersByTime(300);
-    expect(sent(pushed, "graph_place")).toEqual([["graph_place", { id: "work", x: 116, y: 80 }]]);
+    expect(sent(pushed, "graph_place")).toEqual([["graph_place", { id: "work", x: 116, y: 72 }]]);
   });
 
   it("moves the card just pressed, before the server has marked it chosen", () => {
@@ -1233,5 +1233,87 @@ describe("PbGraph scrolls a new container into view", () => {
     expect(calls.length).toBe(1);
     expect(calls[0].left).toBe(430 + 262 + 32 - 400);
     expect(calls[0].top).toBe(260 + 120 + 32 - 200);
+  });
+});
+
+describe("PbGraph's grouping keys", () => {
+  it("groups what is chosen with ⌘G and ungroups the selected group with ⇧⌘G", () => {
+    const { hook, pushed } = mount(markup());
+    hook.chosen = new Set(["work", "done"]);
+
+    const group = key("g", { code: "KeyG", metaKey: true });
+    document.body.dispatchEvent(group);
+    expect(group.defaultPrevented).toBe(true);
+    expect(sent(pushed, "graph_group")).toEqual([["graph_group", { ids: ["work", "done"] }]]);
+
+    hook.chosen = new Set();
+    $("done").dataset.selected = "true";
+    document.body.dispatchEvent(key("G", { code: "KeyG", metaKey: true, shiftKey: true }));
+    expect(sent(pushed, "graph_ungroup")).toEqual([["graph_ungroup", { id: "done" }]]);
+  });
+
+  it("takes no grouping key in a field, or on a page that only watches", () => {
+    const el = markup();
+    const { pushed } = mount(el);
+    $("work").dataset.selected = "true";
+    const field = document.createElement("input");
+    document.body.appendChild(field);
+
+    field.dispatchEvent(key("g", { code: "KeyG", metaKey: true }));
+    el.dataset.editable = "false";
+    document.body.dispatchEvent(key("g", { code: "KeyG", metaKey: true }));
+    expect(sent(pushed, "graph_group")).toEqual([]);
+  });
+
+  it("steps into a group with Enter and out to the group a step sits in with Shift+Enter", () => {
+    const { pushed } = mount(withPieces());
+    $("done").dataset.selected = "true";
+
+    const enter = key("Enter");
+    document.body.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(true);
+
+    delete $("done").dataset.selected;
+    $("first").dataset.selected = "true";
+    document.body.dispatchEvent(key("Enter"));
+    $("first").dispatchEvent(key("Enter", { shiftKey: true }));
+
+    expect(sent(pushed, "graph_step")).toEqual([
+      ["graph_step", { id: "done", to: "in" }],
+      ["graph_step", { id: "first", to: "out" }],
+    ]);
+  });
+
+  it("leaves Enter to a focused port or button", () => {
+    const { pushed } = mount(markup());
+    $("work").dataset.selected = "true";
+    const port = document.createElement("button");
+    port.dataset.port = "";
+    $("work").appendChild(port);
+
+    const button = document.createElement("button");
+    document.body.appendChild(button);
+
+    port.dispatchEvent(key("Enter"));
+    const enter = key("Enter");
+    button.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(false);
+    expect(sent(pushed, "graph_step")).toEqual([]);
+  });
+
+  it("opens the name field over the selected group with F2, and Enter renames it", () => {
+    const { pushed } = mount(markup());
+    $("work").dataset.selected = "true";
+    $("work").dataset.label = "Work";
+
+    document.body.dispatchEvent(key("F2"));
+    const field = document.querySelector("[data-tree-rename]");
+    expect(field.value).toBe("Work");
+
+    field.value = "Do it";
+    field.dispatchEvent(key("Enter"));
+    expect(sent(pushed, "tree_rename")).toEqual([
+      ["tree_rename", { type: "container", id: "work", value: "Do it" }],
+    ]);
   });
 });

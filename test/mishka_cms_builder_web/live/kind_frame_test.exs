@@ -113,7 +113,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
       actions = KindParts.context_actions(@kind, nil)
       on = fn where -> for a <- actions, KindParts.on?(a, where), do: a.key end
 
-      assert on.(:node) == ~w(rename duplicate copy cut paste code remove)
+      assert on.(:node) == ~w(rename duplicate copy cut paste code group out remove)
+
+      assert on.(:container) ==
+               ~w(rename duplicate copy cut paste code group ungroup into out remove)
+
       assert on.(:edge) == ~w(insert condition reset_route remove)
       assert on.(:canvas) == ~w(paste add_container tidy fit)
     end

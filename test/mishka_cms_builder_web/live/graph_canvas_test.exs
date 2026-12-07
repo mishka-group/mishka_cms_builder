@@ -276,7 +276,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
         for %{kind: "item", key: key} <- items, do: key
       end
 
-      assert items.("container") == ~w(rename duplicate code copy cut paste remove)
+      assert items.("container") ==
+               ~w(rename duplicate code copy cut paste group ungroup into remove)
+
       assert items.("edge") == ~w(insert condition reset_route remove)
       assert items.("canvas") == ~w(paste add_container tidy fit)
     end
@@ -310,7 +312,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
                ]
 
       assert entries.("container") ==
-               ~w(rename duplicate code --- copy cut paste --- remove)
+               ~w(rename duplicate code --- copy cut paste ---) ++
+                 ["# Arrange", "group", "ungroup", "---", "# View", "into", "---", "remove"]
 
       view |> element("#pb-graph") |> render_hook("graph_ctx_menu", %{"type" => "container"})
       assert_reply(view, %{items: items})
@@ -319,6 +322,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       assert %{tone: "danger", shortcut: "⌫", icon: [_ | _]} = by_key["remove"]
 
       assert %{tone: "default", shortcut: "⌘C", icon: [[_tag, %{}] | _]} = by_key["copy"]
+      assert %{shortcut: "F2"} = by_key["rename"]
+      assert %{shortcut: "⌘G", icon: [_ | _]} = by_key["group"]
+      assert %{shortcut: "⇧⌘G"} = by_key["ungroup"]
+      assert %{shortcut: "↵"} = by_key["into"]
 
       assert Enum.all?(Map.values(by_key), &(&1.checked == false and &1.disabled == false))
     end
