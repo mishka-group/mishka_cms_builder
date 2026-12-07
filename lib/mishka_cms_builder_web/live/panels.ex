@@ -1626,7 +1626,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       toggle_event="toggle_left"
       rail_label={gettext("Components")}
       rail_title={gettext("Show components panel")}
-      class={mobile_visibility(@mob_panel, [:components, :inspector])}
+      class={mobile_visibility(@mob_panel, [:components, :inspector], :left)}
     >
       <%!-- Explicit assigns, not `{assigns}`: a function component handed the whole map re-renders
             whenever ANY assign changes, and this one draws 167 cards. Selecting an element used to
@@ -9304,7 +9304,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       toggle_event="toggle_right"
       rail_label={gettext("Layers")}
       rail_title={gettext("Show layers panel")}
-      class={mobile_visibility(@mob_panel, [:layers, :assistant, :audit])}
+      class={mobile_visibility(@mob_panel, [:layers, :assistant, :audit], :right)}
     >
       <.layers
         :if={@right_tab == :layers}
@@ -12790,7 +12790,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         phx-click-away="close_sheet"
         class={[
           "flex h-full max-w-[94vw] flex-col border-l border-[#e6e4de] bg-white shadow-[-18px_0_50px_rgba(20,18,26,.18)]",
-          sheet_width_class(@sheet)
+          sheet_width_class(@sheet),
+          Shell.full_bleed(:box)
         ]}
       >
         <header class="flex flex-none items-center gap-3 border-b border-[#f0efea] px-[18px] py-4">
@@ -14078,7 +14079,10 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           and the first field takes the focus, so typing starts where the work is. --%>
     <div
       id="pb-new-document"
-      class="fixed inset-0 z-[95] flex items-start justify-center overflow-y-auto bg-[#17161a]/45 p-6 py-[8vh] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      class={[
+        "fixed inset-0 z-[95] flex items-start justify-center overflow-y-auto bg-[#17161a]/45 p-6 py-[8vh] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+        Shell.full_bleed(:shade)
+      ]}
       phx-mounted={
         modal_in("#pb-new-document > section")
         |> JS.focus_first(to: "#pb-new-document form")
@@ -14089,7 +14093,10 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         aria-modal="true"
         aria-labelledby="pb-new-document-title"
         aria-describedby="pb-new-document-note"
-        class="w-[680px] max-w-[94vw] rounded-[16px] border border-[#ecebe6] bg-white shadow-[0_30px_80px_rgba(20,18,26,.3)]"
+        class={[
+          "w-[680px] max-w-[94vw] rounded-[16px] border border-[#ecebe6] bg-white shadow-[0_30px_80px_rgba(20,18,26,.3)]",
+          Shell.full_bleed(:page)
+        ]}
       >
         <div class="flex items-start gap-3 border-b border-[#f0efea] px-5 py-[15px]">
           <span class="grid size-9 flex-none place-items-center rounded-[11px] bg-[#f2f1fc] text-[#4f4bcc]">
@@ -15228,18 +15235,45 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   defp autosave_title(_draft),
     do: gettext("Saving as you work — nothing changed yet · click to change status")
 
+  @mobile_drawer "max-[900px]:flex max-[900px]:absolute max-[900px]:inset-y-0 max-[900px]:z-30 max-[900px]:shadow-[0_16px_44px_rgba(20,18,26,.2)]"
+
   # The prototype's own order and set. The last four are not panels at all — they open the overlays
   # that the top bar has no room for at this width — and the direction toggle reports its own state
   # in its label rather than needing a second control.
-  # Below 900px there is room for exactly one column, so the panel the mobile bar names takes the
-  # whole width and everything else is hidden. The panels themselves are reused rather than copied:
-  # a second rendering of the same panel would put every one of its DOM ids on the page twice, and
-  # LiveView patches by id.
-  defp mobile_visibility(mob_panel, panels) do
+  # Below 900px the canvas keeps the screen, and the panel the mobile bar names slides over it from
+  # its own edge as a drawer (`Shell.drawer_width/0`), over a shade that closes it
+  # (`drawer_backdrop/1`); the other panel is hidden. The panels themselves are reused rather than
+  # copied: a second rendering of the same panel would put every one of its DOM ids on the page
+  # twice, and LiveView patches by id.
+  defp mobile_visibility(mob_panel, panels, side) do
     case mob_panel in panels do
-      true -> "max-[900px]:flex max-[900px]:!w-full"
-      false -> "max-[900px]:hidden"
+      true ->
+        [
+          @mobile_drawer,
+          (side == :left && "max-[900px]:left-0") || "max-[900px]:right-0",
+          Shell.drawer_width()
+        ]
+
+      false ->
+        "max-[900px]:hidden"
     end
+  end
+
+  @doc """
+  The shade under the panel the mobile bar opened as a drawer, below 900px: a press on it shows the
+  canvas again (`set_mob_panel` `canvas`). Not drawn while the canvas is what the bar shows.
+  """
+  attr(:mob_panel, :atom, default: :canvas)
+
+  def drawer_backdrop(assigns) do
+    ~H"""
+    <Shell.drawer_backdrop
+      :if={@mob_panel in [:components, :inspector, :layers, :assistant, :audit]}
+      id="pb-backdrop"
+      click={JS.push("set_mob_panel", value: %{panel: "canvas"})}
+      class="max-[900px]:block"
+    />
+    """
   end
 
   defp mobile_tabs(assigns) do

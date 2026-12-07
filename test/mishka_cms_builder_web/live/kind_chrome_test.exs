@@ -328,6 +328,27 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       assert has_element?(again, "#pb-kind-rail-rail")
     end
 
+    test "below 900px each panel is a drawer at most 312px wide over a shade, and a press on the shade closes both",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      for panel <- ["#pb-left", "#pb-kind-rail"] do
+        assert attribute(view, panel, "class") =~ Shell.drawer_width()
+      end
+
+      shade = attribute(view, "#pb-kind-backdrop", "class")
+      assert shade =~ "hidden"
+      assert shade =~ "max-[900px]:[[data-open-library]_&]:block"
+      assert shade =~ "max-[900px]:[[data-open-rail]_&]:block"
+
+      closes =
+        for ["remove_attr", %{"attr" => attr, "to" => "#pb-kind-body"}] <-
+              view |> attribute("#pb-kind-backdrop", "phx-click") |> JSON.decode!(),
+            do: attr
+
+      assert Enum.sort(closes) == ["data-open-library", "data-open-rail"]
+    end
+
     test "the strip's fit follows the labels' lengths" do
       tabs = [%{label: "Layers", icon: :box}, %{label: "Assistant"}, %{label: "Audit", count: 3}]
 

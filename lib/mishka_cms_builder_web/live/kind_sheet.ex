@@ -31,6 +31,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaCmsBuilderWeb.Live.Panels
+  alias MishkaCmsBuilderWeb.Live.Shell
   alias MishkaCmsCore.Builder.Descriptor
   alias MishkaCmsCore.Localized
 
@@ -68,7 +69,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
     >
       <section
         phx-click-away="close_sheet"
-        class="flex h-full w-[440px] max-w-[94vw] flex-col border-l border-(--pb-border-strong) bg-(--pb-float) shadow-[-18px_0_50px_rgba(20,18,26,.18)]"
+        class={[
+          "flex h-full w-[440px] max-w-[94vw] flex-col border-l border-(--pb-border-strong) bg-(--pb-float) shadow-[-18px_0_50px_rgba(20,18,26,.18)]",
+          Shell.full_bleed(:box)
+        ]}
       >
         <header class="flex flex-none items-center gap-3 border-b border-(--pb-divider) px-[18px] py-4">
           <h2 class="flex-1 font-['Space_Grotesk'] text-[14px] font-bold text-(--pb-ink)">
@@ -284,7 +288,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
       role="dialog"
       aria-modal="true"
       aria-labelledby={"#{@id}-title"}
-      class="fixed inset-0 z-[95] flex items-start justify-center bg-(--pb-scrim)/[.44] px-5 pt-[9vh]"
+      class={[
+        "fixed inset-0 z-[95] flex items-start justify-center bg-(--pb-scrim)/[.44] px-5 pt-[9vh]",
+        Shell.full_bleed(:shade)
+      ]}
       phx-mounted={Panels.modal_in("##{@id} > div")}
       phx-remove={Panels.modal_out("##{@id} > div")}
       phx-window-keydown="close_shortcuts"
@@ -292,7 +299,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
     >
       <div
         phx-click-away="close_shortcuts"
-        class="flex max-h-[78vh] w-full max-w-[600px] flex-col overflow-hidden rounded-[16px] bg-(--pb-float) shadow-[0_30px_80px_rgba(20,18,26,.42)]"
+        class={[
+          "flex max-h-[78vh] w-full max-w-[600px] flex-col overflow-hidden rounded-[16px] bg-(--pb-float) shadow-[0_30px_80px_rgba(20,18,26,.42)]",
+          Shell.full_bleed(:box)
+        ]}
       >
         <header class="flex flex-none items-center gap-3 border-b border-(--pb-divider) px-5 py-3.5">
           <h2

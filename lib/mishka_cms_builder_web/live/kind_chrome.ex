@@ -68,7 +68,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
   Below 560px, a phone's width, the editor is not offered: a notice in the kind's words
   (`chrome` `narrow_notice`) covers it, with the way back. Below 900px, a tablet's width, the
-  canvas keeps the screen: the two panels leave the row and become drawers over it, each opened
+  canvas keeps the screen: the two panels leave the row and become drawers over it
+  (`Shell.drawer_width/0` wide, over a shade a press on which closes them), each opened
   and closed by pressing its 34px strip on the screen's edge (`Phoenix.LiveView.JS` sets
   `data-open-library` or `data-open-rail` on the body, and the press opens the panel if it was
   folded), and the toolbar stays one row: what does not fit moves into its own ••• menu
@@ -94,8 +95,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     assigns =
       assign(assigns,
         narrow_only: @narrow_only,
-        library_drawer: @library_drawer,
-        rail_drawer: @rail_drawer,
+        library_drawer: [Shell.drawer_width(), @library_drawer],
+        rail_drawer: [Shell.drawer_width(), @rail_drawer],
         read_only?: read_only?(assigns),
         left_hidden?: Map.get(assigns, :left_hidden?, false),
         may_publish?: Map.get(assigns, :may_publish?, true),
@@ -150,6 +151,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         }
         phx-key="Escape"
       >
+        <Shell.drawer_backdrop
+          id="pb-kind-backdrop"
+          click={
+            JS.remove_attribute("data-open-library", to: "#pb-kind-body")
+            |> JS.remove_attribute("data-open-rail", to: "#pb-kind-body")
+          }
+          class="max-[900px]:[[data-open-library]_&]:block max-[900px]:[[data-open-rail]_&]:block"
+        />
         <Shell.collapsed_rail
           :if={@left_tabs != []}
           id="pb-kind-left-strip"
@@ -841,7 +850,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
   # A kind's `{:window, module}` or `{:drawer, module}` button: its LiveComponent, over the page. A
   # window is the kind's `chrome` `window` box (its width and corners), in the middle of the page
-  # and never taller than the screen; on a phone it takes the whole screen.
+  # and never taller than the screen; below 680px it takes the whole screen.
   defp window(assigns) do
     assigns = assign(assigns, :box, Info.chrome_window!(assigns.kind))
 
@@ -851,7 +860,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       class={[
         "fixed inset-0 z-[90] flex bg-(--pb-scrim)/[.42]",
         (@window.as == :drawer && "justify-end") ||
-          "items-center justify-center px-6 py-8 max-[560px]:p-0"
+          ["items-center justify-center px-6 py-8", Shell.full_bleed(:shade)]
       ]}
     >
       <div
@@ -865,8 +874,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           "overflow-y-auto bg-(--pb-float)",
           Shell.island(),
           (@window.as == :drawer &&
-             "h-full w-full max-w-[480px] shadow-[0_30px_80px_rgba(20,18,26,.42)]") ||
-            "max-h-[calc(100vh-64px)] w-full shadow-[0_30px_80px_rgba(23,22,26,.32)] max-[560px]:h-full max-[560px]:max-h-none max-[560px]:!rounded-none"
+             "h-full w-full max-w-[480px] shadow-[0_30px_80px_rgba(20,18,26,.42)] max-[680px]:max-w-none") ||
+            [
+              "max-h-[calc(100vh-64px)] w-full shadow-[0_30px_80px_rgba(23,22,26,.32)]",
+              Shell.full_bleed(:box)
+            ]
         ]}
       >
         <.live_component

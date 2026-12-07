@@ -8361,7 +8361,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
         />
         <Panels.mobile_bar mob_panel={@mob_panel} dir={@dir} />
 
-        <div data-role="pb-body" class="flex min-h-0 flex-1">
+        <div data-role="pb-body" class="flex min-h-0 flex-1 max-[900px]:relative">
+          <Panels.drawer_backdrop mob_panel={@mob_panel} />
           <Panels.left_panel
             editor={@editor}
             section={@section}

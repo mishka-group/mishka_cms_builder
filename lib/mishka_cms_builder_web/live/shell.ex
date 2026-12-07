@@ -271,6 +271,10 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
 
   @theme Enum.join(["contents" | @tokens ++ @forced_colours ++ @access], " ")
 
+  @grip_reach "pointer-coarse:relative pointer-coarse:after:absolute pointer-coarse:after:-inset-[14px]"
+
+  @full_bleed "max-[680px]:max-h-none max-[680px]:w-full max-[680px]:!max-w-none max-[680px]:!rounded-none max-[680px]:border-0"
+
   @island "[[data-theme=dark]_&]:[color-scheme:light] [[data-theme=dark]_&]:[filter:invert(0.92)_hue-rotate(180deg)]"
 
   attr(:dark, :atom,
@@ -843,9 +847,12 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   and tells the server the final size (`resize` `{panel, value}`); the panel renders the stored
   size as the fallback of the same variable, so a render mid-drag never snaps it back. The grip is
   a focusable separator: the arrow keys move it 16px (64px with Shift), Home and End to `min` and
-  `max`.
+  `max`. Under a finger (a coarse pointer) it takes presses 14px further on every side
+  (`grip_reach/0`), while it looks the same.
   """
   def grip(assigns) do
+    assigns = assign(assigns, :grip_reach, @grip_reach)
+
     ~H"""
     <div
       data-role="pb-grip"
@@ -867,6 +874,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       title={gettext("Drag to resize")}
       class={[
         "w-1.5 flex-none cursor-col-resize focus-visible:bg-(--pb-focus-line-4) focus-visible:outline-none",
+        @grip_reach,
         @class,
         "hover:bg-(--pb-focus-hover) max-[900px]:hidden"
       ]}
@@ -1233,6 +1241,52 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
     </button>
     """
   end
+
+  attr(:id, :string, required: true)
+
+  attr(:click, :any,
+    required: true,
+    doc: "the event or `Phoenix.LiveView.JS` that closes the drawer"
+  )
+
+  attr(:class, :any, default: nil, doc: "when it shows: a narrow width and an open drawer")
+
+  @doc """
+  The shade behind a side panel opened as a drawer on a narrow screen: it dims the canvas, and a
+  press on it closes the drawer. Its parent places it (`relative`); the drawer sits above it.
+  Hidden unless `class` shows it, so a wide screen never draws it.
+  """
+  def drawer_backdrop(assigns) do
+    ~H"""
+    <div
+      id={@id}
+      data-role="pb-drawer-backdrop"
+      aria-hidden="true"
+      phx-click={@click}
+      class={["absolute inset-0 z-20 hidden bg-(--pb-scrim)/[.42]", @class]}
+    />
+    """
+  end
+
+  @doc """
+  The classes that make a dialog take the whole screen below 680px: `:box` on a dialog as tall as
+  the screen that scrolls inside, `:page` on one that grows with its content while the shade
+  around it scrolls, and `:shade` on the dimmed layer around either, which then keeps no margin.
+  """
+  @spec full_bleed(:box | :page | :shade) :: String.t()
+  def full_bleed(:box), do: "max-[680px]:h-full " <> @full_bleed
+  def full_bleed(:page), do: "max-[680px]:min-h-full " <> @full_bleed
+  def full_bleed(:shade), do: "max-[680px]:p-0"
+
+  @doc "A drawer's width on a narrow screen, over its own stored width."
+  @spec drawer_width() :: String.t()
+  def drawer_width, do: "max-[900px]:!w-[min(312px,88%)]"
+
+  @doc """
+  What a resize handle adds under a finger: its press area reaches 14px past it on every side.
+  """
+  @spec grip_reach() :: String.t()
+  def grip_reach, do: @grip_reach
 
   attr(:id, :string, required: true)
 
@@ -1748,7 +1802,10 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
     ~H"""
     <div
       id="pb-command"
-      class="fixed inset-0 z-[95] flex items-start justify-center bg-(--pb-scrim)/[.44] px-5 pt-[11vh]"
+      class={[
+        "fixed inset-0 z-[95] flex items-start justify-center bg-(--pb-scrim)/[.44] px-5 pt-[11vh]",
+        full_bleed(:shade)
+      ]}
       phx-mounted={Panels.modal_in("#pb-command > div")}
       phx-remove={Panels.modal_out("#pb-command > div")}
     >
@@ -1757,7 +1814,10 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
             the Studio did nothing. --%>
       <div
         phx-click-away="toggle_command"
-        class="flex max-h-[70vh] w-full max-w-[560px] flex-col overflow-hidden rounded-[16px] bg-(--pb-float) shadow-[0_30px_80px_rgba(20,18,26,.42)]"
+        class={[
+          "flex max-h-[70vh] w-full max-w-[560px] flex-col overflow-hidden rounded-[16px] bg-(--pb-float) shadow-[0_30px_80px_rgba(20,18,26,.42)]",
+          full_bleed(:box)
+        ]}
       >
         <div class="flex items-center gap-2.5 border-b border-(--pb-divider) px-4 py-3">
           <Panels.icon name={:search} size={17} class="text-(--pb-text-faint)" />

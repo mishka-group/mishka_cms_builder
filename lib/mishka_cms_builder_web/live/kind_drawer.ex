@@ -26,6 +26,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindDrawer do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaCmsBuilderWeb.Live.Panels
+  alias MishkaCmsBuilderWeb.Live.Shell
 
   @var "--pb-kind-drawer-h"
 
@@ -68,7 +69,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindDrawer do
       title={gettext("Drag to resize")}
       phx-mounted={Panels.drawer_in()}
       phx-remove={Panels.drawer_out()}
-      class="flex h-2 flex-none cursor-row-resize items-center justify-center bg-(--pb-code-grip) hover:bg-(--pb-code-line) focus-visible:outline-2 focus-visible:outline-(--pb-code-focus)"
+      class={[
+        "flex h-2 flex-none cursor-row-resize items-center justify-center bg-(--pb-code-grip) hover:bg-(--pb-code-line) focus-visible:outline-2 focus-visible:outline-(--pb-code-focus)",
+        Shell.grip_reach()
+      ]}
     >
       <span class="h-[3px] w-[34px] rounded-[2px] bg-(--pb-code-handle)"></span>
     </div>

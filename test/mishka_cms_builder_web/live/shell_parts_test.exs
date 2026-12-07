@@ -236,4 +236,38 @@ defmodule MishkaCmsBuilderWeb.Live.ShellPartsTest do
       assert html |> doc() |> LazyHTML.query("#pb-xtab-library-mark") |> Enum.count() == 0
     end
   end
+
+  describe "on a narrow or touch screen" do
+    test "a grip takes presses 14px past it under a finger, and looks the same" do
+      html =
+        render_component(&Shell.grip/1,
+          id: "pb-grip-x",
+          panel: "left",
+          min: 260,
+          max: 560,
+          var: "--pb-x-w"
+        )
+
+      class = attribute(html, "[data-role=pb-grip]", "class")
+
+      assert class =~ "pointer-coarse:after:-inset-[14px]"
+      assert class =~ "w-1.5"
+    end
+
+    test "a press on a drawer's shade runs its close" do
+      html = render_component(&Shell.drawer_backdrop/1, id: "pb-x-shade", click: "close")
+
+      assert attribute(html, "#pb-x-shade", "phx-click") == "close"
+      assert attribute(html, "#pb-x-shade", "aria-hidden") == "true"
+      assert attribute(html, "#pb-x-shade", "class") =~ "hidden"
+    end
+
+    test "the command palette takes the whole screen below 680px" do
+      html =
+        render_component(&Shell.command_palette/1, commands: [], goto: [])
+
+      assert attribute(html, "#pb-command", "class") =~ Shell.full_bleed(:shade)
+      assert html =~ Shell.full_bleed(:box)
+    end
+  end
 end
