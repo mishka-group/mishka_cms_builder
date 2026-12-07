@@ -6,8 +6,9 @@
 // them on the page. None of them is taken while a field has the focus, a window is open or the
 // right-press menu is up, and a held key does not repeat them.
 //
-//   * ⌘G (Ctrl+G) groups what is chosen, the containers chosen together or the part selected
+//   * ⌘G (Ctrl+G) groups what is chosen, the parts chosen together or the part selected
 //     (`graph_group` with `ids`); ⇧⌘G ungroups the selected group (`graph_ungroup` with `id`).
+//     The part pressed last counts as selected at once, before the server marks it.
 //   * Enter chooses the first of what the selected group holds, Shift+Enter the group the
 //     selected part sits in (`graph_step` with `id` and `to`, `"in"` or `"out"`). Only with the
 //     focus on the page, a card or a step: a focused port, line or button keeps its own Enter.
@@ -19,8 +20,15 @@ const TEXT_FIELD = /^(INPUT|TEXTAREA|SELECT)$/;
 const typed = (el) => el && (el.isContentEditable || TEXT_FIELD.test(el.tagName));
 
 export const Keys = {
-  // The part the server has selected on the canvas: a step, or a group.
+  // The part selected on the canvas: a step, or a group. The one pressed last counts at once,
+  // before the server marks it (`caughtUp`), so a key pressed right after a click acts on it.
   selectedPart() {
+    this.caughtUp?.();
+    const pressed = this.pressed;
+    const el =
+      pressed &&
+      (pressed.type === "node" ? this.node?.(pressed.id) : this.card?.(pressed.id));
+    if (el) return { type: pressed.type, id: pressed.id, el };
     const node = this.el.querySelector("[data-graph-node][data-selected]");
     if (node) return { type: "node", id: node.dataset.graphNode, el: node };
     const card = this.el.querySelector("[data-card][data-selected]");

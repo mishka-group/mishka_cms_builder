@@ -230,8 +230,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       (a plain `%{from, to}` when it has none, never one from a card to itself), its ops, the
       window it opens with `%{from, to}`, or its refusal;
     * `graph_place_many` — several containers let go together, `places` a list of `id`, `x`, `y`:
-      one undo step;
-    * `graph_remove_many` — Delete on several chosen containers, `ids`: one undo step;
+      one undo step; an id that is no container is left out;
+    * `graph_remove_many` — Delete on several chosen parts, `ids` (containers and nodes): the
+      nodes first, then each container after those inside it, one undo step;
     * `graph_nest` — the container `id` held over the container `container` and let go there:
       it goes inside it, at `index` among what that one holds when given (last when not); with
       `container` empty and an `x`, `y`, it comes out onto the stage at that place, as one undo
@@ -354,6 +355,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     ops =
       for %{"id" => id, "x" => x, "y" => y} <- places,
           is_integer(x) and is_integer(y),
+          match?(%Container{}, Graph.get(session.document, id)),
           do: %{kind: :place, id: id, x: x, y: y}
 
     w = Op.words(session.kind)
@@ -368,16 +370,16 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   end
 
   def event("graph_remove_many", %{"ids" => ids}, session, _scene, _ctx) when is_list(ids) do
-    ops = for id <- ids, is_binary(id), do: %{kind: :remove_container, id: id}
-    w = Op.words(session.kind)
+    items =
+      for id <- Enum.uniq(ids), is_binary(id), item = Graph.get(session.document, id), do: item
 
-    many(
-      ops,
-      &ngettext("Removed a %{container}", "Removed %{count} %{containers}", &1,
-        container: w.container,
-        containers: w.containers
-      )
-    )
+    nodes = for %Graph.Node{id: id} <- items, do: %{kind: :remove_node, id: id}
+
+    containers =
+      for %Container{id: id} <- inner_first(session.document, items),
+          do: %{kind: :remove_container, id: id}
+
+    many(nodes ++ containers, &removed_words(&1, nodes, Op.words(session.kind)))
   end
 
   def event("graph_nest_targets", %{"id" => id}, session, _scene, ctx) when is_binary(id) do
@@ -970,6 +972,29 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   defp translate(other), do: other
 
   # Several ops as one undo step named by how many there are.
+  # The containers among `items`, each after those inside it, so one removed with another inside
+  # it finds the inner one gone already.
+  defp inner_first(graph, items) do
+    items
+    |> Enum.filter(&match?(%Container{}, &1))
+    |> Enum.sort_by(&depth(graph, &1), :desc)
+  end
+
+  defp depth(graph, %Container{parent: parent}) when is_binary(parent),
+    do: 1 + depth(graph, Graph.get(graph, parent))
+
+  defp depth(_graph, _top), do: 0
+
+  defp removed_words(count, [], w),
+    do:
+      ngettext("Removed a %{container}", "Removed %{count} %{containers}", count,
+        container: w.container,
+        containers: w.containers
+      )
+
+  defp removed_words(count, _nodes, _w),
+    do: ngettext("Removed a part", "Removed %{count} parts", count)
+
   defp many([], _label), do: :none
   defp many([op], _label), do: {:apply, op}
   defp many(ops, label), do: {:apply_all, ops, label.(length(ops))}
@@ -1537,6 +1562,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       data-note-tree-fixed={
         gettext("This %{node} stays where it is: it cannot be moved.", node: @words.node)
       }
+      data-ask-remove-parts={
+        gettext("Remove these %{count} parts? Undo brings them back.", count: "{count}")
+      }
       data-ask-remove-many={
         gettext("Remove these %{count} %{containers}? Undo brings them back.",
           count: "{count}",
@@ -1878,7 +1906,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   phx-value-type="node"
                   phx-value-id={member.id}
                   class={[
-                    "mx-[10px] mb-[8px] flex flex-none touch-none select-none flex-col justify-center rounded-[10px] border px-3 text-left data-[lifted]:opacity-40 data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-(--pb-focus-glow) data-[connect-over]:ring-4 data-[connect-over]:ring-(--pb-focus)",
+                    "mx-[10px] mb-[8px] flex flex-none touch-none select-none flex-col justify-center rounded-[10px] border px-3 text-left data-[lifted]:opacity-40 data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-(--pb-focus-glow) data-[connect-over]:ring-4 data-[connect-over]:ring-(--pb-focus) data-[chosen]:ring-2 data-[chosen]:ring-(--pb-focus)/60",
                     (selected?(@selection, :node, member.id) &&
                        "border-(--pb-focus) ring-2 ring-(--pb-focus)/30") ||
                       "border-(--pb-border) bg-(--pb-subtle) hover:border-(--pb-border-hover)"

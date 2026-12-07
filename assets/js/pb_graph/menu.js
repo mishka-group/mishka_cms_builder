@@ -17,11 +17,11 @@
 //     chosen container for steps alone), and the server checks every step it adds. "Add a step here" opens the
 //     quick add on the arrow, Rename turns the menu into a field (Enter or a press away keeps, Escape leaves),
 //     Code chooses the part and opens the code drawer, Edit the condition chooses the arrow,
-//     Group sends the containers chosen together when the pressed one is among them (`ids`).
+//     Group sends the parts chosen together when the pressed one is among them (`ids`).
 //     Every other item is pushed as `ctx` (`action`, `type`, `id`, and the point on the canvas),
 //     for the builder or the plugin that added it.
-//   * ⌘C, ⌘X, ⌘V and ⌘D do the same on what is chosen (several containers chosen together, or the
-//     one selected), unless a text field has the keys.
+//   * ⌘C, ⌘X, ⌘V and ⌘D do the same on what is chosen (several parts chosen together, or the
+//     one selected or pressed last), unless a text field has the keys.
 //   * The menu's entries are the server's: an item (its builder icon, words, a muted word, a check
 //     mark and its keys; Remove red), a section's title and a line between sections. The arrow
 //     keys, Home and End go through the items that can be pressed, Enter presses one. The menu
@@ -406,9 +406,8 @@ export const Menu = {
 
   chosenIds() {
     if (this.chosen.size > 0) return [...this.chosen];
-    const node = this.el.querySelector("[data-graph-node][data-selected]")?.dataset.graphNode;
-    const card = this.el.querySelector("[data-card][data-selected]")?.dataset.id;
-    return [node || card].filter(Boolean);
+    const part = this.selectedPart();
+    return part ? [part.id] : [];
   },
 
   clipKey(event) {

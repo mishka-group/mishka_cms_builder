@@ -460,6 +460,58 @@ defmodule MishkaCmsBuilderWeb.Live.KindDraggingTest do
       assert Graph.get(session().document, "done")
     end
 
+    test "steps chosen with groups are removed first, then the groups, as one undo step",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      before = length(session().past)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_remove_many", %{"ids" => ["check", "mail", "log", "end"]})
+
+      assert_reply(view, %{ok: true})
+      document = session().document
+
+      for id <- ~w(check mail log end), do: refute(Graph.get(document, id))
+      assert Graph.get(document, "done")
+      assert length(session().past) == before + 1
+
+      render_hook(view, "shortcut", %{"key" => "undo"})
+      for id <- ~w(check mail log end), do: assert(Graph.get(session().document, id))
+    end
+
+    test "a step among the places of a group drag is left where it is", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      fetch = Graph.get(session().document, "fetch")
+
+      places = [
+        %{"id" => "check", "x" => 900, "y" => 40},
+        %{"id" => "fetch", "x" => 900, "y" => 400}
+      ]
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_place_many", %{"places" => places})
+
+      assert_reply(view, %{ok: true})
+      assert %{x: 900} = Graph.get(session().document, "check")
+      assert Graph.get(session().document, "fetch") == fetch
+    end
+
+    test "a group inside another, removed with it, goes first", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      canvas = element(view, "#pb-graph")
+
+      render_hook(canvas, "graph_remove_many", %{"ids" => ["end"]})
+      render_hook(canvas, "graph_nest", %{"id" => "done", "container" => "check"})
+      assert %{parent: "check"} = Graph.get(session().document, "done")
+
+      render_hook(canvas, "graph_remove_many", %{"ids" => ["check", "done", "mail", "log"]})
+      assert_reply(view, %{ok: true})
+      refute Graph.get(session().document, "check")
+      refute Graph.get(session().document, "done")
+    end
+
     test "the chosen container carries data-selected, for the hook's Shift-click", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
 

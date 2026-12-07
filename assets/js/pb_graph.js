@@ -44,11 +44,14 @@
 //     the hook pushes `graph_nest` (with that `index`) instead of `graph_place`. A container inside another, dragged off
 //     its parent, comes out onto the stage where it was let go (`graph_nest` with no container and
 //     the place); let go over its own parent, it goes back.
-//   * Shift-click on a container's title, or a Shift-drag on the bare stage (a box), chooses
-//     several containers; the browser keeps the set (the server's selection stays the one last
-//     pressed). Dragging one of them moves them all, and the release pushes `graph_place_many`
-//     once, one undo step. Delete with several chosen asks once, in the canvas's own window
-//     (`data-graph-ask`, not the browser's), then pushes `graph_remove_many`.
+//   * Shift-click (or ⌘-click, Ctrl-click) on a container's title or on a step, or on its row in
+//     Layers, adds it to the parts chosen together or takes it away; a Shift-drag on the bare
+//     stage (a box) chooses the containers on the stage it touches, or the steps it touches when
+//     they all sit in one container. The browser keeps the set (the server's selection stays the
+//     one last pressed). Dragging one of the containers moves them all, and the release pushes
+//     `graph_place_many` once, one undo step; steps chosen stay where they are. ⌘G groups them
+//     all (`graph_group` with `ids`). Delete with several chosen asks once, in the canvas's own
+//     window (`data-graph-ask`, not the browser's), then pushes `graph_remove_many`.
 //   * The arrow keys move the chosen container (or the containers chosen together) 8 px, 32 px
 //     with Shift; its lines follow as in a drag, and once the keys rest for 500 ms the hook pushes
 //     the place once, so a burst of presses is one undo step.
@@ -209,6 +212,9 @@ const PORT_REACH = 28;
 // What a press on the stage lands on that is not the bare stage, so it does not pan.
 const FOREGROUND =
   "[data-card], [data-port], [data-edge-end], [data-label-for], [data-edge-hit], [data-edge-plus], button, a, input, textarea, select";
+
+// A press that adds to the parts chosen together, or takes one away: Shift, ⌘ or Ctrl held.
+const adding = (event) => event.shiftKey || event.metaKey || event.ctrlKey;
 
 const touches = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
@@ -443,7 +449,8 @@ const PbGraph = {
     this.cancel();
 
     const id = card.dataset.id;
-    const ids = this.chosen.has(id) && this.chosen.size > 1 ? [...this.chosen] : [id];
+    const cards = this.chosenCards();
+    const ids = this.chosen.has(id) && cards.length > 1 ? cards : [id];
     this.drag = this.dragState(card, ids, event.clientX, event.clientY);
 
     window.addEventListener("pointermove", this.onMove);
@@ -1076,45 +1083,79 @@ const PbGraph = {
     });
   },
 
-  // SEVERAL CONTAINERS CHOSEN. Shift-click on a title adds or takes one away; a plain press on a
-  // title or on the stage chooses one again, as the server does.
+  // SEVERAL PARTS CHOSEN. Shift-click (or ⌘-click, Ctrl-click) on a title or a step adds it or
+  // takes it away; a plain press on a title, a step or the stage chooses one again, as the server
+  // does.
   choose(event) {
     const grip = event.target.closest && event.target.closest("[data-grip]");
     const card = grip && grip.closest("[data-card]");
+    const node = event.target.closest && event.target.closest("[data-graph-node]");
+    const part = node
+      ? { type: "node", id: node.dataset.graphNode }
+      : card && { type: "container", id: card.dataset.id };
 
-    if (event.shiftKey && card && this.el.dataset.editable === "true") {
+    if (adding(event) && part && this.el.dataset.editable === "true") {
       event.stopPropagation();
       event.preventDefault();
-      const id = card.dataset.id;
-      if (this.chosen.size === 0) {
-        const selected = this.el.querySelector("[data-card][data-selected]");
-        if (selected) this.chosen.add(selected.dataset.id);
-      }
-      if (this.chosen.has(id)) this.chosen.delete(id);
-      else this.chosen.add(id);
-      this.paintChosen();
-    } else if (card || this.background(event) || event.target.closest?.("[data-graph-node]")) {
+      this.toggleChosen(part.id);
+    } else if (part || this.background(event)) {
       this.chosen.clear();
       this.paintChosen();
-      this.pressed = card ? { id: card.dataset.id, at: Date.now() } : null;
+      this.pressed = part ? { ...part, at: Date.now() } : null;
     }
   },
 
-  // The card pressed last is the chosen one for the arrow keys until the server marks it so (or
-  // PRESSED_FOR ms pass without that): a key pressed in between moves it, not the one before.
+  // Adds the part `id` (a container or a node) to the parts chosen together, or takes it away.
+  // The first one added brings the part the server has selected along, so Shift-click on a second
+  // part chooses both.
+  toggleChosen(id) {
+    if (this.chosen.size === 0) {
+      const selected = this.selectedPart();
+      if (selected && selected.id !== id) this.chosen.add(selected.id);
+    }
+    if (this.chosen.has(id)) this.chosen.delete(id);
+    else this.chosen.add(id);
+    this.paintChosen();
+  },
+
+  // The part pressed last is the selected one for the keys (the arrows, ⌘G, ⇧⌘G) until the
+  // server marks it so (or PRESSED_FOR ms pass without that): a key pressed in between acts on
+  // it, not on the one before.
   caughtUp() {
     if (!this.pressed) return;
-    const selected = this.el.querySelector("[data-card][data-selected]")?.dataset.id;
+    const selector =
+      this.pressed.type === "node"
+        ? "[data-graph-node][data-selected]"
+        : "[data-card][data-selected]";
+    const marked = this.el.querySelector(selector);
+    const selected = marked && (marked.dataset.graphNode || marked.dataset.id);
     if (selected === this.pressed.id || Date.now() - this.pressed.at > PRESSED_FOR)
       this.pressed = null;
   },
 
+  node(id) {
+    return this.el.querySelector(`[data-graph-node="${CSS.escape(id)}"]`);
+  },
+
+  // The containers among the parts chosen together.
+  chosenCards() {
+    return [...this.chosen].filter((id) => this.card(id));
+  },
+
+  // Marks the parts chosen together: their cards, their steps and their rows in Layers.
   paintChosen() {
-    for (const id of this.chosen) if (!this.card(id)) this.chosen.delete(id);
-    this.el.querySelectorAll("[data-card]").forEach((card) => {
-      if (this.chosen.has(card.dataset.id)) card.dataset.chosen = "true";
-      else delete card.dataset.chosen;
-    });
+    for (const id of this.chosen) if (!this.card(id) && !this.node(id)) this.chosen.delete(id);
+    const mark = (el, id) => {
+      if (this.chosen.has(id)) el.dataset.chosen = "true";
+      else delete el.dataset.chosen;
+    };
+    this.el.querySelectorAll("[data-card]").forEach((card) => mark(card, card.dataset.id));
+    this.el
+      .querySelectorAll("[data-graph-node]")
+      .forEach((node) => mark(node, node.dataset.graphNode));
+    document
+      .querySelectorAll("[data-graph-tree] [data-tree-row]")
+      .forEach((row) => mark(row, row.dataset.treeRow));
   },
 
   // A Shift-drag on the bare stage draws a box; the containers on the stage it touches are chosen.
@@ -1165,12 +1206,40 @@ const PbGraph = {
     if (!marquee.rect || marquee.rect.w + marquee.rect.h < TRAVEL) return;
 
     this.swallow();
-    this.chosen = new Set(
-      Array.from(this.el.querySelectorAll("[data-card]:not([data-parent])"))
-        .filter((card) => touches(this.box(card), marquee.rect))
-        .map((card) => card.dataset.id),
-    );
+    this.chosen = new Set(this.boxed(marquee.rect));
     this.paintChosen();
+  },
+
+  // What a box drawn on the stage chooses: the containers on the stage it touches, or, when it
+  // touches steps that all sit in one container and no other container on the stage, those steps.
+  boxed(rect) {
+    const cards = Array.from(this.el.querySelectorAll("[data-card]:not([data-parent])")).filter(
+      (card) => touches(this.box(card), rect),
+    );
+    const nodes = Array.from(this.el.querySelectorAll("[data-graph-node]")).filter((node) =>
+      touches(this.nodeBox(node), rect),
+    );
+    const homes = new Set(nodes.map((node) => node.closest("[data-card]")?.dataset.id));
+    const top = (id) => {
+      let card = this.card(id);
+      while (card?.dataset.parent) card = this.card(card.dataset.parent);
+      return card?.dataset.id;
+    };
+
+    if (nodes.length > 0 && homes.size === 1 && cards.length <= 1) {
+      const [home] = homes;
+      if (cards.length === 0 || cards[0].dataset.id === top(home))
+        return nodes.map((node) => node.dataset.graphNode);
+    }
+    return cards.map((card) => card.dataset.id);
+  },
+
+  // A step's box on the stage, from where the page draws it.
+  nodeBox(node) {
+    const rect = node.getBoundingClientRect();
+    const zoom = this.zoom();
+    const at = this.stagePoint(rect.left, rect.top);
+    return { x: at.x, y: at.y, w: rect.width / zoom, h: rect.height / zoom };
   },
 
   endMarquee() {
@@ -1192,7 +1261,11 @@ const PbGraph = {
     event.preventDefault();
     event.stopImmediatePropagation();
     const ids = [...this.chosen];
-    this.askFirst((this.el.dataset.askRemoveMany || "").replace("{count}", ids.length), () => {
+    const words =
+      ids.some((id) => !this.card(id)) && this.el.dataset.askRemoveParts
+        ? this.el.dataset.askRemoveParts
+        : this.el.dataset.askRemoveMany || "";
+    this.askFirst(words.replace("{count}", ids.length), () => {
       this.chosen.clear();
       this.paintChosen();
       this.pushEvent("graph_remove_many", { ids });
@@ -1694,7 +1767,11 @@ const PbGraph = {
     const selected =
       this.el.querySelector("[data-card][data-selected]")?.dataset.id ||
       this.el.querySelector("[data-graph-node][data-selected]")?.closest("[data-card]")?.dataset.id;
-    const ids = this.chosen.size > 0 ? [...this.chosen] : [selected].filter(Boolean);
+    const home = (id) => (this.card(id) ? id : this.node(id)?.closest("[data-card]")?.dataset.id);
+    const ids =
+      this.chosen.size > 0
+        ? [...new Set([...this.chosen].map(home).filter(Boolean))]
+        : [selected].filter(Boolean);
     if (ids.length === 0) return;
     event.preventDefault();
     this.fit(ids);

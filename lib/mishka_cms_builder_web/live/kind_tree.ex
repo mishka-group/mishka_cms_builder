@@ -170,7 +170,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
           aria-expanded={row.children? && to_string(row.id not in @collapsed)}
           tabindex={(row.id == @focus && "0") || "-1"}
           class={[
-            "group/row relative flex min-h-[30px] select-none items-center gap-1 rounded-[9px] border py-[3px] pr-[9px] text-[12px] outline-none data-[tree-hit]:shadow-[inset_3px_0_0_var(--pb-warning-hit)] focus-visible:ring-2 focus-visible:ring-(--pb-focus-glow) data-[tree-lifted]:opacity-40 data-[tree-into]:bg-(--pb-focus-soft) data-[tree-into]:ring-2 data-[tree-into]:ring-(--pb-focus-glow)",
+            "group/row relative flex min-h-[30px] select-none items-center gap-1 rounded-[9px] border py-[3px] pr-[9px] text-[12px] outline-none data-[tree-hit]:shadow-[inset_3px_0_0_var(--pb-warning-hit)] focus-visible:ring-2 focus-visible:ring-(--pb-focus-glow) data-[tree-lifted]:opacity-40 data-[tree-into]:bg-(--pb-focus-soft) data-[tree-into]:ring-2 data-[tree-into]:ring-(--pb-focus-glow) data-[chosen]:bg-(--pb-focus-soft)",
             (selected?(@selection, row) &&
                "border-(--pb-focus-line) bg-(--pb-focus-soft) text-(--pb-focus)") ||
               "border-transparent text-(--pb-text-2) hover:bg-(--pb-hover)"

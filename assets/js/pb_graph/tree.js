@@ -7,6 +7,8 @@
 // sits in the left panel, outside the canvas.
 //
 //   * A press on a row chooses its part (the row's own `phx-click`) and brings its card into view.
+//     Shift-click (or ⌘-click, Ctrl-click) on a step's or a group's row adds it to the parts chosen
+//     together on the canvas, or takes it away, as on the canvas itself; its row is marked.
 //   * A row carried by the pointer shows a line where it would go: before or after another row of
 //     its kind, or, held over the middle of a group's row, inside that group (the row is lit). The
 //     release pushes `tree_drop` once (`type`, `id`, `parent`, `index`: the place among what the
@@ -206,6 +208,17 @@ export const Tree = {
     const row = rowOf(pick);
     if (!row) return;
     const id = row.dataset.treeRow;
+    const part = row.dataset.treeType === "node" || row.dataset.treeType === "container";
+
+    if ((event.shiftKey || event.metaKey || event.ctrlKey) && part && this.treeEditable(row)) {
+      event.stopPropagation();
+      event.preventDefault();
+      return this.toggleChosen(id);
+    }
+    if (part) {
+      this.chosen.clear();
+      this.paintChosen();
+    }
     const card =
       row.dataset.treeType === "node"
         ? this.el.querySelector(`[data-graph-node="${CSS.escape(id)}"]`)?.closest("[data-card]")
@@ -213,6 +226,10 @@ export const Tree = {
           ? this.card(id)
           : null;
     if (card) this.reveal(card.dataset.id);
+  },
+
+  treeEditable(row) {
+    return row.closest("[data-graph-tree]")?.dataset.editable === "true";
   },
 
   // The name goes back a turn after the blur, never during it: a patch that removes the focused

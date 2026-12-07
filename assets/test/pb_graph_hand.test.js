@@ -1119,6 +1119,149 @@ describe("PbGraph chooses several containers and moves them as one", () => {
 const key = (name, extra = {}) =>
   new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...extra });
 
+describe("PbGraph chooses several steps", () => {
+  it("adds a step with Shift-click or ⌘-click, takes it away with another, and marks it", () => {
+    const { hook } = mount(withPieces());
+    $("lone").dataset.selected = "true";
+
+    click($("first"), { shiftKey: true });
+    expect([...hook.chosen]).toEqual(["lone", "first"]);
+
+    click($("second"), { metaKey: true });
+    expect($("first").dataset.chosen).toBe("true");
+    expect($("second").dataset.chosen).toBe("true");
+
+    click($("lone"), { ctrlKey: true });
+    expect($("lone").dataset.chosen).toBe(undefined);
+    expect([...hook.chosen]).toEqual(["first", "second"]);
+
+    click($("first"));
+    expect(hook.chosen.size).toBe(0);
+    expect($("second").dataset.chosen).toBe(undefined);
+  });
+
+  it("keeps a step chosen with a group, and marks it again after a patch", () => {
+    const { hook } = mount(withPieces());
+
+    click($("grip"), { shiftKey: true });
+    click($("first"), { shiftKey: true });
+    delete $("first").dataset.chosen;
+    hook.updated();
+
+    expect([...hook.chosen]).toEqual(["work", "first"]);
+    expect($("work").dataset.chosen).toBe("true");
+    expect($("first").dataset.chosen).toBe("true");
+  });
+
+  it("groups the steps chosen with ⌘G", () => {
+    const { pushed } = mount(withPieces());
+    click($("first"), { shiftKey: true });
+    click($("second"), { shiftKey: true });
+
+    document.body.dispatchEvent(key("g", { code: "KeyG", metaKey: true }));
+    expect(sent(pushed, "graph_group")).toEqual([
+      ["graph_group", { ids: ["first", "second"] }],
+    ]);
+  });
+
+  it("takes ⌘G and ⇧⌘G right after a click, before the server marks what was pressed", () => {
+    const { pushed } = mount(withPieces());
+    $("done").dataset.selected = "true";
+
+    click($("lone"));
+    document.body.dispatchEvent(key("g", { code: "KeyG", metaKey: true }));
+    expect(sent(pushed, "graph_group")).toEqual([["graph_group", { ids: ["lone"] }]]);
+
+    click($("grip"));
+    document.body.dispatchEvent(key("G", { code: "KeyG", metaKey: true, shiftKey: true }));
+    expect(sent(pushed, "graph_ungroup")).toEqual([["graph_ungroup", { id: "work" }]]);
+  });
+
+  it("chooses the steps a Shift-drag box touches when they sit in one group", () => {
+    const { hook } = mount(withPieces());
+
+    $("stage").dispatchEvent(pointer("pointerdown", 450, 310, { shiftKey: true }));
+    window.dispatchEvent(pointer("pointermove", 460, 360));
+    window.dispatchEvent(pointer("pointerup", 460, 360));
+
+    expect([...hook.chosen]).toEqual(["first", "second"]);
+    expect($("done").dataset.chosen).toBe(undefined);
+  });
+
+  it("chooses the groups, not their steps, when the box touches two groups", () => {
+    const { hook } = mount(withPieces());
+
+    $("stage").dispatchEvent(pointer("pointerdown", 50, 20, { shiftKey: true }));
+    window.dispatchEvent(pointer("pointermove", 450, 270));
+    window.dispatchEvent(pointer("pointerup", 450, 270));
+
+    expect([...hook.chosen]).toEqual(["work", "done"]);
+  });
+
+  it("moves only the groups among what is chosen, and places only them", () => {
+    const { pushed } = mount(withPieces());
+    click($("grip"), { shiftKey: true });
+    click($("done").querySelector("[data-grip]"), { shiftKey: true });
+    click($("first"), { shiftKey: true });
+
+    $("grip").dispatchEvent(pointer("pointerdown", 0, 0));
+    window.dispatchEvent(pointer("pointermove", 40, 30));
+    window.dispatchEvent(pointer("pointerup", 40, 30));
+
+    const [[, { places }]] = sent(pushed, "graph_place_many");
+    expect(places.map((place) => place.id)).toEqual(["work", "done"]);
+  });
+
+  it("asks in the parts' words when steps are among what Delete removes, and sends them all", () => {
+    const el = withPieces();
+    el.insertAdjacentHTML(
+      "afterbegin",
+      '<div data-graph-ask data-keep="Keep them" data-remove="Remove" hidden></div>',
+    );
+    el.dataset.askRemoveMany = "Remove these {count} groups?";
+    el.dataset.askRemoveParts = "Remove these {count} parts?";
+    const { pushed } = mount(el);
+    click($("grip"), { shiftKey: true });
+    click($("first"), { shiftKey: true });
+
+    document.body.dispatchEvent(key("Delete"));
+    expect(el.querySelector("[data-graph-ask]").textContent).toContain("Remove these 2 parts?");
+
+    el.querySelector("[data-graph-ask='remove']").click();
+    expect(sent(pushed, "graph_remove_many")).toEqual([
+      ["graph_remove_many", { ids: ["work", "first"] }],
+    ]);
+  });
+
+  it("adds a Layers row's part with Shift-click, and marks the row", () => {
+    const el = withPieces();
+    el.insertAdjacentHTML(
+      "afterend",
+      `<ul data-graph-tree data-editable="true">
+        <li id="row-first" data-tree-row="first" data-tree-type="node">
+          <button id="pick-first" data-tree-pick>First</button>
+        </li>
+        <li id="row-second" data-tree-row="second" data-tree-type="node">
+          <button id="pick-second" data-tree-pick>Second</button>
+        </li>
+      </ul>`,
+    );
+    const { hook } = mount(el);
+    $("viewport").scrollTo = () => {};
+
+    click($("pick-first"), { shiftKey: true });
+    click($("pick-second"), { metaKey: true });
+
+    expect([...hook.chosen]).toEqual(["first", "second"]);
+    expect($("row-first").dataset.chosen).toBe("true");
+    expect($("second").dataset.chosen).toBe("true");
+
+    click($("pick-first"));
+    expect(hook.chosen.size).toBe(0);
+    expect($("row-second").dataset.chosen).toBe(undefined);
+  });
+});
+
 describe("PbGraph grows the stage under a drag, within bounds", () => {
   it("grows it to hold the card, never more than 1600 px past the server's size", () => {
     const { hook } = mount(markup());
