@@ -345,8 +345,8 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   motion-reduce:[&_*]:[animation-iteration-count:1]!
   motion-reduce:[&_*]:[transition-duration:0.01ms]!
   motion-reduce:[&_*]:[scroll-behavior:auto]!
-  [scrollbar-color:transparent_transparent]
   [:where(&)_*]:[scrollbar-width:thin]
+  [:where(&)_:where(:not(:hover,:focus-within))]:[scrollbar-color:transparent_transparent]
   [:where(&)_:where(:hover,:focus-within)]:[scrollbar-color:var(--pb-scroll)_transparent]
   [:where(&)_*::-webkit-scrollbar]:size-2
   [:where(&)_*::-webkit-scrollbar-track]:bg-transparent
@@ -358,9 +358,8 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   [:where(&)_*::-webkit-scrollbar-thumb]:bg-clip-padding
   [:where(&)_:where(:hover,:focus-within)::-webkit-scrollbar-thumb]:bg-(--pb-scroll)
   [:where(&)_*::-webkit-scrollbar-thumb:hover]:bg-(--pb-scroll-hover)
-  forced-colors:[scrollbar-color:auto]!
   forced-colors:[:where(&)_*]:[scrollbar-width:auto]!
-  forced-colors:[:where(&)_:where(:hover,:focus-within)]:[scrollbar-color:auto]!
+  forced-colors:[:where(&)_*]:[scrollbar-color:auto]!
   forced-colors:[:where(&)_*::-webkit-scrollbar-thumb]:bg-(--pb-scroll)
   """
 
@@ -432,6 +431,13 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   `focus`, 2px off the element, on everything that draws no focus look of its own (a text field
   keeps its own); and under `prefers-reduced-motion: reduce` animations and transitions end at
   once.
+
+  Every scroll area inside the box has a thin bar, hidden at rest and drawn in the `scroll` token
+  while the pointer is on that area or the focus is inside it. Each element carries its own rest
+  colour rather than inheriting one, since `scrollbar-color` is inherited: a hovered wrapper (the
+  page itself, whenever the pointer is anywhere in the editor) would otherwise pass the visible
+  colour down to every pane inside it. The selectors sit in `:where()`, so a pane's own
+  `[scrollbar-width:none]` still hides its bar.
   """
   def theme(assigns) do
     assigns = assign(assigns, :class, [@theme, theme_scheme(assigns.dark)])

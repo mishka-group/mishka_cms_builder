@@ -154,9 +154,12 @@ defmodule MishkaCmsBuilderWeb.Live.ShellThemeTest do
     classes = theme_classes(:tokens)
     tokens = declared(classes)
 
-    assert "[scrollbar-color:transparent_transparent]" in classes
     assert "[:where(&)_*]:[scrollbar-width:thin]" in classes
-    assert Enum.any?(classes, &(&1 =~ ":hover" and &1 =~ "[scrollbar-color:var(--pb-scroll)_"))
+
+    assert "[:where(&)_:where(:not(:hover,:focus-within))]:[scrollbar-color:transparent_transparent]" in classes
+
+    assert "[:where(&)_:where(:hover,:focus-within)]:[scrollbar-color:var(--pb-scroll)_transparent]" in classes
+
     assert Enum.any?(classes, &(&1 =~ "::-webkit-scrollbar-thumb" and &1 =~ "bg-(--pb-scroll)"))
     assert Enum.any?(classes, &(&1 =~ "::-webkit-scrollbar-thumb" and &1 =~ "rounded-full"))
     assert Enum.any?(classes, &(&1 =~ "::-webkit-scrollbar-track" and &1 =~ "bg-transparent"))
@@ -165,10 +168,24 @@ defmodule MishkaCmsBuilderWeb.Live.ShellThemeTest do
     assert tokens["scroll-hover"] =~ ~r/^light-dark\(#[0-9a-f]{6},#[0-9a-f]{6}\)$/
   end
 
+  test "a scroll area's bar shows only while that area is hovered or holds the focus, never passed down from a hovered wrapper" do
+    colours = Enum.filter(theme_classes(:tokens), &(&1 =~ "scrollbar-color:"))
+
+    for class <- colours, not String.starts_with?(class, "forced-colors:") do
+      assert String.starts_with?(class, "[:where(&)_"),
+             "#{class} sets scrollbar-color on the box itself, which every pane inherits"
+    end
+
+    assert [hover] = Enum.filter(colours, &(&1 =~ "var(--pb-scroll)"))
+    assert [rest] = Enum.filter(colours, &(&1 =~ "transparent_transparent"))
+    assert hover =~ ":where(:hover,:focus-within)"
+    assert rest =~ ":where(:not(:hover,:focus-within))"
+  end
+
   test "under forced colours the scroll areas fall back to the system's, and a code surface has its own greys" do
     classes = theme_classes(:tokens)
 
-    assert "forced-colors:[scrollbar-color:auto]!" in classes
+    assert "forced-colors:[:where(&)_*]:[scrollbar-color:auto]!" in classes
     assert "forced-colors:[:where(&)_*]:[scrollbar-width:auto]!" in classes
     assert "forced-colors:[--pb-scroll:GrayText]" in classes
 
