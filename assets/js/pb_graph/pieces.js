@@ -10,10 +10,11 @@
 // hook pushes `graph_move` (a node: `id`, `container`, `index`) or `graph_drop` (an entry: `entry`,
 // `container`, `index`) once. An entry let go on the bare stage pushes `graph_drop` with the stage
 // point (`entry`, `x`, `y`): a new container there holding it. Held within 10 px of an arrow, off
-// every card, the arrow is lit thicker and the canvas says "Drop to put it here"; let go there and
+// every card, the arrow is lit thicker and outlined; let go there and
 // the hook pushes `graph_insert` (an entry: `edge`, `entry`) or `graph_splice` (a node: `edge`,
 // `node`): the piece goes between the two cards it joins. Anywhere else, or on Escape, nothing
-// happens. A press that did not travel is a click: a node is chosen, an entry
+// happens. All the while the drop pill (`./pill.js`) beside the pointer says which of these the
+// release does. A press that did not travel is a click: a node is chosen, an entry
 // picked, as before. The browser's own drag and drop is kept off these, so it never steals the
 // pointer.
 
@@ -104,6 +105,17 @@ export const Pieces = {
     const viewport = this.viewport();
     if (viewport && piece.stage) viewport.dataset.dropStage = "true";
     else if (viewport) delete viewport.dataset.dropStage;
+    this.sayPiece(piece, over, edge);
+  },
+
+  // What the release does, in the pill (`./pill.js`): the same `edge`, `over` and `stage` it reads.
+  sayPiece(piece, over, edge) {
+    let text = null;
+    if (edge) text = this.said("splice");
+    else if (over)
+      text = this.said(piece.kind === "node" ? "move" : "add", { name: this.partName(over) });
+    else if (piece.stage) text = this.said("add", { name: this.el.dataset.newName });
+    this.pill(piece.client, text);
   },
 
   edgeLines() {
@@ -118,22 +130,9 @@ export const Pieces = {
     if (piece.edge)
       delete this.el.querySelector(`path[data-edge="${CSS.escape(piece.edge)}"]`)?.dataset.splice;
     piece.edge = edge;
-    const note = this.el.querySelector("[data-graph-note]");
-    if (!edge) {
-      if (note && note.dataset.splicing) {
-        delete note.dataset.shown;
-        delete note.dataset.splicing;
-      }
-      return;
-    }
+    if (!edge) return;
     const path = this.el.querySelector(`path[data-edge="${CSS.escape(edge)}"]`);
     if (path) path.dataset.splice = "true";
-    if (note && this.el.dataset.noteSplice) {
-      note.textContent = this.el.dataset.noteSplice;
-      note.dataset.shown = "true";
-      note.dataset.splicing = "true";
-      clearTimeout(this.noteTimer);
-    }
   },
 
   overViewport([x, y]) {
@@ -279,6 +278,7 @@ export const Pieces = {
     delete piece.el.dataset.lifted;
     if (piece.over) delete this.card(piece.over)?.dataset.dropTarget;
     this.markSplice(piece, null);
+    this.dropPill();
     this.el.querySelectorAll("[data-graph-insert]").forEach((line) => line.remove());
     const viewport = this.viewport();
     if (viewport) delete viewport.dataset.dropStage;

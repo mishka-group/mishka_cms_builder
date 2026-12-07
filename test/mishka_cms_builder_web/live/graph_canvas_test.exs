@@ -202,6 +202,17 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       assert has_element?(view, "[data-edge-end=to][data-edge-of=p1][role=button][tabindex='0']")
     end
 
+    test "the canvas carries the drop pill's words and the name a new group gets",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert has_element?(view, "#pb-graph[data-new-name='New group']")
+      assert has_element?(view, "#pb-graph[data-say-add='Add to {name}']")
+      assert has_element?(view, "#pb-graph[data-say-nest='Put inside {name}']")
+      assert has_element?(view, "#pb-graph[data-say-splice='Insert on this connection']")
+      assert has_element?(view, "#pb-graph[data-say-refused='Can\\'t connect here: {reason}']")
+    end
+
     test "a line drawn with Enter goes through the events a drag pushes, so the kind decides",
          %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)

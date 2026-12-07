@@ -865,16 +865,22 @@ function withInner() {
 const sent = (pushed, name) => pushed.filter(([event]) => event === name);
 
 describe("PbGraph puts a container inside another, and takes it out", () => {
-  it("lights a container held over for 400 ms, and nests on release", () => {
+  it("lights a container held over for 400 ms, says so in the pill, and nests on release", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const { pushed } = mount(markup());
+    const el = markup();
+    el.dataset.sayNest = "Put inside {name}";
+    $("done").dataset.label = "Done";
+    const { pushed } = mount(el);
+    const pill = () => document.querySelector("[data-graph-pill]")?.textContent;
 
     $("grip").dispatchEvent(pointer("pointerdown", 110, 50));
     window.dispatchEvent(pointer("pointermove", 500, 300));
     vi.advanceTimersByTime(300);
     expect($("done").dataset.nestTarget).toBe(undefined);
+    expect(pill()).toBe(undefined);
     vi.advanceTimersByTime(150);
     expect($("done").dataset.nestTarget).toBe("true");
+    expect(pill()).toBe("Put inside Done");
 
     window.dispatchEvent(pointer("pointerup", 500, 300));
     expect(sent(pushed, "graph_nest")).toEqual([
@@ -943,17 +949,23 @@ describe("PbGraph puts a container inside another, and takes it out", () => {
   });
 
   it("takes an inner container out onto the stage where it is let go, and back over its parent", () => {
-    const { pushed } = mount(withInner());
+    const el = withInner();
+    el.dataset.sayOut = "Take it out onto the canvas";
+    const { pushed } = mount(el);
+    const pill = () => document.querySelector("[data-graph-pill]")?.textContent;
 
     $("inner-grip").dispatchEvent(pointer("pointerdown", 120, 110));
     window.dispatchEvent(pointer("pointermove", 150, 130));
+    expect(pill()).toBe(undefined);
     window.dispatchEvent(pointer("pointerup", 150, 130));
     expect(pushed.filter(([event]) => event !== "graph_drag")).toEqual([]);
     expect($("inner").style.transform).toBe("");
 
     $("inner-grip").dispatchEvent(pointer("pointerdown", 120, 110));
     window.dispatchEvent(pointer("pointermove", 820, 610));
+    expect(pill()).toBe("Take it out onto the canvas");
     window.dispatchEvent(pointer("pointerup", 820, 610));
+    expect(pill()).toBe(undefined);
     expect(sent(pushed, "graph_nest")).toEqual([
       ["graph_nest", { id: "inner", container: "", x: 810, y: 600 }],
     ]);

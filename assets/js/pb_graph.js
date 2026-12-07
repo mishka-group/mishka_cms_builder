@@ -34,6 +34,11 @@
 //     and dulls the rest, draws the line to the pointer, snaps it to a lit card within 24 px, and on
 //     release over a card pushes `graph_connect` once; the server makes the edge, or says why not.
 //     Let go on the bare stage, or Escape, and the line goes away with nothing made.
+//   * While anything is carried, the drop pill beside the pointer says what letting go does
+//     ("Add to Work", "Insert on this pipe", "Put inside Check", "Can't connect here: …"), from
+//     the same target the release uses, and the target is marked: a ring on the port a line lands
+//     on, an outline on a line a step goes onto, a tint on a group another goes into
+//     (`./pb_graph/pill.js`).
 //   * A container held for 400 ms over another container's body lights it, and a line across it
 //     shows where among its steps and inner containers the dragged one lands; let go there and
 //     the hook pushes `graph_nest` (with that `index`) instead of `graph_place`. A container inside another, dragged off
@@ -86,6 +91,7 @@
 // Pure geometry is exported so it can be tested without a page.
 
 import { Keys } from "./pb_graph/keys.js";
+import { Pill } from "./pb_graph/pill.js";
 import { Menu } from "./pb_graph/menu.js";
 import { Pieces } from "./pb_graph/pieces.js";
 import { Quick } from "./pb_graph/quick.js";
@@ -627,6 +633,7 @@ const PbGraph = {
     this.drawGuides(snap.guides);
     this.hold(drag, point);
     this.nestLine(drag, point);
+    this.sayDrag(drag);
 
     this.paint();
     this.ask();
@@ -659,7 +666,19 @@ const PbGraph = {
       const card = this.card(over);
       if (card) card.dataset.nestTarget = "true";
       this.nestLine(drag, this.stagePoint(...drag.client));
+      this.sayDrag(drag);
     }, NEST_HOLD);
+  },
+
+  // What the release does with one container, in the drop pill (`./pb_graph/pill.js`): into the one
+  // lit, or out of its parent onto the stage; a plain move says nothing.
+  sayDrag(drag) {
+    let text = null;
+    if (drag.ids.length === 1 && drag.nest)
+      text = this.said("nest", { name: this.partName(drag.nest) });
+    else if (drag.ids.length === 1 && drag.parent && drag.hover !== drag.parent)
+      text = this.said("out");
+    this.pill(drag.client, text);
   },
 
   // While a container is lit as the one the dragged one goes into, a line across it shows the
@@ -948,6 +967,7 @@ const PbGraph = {
 
     drag.pending = true;
     drag.at = at;
+    this.dropPill();
     if (drag.timer) clearTimeout(drag.timer);
     clearTimeout(drag.nestTimer);
     this.swallow();
@@ -1301,6 +1321,7 @@ const PbGraph = {
 
   clearCards(drag) {
     this.drawGuides([]);
+    this.dropPill();
     this.hideTrunks(drag, false);
     clearTimeout(drag.nestTimer);
     if (drag.nest) delete this.card(drag.nest)?.dataset.nestTarget;
@@ -1397,7 +1418,7 @@ const PbGraph = {
     card.dataset.connect = "from";
 
     Promise.resolve(this.pushEvent("graph_connect_start", { from }))
-      .then((reply) => this.lit(connect, reply?.targets || []))
+      .then((reply) => this.lit(connect, reply?.targets || [], reply?.refused))
       .catch(() => this.lit(connect, []));
 
     window.addEventListener("pointermove", this.onConnectMove);
@@ -1419,9 +1440,10 @@ const PbGraph = {
     return line;
   },
 
-  lit(connect, targets) {
+  lit(connect, targets, refused) {
     if (this.connecting !== connect) return;
     connect.targets = new Set(targets);
+    connect.refused = refused || {};
     this.el.querySelectorAll("[data-end]").forEach((card) => {
       if (card.dataset.end === connect.from && !connect.targets.has(connect.from)) return;
       card.dataset.connect = connect.targets.has(card.dataset.end) ? "target" : "dull";
@@ -1458,6 +1480,8 @@ const PbGraph = {
           })
         : null;
     if (connect.edge) this.litPort(connect, over, at, PORT_REACH / this.zoom(), port);
+    else this.ringPort(connect, over && { of: over, side: sideFacing(boxes[over], connect.start).side });
+    this.sayConnect(connect, at, over, boxes);
 
     const end = connect.port
       ? connect.port.point
@@ -1465,6 +1489,28 @@ const PbGraph = {
         ? sideFacing(boxes[over], connect.start).point
         : [Math.round(at.x), Math.round(at.y)];
     connect.line?.setAttribute("d", pathOf(connectPath(connect.start, connect.side, end)));
+  },
+
+  // The port a new line lands on, ringed as a carried end's is.
+  ringPort(connect, ring) {
+    const was = connect.ring;
+    if (was?.of === ring?.of && was?.side === ring?.side) return;
+    if (was) delete this.portEl(was.of, was.side)?.dataset.lit;
+    connect.ring = ring || null;
+    const el = ring && this.portEl(ring.of, ring.side);
+    if (el) el.dataset.lit = "true";
+  },
+
+  // What the release does with the line, in the drop pill: joins the card it snapped to, or is
+  // refused on a card the server said no to, with its reason. The keyboard's line has its note.
+  sayConnect(connect, at, over, boxes) {
+    if (connect.keyboard || !connect.moved) return this.dropPill();
+    if (over && !(connect.edge && over === connect.now))
+      return this.pill(connect.client, this.said("connect", { name: this.partName(over) }));
+    const under = !over && connect.targets ? cardAt({ at, boxes }) : null;
+    if (!under) return this.dropPill();
+    const reason = connect.refused?.[under] || this.said("refusedWhy");
+    this.pill(connect.client, this.said("refused", { reason }), "no");
   },
 
   markOver(connect, over) {
@@ -1538,6 +1584,8 @@ const PbGraph = {
     connect.line?.remove();
     if (connect.path) connect.path.style.opacity = "";
     if (connect.port) delete this.portEl(connect.port.of, connect.port.side)?.dataset.lit;
+    if (connect.ring) delete this.portEl(connect.ring.of, connect.ring.side)?.dataset.lit;
+    this.dropPill();
     this.el.querySelectorAll("[data-connect], [data-connect-over]").forEach((card) => {
       delete card.dataset.connect;
       delete card.dataset.connectOver;
@@ -1976,6 +2024,6 @@ const PbGraph = {
   },
 };
 
-Object.assign(PbGraph, Pieces, Quick, Menu, Tree, Wire, Reroute, Keys);
+Object.assign(PbGraph, Pieces, Quick, Menu, Tree, Wire, Reroute, Keys, Pill);
 
 export default PbGraph;

@@ -10,8 +10,9 @@ import { nearestEdge } from "../js/pb_graph.js";
 // box, and beside it a Layers tree with the two groups and a step.
 function markup({ editable = true } = {}) {
   document.body.innerHTML = `
-    <div id="pb-graph" data-editable="${editable}" data-note-splice="Drop to put it here"
-      data-note-press-only="This is not dragged.">
+    <div id="pb-graph" data-editable="${editable}" data-note-press-only="This is not dragged."
+      data-new-name="New group 2" data-say-add="Add to {name}" data-say-move="Move to {name}"
+      data-say-splice="Insert on this pipe">
       <p data-graph-note></p>
       <div id="quick" data-graph-quick data-placeholder="Search" data-empty="None" hidden></div>
       <div id="menu" data-graph-menu hidden></div>
@@ -108,19 +109,41 @@ describe("nearestEdge", () => {
 });
 
 describe("a piece held over an arrow", () => {
-  it("lights the arrow, says so, and puts a library tile on it", () => {
+  it("lights the arrow, says so in the pill, and puts a library tile on it", () => {
     const { pushed } = mount(markup());
 
     $("entry").dispatchEvent(pointer("pointerdown", 900, 900));
     window.dispatchEvent(pointer("pointermove", 400, 150));
     expect($("pipe").dataset.splice).toBe("true");
-    expect(document.querySelector("[data-graph-note]").textContent).toBe("Drop to put it here");
+    expect(document.querySelector("[data-graph-pill]").textContent).toBe("Insert on this pipe");
 
     window.dispatchEvent(pointer("pointerup", 400, 150));
     expect(named(pushed, "graph_insert")).toEqual([
       ["graph_insert", { edge: "p1", entry: "steps:log" }],
     ]);
     expect($("pipe").dataset.splice).toBeUndefined();
+    expect(document.querySelector("[data-graph-pill]")).toBe(null);
+  });
+
+  it("says in the pill where a tile or a step lands: a group, or a new one on the stage", () => {
+    const { pushed } = mount(markup());
+    const pill = () => document.querySelector("[data-graph-pill]")?.textContent;
+
+    $("entry").dispatchEvent(pointer("pointerdown", 900, 900));
+    window.dispatchEvent(pointer("pointermove", 500, 300));
+    expect(pill()).toBe("Add to Done");
+    window.dispatchEvent(pointer("pointermove", 700, 500));
+    expect(pill()).toBe("Add to New group 2");
+    window.dispatchEvent(pointer("pointerup", 700, 500));
+    expect(named(pushed, "graph_drop")).toEqual([
+      ["graph_drop", { entry: "steps:log", x: 686, y: 486 }],
+    ]);
+
+    $("fetch").dispatchEvent(pointer("pointerdown", 200, 90));
+    window.dispatchEvent(pointer("pointermove", 500, 300));
+    expect(pill()).toBe("Move to Done");
+    window.dispatchEvent(pointer("pointermove", 700, 500));
+    expect(pill()).toBe(undefined);
   });
 
   it("puts a step dragged out of its card on it", () => {

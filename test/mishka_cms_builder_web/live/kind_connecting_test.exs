@@ -124,10 +124,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindConnectingTest do
       {:ok, view, _html} = live(conn, @nodes)
 
       view |> element("#pb-graph") |> render_hook("graph_connect_start", %{"from" => "fetch"})
-      assert_reply(view, %{targets: targets})
+      assert_reply(view, %{targets: targets, refused: refused})
       assert "mail" in targets and "save" in targets
       refute "fetch" in targets
       refute "work" in targets
+      assert refused == %{"fetch" => "A line goes to another card."}
 
       line(view, "fetch", "mail")
 

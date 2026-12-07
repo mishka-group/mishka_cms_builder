@@ -222,7 +222,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       the containers inside it as drawn (last without one);
     * `graph_connect_start` — a line pressed out of the port of `from`: answers the hook with
       the `targets` the kind would take a line to, each tried as the kind's `new_edge/4` and
-      `check/3` say, without changing anything;
+      `check/3` say, without changing anything, and the `refused` ones by id with the kind's
+      reason, for the drop pill;
     * `graph_connect` — the line let go on the card `to`: the edge the kind's `new_edge/4` makes
       (a plain `%{from, to}` when it has none, never one from a card to itself), its ops, the
       window it opens with `%{from, to}`, or its refusal;
@@ -323,8 +324,13 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
           []
       end
 
-    accepted = Enum.filter(targets, &accepted?(session, from, &1, ctx))
-    {:reply, %{targets: accepted}}
+    verdicts = for to <- targets, do: {to, verdict(session, from, to, ctx)}
+
+    {:reply,
+     %{
+       targets: for({to, :ok} <- verdicts, do: to),
+       refused: for({to, {:refused, why}} <- verdicts, is_binary(why), into: %{}, do: {to, why})
+     }}
   end
 
   def event("graph_connect", %{"from" => from, "to" => to}, session, _scene, ctx)
@@ -989,19 +995,21 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   # Whether the kind would take a line from `from` to `to`: what `new_edge/4` makes, tried on the
   # document and through `check/3`, without storing anything. A window to fill counts as taken.
-  defp accepted?(session, from, to, ctx) do
+  # Whether a line from `from` may end on `to`: `:ok`, or `{:refused, sentence}` with the kind's
+  # reason (`nil` when it gave none), which the drop pill says over that card.
+  defp verdict(session, from, to, ctx) do
     case new_edge(session, from, to, ctx) do
       {:ok, edge} ->
-        dry?(session, [%{kind: :add_edge, item: Map.merge(%{from: from, to: to}, edge)}], ctx)
+        tried(session, [%{kind: :add_edge, item: Map.merge(%{from: from, to: to}, edge)}], ctx)
 
       {:ops, ops, _label} ->
-        dry?(session, ops, ctx)
+        tried(session, ops, ctx)
 
       {:window, _module} ->
-        true
+        :ok
 
-      {:error, _sentence} ->
-        false
+      {:error, sentence} ->
+        {:refused, sentence}
     end
   end
 
@@ -1427,7 +1435,15 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       data-note-offline={
         gettext("The move was not saved: the page lost its connection. The card went back.")
       }
-      data-note-splice={gettext("Drop to put it here")}
+      data-new-name={new_name(@graph)}
+      data-say-add={gettext("Add to %{name}", name: "{name}")}
+      data-say-move={gettext("Move to %{name}", name: "{name}")}
+      data-say-splice={gettext("Insert on this %{edge}", edge: @words.edge)}
+      data-say-nest={gettext("Put inside %{name}", name: "{name}")}
+      data-say-out={gettext("Take it out onto the canvas")}
+      data-say-connect={gettext("Connect to %{name}", name: "{name}")}
+      data-say-refused={gettext("Can't connect here: %{reason}", reason: "{reason}")}
+      data-say-refused-why={gettext("it does not take this line")}
       data-note-press-only={gettext("This is not dragged: press it to use it.")}
       data-note-wire-start={
         gettext("Drawing a line: the arrow keys choose where it goes, Enter joins, Escape stops.")
@@ -1570,7 +1586,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 stroke-dasharray={if edge.tone == :loop, do: "5 4"}
                 marker-end={@line[:ends] == :arrow && "url(#pb-graph-arrow-#{edge.tone})"}
                 style={"--pb-edge-w:#{@line[:width]}px"}
-                class="transition-[stroke-width,opacity] data-[splice]:[stroke-width:calc(var(--pb-edge-w)+2.25px)] data-[walked=yes]:[stroke-width:calc(var(--pb-edge-w)+1.25px)] data-[walked=no]:opacity-55"
+                class="transition-[stroke-width,opacity] data-[splice]:[stroke-width:calc(var(--pb-edge-w)+2.25px)] data-[splice]:stroke-[#4f4bcc] data-[splice]:[filter:drop-shadow(0_0_1.5px_#8b87ea)_drop-shadow(0_0_3px_#8b87ea)] data-[walked=yes]:[stroke-width:calc(var(--pb-edge-w)+1.25px)] data-[walked=no]:opacity-55"
               />
               <path
                 :for={{{a, b}, ids} <- @trunks}
