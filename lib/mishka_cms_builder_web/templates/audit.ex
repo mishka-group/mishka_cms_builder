@@ -43,7 +43,7 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
   alias MishkaCmsBuilder.AuditFinding
   alias MishkaGervaz.Table.Templates.Shared
 
-  @words %{"error" => "errors", "warning" => "warnings", "ok" => "passed"}
+  @words %{"error" => "errors", "warning" => "warnings", "note" => "notes", "ok" => "passed"}
 
   @impl true
   def name, do: :builder_audit
@@ -114,7 +114,7 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
         open={@summary.open}
         worst={@summary.worst}
         heading={@context[:heading] || gettext("Audit")}
-        title={title(@summary.open)}
+        title={title(@summary.counts)}
         summary={summary_line(@summary.counts, @context[:publish_event], @context[:live])}
         note={@context[:note]}
         rerun_event={@context[:rerun_event]}
@@ -165,6 +165,7 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
           title={group.title}
           issues={group.issues}
           notes={group.notes}
+          checked?={group.rows != []}
         />
         <div class="flex flex-col gap-[7px]">
           <.render_item :for={row <- group.rows} record={row} static={@static} state={@state} />
@@ -172,7 +173,7 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
             :if={group.rows == []}
             module={@ui}
             function={:audit_note}
-            text={gettext("Nothing to report.")}
+            text={gettext("No check applies to this document yet.")}
           />
         </div>
       </section>
@@ -277,8 +278,12 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
         do: Map.put(group, :rows, group_rows)
   end
 
-  defp title(0), do: gettext("Nothing to fix.")
-  defp title(open), do: ngettext("1 thing to fix", "%{count} things to fix", open)
+  defp title(%{error: 0, warning: 0}), do: gettext("Nothing to fix.")
+
+  defp title(%{error: 0, warning: warnings}),
+    do: ngettext("1 warning", "%{count} warnings", warnings)
+
+  defp title(%{error: errors}), do: ngettext("1 thing to fix", "%{count} things to fix", errors)
 
   defp summary_line(%{error: 0, warning: 0}, _publish, live) when is_binary(live),
     do: gettext("%{live}, nothing new to publish.", live: live)
@@ -286,11 +291,12 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
   defp summary_line(%{error: 0, warning: 0}, nil, _live), do: gettext("Every check passes.")
   defp summary_line(%{error: 0, warning: 0}, _publish, _live), do: gettext("Ready to publish.")
 
+  defp summary_line(%{error: 0}, _publish, _live), do: gettext("Nothing stops a publish.")
+
   defp summary_line(%{error: errors, warning: warnings}, _publish, _live) do
     [
-      errors > 0 && ngettext("%{count} stops a publish", "%{count} stop a publish", errors),
-      warnings > 0 && ngettext("%{count} warning", "%{count} warnings", warnings),
-      errors == 0 && gettext("nothing stops a publish")
+      ngettext("%{count} stops a publish", "%{count} stop a publish", errors),
+      warnings > 0 && ngettext("%{count} warning", "%{count} warnings", warnings)
     ]
     |> Enum.filter(& &1)
     |> Enum.join(" · ")
@@ -302,6 +308,7 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
        counts.error + counts.warning + counts.note + counts.ok},
       {"errors", "error", gettext("Stops a publish"), :error, counts.error},
       {"warnings", "warning", gettext("Warnings"), :warning, counts.warning},
+      {"notes", "note", gettext("Notes"), :note, counts.note},
       {"passed", "ok", gettext("Passed"), :ok, counts.ok}
     ]
     |> Enum.filter(fn {value, _level, _label, _tone, count} ->
@@ -311,6 +318,7 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
 
   defp empty_filter("errors"), do: gettext("Nothing stops a publish.")
   defp empty_filter("warnings"), do: gettext("No warnings.")
+  defp empty_filter("notes"), do: gettext("No notes.")
   defp empty_filter("passed"), do: gettext("No check has passed yet.")
   defp empty_filter(_all), do: gettext("Nothing to report.")
 

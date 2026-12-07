@@ -99,6 +99,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         marks: Map.get(assigns, :marks, %{}),
         hold_editable?: Map.get(assigns, :holds?, assigns.hold.mine?),
         editable?: assigns.hold.mine? and not read_only?(assigns),
+        refusal: refusal(assigns),
         footer: footer(assigns.kind_host.kind),
         left_tabs: left_tabs(assigns.kind_host),
         right_tab: right_tab(assigns.kind_host.rails.right, assigns.rail.tab)
@@ -129,6 +130,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         overlay={@overlay}
         stage={Map.get(assigns, :stage, :read)}
         may_publish?={@may_publish?}
+        refusal={@refusal}
         code_dirty?={assigns[:code_dirty?] || false}
       />
 
@@ -349,6 +351,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               layers={layers(assigns)}
               palette={@kind_host.palette}
               may_publish?={@may_publish?}
+              refusal={@refusal}
               stage={(is_map(assigns[:stage]) && @stage) || %{}}
             />
           </div>
@@ -407,6 +410,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   end
 
   defp read_only?(assigns), do: assigns[:preview] != nil or assigns[:looking] != nil
+
+  # Why this page may not publish now, said by the top bar's Publish and the Audit alike: nil while
+  # it holds the draft; the host's frozen sentence while a preview runs or a version is looked at;
+  # else it only watches another person's (or another tab's) edit.
+  defp refusal(%{hold: %{mine?: true}}), do: nil
+  defp refusal(%{frozen: why}) when is_binary(why), do: why
+  defp refusal(_assigns), do: gettext("Only the editor publishes")
 
   attr(:view, :map, required: true)
   attr(:session, :map, required: true)
@@ -802,6 +812,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     doc: "the stage's words (`KindPublish.stage/2`), for the Audit"
   )
 
+  attr(:refusal, :string,
+    default: nil,
+    doc: "why this page may not publish now (`refusal/1`), for the Audit"
+  )
+
   defp rail_body(%{tab: %{key: "layers", render: nil}, layers: %{} = layers} = assigns) do
     assigns = assign(assigns, layers)
 
@@ -840,6 +855,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       overlay={@overlay}
       palette={@palette}
       may_publish?={@may_publish?}
+      refusal={@refusal}
       locked={@stage[:locked]}
       stage={@stage}
     />

@@ -127,6 +127,7 @@ defmodule MishkaCmsBuilder.AuditFinding do
             [
               {dgettext("mishka_gervaz", "Stops a publish"), "error"},
               {dgettext("mishka_gervaz", "Warnings"), "warning"},
+              {dgettext("mishka_gervaz", "Notes"), "note"},
               {dgettext("mishka_gervaz", "Passed"), "ok"}
             ]
           end

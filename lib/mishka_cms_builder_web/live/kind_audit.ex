@@ -123,6 +123,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
     doc: "what a person who may not publish is told (the kind's `stage locked`)"
   )
 
+  attr(:refusal, :string,
+    default: nil,
+    doc:
+      "why this page may not publish now (it only watches, or a preview or a version is shown): the Audit offers no Publish and says it"
+  )
+
   attr(:stage, :map,
     default: %{},
     doc:
@@ -146,6 +152,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
       current_user={@current_user}
       palette={@palette}
       may_publish?={@may_publish?}
+      refusal={@refusal}
       locked={@locked}
       stage={@stage}
       audited={@overlay[:audited] || 0}
@@ -551,9 +558,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit.Live do
       groups: assigns.groups,
       summary: assigns.summary,
       heading: assigns[:heading],
-      note: assigns[:note],
+      note: assigns[:refusal] || assigns[:note],
       rerun_event: assigns[:rerun_event],
-      publish_event: (live == nil && assigns[:publish_event]) || nil,
+      publish_event: (live == nil && assigns[:refusal] == nil && assigns[:publish_event]) || nil,
       live: live,
       may_publish?: assigns[:may_publish?] != false,
       selection: assigns[:selection],

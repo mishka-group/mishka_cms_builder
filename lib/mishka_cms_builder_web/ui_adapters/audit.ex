@@ -238,7 +238,12 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Audit do
   attr(:issues, :integer, required: true, doc: "errors and warnings in the group")
   attr(:notes, :integer, default: 0)
 
-  @doc ~s(A group's head: its title and a badge, "2 issues", "1 note" or "healthy".)
+  attr(:checked?, :boolean,
+    default: true,
+    doc: "whether any check of the group applied; with none it says \"nothing to check\""
+  )
+
+  @doc ~s(A group's head: its title and a badge, "2 issues", "1 note", "healthy" or "nothing to check".)
   def audit_group_head(assigns) do
     ~H"""
     <div id={@id} class="mb-2 flex items-center gap-2">
@@ -249,23 +254,25 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Audit do
         id={@badge_id}
         class={[
           "flex-none rounded-[20px] px-2 py-0.5 font-['Space_Grotesk'] text-[9.5px] font-bold",
-          badge_tone(@issues, @notes)
+          badge_tone(@issues, @notes, @checked?)
         ]}
       >
-        {badge(@issues, @notes)}
+        {badge(@issues, @notes, @checked?)}
       </span>
       <span class="h-px min-w-0 flex-1 bg-[#f0efea]" />
     </div>
     """
   end
 
-  defp badge(0, 0), do: gettext("healthy")
-  defp badge(0, notes), do: ngettext("%{count} note", "%{count} notes", notes)
-  defp badge(issues, _notes), do: ngettext("%{count} issue", "%{count} issues", issues)
+  defp badge(0, 0, false), do: gettext("nothing to check")
+  defp badge(0, 0, true), do: gettext("healthy")
+  defp badge(0, notes, _checked?), do: ngettext("%{count} note", "%{count} notes", notes)
+  defp badge(issues, _notes, _checked?), do: ngettext("%{count} issue", "%{count} issues", issues)
 
-  defp badge_tone(0, 0), do: "bg-[#e6f6ee] text-[#177a53]"
-  defp badge_tone(0, _notes), do: "bg-[#f2f1fc] text-[#4f4bcc]"
-  defp badge_tone(_issues, _notes), do: "bg-[#fdf3f1] text-[#a3302f]"
+  defp badge_tone(0, 0, false), do: "bg-[#f2f1ec] text-[#6d6a63]"
+  defp badge_tone(0, 0, true), do: "bg-[#e6f6ee] text-[#177a53]"
+  defp badge_tone(0, _notes, _checked?), do: "bg-[#f2f1fc] text-[#4f4bcc]"
+  defp badge_tone(_issues, _notes, _checked?), do: "bg-[#fdf3f1] text-[#a3302f]"
 
   attr(:id, :string, required: true)
   attr(:level, :atom, required: true, values: @levels)

@@ -62,6 +62,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
   )
 
   attr(:may_publish?, :boolean, default: true, doc: "whether this person may publish")
+
+  attr(:refusal, :string,
+    default: nil,
+    doc: "why this page may not publish now; Publish is off and says it while one is given"
+  )
+
   attr(:code_dirty?, :boolean, default: false, doc: "the Code view holds text not applied")
 
   @doc "The whole top bar."
@@ -225,7 +231,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
         publish?={@may_publish?}
         locked={@stage_words[:locked]}
         problems={@errors}
-        refusal={(not @hold.mine? && gettext("Only the editor publishes")) || nil}
+        refusal={@refusal}
       />
       <Shell.avatars current_user={@current_user} editors={@editors} />
     </Shell.top_bar>
