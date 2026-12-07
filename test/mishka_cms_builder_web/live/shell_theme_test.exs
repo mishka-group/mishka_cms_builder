@@ -92,8 +92,11 @@ defmodule MishkaCmsBuilderWeb.Live.ShellThemeTest do
       |> Enum.map(&(&1 |> String.split("-") |> hd()))
       |> Enum.uniq()
 
-    assert Enum.sort(families -- ~w(chrome toolbox inspector float work fill hover subtle toast
-                                   scrim inverse on border divider handle dot ink text code)) ==
+    assert Enum.sort(
+             families --
+               ~w(chrome toolbox inspector float work fill hover subtle toast
+                                   scrim inverse on border divider handle dot ink text code scroll)
+           ) ==
              ~w(danger focus success warning)
   end
 
@@ -117,6 +120,32 @@ defmodule MishkaCmsBuilderWeb.Live.ShellThemeTest do
              classes,
              &String.starts_with?(&1, "motion-reduce:[&_*]:[transition-duration")
            )
+  end
+
+  test "every scroll area inside the box is thin and quiet, from one set of classes" do
+    classes = theme_classes(:tokens)
+    tokens = declared(classes)
+
+    assert "[scrollbar-color:transparent_transparent]" in classes
+    assert "[:where(&)_*]:[scrollbar-width:thin]" in classes
+    assert Enum.any?(classes, &(&1 =~ ":hover" and &1 =~ "[scrollbar-color:var(--pb-scroll)_"))
+    assert Enum.any?(classes, &(&1 =~ "::-webkit-scrollbar-thumb" and &1 =~ "bg-(--pb-scroll)"))
+    assert Enum.any?(classes, &(&1 =~ "::-webkit-scrollbar-thumb" and &1 =~ "rounded-full"))
+    assert Enum.any?(classes, &(&1 =~ "::-webkit-scrollbar-track" and &1 =~ "bg-transparent"))
+
+    assert tokens["scroll"] =~ ~r/^light-dark\(#[0-9a-f]{6},#[0-9a-f]{6}\)$/
+    assert tokens["scroll-hover"] =~ ~r/^light-dark\(#[0-9a-f]{6},#[0-9a-f]{6}\)$/
+  end
+
+  test "under forced colours the scroll areas fall back to the system's, and a code surface has its own greys" do
+    classes = theme_classes(:tokens)
+
+    assert "forced-colors:[scrollbar-color:auto]!" in classes
+    assert "forced-colors:[:where(&)_*]:[scrollbar-width:auto]!" in classes
+    assert "forced-colors:[--pb-scroll:GrayText]" in classes
+
+    assert Shell.code_scroll() =~ "[--pb-scroll:var(--pb-code-handle)]"
+    assert Shell.code_scroll() =~ "[--pb-scroll-hover:var(--pb-code-text-faint)]"
   end
 
   test "the shared chrome types no colour of its own" do

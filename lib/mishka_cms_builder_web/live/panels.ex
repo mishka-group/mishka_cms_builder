@@ -129,40 +129,6 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   @drawer_out {"transition-[opacity,transform] ease-in duration-150", "opacity-100 translate-y-0",
                "opacity-0 translate-y-4"}
 
-  # A SCROLLBAR THAT ARRIVES WITH THE POINTER. The rest of the editor's panels hide theirs outright
-  # — `[scrollbar-width:none]` — which is right for a list of components and wrong for code, where
-  # how far down the file you are is worth knowing. So: thin, the panel's own border colour, and
-  # invisible until somebody points at the pane.
-  #
-  # Both spellings every time. Firefox has never implemented the `::-webkit-scrollbar` pseudo-
-  # elements and WebKit has never implemented `scrollbar-color`, so either one alone leaves half the
-  # browsers on the native bar.
-  @quiet_scroll_dark "[scrollbar-width:thin] [scrollbar-color:transparent_transparent] " <>
-                       "hover:[scrollbar-color:#3b3746_transparent] " <>
-                       "[&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar]:w-2 " <>
-                       "[&::-webkit-scrollbar-corner]:bg-transparent " <>
-                       "[&::-webkit-scrollbar-track]:bg-transparent " <>
-                       "[&::-webkit-scrollbar-thumb]:rounded-full " <>
-                       "[&::-webkit-scrollbar-thumb]:bg-transparent " <>
-                       "hover:[&::-webkit-scrollbar-thumb]:bg-[#3b3746] " <>
-                       "hover:[&::-webkit-scrollbar-thumb:hover]:bg-[#56545e]"
-
-  # The Code window is the light surface, so the same bar in its own greys.
-  @quiet_scroll_light "[scrollbar-width:thin] [scrollbar-color:transparent_transparent] " <>
-                        "hover:[scrollbar-color:#d5d3cb_transparent] " <>
-                        "[&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar]:w-2 " <>
-                        "[&::-webkit-scrollbar-corner]:bg-transparent " <>
-                        "[&::-webkit-scrollbar-track]:bg-transparent " <>
-                        "[&::-webkit-scrollbar-thumb]:rounded-full " <>
-                        "[&::-webkit-scrollbar-thumb]:bg-transparent " <>
-                        "hover:[&::-webkit-scrollbar-thumb]:bg-[#d5d3cb] " <>
-                        "hover:[&::-webkit-scrollbar-thumb:hover]:bg-[#bdbab1]"
-
-  @doc "The scrollbar treatment for a pane that holds code, on a dark or a light surface."
-  @spec quiet_scroll(:dark | :light) :: String.t()
-  def quiet_scroll(:dark), do: @quiet_scroll_dark
-  def quiet_scroll(:light), do: @quiet_scroll_light
-
   # A DOCUMENT IS NOT CHROME. The dark theme is a filter on `#pb-root`, `invert(0.92)
   # hue-rotate(180deg)`, and a filter reaches everything drawn inside the element, an iframe's
   # document included. So every frame that shows a page showed it inverted: a section set to
@@ -8898,7 +8864,10 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       phx-mounted={drawer_in()}
       phx-remove={drawer_out()}
       style={"height:var(--pb-drawer-h, #{@drawer_h}px)"}
-      class="flex flex-none flex-col overflow-hidden border-t border-[#262429] bg-[#17161a] [[data-theme=dark]_&]:[filter:invert(1)_hue-rotate(180deg)] [[data-theme=dark]_&]:!bg-[#141317] [[data-theme=dark]_&]:!border-[#232228]"
+      class={[
+        "flex flex-none flex-col overflow-hidden border-t border-[#262429] bg-[#17161a] [[data-theme=dark]_&]:[filter:invert(1)_hue-rotate(180deg)] [[data-theme=dark]_&]:!bg-[#141317] [[data-theme=dark]_&]:!border-[#232228]",
+        Shell.code_scroll()
+      ]}
     >
       <div class="flex flex-none items-center gap-3 border-b border-[#262429] px-4 py-[11px]">
         <span class="text-[12.5px] font-bold text-white">{gettext("Code Editor")}</span>
@@ -9163,7 +9132,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       id={@id}
       phx-no-curly-interpolation
       phx-no-format
-      class={["min-h-0 flex-1 overflow-auto px-4 py-3.5", quiet_scroll(:dark)]}
+      class="min-h-0 flex-1 overflow-auto px-4 py-3.5"
     >
       <div
         :for={{number, segments} <- @lines}
@@ -10870,7 +10839,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     ~H"""
     <div
       id="pb-source-styles"
-      class={["min-h-0 flex-1 overflow-y-auto px-5 py-4", quiet_scroll(:light)]}
+      class="min-h-0 flex-1 overflow-y-auto px-5 py-4"
     >
       <p :if={@rows == []} class="text-[12px] font-medium text-[#6d6a63]">
         {gettext(
@@ -10968,7 +10937,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       |> then(&assign(&1, :missing, Interface.undeclared(&1.source, &1.attrs, &1.slots)))
 
     ~H"""
-    <div class={["min-h-0 flex-1 overflow-y-auto px-5 py-4", quiet_scroll(:light)]}>
+    <div class="min-h-0 flex-1 overflow-y-auto px-5 py-4">
       <%!-- WHAT THE MARKUP ALREADY ASKS FOR, and the one thing here that is not a field. A template
             reading `@size` with no `attr :size` compiles and then raises `KeyError` the first time
             the component renders on somebody's page. It is ADVICE — half-finished work has to be
@@ -11148,7 +11117,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     >
       <input type="hidden" name="tab" value={@tab} />
 
-      <div class={["min-h-0 flex-1 overflow-y-auto px-5 py-4", quiet_scroll(:light)]}>
+      <div class="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         <%!-- A LIVE COMPONENT'S LIFECYCLE IS WRITTEN HERE, and nothing said so. Its `mount/1`,
               `update/2` and `handle_event/3` ride the same `helpers` array as any other function —
               which is right, because that is the one place a `~H` fragment is also fed to the

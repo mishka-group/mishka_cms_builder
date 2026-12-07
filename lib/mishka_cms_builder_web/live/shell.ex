@@ -178,6 +178,8 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   [--pb-code-focus-chip:#27264a]
   [--pb-code-danger-text:#f0a3b4]
   [--pb-code-warning-text:#f0cb84]
+  [--pb-scroll:light-dark(#cfcdc6,#403f39)]
+  [--pb-scroll-hover:light-dark(#b8b5ab,#53514a)]
   """
 
   @forced_colours ~w"""
@@ -332,6 +334,8 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   forced-colors:[--pb-code-focus-chip:Canvas]
   forced-colors:[--pb-code-danger-text:CanvasText]
   forced-colors:[--pb-code-warning-text:CanvasText]
+  forced-colors:[--pb-scroll:GrayText]
+  forced-colors:[--pb-scroll-hover:Highlight]
   """
 
   @access ~w"""
@@ -341,9 +345,28 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   motion-reduce:[&_*]:[animation-iteration-count:1]!
   motion-reduce:[&_*]:[transition-duration:0.01ms]!
   motion-reduce:[&_*]:[scroll-behavior:auto]!
+  [scrollbar-color:transparent_transparent]
+  [:where(&)_*]:[scrollbar-width:thin]
+  [:where(&)_:where(:hover,:focus-within)]:[scrollbar-color:var(--pb-scroll)_transparent]
+  [:where(&)_*::-webkit-scrollbar]:size-2
+  [:where(&)_*::-webkit-scrollbar-track]:bg-transparent
+  [:where(&)_*::-webkit-scrollbar-corner]:bg-transparent
+  [:where(&)_*::-webkit-scrollbar-thumb]:rounded-full
+  [:where(&)_*::-webkit-scrollbar-thumb]:border-2
+  [:where(&)_*::-webkit-scrollbar-thumb]:border-solid
+  [:where(&)_*::-webkit-scrollbar-thumb]:border-transparent
+  [:where(&)_*::-webkit-scrollbar-thumb]:bg-clip-padding
+  [:where(&)_:where(:hover,:focus-within)::-webkit-scrollbar-thumb]:bg-(--pb-scroll)
+  [:where(&)_*::-webkit-scrollbar-thumb:hover]:bg-(--pb-scroll-hover)
+  forced-colors:[scrollbar-color:auto]!
+  forced-colors:[:where(&)_*]:[scrollbar-width:auto]!
+  forced-colors:[:where(&)_:where(:hover,:focus-within)]:[scrollbar-color:auto]!
+  forced-colors:[:where(&)_*::-webkit-scrollbar-thumb]:bg-(--pb-scroll)
   """
 
   @theme Enum.join(["contents" | @tokens ++ @forced_colours ++ @access], " ")
+
+  @code_scroll "[--pb-scroll:var(--pb-code-handle)] [--pb-scroll-hover:var(--pb-code-text-faint)]"
 
   @grip_reach "pointer-coarse:relative pointer-coarse:after:absolute pointer-coarse:after:-inset-[14px]"
 
@@ -430,6 +453,13 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   """
   @spec island() :: String.t()
   def island, do: @island
+
+  @doc """
+  The classes of a surface that stays dark in both modes (the code drawers): the scrollbars inside
+  it take the `code-*` greys in place of the light surfaces' `scroll` tokens.
+  """
+  @spec code_scroll() :: String.t()
+  def code_scroll, do: @code_scroll
 
   @doc """
   `island/0` for a part of the editor kind `kind` draws: its classes, or `nil` when the kind's

@@ -84,7 +84,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindDrawer do
       phx-mounted={Panels.drawer_in()}
       phx-remove={Panels.drawer_out()}
       style={"height:var(#{@var}, #{@height}px)"}
-      class="flex flex-none flex-col overflow-hidden border-t border-(--pb-code-line) bg-(--pb-code) text-(--pb-code-text) [[data-theme=dark]_[data-pb-island]_&]:[filter:invert(1)_hue-rotate(180deg)] [[data-theme=dark]_[data-pb-island]_&]:!bg-(--pb-code-deep) [[data-theme=dark]_[data-pb-island]_&]:!border-(--pb-code-line-2)"
+      class={[
+        "flex flex-none flex-col overflow-hidden border-t border-(--pb-code-line) bg-(--pb-code) text-(--pb-code-text) [[data-theme=dark]_[data-pb-island]_&]:[filter:invert(1)_hue-rotate(180deg)] [[data-theme=dark]_[data-pb-island]_&]:!bg-(--pb-code-deep) [[data-theme=dark]_[data-pb-island]_&]:!border-(--pb-code-line-2)",
+        Shell.code_scroll()
+      ]}
       {@rest}
     >
       <header class="flex min-w-0 flex-none items-center gap-3 border-b border-(--pb-code-line) px-4 py-[9px]">
