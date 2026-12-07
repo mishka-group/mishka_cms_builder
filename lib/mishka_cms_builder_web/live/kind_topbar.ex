@@ -303,8 +303,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
   One kind button of a bar, drawn with `Shell.bar_button/1`: a `topbar` or `toolbar` action's
   descriptor (`MishkaCmsBuilderWeb.Live.KindParts.topbar/1`, `toolbar/2`), pushing `kind_action`
   with its key. A `primary` action is solid violet and never leaves a narrow bar; any other leaves
-  it for the ••• menu at priority 2 (`Shell.overflow_bar/1`, `overflow_action/4`). The canvas's
-  toolbar draws its buttons with it too.
+  it for the ••• menu (`Shell.overflow_bar/1`, `overflow_action/4`) at the `priority` the kind
+  names, 2 when it names none. The canvas's toolbar draws its buttons with it too.
   """
   def action(assigns) do
     assigns =
@@ -326,6 +326,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
     """
   end
 
+  defp action_priority(%{config: %{priority: priority}}) when priority in 1..3, do: priority
   defp action_priority(%{config: %{primary: true}}), do: 1
   defp action_priority(_action), do: 2
 
@@ -345,7 +346,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
   end
 
   # The bar's buttons that a narrow bar hands to the ••• menu: the preview, History and the
-  # kind's `place: :bar` actions that are not primary.
+  # kind's `place: :bar` actions whose priority is not 1.
   defp overflow(assigns) do
     preview =
       Info.preview?(assigns.kind_host.kind) &&

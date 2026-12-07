@@ -467,7 +467,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
 
   @doc """
   The kind's own controls of the top bar: its `topbar` section, each a descriptor whose `config`
-  carries `primary`, `label` (text or `{module, function}`), `place` (`:bar`, `:status`, `:title`
+  carries `primary`, `priority` (1 to 3 or `nil`), `label` (text or `{module, function}`), `place` (`:bar`, `:status`, `:title`
   or `:more`), `tone` (the `{module, function}` that tints a `:status` chip, or `nil`) and `shown`
   (the `{module, function}` that answers whether this person sees it, or `nil`).
   """
@@ -483,6 +483,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
         run: action.run,
         config: %{
           primary: action.primary,
+          priority: action.priority,
           label: action.label,
           place: action.place,
           tone: action.tone,

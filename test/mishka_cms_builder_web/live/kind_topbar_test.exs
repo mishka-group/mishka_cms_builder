@@ -123,6 +123,29 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbarTest do
     end
   end
 
+  describe "the priority of a bar action" do
+    test "reaches the button, 2 when the kind names none, and 3 leaves the bar first", %{
+      conn: conn
+    } do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert attribute(view, "#pb-kind-top-share", "data-priority") == "2"
+      assert attribute(view, "#pb-kind-top-archive", "data-priority") == "3"
+      assert attribute(view, "#pb-kind-history", "data-priority") == "3"
+    end
+
+    test "has an entry in the ••• menu for the button, for the hook to show when it leaves", %{
+      conn: conn
+    } do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert [_entry] =
+               view
+               |> query(~s(#pb-topbar [data-overflow-for="pb-kind-top-archive"]))
+               |> Enum.to_list()
+    end
+  end
+
   describe "the kind's More entries and who sees them" do
     test "a more action is an entry of the ••• menu alone, above Undo, and runs the action", %{
       conn: conn
