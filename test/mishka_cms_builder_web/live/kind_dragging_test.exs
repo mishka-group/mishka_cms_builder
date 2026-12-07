@@ -399,6 +399,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindDraggingTest do
       assert %{parent: "check"} = Graph.get(session().document, "done")
     end
 
+    test "let go where the line shows among another's steps, it lands at that place",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_nest", %{"id" => "done", "container" => "work", "index" => 1})
+
+      assert_reply(view, %{ok: true})
+      assert held(session().document, "work") == ~w(fetch done save)
+      assert drawn(view, "work") == ~w(fetch slot:done save)
+    end
+
     test "a container the graph refuses to nest is answered not ok, and stays", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
 

@@ -877,8 +877,36 @@ describe("PbGraph puts a container inside another, and takes it out", () => {
     expect($("done").dataset.nestTarget).toBe("true");
 
     window.dispatchEvent(pointer("pointerup", 500, 300));
-    expect(sent(pushed, "graph_nest")).toEqual([["graph_nest", { id: "work", container: "done" }]]);
+    expect(sent(pushed, "graph_nest")).toEqual([
+      ["graph_nest", { id: "work", container: "done", index: 0 }],
+    ]);
     expect(sent(pushed, "graph_place")).toEqual([]);
+  });
+
+  it("draws a line where the held container lands among what the other holds, and sends that index", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { pushed } = mount(withPieces());
+    const slot = document.createElement("div");
+    slot.dataset.graphSlot = "work";
+    $("done").appendChild(slot);
+
+    $("grip").dispatchEvent(pointer("pointerdown", 110, 50));
+    window.dispatchEvent(pointer("pointermove", 500, 345));
+    expect(document.querySelector("[data-graph-insert]")).toBe(null);
+    vi.advanceTimersByTime(450);
+    expect($("done").dataset.nestTarget).toBe("true");
+    expect($("done").querySelector("[data-graph-insert]").dataset.graphInsert).toBe("1");
+
+    window.dispatchEvent(pointer("pointermove", 500, 380));
+    expect(document.querySelectorAll("[data-graph-insert]").length).toBe(1);
+    expect($("done").querySelector("[data-graph-insert]").dataset.graphInsert).toBe("2");
+
+    window.dispatchEvent(pointer("pointerup", 500, 380));
+    expect(sent(pushed, "graph_nest")).toEqual([
+      ["graph_nest", { id: "work", container: "done", index: 2 }],
+    ]);
+    for (let i = 0; i < 3; i++) await Promise.resolve();
+    expect(document.querySelector("[data-graph-insert]")).toBe(null);
   });
 
   it("lights no container the server says it may not go into", async () => {

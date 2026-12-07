@@ -24,6 +24,12 @@ const GHOST_OFFSET = 14;
 // How near, in screen px, a piece must be held to an arrow to be put on it.
 const SPLICE_NEAR = 10;
 
+// Whether the row `row` is the carried piece itself: a node's row, or a container's slot.
+const carried = (row, piece) =>
+  piece.kind === "node"
+    ? row.dataset.graphNode === piece.id
+    : piece.kind === "container" && row.dataset.graphSlot === piece.id;
+
 export const Pieces = {
   // Whether this press starts carrying a node or an entry.
   pieceDown(event, el, kind) {
@@ -138,7 +144,7 @@ export const Pieces = {
     return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
   },
 
-  // What the container `id` holds other than the carried node, top to bottom: its node rows and
+  // What the container `id` holds other than the carried node or container, top to bottom: its node rows and
   // the room it keeps for each container inside it (`data-graph-slot`), with their stage tops and
   // bottoms. An index counts these, so a piece let go under an inner container lands under it.
   rows(id, piece) {
@@ -148,7 +154,7 @@ export const Pieces = {
     const zoom = this.zoom();
     const held = ":scope > [data-graph-node], :scope > [data-graph-slot]";
     return Array.from(card.querySelectorAll(held))
-      .filter((node) => !(piece.kind === "node" && node.dataset.graphNode === piece.id))
+      .filter((node) => !carried(node, piece))
       .map((node) => {
         const rect = node.getBoundingClientRect();
         return {

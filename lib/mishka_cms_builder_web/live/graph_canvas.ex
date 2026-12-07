@@ -230,7 +230,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       one undo step;
     * `graph_remove_many` — Delete on several chosen containers, `ids`: one undo step;
     * `graph_nest` — the container `id` held over the container `container` and let go there:
-      it goes inside it; with `container` empty and an `x`, `y`, it comes out onto the stage at
+      it goes inside it, at `index` among what that one holds when given (last when not); with `container` empty and an `x`, `y`, it comes out onto the stage at
       that place, as one undo step;
     * `graph_nest_targets` — a container dragged and held: answers the hook with the `targets`
       it may go into, each tried through the document and `check/3` without changing anything, so
@@ -369,7 +369,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   end
 
   def event("graph_nest", %{"id" => id} = params, session, _scene, _ctx) do
-    nest = %{kind: :nest, id: id, container: params["container"] || ""}
+    nest = %{kind: :nest, id: id, container: params["container"] || "", index: params["index"]}
 
     case params do
       %{"x" => x, "y" => y} when is_integer(x) and is_integer(y) ->

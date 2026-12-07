@@ -34,8 +34,9 @@
 //     and dulls the rest, draws the line to the pointer, snaps it to a lit card within 24 px, and on
 //     release over a card pushes `graph_connect` once; the server makes the edge, or says why not.
 //     Let go on the bare stage, or Escape, and the line goes away with nothing made.
-//   * A container held for 400 ms over another container's body lights it; let go there and the
-//     hook pushes `graph_nest` instead of `graph_place`. A container inside another, dragged off
+//   * A container held for 400 ms over another container's body lights it, and a line across it
+//     shows where among its steps and inner containers the dragged one lands; let go there and
+//     the hook pushes `graph_nest` (with that `index`) instead of `graph_place`. A container inside another, dragged off
 //     its parent, comes out onto the stage where it was let go (`graph_nest` with no container and
 //     the place); let go over its own parent, it goes back.
 //   * Shift-click on a container's title, or a Shift-drag on the bare stage (a box), chooses
@@ -620,6 +621,7 @@ const PbGraph = {
     drag.dy = Math.round(dy + snap.dy);
     this.drawGuides(snap.guides);
     this.hold(drag, point);
+    this.nestLine(drag, point);
 
     this.paint();
     this.ask();
@@ -635,9 +637,13 @@ const PbGraph = {
     if (over === drag.hover) return;
 
     clearTimeout(drag.nestTimer);
-    if (drag.nest) delete this.card(drag.nest)?.dataset.nestTarget;
+    if (drag.nest) {
+      delete this.card(drag.nest)?.dataset.nestTarget;
+      this.drawInsert(null);
+    }
     drag.hover = over;
     drag.nest = null;
+    drag.nestIndex = null;
     if (!over || over === drag.parent) return;
     this.askNestable(drag);
 
@@ -647,7 +653,17 @@ const PbGraph = {
       drag.nest = over;
       const card = this.card(over);
       if (card) card.dataset.nestTarget = "true";
+      this.nestLine(drag, this.stagePoint(...drag.client));
     }, NEST_HOLD);
+  },
+
+  // While a container is lit as the one the dragged one goes into, a line across it shows the
+  // place among what it holds where the dragged one lands (`nestIndex`, sent with `graph_nest`).
+  nestLine(drag, point) {
+    if (!drag.nest) return;
+    const piece = { kind: "container", id: drag.id };
+    drag.nestIndex = this.indexIn(drag.nest, point.y, piece);
+    this.drawInsert(drag.nest, drag.nestIndex, piece);
   },
 
   // Which containers the dragged one may go into, asked of the server once a drag: until it
@@ -983,7 +999,11 @@ const PbGraph = {
   // stage, or to the place it was let go.
   landing(drag, at) {
     if (drag.ids.length > 1) return ["graph_place_many", { places: this.places(drag) }];
-    if (drag.nest) return ["graph_nest", { id: drag.id, container: drag.nest }];
+    if (drag.nest) {
+      const params = { id: drag.id, container: drag.nest };
+      if (Number.isInteger(drag.nestIndex)) params.index = drag.nestIndex;
+      return ["graph_nest", params];
+    }
     if (drag.parent) return ["graph_nest", { id: drag.id, container: "", x: at.x, y: at.y }];
     return ["graph_place", { id: drag.id, x: at.x, y: at.y }];
   },
@@ -1279,6 +1299,7 @@ const PbGraph = {
     this.hideTrunks(drag, false);
     clearTimeout(drag.nestTimer);
     if (drag.nest) delete this.card(drag.nest)?.dataset.nestTarget;
+    this.el.querySelectorAll("[data-graph-insert]").forEach((line) => line.remove());
     for (const id of drag.cards) {
       const card = this.card(id);
       if (!card) continue;
