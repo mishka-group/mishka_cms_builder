@@ -6,12 +6,22 @@ defmodule MishkaCmsBuilderWeb.Live.KindDrawer do
   @moduledoc """
   The dark drawer an editor kind opens at the foot of its canvas (its `chrome` `footer`), drawn as
   the page editor's Code Editor drawer is: a grip to drag its height, the `#17161a` panel, a head
-  row and a body, arriving from below and leaving the same way (`MishkaCmsBuilderWeb.Live.Panels`'s
-  `drawer_in/0` and `drawer_out/0`).
+  row and a body, arriving from below (`MishkaCmsBuilderWeb.Live.Panels`'s `drawer_in/0`) and
+  leaving the same way, in the same time.
 
   The kind's own component draws what goes in it and opens and closes it: `drawer/1` is drawn only
   while it is open, and its close button sends `close` (a `Phoenix.LiveView.JS` or an event name,
   to `target` when the kind's component should hear it).
+
+  ## Closing
+
+  The close button runs `close/3`: the drawer and its grip leave first, in the browser, and only
+  then is `close` sent. LiveView holds the server's answer until the leaving ends, so the page the
+  kind draws closed (its line, its own background) arrives after the drawer is gone, never beside
+  it: the foot does not grow by the line's height or show the line's light ground while the drawer
+  leaves. The drawer leaves from the height it has, the dragged one kept for the next opening.
+  Under `prefers-reduced-motion: reduce` the editor's box ends the leaving at once
+  (`MishkaCmsBuilderWeb.Live.Shell`).
 
   ## Its height
 
@@ -27,12 +37,37 @@ defmodule MishkaCmsBuilderWeb.Live.KindDrawer do
 
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsBuilderWeb.Live.Shell
+  alias Phoenix.LiveView.JS
 
   @var "--pb-kind-drawer-h"
+
+  # `Panels.drawer_in/0` played backwards: the same 200 ms, its ease-out curve reversed.
+  @leave {"transition-[opacity,transform] ease-in duration-200", "opacity-100 translate-y-0",
+          "opacity-0 translate-y-4"}
+  @leave_ms 200
 
   @doc "The custom property the drawer's height is dragged on."
   @spec height_var() :: String.t()
   def height_var, do: @var
+
+  @doc "The drawer `id` and its grip leaving, as they arrived, from the height they have now."
+  @spec leave(String.t()) :: JS.t()
+  def leave(id), do: JS.hide(to: "##{id}-grip, ##{id}", transition: @leave, time: @leave_ms)
+
+  # The same leaving, for the element it is on: a drawer the page takes away without its close
+  # button. One the close button already hid is not shown, so this does nothing to it.
+  defp leave, do: JS.hide(transition: @leave, time: @leave_ms)
+
+  @doc """
+  What the close button runs: the drawer `id` leaves (`leave/1`), then `close` is sent, an event
+  name pushed to `target`, or a `JS` run after the leaving.
+  """
+  @spec close(String.t(), JS.t() | String.t(), any()) :: JS.t()
+  def close(id, %JS{} = close, _target), do: JS.concat(leave(id), close)
+  def close(id, event, nil) when is_binary(event), do: JS.push(leave(id), event)
+
+  def close(id, event, target) when is_binary(event),
+    do: JS.push(leave(id), event, target: target)
 
   attr(:id, :string, required: true, doc: "the drawer's id; its grip is `<id>-grip`")
   attr(:height, :integer, default: 320, doc: "the height it opens at, in pixels")
@@ -68,7 +103,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindDrawer do
       tabindex="0"
       title={gettext("Drag to resize")}
       phx-mounted={Panels.drawer_in()}
-      phx-remove={Panels.drawer_out()}
+      phx-remove={leave()}
       class={[
         "flex h-2 flex-none cursor-row-resize items-center justify-center bg-(--pb-code-grip) hover:bg-(--pb-code-line) focus-visible:outline-2 focus-visible:outline-(--pb-code-focus)",
         Shell.grip_reach()
@@ -82,7 +117,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindDrawer do
       data-accent-panel
       aria-label={@label}
       phx-mounted={Panels.drawer_in()}
-      phx-remove={Panels.drawer_out()}
+      phx-remove={leave()}
       style={"height:var(#{@var}, #{@height}px)"}
       class={[
         "flex flex-none flex-col overflow-hidden border-t border-(--pb-code-line) bg-(--pb-code) text-(--pb-code-text) [[data-theme=dark]_[data-pb-island]_&]:[filter:invert(1)_hue-rotate(180deg)] [[data-theme=dark]_[data-pb-island]_&]:!bg-(--pb-code-deep) [[data-theme=dark]_[data-pb-island]_&]:!border-(--pb-code-line-2)",
@@ -97,7 +132,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindDrawer do
         <button
           type="button"
           id={"#{@id}-close"}
-          phx-click={@close}
+          phx-click={close(@id, @close, @target)}
           phx-target={@target}
           title={@close_label || gettext("Close")}
           aria-label={@close_label || gettext("Close")}
