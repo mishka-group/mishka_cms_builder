@@ -29,7 +29,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   through the `graph` section's `node_component`, `container_component` and
   `edge_label_component`; each is called with the item and `selected?`, and a node with the
   kind's `overlay` too (`MishkaCmsBuilderWeb.Live.KindHost`), so it can draw a live state on it.
-  A node and a container are also handed their `marks`, the words the kind's `marks/2` answers
+  A container is also handed `inside`, the label of the container it sits in (`nil` on the
+  stage), so its body can say whose step it is. A node and a container are also handed their `marks`, the words the kind's `marks/2` answers
   for them (`[]` for none); the builder's own chrome draws each as a small pill beside the name
   (`data-testid="node-mark"`, `"container-mark"`), on the card and in the outline.
   An edge is drawn as the kind's `graph edge` says: its `width` (one more when chosen), and its
@@ -1483,6 +1484,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 <.part
                   component={@container_component}
                   container={container}
+                  inside={inside(@graph, container)}
                   selected?={selected?(@selection, :container, container.id)}
                   marks={Map.get(@marks, container.id, [])}
                 >
@@ -1934,6 +1936,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         <.part
           component={@tree.container_component}
           container={@container}
+          inside={inside(@tree.graph, @container)}
           selected?={@chosen?}
           marks={Map.get(@tree.marks, @container.id, [])}
         >
@@ -2061,6 +2064,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     from = MapSet.new([id | Enum.map(Graph.nodes_of(graph, id), & &1.id)])
     Enum.filter(graph.edges, &MapSet.member?(from, &1.from))
   end
+
+  defp inside(_graph, %Container{parent: nil}), do: nil
+  defp inside(graph, %Container{parent: parent}), do: target_label(graph, parent)
 
   defp target_label(graph, id) do
     case Graph.get(graph, id) do
