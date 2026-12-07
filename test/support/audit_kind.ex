@@ -128,3 +128,117 @@ defmodule MishkaCmsBuilder.Test.AuditKind.Plugin do
 
   def call(payload), do: {:reply, payload}
 end
+
+defmodule MishkaCmsBuilder.Test.OwnAudit.Adapter do
+  @moduledoc """
+  A kind's own Audit adapter: it paints the group heads alone and leaves every other piece to the
+  builder's.
+  """
+  use MishkaGervaz.Behaviours.UIAdapter, fallback: MishkaCmsCoreWeb.UIAdapters.Admin
+
+  def audit_group_head(assigns) do
+    ~H"""
+    <h4 id={@id} data-own-adapter="true">{@title}</h4>
+    """
+  end
+end
+
+defmodule MishkaCmsBuilder.Test.OwnAudit.Template do
+  @moduledoc "A kind's own Audit template: one line per row the read returns."
+  use MishkaGervaz.Table.Behaviours.Template
+
+  @impl true
+  def name, do: :own_audit
+
+  @impl true
+  def label, do: "Own audit"
+
+  @impl true
+  def icon, do: "hero-shield-check"
+
+  @impl true
+  def description, do: "A test kind's own Audit"
+
+  @impl true
+  def features, do: [:filter]
+
+  @impl true
+  def default_options, do: []
+
+  @impl true
+  def render_loading(assigns) do
+    ~H"""
+    <div id={@static.id} data-own-template="loading"></div>
+    """
+  end
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <ul id={@static.id} data-own-template="true">
+      <li :for={row <- @state.loaded_records}>{row.message}</li>
+    </ul>
+    """
+  end
+
+  @impl true
+  def render_item(assigns) do
+    ~H"""
+    <li>{@record.message}</li>
+    """
+  end
+end
+
+defmodule MishkaCmsBuilder.Test.OwnAdapterKind do
+  @moduledoc "The Audit test kind with its own Audit adapter."
+  use MishkaCmsCore.Builder.Kind
+
+  editor do
+    key "test.own_adapter"
+    label "Own adapter"
+    canvas(:graph)
+    persists(false)
+    permissions(["admin:dashboard:runtime:page"])
+    document(MishkaCmsBuilder.Test.AuditKind.Document)
+  end
+
+  audit do
+    ui_adapter(MishkaCmsBuilder.Test.OwnAudit.Adapter)
+  end
+end
+
+defmodule MishkaCmsBuilder.Test.OwnTemplateKind do
+  @moduledoc "The Audit test kind with its own Audit template."
+  use MishkaCmsCore.Builder.Kind
+
+  editor do
+    key "test.own_template"
+    label "Own template"
+    canvas(:graph)
+    persists(false)
+    permissions(["admin:dashboard:runtime:page"])
+    document(MishkaCmsBuilder.Test.AuditKind.Document)
+  end
+
+  audit do
+    template(MishkaCmsBuilder.Test.OwnAudit.Template)
+  end
+end
+
+defmodule MishkaCmsBuilder.Test.OwnAudit.Plugin do
+  @moduledoc "Adds the two kinds with their own Audit on `builder:kinds`."
+  use MishkaInstaller.Event.Hook, event: "builder:kinds"
+
+  @impl true
+  def call(%{kinds: kinds} = payload),
+    do:
+      {:reply,
+       %{
+         payload
+         | kinds:
+             kinds ++
+               [MishkaCmsBuilder.Test.OwnAdapterKind, MishkaCmsBuilder.Test.OwnTemplateKind]
+       }}
+
+  def call(payload), do: {:reply, payload}
+end

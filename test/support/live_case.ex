@@ -698,7 +698,21 @@ defmodule MishkaCmsBuilder.LiveCase do
   end
 
   @doc false
-  def open_audit(view), do: view |> element("#pb-rail-audit") |> render_click()
+  def open_audit(view) do
+    view |> element("#pb-rail-audit") |> render_click()
+    audit_read(view)
+  end
+
+  @doc """
+  Waits for the Audit's rows and returns the page's HTML. The Audit is a gervaz table, which keeps
+  one newer read waiting behind the running one (`MishkaGervaz.Messages.start_read/3`) and starts
+  it when the running one answers: the first `render_async/1` waits on the running read, the second
+  on the one it started.
+  """
+  def audit_read(view) do
+    render_async(view)
+    render_async(view)
+  end
 
   @doc """
   A setup that connects `MishkaCmsBuilder.Test.AiBackendStub`, answering with no ops: the page

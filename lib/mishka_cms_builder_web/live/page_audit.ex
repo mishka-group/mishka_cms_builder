@@ -5,7 +5,8 @@
 defmodule MishkaCmsBuilderWeb.Live.PageAudit do
   @moduledoc """
   The page editor's Audit tab in its right rail (`MishkaCmsBuilderWeb.Live.Panels`), drawn by the
-  Audit panel both editors share (`MishkaCmsBuilderWeb.Live.KindAudit`). `Panels` checks the page
+  Audit both editors share (`MishkaCmsBuilderWeb.Live.KindAudit`): a MishkaGervaz table over
+  `MishkaCmsBuilder.AuditFinding` in the builder's own template and UI adapter. `Panels` checks the page
   (its `audit_findings/3`) and hands the findings here; this module puts them in the page's groups
   and says which fixes each offers:
 
@@ -68,6 +69,7 @@ defmodule MishkaCmsBuilderWeb.Live.PageAudit do
       rerun_event="audit_rerun"
       insights={@insights}
       insight_assigns={@insight_assigns}
+      current_user={@current_user}
     />
     """
   end
