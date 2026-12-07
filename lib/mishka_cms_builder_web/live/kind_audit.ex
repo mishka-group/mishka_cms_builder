@@ -244,6 +244,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
       palette={@palette}
       may_publish?={@may_publish?}
       locked={@locked}
+      audited={@overlay[:audited] || 0}
     />
     """
   end
@@ -1020,8 +1021,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit.Live do
   # An insight card reads the document as it is now: its assigns follow every change of the
   # session, even one that changed no finding.
   defp insighted(
-         %{assigns: %{insight_assigns: %{revision: revision}, session: %{revision: revision}}} =
-           socket,
+         %{
+           assigns: %{
+             insight_assigns: %{revision: revision, audited: audited},
+             session: %{revision: revision},
+             audited: audited
+           }
+         } = socket,
          _kind,
          _actor
        ),
@@ -1035,6 +1041,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit.Live do
         document: session.document,
         findings: findings,
         revision: session.revision,
+        audited: socket.assigns[:audited] || 0,
         ctx: KindHost.ctx(actor, %{"id" => session.resource_id}, session.token),
         current_user: actor
       })

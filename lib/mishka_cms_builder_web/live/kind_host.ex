@@ -1889,7 +1889,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_info(message, socket), do: {:halt, overlaid(socket, message)}
 
-  # A message the host does not know, handed to the kind's `overlay/3`.
+  # A message the host does not know, handed to the kind's `overlay/3`. `{:ok, next, :audit}` also
+  # works the Audit out again and counts it in the overlay's `audited`, so its insight cards read
+  # again too.
   defp overlaid(
          %{assigns: %{session: %{kind: kind} = session, overlay: overlay}} = socket,
          message
@@ -1897,12 +1899,39 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     document = Info.editor_document!(kind)
 
     with true <- function_exported?(document, :overlay, 3),
-         {:ok, next} <- document.overlay(message, overlay, session_ctx(socket, session)) do
-      assign(socket, :overlay, Map.put(next, :shown?, Map.get(overlay, :shown?, true)))
+         answer when answer != :ignore <-
+           document.overlay(message, overlay, session_ctx(socket, session)) do
+      overlaid_with(socket, overlay, answer)
     else
       _ignored -> socket
     end
   end
+
+  defp overlaid_with(socket, overlay, {:ok, next}),
+    do: assign(socket, :overlay, kept_overlay(next, overlay))
+
+  defp overlaid_with(
+         %{assigns: %{session: session, scene: scene}} = socket,
+         overlay,
+         {:ok, next, :audit}
+       ) do
+    next_overlay =
+      next
+      |> kept_overlay(overlay)
+      |> Map.put(:audited, Map.get(overlay, :audited, 0) + 1)
+
+    socket
+    |> assign(:overlay, next_overlay)
+    |> assign(:findings, findings(socket, session, scene))
+  end
+
+  defp overlaid_with(socket, _overlay, _unknown), do: socket
+
+  defp kept_overlay(next, overlay),
+    do:
+      next
+      |> Map.put(:shown?, Map.get(overlay, :shown?, true))
+      |> Map.put(:audited, Map.get(overlay, :audited, 0))
 
   @doc "Announces `builder:session:after_close` when the page goes."
   @spec terminate(term(), Phoenix.LiveView.Socket.t()) :: :ok
