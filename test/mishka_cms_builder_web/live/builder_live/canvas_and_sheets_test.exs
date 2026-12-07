@@ -215,7 +215,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       for aim <- [:open_canvas, :born_container] do
         empty = create_page!(site_id: site.id, template: PageStarter.blank())
         {:ok, view, _html} = open_builder(conn, empty)
-        render_change(view, "palette_query", %{"value" => "site-navbar"})
+        view |> form("#pb-palette-search-form", %{"search" => "site-navbar"}) |> render_change()
 
         [template] =
           view

@@ -2618,6 +2618,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   def handle_info({:put_flash, level, message}, socket),
     do: {:noreply, put_flash(socket, level, message)}
 
+  def handle_info({MishkaCmsBuilder.PaletteCard, :filtered, values}, socket) do
+    new_socket =
+      assign(socket, palette_query: values[:search] || "", palette_cat: values[:group] || "all")
+
+    {:noreply, new_socket}
+  end
+
   def handle_info({:asset_build, _bundle, _type}, socket) do
     %{editor: editor, current_user: actor} = socket.assigns
     {:noreply, assign(socket, :asset_failures, asset_failures(editor, actor))}
@@ -3785,12 +3792,6 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   def handle_event("command_query", %{"value" => value}, socket),
     do: {:noreply, assign(socket, :command_query, value)}
-
-  def handle_event("palette_query", %{"value" => value}, socket),
-    do: {:noreply, assign(socket, :palette_query, value)}
-
-  def handle_event("palette_cat", %{"cat" => cat}, socket),
-    do: {:noreply, assign(socket, :palette_cat, cat)}
 
   # The pick rides on the SESSION, not on this LiveView: the click that places the component lands
   # inside the canvas, which is a different LiveView and cannot see these assigns.

@@ -144,7 +144,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.KeyboardTest do
     } do
       {:ok, view, _html} = open_builder(conn, page)
 
-      view |> form("#pb-palette-search-form", %{"value" => "zzzznothing"}) |> render_change()
+      view |> form("#pb-palette-search-form", %{"search" => "zzzznothing"}) |> render_change()
       assert live_assigns(view).palette_query == "zzzznothing"
       assert view |> element("#pb-palette-search") |> render() =~ ~s(value="zzzznothing")
 

@@ -559,7 +559,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       )
 
       {:ok, view, _html} = open_builder(conn, page)
-      render_change(view, "palette_query", %{"value" => "post-detail"})
+      view |> form("#pb-palette-search-form", %{"search" => "post-detail"}) |> render_change()
 
       [template] =
         view
@@ -3210,10 +3210,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
 
       assert has_element?(view, "#pb-comp-hero-card")
 
-      render_change(view, "palette_query", %{"value" => "zzzz"})
+      view |> form("#pb-palette-search-form", %{"search" => "zzzz"}) |> render_change()
       refute has_element?(view, "#pb-comp-hero-card")
 
-      render_change(view, "palette_query", %{"value" => "hero"})
+      view |> form("#pb-palette-search-form", %{"search" => "hero"}) |> render_change()
       assert has_element?(view, "#pb-comp-hero-card")
     end
 
@@ -3223,7 +3223,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
     test "a search no component matches offers the Blocks that do", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
 
-      render_change(view, "palette_query", %{"value" => "pricing"})
+      view |> form("#pb-palette-search-form", %{"search" => "pricing"}) |> render_change()
 
       assert has_element?(view, "#pb-palette", "No components match.")
       assert has_element?(view, "#pb-palette-blocks", "In Blocks")
@@ -3240,13 +3240,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
     test "a search components match also offers the Blocks that do", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
 
-      render_change(view, "palette_query", %{"value" => "hero"})
+      view |> form("#pb-palette-search-form", %{"search" => "hero"}) |> render_change()
 
       assert has_element?(view, "#pb-comp-hero-card")
       assert has_element?(view, "#pb-palette-blocks", "Also in Blocks")
       assert has_element?(view, "#pb-palette-blocks #pb-palette-block-hero-centred", "Hero")
 
-      render_change(view, "palette_query", %{"value" => ""})
+      view |> form("#pb-palette-search-form", %{"search" => ""}) |> render_change()
       refute has_element?(view, "#pb-palette-blocks")
     end
 
@@ -3256,7 +3256,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       {:ok, view, _html} = open_builder(conn, page)
 
       render_click(view, "block_cat", %{"cat" => "Forms"})
-      render_change(view, "palette_query", %{"value" => "pricing"})
+      view |> form("#pb-palette-search-form", %{"search" => "pricing"}) |> render_change()
       view |> element("#pb-palette-blocks-open") |> render_click()
 
       assert has_element?(view, "#pb-lefttab-blocks.bg-white")

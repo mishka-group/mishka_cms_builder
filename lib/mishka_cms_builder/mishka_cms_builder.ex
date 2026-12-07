@@ -83,5 +83,8 @@ defmodule MishkaCmsBuilder do
 
     # Another: the entries of an editor kind's Library, worked out in memory from the kind's palette.
     resource MishkaCmsBuilder.LibraryEntry
+
+    # Another: the cards of the page editor's Components panel, one for each component the editor read.
+    resource MishkaCmsBuilder.PaletteCard
   end
 end

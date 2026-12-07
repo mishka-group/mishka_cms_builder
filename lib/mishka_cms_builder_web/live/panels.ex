@@ -183,7 +183,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   # frame's filter and the root's filter hand back as white.
   @document_frame "[[data-theme=dark]_&]:[filter:hue-rotate(180deg)_invert(1)_contrast(1.1905)]"
 
-  defp document_frame, do: @document_frame
+  @doc false
+  def document_frame, do: @document_frame
 
   @doc false
   def drawer_in, do: JS.transition(@drawer_in, time: 200)
@@ -574,6 +575,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   attr(:event, :string, required: true)
   attr(:params, :map, default: %{})
 
+  attr(:target, :any,
+    default: nil,
+    doc: "where the push goes, such as a gervaz table; the page when `nil`"
+  )
+
   @doc """
   The ✖ inside a text field, shown only while there is something to clear.
 
@@ -622,13 +628,16 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       tabindex="-1"
       aria-label={gettext("Clear this field")}
       title={gettext("Clear")}
-      phx-click={JS.push(@event, value: @params)}
+      phx-click={clear_push(@event, @params, @target)}
       class="absolute right-[8px] top-1/2 grid size-[18px] -translate-y-1/2 place-items-center rounded-full text-[#a8a5a0] hover:bg-[#f0efea] hover:text-[#3a382f] peer-placeholder-shown:hidden"
     >
       <.icon name={:close} size={11} />
     </button>
     """
   end
+
+  defp clear_push(event, params, nil), do: JS.push(event, value: params)
+  defp clear_push(event, params, target), do: JS.push(event, value: params, target: target)
 
   attr(:editor, :any, required: true)
   attr(:record, :any, default: nil)
@@ -1510,6 +1519,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         palette={@palette}
         block_library={@block_library}
         element_library={@element_library}
+        current_user={@current_user}
       />
       <.blocks
         :if={@left_tab == :blocks}
@@ -1559,8 +1569,13 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   attr(:site_id, :string, default: nil)
   attr(:component_presets, :map, default: %{})
   attr(:picked, :string, default: nil)
-  attr(:palette_query, :string, required: true)
-  attr(:palette_cat, :string, required: true)
+
+  attr(:palette_query, :string,
+    required: true,
+    doc: "the words the reader searched by last, the ones the panel opens with"
+  )
+
+  attr(:palette_cat, :string, required: true, doc: "the chip the reader chose last, or `all`")
   attr(:palette, :any, default: nil, doc: "the AsyncResult carrying the component list")
 
   attr(:block_library, :list,
@@ -1578,466 +1593,49 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     doc: "kept in the DOM while another tab is showing, so coming back costs nothing"
   )
 
+  attr(:current_user, :any, default: nil)
+
+  # The Components panel: a MishkaGervaz table over `MishkaCmsBuilder.PaletteCard`, drawn by
+  # `MishkaCmsBuilderWeb.Templates.Palette`. The table is `#pb-palette` itself, so `PbPalettePrefs`
+  # sits on the element every search and chip patches, and its `updated` runs after each of them.
   defp palette(assigns) do
-    assigns =
-      assigns
-      |> assign(:entries, filter_palette(assigns))
-      |> assign(:kit_prefixes, kit_prefixes(assigns.components))
-      |> assign(:block_hits, block_hits(assigns))
-
     ~H"""
-    <div
+    <.live_component
+      module={MishkaGervaz.Table.Web.Live}
       id="pb-palette"
-      phx-hook="PbPalettePrefs"
-      data-scope={@site_name || "global"}
-      data-showing={to_string(!@hidden)}
-      class={["min-h-0 flex-1 flex-col", (@hidden && "hidden") || "flex"]}
-    >
-      <div class="flex-none px-3.5 pb-2.5 pt-3.5">
-        <div class="mb-2.5 flex items-center justify-between">
-          <span class="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[#6d6a63]">
-            {gettext("Components")}
-          </span>
-          <span
-            data-role="pb-count"
-            class="rounded-full bg-[#f4f3ef] px-2 py-0.5 font-['Space_Grotesk'] text-[10px] font-bold text-[#6d6a63]"
-          >
-            {length(@entries)}
-          </span>
-        </div>
-
-        <%!-- A FORM, SO THE SERVER HEARS EVERY CHANGE, not only a key coming up. `phx-keyup` missed
-              text that arrived without a key — pasted from the menu, dropped, filled in — so the
-              list stayed unfiltered under a box that said otherwise, and the X then pushed the
-              empty query the server already had: nothing changed, so nothing cleared the box. --%>
-        <form
-          id="pb-palette-search-form"
-          phx-change="palette_query"
-          phx-submit="palette_query"
-          class="relative"
-        >
-          <.icon
-            name={:search}
-            size={14}
-            class="pointer-events-none absolute left-[11px] top-1/2 -translate-y-1/2 text-[#a8a5a0]"
-          />
-          <input
-            id="pb-palette-search"
-            type="text"
-            value={@palette_query}
-            phx-debounce="120"
-            name="value"
-            autocomplete="off"
-            placeholder={gettext("Search components…")}
-            class="peer h-[38px] w-full rounded-[10px] border border-[#ecebe6] bg-[#faf9f6] pl-[34px] pr-[30px] text-[12px] font-medium text-[#1b1a18] outline-none focus:border-[#c3c1f0] focus:bg-white focus:shadow-[0_0_0_3px_rgba(91,87,214,.1)]"
-          />
-          <.clear_field field="pb-palette-search" event="palette_query" params={%{"value" => ""}} />
-        </form>
-
-        <%!-- Drag-to-scroll, and no scrollbar: the row is a strip of chips, and a scrollbar under it
-              both eats a row of pixels and reads as a defect. `PbDragScroll` gives it the grab
-              cursor and pointer panning the prototype has. --%>
-        <div
-          id="pb-palette-cats"
-          data-role="pb-cats"
-          phx-hook="PbDragScroll"
-          class="mt-2.5 flex cursor-grab gap-[5px] overflow-x-auto [scrollbar-width:none] select-none [&::-webkit-scrollbar]:hidden"
-        >
-          <.cat_chip cat="all" active={@palette_cat} />
-          <%!-- RIGHT AFTER "ALL", where the eye already is. These two are the same kind of thing as
-                the category chips — a way to cut 177 tiles down — but they are the only ones the
-                server knows nothing about: a star says what one author keeps reaching for, which is
-                not the site's data, so it stays in the browser and costs no round trip. They narrow
-                whatever the category chips left, so "★ + forms" is a real question you can ask. --%>
-          <button
-            :for={
-              {mode, id, glyph, label, title} <- [
-                {"fav", "pb-palette-fav", :star, gettext("Starred"),
-                 gettext("Show only starred components")},
-                {"recent", "pb-palette-recent", :clock, gettext("Recent"),
-                 gettext("Show only recent components")}
-              ]
-            }
-            type="button"
-            id={id}
-            data-pb-prefchip={mode}
-            title={title}
-            class={[
-              "group/chip h-7 flex-none rounded-[8px] border px-[9px] text-[11px] font-semibold",
-              "inline-flex items-center gap-1.5 border-[#ecebe6] bg-white text-[#6d6a63] hover:border-[#dcdbf5]",
-              "data-[on=true]:border-[#dcdbf5] data-[on=true]:bg-[#f2f1fc] data-[on=true]:text-[#4f4bcc]"
-            ]}
-          >
-            <.icon name={glyph} size={12} class="group-data-[on=true]/chip:text-[#e0a52a]" />{label}
-          </button>
-          <.cat_chip
-            :for={cat <- component_categories(@components)}
-            cat={cat}
-            active={@palette_cat}
-            named={cat in extension_groups(@components)}
-          />
-        </div>
-
-        <%!-- The scope legend: without it the G/T badge on each card is an unexplained letter. --%>
-        <div class="mt-2.5 flex items-center gap-3">
-          <span class="inline-flex items-center gap-1.5 text-[9.5px] font-semibold text-[#6d6a63]">
-            <span class="grid size-[15px] flex-none place-items-center rounded-[4px] bg-[#eef1fc] font-['Space_Grotesk'] text-[10px] font-bold leading-none text-[#4f4bcc]">
-              {gettext("G")}
-            </span>{gettext(
-              "Global — all sites"
-            )}
-          </span>
-          <span class="inline-flex items-center gap-1.5 text-[9.5px] font-semibold text-[#6d6a63]">
-            <span class="grid size-[15px] flex-none place-items-center rounded-[4px] bg-[#fbf1df] font-['Space_Grotesk'] text-[10px] font-bold leading-none text-[#8a5514]">
-              {gettext("T")}
-            </span>{gettext(
-              "Tenant only"
-            )}
-          </span>
-        </div>
-
-        <div :if={@picked} class="mt-2 text-[10px] font-bold text-[#4f4bcc]">
-          {gettext("Placing %{label} — click the canvas or a layer", label: picked_label(@picked))}
-        </div>
-      </div>
-
-      <div
-        id="pb-card-preview"
-        phx-hook="PbPaletteHover"
-        phx-update="ignore"
-        hidden
-        class="pointer-events-none fixed z-[70] w-[380px] overflow-hidden rounded-[14px] border border-[#e6e5df] bg-white shadow-[0_16px_40px_-8px_rgba(30,28,24,.22),0_2px_6px_rgba(30,28,24,.06)]"
-      >
-        <div class="flex items-center gap-2 border-b border-[#f0efea] px-3 py-2.5">
-          <span
-            data-role="pb-card-preview-global"
-            class="grid size-[15px] flex-none place-items-center rounded-[4px] bg-[#eef1fc] font-['Space_Grotesk'] text-[10px] font-bold leading-none text-[#4f4bcc]"
-          >
-            {gettext("G")}
-          </span>
-          <span
-            data-role="pb-card-preview-tenant"
-            hidden
-            class="grid size-[15px] flex-none place-items-center rounded-[4px] bg-[#fbf1df] font-['Space_Grotesk'] text-[10px] font-bold leading-none text-[#8a5514]"
-          >
-            {gettext("T")}
-          </span>
-          <span
-            data-role="pb-card-preview-head"
-            class="min-w-0 flex-1 truncate text-[11.5px] font-semibold leading-none text-[#3a382f]"
-          ></span>
-          <span
-            data-role="pb-card-preview-name"
-            class="max-w-[45%] flex-none truncate font-['Space_Grotesk'] text-[9.5px] font-semibold leading-none text-[#a8a49b]"
-          ></span>
-        </div>
-        <div
-          data-role="pb-card-preview-body"
-          class="relative h-[150px] bg-[#fcfcfb] transition-[height] duration-150"
-        >
-          <div class="pointer-events-none absolute inset-0 z-[1] ring-1 ring-inset ring-[#f0efea]">
-          </div>
-          <div
-            data-role="pb-card-preview-note"
-            class="absolute inset-0 grid place-items-center px-5 text-center text-[11px] font-medium leading-[1.5] text-[#8b877e]"
-          >
-          </div>
-          <iframe
-            data-role="pb-card-preview-frame"
-            title={gettext("What this component looks like")}
-            sandbox="allow-same-origin"
-            scrolling="no"
-            class={[
-              "pointer-events-none absolute left-0 top-0 origin-top-left border-0 bg-white opacity-0 transition-opacity duration-150",
-              document_frame()
-            ]}
-          ></iframe>
-        </div>
-        <div class="flex items-center gap-1.5 border-t border-[#f0efea] bg-[#fbfbf9] px-3 py-[7px] text-[9.5px] font-semibold text-[#a8a49b]">
-          {gettext("Click to place, or drag onto the canvas")}
-        </div>
-      </div>
-
-      <div
-        data-role="pb-comps"
-        class="min-h-0 flex-1 overflow-y-auto px-3.5 pb-[18px] pt-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        <section
-          :for={{group, group_entries} <- grouped_entries(@entries)}
-          data-role="pb-group"
-          data-group={group}
-          class="mb-4"
-        >
-          <div class="mb-2.5 flex items-center gap-2">
-            <span
-              class="size-[5px] flex-none rounded-full"
-              style={"background:#{category_dot(group)}"}
-            />
-            <span class="text-[10px] font-bold uppercase tracking-[0.11em] text-[#6d6a63]">
-              {String.upcase(category_name(group))}
-            </span>
-            <span class="h-px flex-1 bg-[#f0efea]"></span>
-            <span class="font-['Space_Grotesk'] text-[9.5px] font-semibold text-[#6d6a63]">
-              {length(group_entries)}
-            </span>
-          </div>
-
-          <div class="grid grid-cols-2 content-start gap-2">
-            <span
-              :for={entry <- group_entries}
-              data-role="pb-compcell"
-              data-name={entry.name}
-              data-label={short_label(entry, @kit_prefixes)}
-              data-scope={(entry.global? && "global") || "tenant"}
-              class="group relative block"
-            >
-              <button
-                type="button"
-                id={"pb-comp-#{entry.name}"}
-                phx-hook="PbPaletteItem"
-                draggable="true"
-                data-template={component_template(entry, @site_name, @component_presets, @components)}
-                phx-click="pick"
-                phx-value-name={entry.name}
-                aria-label={
-                  (entry.global? &&
-                     gettext("Global · %{name} — click to place, or drag onto the canvas",
-                       name: entry.name
-                     )) ||
-                    gettext("Tenant · %{name} — click to place, or drag onto the canvas",
-                      name: entry.name
-                    )
-                }
-                class={[
-                  "relative flex h-[92px] w-full cursor-grab flex-col items-center gap-2 rounded-[12px] border px-2 pb-[11px] pt-[13px]",
-                  "shadow-[0_1px_2px_rgba(30,28,24,.04)] hover:border-[#dcdbf5] hover:shadow-[0_4px_12px_rgba(30,28,24,.07)]",
-                  (@picked == entry.name && "border-[#4f4bcc] bg-[#f2f1fc]") ||
-                    ((entry.global? && "border-[#ecebe6] bg-white") || "border-[#f0e6cd] bg-white")
-                ]}
-              >
-                <span
-                  title={
-                    (entry.global? && gettext("Global component — all sites")) ||
-                      gettext("Tenant component — this site only")
-                  }
-                  class={[
-                    "pointer-events-none absolute right-1.5 top-1.5 grid size-[15px] place-items-center rounded-[4px]",
-                    "font-['Space_Grotesk'] text-[10px] font-bold leading-none",
-                    (entry.global? && "bg-[#eef1fc] text-[#4f4bcc]") || "bg-[#fbf1df] text-[#8a5514]"
-                  ]}
-                >
-                  {(entry.global? && gettext("G")) || gettext("T")}
-                </span>
-                <%!-- WHICH KIND THIS ONE IS, on the glyph rather than in a corner: both corners of
-                      the card are taken (scope, examples) and the label beneath can run to two
-                      lines. A live component answers clicks and keeps state and a function
-                      component cannot, so two cards that look identical are two cards a reader
-                      cannot choose between. --%>
-                <span class="relative flex-none">
-                  <span
-                    class="grid size-[30px] place-items-center rounded-[9px]"
-                    style={"background:#{category_tint(entry.type)};color:#{category_dot(entry.type)}"}
-                  >
-                    <.icon name={entry_icon(entry)} size={16} />
-                  </span>
-                  <span
-                    :if={PaletteEntry.optional(entry, :stateful?)}
-                    data-role="pb-livedot"
-                    title={gettext("Live component — keeps its own state and answers its own events")}
-                    class="absolute -bottom-[3px] -right-[3px] grid size-[13px] place-items-center rounded-full border border-white bg-[#4f4bcc] text-white"
-                  >
-                    <.icon name={:bolt} size={8} />
-                  </span>
-                </span>
-                <span class="line-clamp-2 w-full flex-none text-center text-[10.5px] font-semibold leading-[1.3] text-[#3a382f] [word-break:break-word]">
-                  {short_label(entry, @kit_prefixes)}
-                </span>
-              </button>
-              <%!-- The examples affordance sits over the card's top-left corner rather than inside
-                    its flow, so a card with variants is the same size as one without. --%>
-              <button
-                :if={
-                  PaletteEntry.optional(entry, :has_examples?) ||
-                    PaletteEntry.optional(entry, :offers_options?)
-                }
-                type="button"
-                data-role="pb-variantbtn"
-                phx-click="show_examples"
-                phx-value-name={entry.name}
-                aria-label={gettext("Browse examples for %{name}", name: entry.name)}
-                title={gettext("Browse the example variants of this component")}
-                class="absolute left-px top-px grid size-6 place-items-center"
-              >
-                <span
-                  data-role="pb-variantdot"
-                  class="pointer-events-none grid size-[15px] place-items-center rounded-[4px] bg-[#fbf1df] font-['Space_Grotesk'] text-[10px] font-bold leading-none text-[#8a5514]"
-                >
-                  !
-                </span>
-              </button>
-              <%!-- NO `phx-click`. Starring is the browser's business from end to end — see
-                    `assets/js/pb_prefs.js` — so this button carries no event and the tile behind it
-                    is never re-rendered for it. It stays out of the way until the pointer is on the
-                    card, and then stays put once it is on. --%>
-              <button
-                type="button"
-                data-role="pb-fav"
-                title={gettext("Keep this one at hand")}
-                aria-label={gettext("Star %{name}", name: entry.name)}
-                class={[
-                  "absolute bottom-[3px] right-[3px] grid size-[19px] place-items-center rounded-[6px]",
-                  "text-[#c8c5bd] opacity-0 hover:bg-[#f6f5f2] hover:text-[#e0a52a]",
-                  "group-hover:opacity-100 focus-visible:opacity-100",
-                  "data-[on=true]:text-[#e0a52a] data-[on=true]:opacity-100"
-                ]}
-              >
-                <.icon name={:star} size={12} />
-              </button>
-            </span>
-          </div>
-        </section>
-        <%!-- LiveView's own async states rather than a hand-rolled flag: "no components" and "not
-              here yet" are different answers and only one of them is bad news. The skeleton keeps
-              the column the height the list will be, so nothing jumps when it lands. --%>
-        <.async_result :if={@palette} assign={@palette}>
-          <:loading>
-            <div data-role="pb-palette-skeleton" class="px-1">
-              <div :for={group <- 1..2} class="mb-4">
-                <div class="mb-[9px] h-[9px] w-[64px] animate-pulse rounded-[3px] bg-[#ecebe6]"></div>
-                <div class="grid grid-cols-2 gap-[9px]">
-                  <div
-                    :for={tile <- 1..4}
-                    id={"pb-palette-skel-#{group}-#{tile}"}
-                    class="h-[92px] animate-pulse rounded-[13px] border border-[#f0efea] bg-[#faf9f6]"
-                  >
-                  </div>
-                </div>
-              </div>
-            </div>
-          </:loading>
-
-          <%!-- A failed read is not an empty site, and the difference has to be visible: an empty
-                rail reads as "nothing is installed" and leaves the author with nowhere to go. Almost
-                every failure here is a dropped connection under load, so the remedy is to ask
-                again — and asking again in place keeps the document, the history and the selection,
-                which a page reload would not. --%>
-          <:failed :let={_reason}>
-            <div class="px-2.5 py-10 text-center">
-              <p class="text-[12px] font-medium text-[#c0473d]">
-                {gettext("The component list could not be loaded.")}
-              </p>
-              <button
-                type="button"
-                id="pb-palette-retry"
-                phx-click="retry_palette"
-                class="mt-3 inline-flex h-[28px] items-center gap-1.5 rounded-[8px] border border-[#ecebe6] bg-white px-3 text-[11px] font-bold text-[#3a382f] hover:border-[#c3c1f0] hover:text-[#4f4bcc]"
-              >
-                <.icon name={:undo} size={12} /> {gettext("Try again")}
-              </button>
-            </div>
-          </:failed>
-
-          <%!-- Closer to what follows when Blocks has an answer, so the note reads as its lead-in. --%>
-          <p
-            :if={@entries == []}
-            class={[
-              "px-2.5 text-center text-[12px] font-medium text-[#6d6a63]",
-              (@block_hits == [] && "py-10") || "pb-4 pt-6"
-            ]}
-          >
-            {gettext("No components match.")}
-          </p>
-
-          <%!-- The server cannot write these: it does not know what is starred. Rendered hidden and
-                revealed by the hook, so an empty ★ row reads as "you have not starred anything"
-                rather than as a palette that failed to load. --%>
-          <p
-            :for={
-              {id, copy} <- [
-                {"pb-palette-empty-fav",
-                 gettext("Nothing starred yet — press ★ on a card to keep it here.")},
-                {"pb-palette-empty-recent",
-                 gettext("Nothing placed yet. What you use will collect here.")}
-              ]
-            }
-            id={id}
-            hidden
-            class="px-2.5 py-10 text-center text-[12px] font-medium text-[#6d6a63]"
-          >
-            {copy}
-          </p>
-        </.async_result>
-
-        <%!-- WHAT THE BLOCKS TAB HOLDS FOR THE SAME WORD. Someone typing "hero" or "pricing" is
-              looking for a hero or a pricing table, and those are sections one tab over: this box
-              answered "No components match." as though the editor had none. Each one places from
-              here the way it does from its own tab, and the button carries the words across.
-
-              A DIV, NOT A SECTION. `PbPalettePrefs` hides every `<section>` under the list that holds
-              no visible component tile, on every patch, and this one never holds a tile. --%>
-        <div :if={@block_hits != []} id="pb-palette-blocks" data-role="pb-palette-blocks">
-          <div class="mb-2.5 flex items-center gap-2">
-            <span class="size-[5px] flex-none rounded-full bg-[#4f4bcc]"></span>
-            <span class="text-[10px] font-bold uppercase tracking-[0.11em] text-[#6d6a63]">
-              {(@entries == [] && gettext("In Blocks")) || gettext("Also in Blocks")}
-            </span>
-            <span class="h-px flex-1 bg-[#f0efea]"></span>
-            <span class="font-['Space_Grotesk'] text-[9.5px] font-semibold text-[#6d6a63]">
-              {length(@block_hits)}
-            </span>
-          </div>
-
-          <div class="flex flex-col gap-1.5">
-            <button
-              :for={hit <- Enum.take(@block_hits, 4)}
-              type="button"
-              id={"pb-palette-block-#{hit.id}"}
-              phx-hook="PbPaletteItem"
-              draggable="true"
-              data-template={hit.template}
-              phx-click="pick_block"
-              phx-value-block={hit.id}
-              title={
-                gettext("%{description} — click to place, or drag onto the canvas",
-                  description: translate(hit.description)
-                )
-              }
-              class={[
-                "flex w-full cursor-grab items-center gap-2 rounded-[10px] border px-2.5 py-2 text-left",
-                (picked_block_id(@picked) == hit.id && "border-[#4f4bcc] bg-[#f2f1fc]") ||
-                  "border-[#ecebe6] bg-white hover:border-[#c9c7ee] hover:bg-[#faf9fe]"
-              ]}
-            >
-              <span class="grid size-[22px] flex-none place-items-center rounded-[6px] bg-[#f2f1ec] text-[#6d6a63]">
-                <.icon name={(hit.kind == :section && :card) || element_icon(hit.id)} size={12} />
-              </span>
-              <span class="min-w-0 flex-1">
-                <span class="block truncate text-[11px] font-semibold text-[#3a382f]">
-                  {translate(hit.title)}
-                </span>
-                <span class="block truncate text-[10px] text-[#6d6a63]">
-                  {translate(hit.description)}
-                </span>
-              </span>
-            </button>
-          </div>
-
-          <button
-            type="button"
-            id="pb-palette-blocks-open"
-            phx-click={open_in_blocks(@palette_query)}
-            class="mt-2 inline-flex h-[26px] items-center gap-1.5 rounded-[8px] px-2 text-[10.5px] font-bold text-[#4f4bcc] hover:bg-[#f2f1fc]"
-          >
-            {(length(@block_hits) > 4 &&
-                gettext("Show all %{count} in Blocks", count: length(@block_hits))) ||
-              gettext("Show in Blocks")}
-            <.icon name={:arrow_right} size={11} />
-          </button>
-        </div>
-      </div>
-    </div>
+      resource={MishkaCmsBuilder.PaletteCard}
+      current_user={@current_user}
+      filters={%{search: @palette_query, group: palette_filter(@palette_cat)}}
+      url_state={
+        %{
+          path_params: %{
+            components: @components,
+            site_name: @site_name,
+            component_presets: @component_presets,
+            picked: @picked,
+            palette_state: palette_state(@palette),
+            block_library: @block_library,
+            element_library: @element_library,
+            hidden: @hidden
+          }
+        }
+      }
+    />
     """
   end
+
+  defp palette_filter("all"), do: nil
+  defp palette_filter(cat), do: cat
+
+  defp palette_state(nil), do: nil
+
+  defp palette_state(%Phoenix.LiveView.AsyncResult{loading: loading}) when loading != nil,
+    do: :loading
+
+  defp palette_state(%Phoenix.LiveView.AsyncResult{failed: failed}) when failed != nil,
+    do: :failed
+
+  defp palette_state(%Phoenix.LiveView.AsyncResult{}), do: :ok
 
   # THE SAME MENU IN BOTH PLACES, written once. The canvas and the layers rail are separate
   # LiveViews; a menu authored twice is a menu whose two halves drift, and the entry that drifts
@@ -2551,7 +2149,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     "el-figure" => :gallery
   }
 
-  defp element_icon(id), do: Map.get(@element_icons, id, :box)
+  @doc false
+  def element_icon(id), do: Map.get(@element_icons, id, :box)
 
   # A DRAWING, NOT A SCREENSHOT. Rendering the real block at thumbnail size would need the site's
   # compiled CSS inside a panel that has none, so each one is a few bars in the shape of the section.
@@ -4529,12 +4128,14 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   # ONE `picked` FIELD, TWO KINDS. A block arrives tagged `{:block, id}` so the canvas, the layer
   # tree and both hints all read the same field and cannot disagree about what is armed — and so a
   # tuple never reaches a template, which is not renderable.
-  defp picked_block_id({:block, id}), do: id
-  defp picked_block_id(_other), do: nil
+  @doc false
+  def picked_block_id({:block, id}), do: id
+  def picked_block_id(_other), do: nil
 
-  defp picked_label({:block, id}), do: id
-  defp picked_label(name) when is_binary(name), do: name
-  defp picked_label(_other), do: ""
+  @doc false
+  def picked_label({:block, id}), do: id
+  def picked_label(name) when is_binary(name), do: name
+  def picked_label(_other), do: ""
 
   defp column_choices(values), do: Enum.map(values, &{&1, column_count(&1)})
 
@@ -16525,72 +16126,9 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   defp layer_icon(%Node{tag: tag}) when tag in ~w(table thead tbody tr td th), do: :table
   defp layer_icon(_node), do: :box
 
-  # One template string serves both insertion gestures — the drag payload and the click-to-place
-  # op — so the two can never disagree about what a palette card actually inserts.
-  # THE SAME MARKUP A CLICK PRODUCES. A drag carries the template with it, so it has to go through
-  # the site's preset too — otherwise dragging a Button and clicking it would place two different
-  # buttons. See `MishkaCmsBuilder.Presets`.
-  defp component_template(entry, site_name, presets, components),
-    do: MishkaCmsBuilder.Presets.template(entry, site_name, presets, components)
-
-  # The demo groups the palette under category headings with a count each, which is what makes 100+
-  # components scannable; a flat grid is not. An installed extension's own components are one group
-  # under its name, drawn before the categories.
-  defp grouped_entries(entries) do
-    entries
-    |> Enum.group_by(&palette_group/1)
-    |> Enum.sort_by(fn {group, [entry | _rest]} -> {not extension_group?(entry), group} end)
-    |> Enum.map(fn {group, group_entries} -> {group, Enum.sort_by(group_entries, & &1.label)} end)
-  end
-
-  # The row is no longer one list: All is drawn first, the two browser-side chips sit right after it,
-  # and the groups follow, the extensions' first — so this returns the groups WITHOUT "all".
-  defp component_categories(components) do
-    components
-    |> Enum.uniq_by(&palette_group/1)
-    |> Enum.sort_by(&{not extension_group?(&1), palette_group(&1)})
-    |> Enum.map(&palette_group/1)
-  end
-
-  # The group a card is filed under: its extension's name, or its category — the builder sets
-  # `group`, and an entry a plugin contributes carries its category alone.
-  defp palette_group(entry), do: PaletteEntry.optional(entry, :group) || entry.type || "general"
-
-  defp extension_group?(entry), do: PaletteEntry.optional(entry, :extension?) == true
-
-  # The groups that are an installed extension's name, whose chip keeps its own spelling.
-  defp extension_groups(components),
-    do: for(entry <- components, extension_group?(entry), uniq: true, do: palette_group(entry))
-
-  attr(:cat, :string, required: true)
-  attr(:active, :string, required: true)
-
-  attr(:named, :boolean,
-    default: false,
-    doc: "an installed extension's name, written as the extension writes it, not capitalized"
-  )
-
-  # One chip, drawn in two places — All is rendered on its own so the two browser-side chips can sit
-  # between it and the kit's categories.
-  defp cat_chip(assigns) do
-    ~H"""
-    <button
-      type="button"
-      phx-click="palette_cat"
-      phx-value-cat={@cat}
-      class={[
-        "h-7 flex-none rounded-[8px] border px-[11px] text-[11px] font-semibold",
-        !@named && "capitalize",
-        (@active == @cat && "border-[#dcdbf5] bg-[#f2f1fc] text-[#4f4bcc]") ||
-          "border-[#ecebe6] bg-white text-[#6d6a63] hover:border-[#dcdbf5]"
-      ]}
-    >
-      {(@cat == "all" && gettext("All")) || category_name(@cat)}
-    </button>
-    """
-  end
-
-  defp category_name(type), do: type |> to_string() |> String.downcase() |> category_name(type)
+  @doc "A palette group's name as a chip or a heading says it: the builder's word, or the kit's or extension's own, translated."
+  @spec category_name(term()) :: String.t()
+  def category_name(type), do: type |> to_string() |> String.downcase() |> category_name(type)
 
   defp category_name("layout", _type), do: gettext("layout")
   defp category_name("text", _type), do: gettext("text")
@@ -16604,50 +16142,6 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   defp category_name("general", _type), do: gettext("general")
   # A kit's own category, or an extension's name — `Blog` — translated where it has one.
   defp category_name(_named, type), do: Gettext.gettext(MishkaCmsCore.Gettext, to_string(type))
-
-  defp filter_palette(%{components: components, palette_query: query, palette_cat: cat}) do
-    components
-    |> Enum.filter(&((cat == "all" or palette_group(&1) == cat) and matches?(&1, query)))
-    |> Enum.sort_by(& &1.label)
-  end
-
-  # The Blocks tab's answer to the palette's words, through the Blocks tab's own filter, so the two
-  # tabs agree on what a word finds. Sections first: they are what no component offers, and what
-  # "hero" or "pricing" was looking for. A blank box asks nothing of either tab.
-  defp block_hits(%{palette_query: query} = assigns) do
-    case String.trim(query) do
-      "" ->
-        []
-
-      _words ->
-        Enum.map(
-          Blocks.filter(assigns.block_library, "all", query),
-          &Map.put(&1, :kind, :section)
-        ) ++
-          Enum.map(
-            Blocks.filter(assigns.element_library, "all", query),
-            &Map.put(&1, :kind, :element)
-          )
-    end
-  end
-
-  # Into the Blocks tab with the same words in its box and its chips back on All: a chip left on
-  # "Forms" from an earlier visit would hide the very hero this button offered.
-  defp open_in_blocks(query) do
-    JS.push("block_cat", value: %{cat: "all"})
-    |> JS.push("block_query", value: %{value: query})
-    |> JS.push("set_left_tab", value: %{tab: "blocks"})
-  end
-
-  defp matches?(_entry, ""), do: true
-
-  defp matches?(entry, query) do
-    needle = String.downcase(query)
-
-    String.contains?(String.downcase(entry.name), needle) or
-      String.contains?(String.downcase(entry.label), needle) or
-      String.contains?(String.downcase(entry.description || ""), needle)
-  end
 
   defp translate(text) when is_binary(text), do: Gettext.gettext(MishkaCmsCore.Gettext, text)
   defp translate(other), do: other
