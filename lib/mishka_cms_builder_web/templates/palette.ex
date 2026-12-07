@@ -27,8 +27,9 @@ defmodule MishkaCmsBuilderWeb.Templates.Palette do
 
   ## Which presses go where
 
-  A chip pushes the table's own `set_filter` event (`group`, cleared by All), the search box and
-  its clear button the table's `filter` and `set_filter` events, all with `phx-target={@myself}`.
+  A chip pushes the table's own `set_filter` event (`group`, cleared by All), the G and T chips of
+  the legend the same event for `scope`, the search box and its clear button the table's `filter`
+  and `set_filter` events, all with `phx-target={@myself}`.
   A card's press (`pick`), its examples button (`show_examples`), a block hit (`pick_block`),
   "Show in Blocks" and Try again (`retry_palette`) carry no target and land in the editor's page.
   Starred and Recent and the stars on the cards are the browser's (`PbPalettePrefs`).
@@ -116,6 +117,7 @@ defmodule MishkaCmsBuilderWeb.Templates.Palette do
         context: context,
         query: query,
         cat: filters[:group] || "all",
+        scope: filters[:scope] || "all",
         categories: categories(components),
         named: extension_groups(components),
         prefixes: Panels.kit_prefixes(components),
@@ -158,7 +160,13 @@ defmodule MishkaCmsBuilderWeb.Templates.Palette do
             target={@myself}
           />
         </div>
-        <.dynamic_component module={@ui} function={:palette_legend} picked={@context[:picked]} />
+        <.dynamic_component
+          module={@ui}
+          function={:palette_legend}
+          scope={@scope}
+          picked={@context[:picked]}
+          target={@myself}
+        />
       </div>
 
       <.dynamic_component module={@ui} function={:palette_preview} />

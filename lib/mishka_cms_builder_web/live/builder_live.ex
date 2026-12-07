@@ -1164,6 +1164,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     |> assign_new(:command_query, fn -> "" end)
     |> assign_new(:palette_query, fn -> "" end)
     |> assign_new(:palette_cat, fn -> "all" end)
+    |> assign_new(:palette_scope, fn -> "all" end)
     |> assign_new(:attr_form, fn -> false end)
     |> assign_new(:examples_for, fn -> nil end)
     |> assign_new(:examples, fn -> Phoenix.LiveView.AsyncResult.ok([]) end)
@@ -2620,7 +2621,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   def handle_info({MishkaCmsBuilder.PaletteCard, :filtered, values}, socket) do
     new_socket =
-      assign(socket, palette_query: values[:search] || "", palette_cat: values[:group] || "all")
+      assign(socket,
+        palette_query: values[:search] || "",
+        palette_cat: values[:group] || "all",
+        palette_scope: values[:scope] || "all"
+      )
 
     {:noreply, new_socket}
   end
@@ -8372,6 +8377,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
             picked={@picked}
             palette_query={@palette_query}
             palette_cat={@palette_cat}
+            palette_scope={@palette_scope}
             block_query={@block_query}
             block_cat={@block_cat}
             block_library={@block_library}

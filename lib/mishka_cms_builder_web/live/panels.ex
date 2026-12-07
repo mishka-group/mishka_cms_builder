@@ -1487,6 +1487,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   attr(:component_presets, :map, default: %{})
   attr(:palette_query, :string, default: "")
   attr(:palette_cat, :string, default: "all")
+  attr(:palette_scope, :string, default: "all")
   attr(:block_query, :string, default: "")
   attr(:block_cat, :string, default: "all")
   attr(:block_library, :list, default: [])
@@ -1613,6 +1614,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         picked={@picked}
         palette_query={@palette_query}
         palette_cat={@palette_cat}
+        palette_scope={@palette_scope}
         palette={@palette}
         block_library={@block_library}
         element_library={@element_library}
@@ -1673,6 +1675,12 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   )
 
   attr(:palette_cat, :string, required: true, doc: "the chip the reader chose last, or `all`")
+
+  attr(:palette_scope, :string,
+    required: true,
+    doc: "the G and T chips that are on: `all`, `global` or `tenant`"
+  )
+
   attr(:palette, :any, default: nil, doc: "the AsyncResult carrying the component list")
 
   attr(:block_library, :list,
@@ -1702,7 +1710,13 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       id="pb-palette"
       resource={MishkaCmsBuilder.PaletteCard}
       current_user={@current_user}
-      filters={%{search: @palette_query, group: palette_filter(@palette_cat)}}
+      filters={
+        %{
+          search: @palette_query,
+          group: palette_filter(@palette_cat),
+          scope: palette_filter(@palette_scope)
+        }
+      }
       url_state={
         %{
           path_params: %{

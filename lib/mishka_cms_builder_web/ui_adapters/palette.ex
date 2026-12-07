@@ -40,6 +40,7 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Palette do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsBuilder.PaletteCard
   alias MishkaCmsBuilder.PaletteEntry
   alias MishkaCmsBuilderWeb.Live.Panels
   alias Phoenix.LiveView.JS
@@ -171,32 +172,71 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Palette do
     """
   end
 
-  attr(:picked, :any, default: nil, doc: "the component or `{:block, id}` being placed")
+  attr(:scope, :string,
+    default: "all",
+    doc: "the chips that are on: `all` (both), `global` or `tenant`"
+  )
 
-  @doc "What the G and T badges on the cards mean, and the note of what is being placed."
+  attr(:picked, :any, default: nil, doc: "the component or `{:block, id}` being placed")
+  attr(:target, :any, required: true, doc: "the table, whose `set_filter` event a chip pushes")
+
+  @doc """
+  What the G and T badges on the cards mean, as two toggles that filter the cards by scope, and the
+  note of what is being placed. Both on shows every card; turning one off leaves the other's cards
+  alone. The last chip on stays on: its press pushes nothing (`aria-disabled`).
+  """
   def palette_legend(assigns) do
+    assigns = assign(assigns, :chips, scope_chips(assigns.scope))
+
     ~H"""
-    <div class="mt-2.5 flex items-center gap-3">
-      <span class="inline-flex items-center gap-1.5 text-[9.5px] font-semibold text-[#6d6a63]">
-        <span class="grid size-[15px] flex-none place-items-center rounded-[4px] bg-[#eef1fc] font-['Space_Grotesk'] text-[10px] font-bold leading-none text-[#4f4bcc]">
-          {gettext("G")}
-        </span>{gettext(
-          "Global — all sites"
-        )}
-      </span>
-      <span class="inline-flex items-center gap-1.5 text-[9.5px] font-semibold text-[#6d6a63]">
-        <span class="grid size-[15px] flex-none place-items-center rounded-[4px] bg-[#fbf1df] font-['Space_Grotesk'] text-[10px] font-bold leading-none text-[#8a5514]">
-          {gettext("T")}
-        </span>{gettext(
-          "Tenant only"
-        )}
-      </span>
+    <div class="mt-2.5 flex items-center gap-1.5">
+      <button
+        :for={chip <- @chips}
+        type="button"
+        id={"pb-palette-scope-#{chip.key}"}
+        data-role="pb-scope-chip"
+        data-scope={chip.key}
+        aria-pressed={to_string(chip.on)}
+        aria-disabled={chip.last && "true"}
+        phx-click={
+          !chip.last &&
+            JS.push("set_filter",
+              value: %{name: "scope", value: (chip.next == "all" && "") || chip.next},
+              target: @target
+            )
+        }
+        class={[
+          "inline-flex h-6 items-center gap-1.5 rounded-[7px] border px-1.5 text-[9.5px] font-semibold",
+          (chip.on && "border-(--pb-focus-line) bg-(--pb-focus-soft) text-(--pb-text-2)") ||
+            "border-(--pb-border) bg-transparent text-(--pb-text-faint) opacity-60 hover:opacity-100",
+          (chip.last && "cursor-default") || "cursor-pointer"
+        ]}
+      >
+        <span class={[
+          "grid size-[15px] flex-none place-items-center rounded-[4px] font-['Space_Grotesk'] text-[10px] font-bold leading-none",
+          (chip.key == "global" && "bg-[#eef1fc] text-[#4f4bcc]") || "bg-[#fbf1df] text-[#8a5514]"
+        ]}>
+          {chip.badge}
+        </span>{chip.label}
+      </button>
     </div>
 
     <div :if={@picked} class="mt-2 text-[10px] font-bold text-[#4f4bcc]">
       {gettext("Placing %{label} — click the canvas or a layer", label: Panels.picked_label(@picked))}
     </div>
     """
+  end
+
+  defp scope_chips(scope) do
+    [
+      {:global, "global", gettext("G"), gettext("Global — all sites")},
+      {:tenant, "tenant", gettext("T"), gettext("Tenant only")}
+    ]
+    |> Enum.map(fn {which, key, badge, label} ->
+      on = scope in ["all", key]
+      next = PaletteCard.toggle_scope(scope, which)
+      %{key: key, badge: badge, label: label, on: on, next: next, last: next == scope}
+    end)
   end
 
   @doc "The hover preview of a card, which `PbPaletteHover` fills and moves; the server never draws into it."

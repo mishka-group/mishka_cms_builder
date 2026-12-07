@@ -40,6 +40,10 @@ defmodule MishkaCmsBuilder.PaletteCard do
   filter over the component's name, label and description, matched without case. Starred and
   Recent stay the browser's (`PbPalettePrefs`), over the cards the table draws.
 
+  The G and T chips of the legend are the table's `:scope` filter (`scope/1`, `toggle_scope/2`),
+  also `visible false`: both on is no filter, and one left on shows that scope's cards alone, with
+  the category and the search kept.
+
   The table's `on_filter` hook sends the page `{MishkaCmsBuilder.PaletteCard, :filtered, values}`,
   and the page keeps them, so a panel drawn again opens with the reader's words and chip (the
   mount's `filters`).
@@ -119,6 +123,10 @@ defmodule MishkaCmsBuilder.PaletteCard do
           visible false
         end
 
+        filter :scope, :select do
+          visible false
+        end
+
         filter :search, :text do
           fields [:name, :label, :description]
 
@@ -176,6 +184,7 @@ defmodule MishkaCmsBuilder.PaletteCard do
     attribute :label, :string, public?: true
     attribute :description, :string, public?: true
     attribute :group, :string, public?: true
+    attribute :scope, :string, public?: true
     attribute :position, :integer, public?: true
     attribute :entry, :term, public?: true
   end
@@ -218,6 +227,7 @@ defmodule MishkaCmsBuilder.PaletteCard do
         label: entry.label,
         description: entry.description,
         group: group(entry),
+        scope: scope(entry),
         position: position,
         entry: entry
       })
@@ -230,6 +240,27 @@ defmodule MishkaCmsBuilder.PaletteCard do
   """
   @spec group(map()) :: String.t()
   def group(entry), do: to_string(PaletteEntry.optional(entry, :group) || entry.type || "general")
+
+  @doc """
+  Which sites the card is for, as the scope filter reads it: `"global"` for every site's, `"tenant"`
+  for this site's own.
+  """
+  @spec scope(map()) :: String.t()
+  def scope(%{global?: false}), do: "tenant"
+  def scope(_entry), do: "global"
+
+  @doc """
+  The scope filter after the reader presses the G or the T chip (`which`, `:global` or `:tenant`),
+  from the one it holds now (`"all"`, `"global"` or `"tenant"`). Each chip is a toggle: pressing one
+  that is on turns it off, so the other one is the only one left on; pressing one that is off turns
+  it on, which shows both. The last chip that is on stays on: pressing it changes nothing.
+  """
+  @spec toggle_scope(String.t(), :global | :tenant) :: String.t()
+  def toggle_scope("all", :global), do: "tenant"
+  def toggle_scope("all", :tenant), do: "global"
+  def toggle_scope("tenant", :global), do: "all"
+  def toggle_scope("global", :tenant), do: "all"
+  def toggle_scope(scope, _which), do: scope
 
   @doc "Whether the card is an installed extension's own, filed under the extension's name."
   @spec extension?(map()) :: boolean()
