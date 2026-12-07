@@ -196,7 +196,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
         |> render_hook("graph_ctx_menu", %{"type" => "node", "id" => id})
 
         assert_reply(view, %{items: items})
-        Enum.map(items, & &1.key)
+        for %{kind: "item", key: key} <- items, do: key
       end
 
       assert "probe-context_action" in keys.("fetch")

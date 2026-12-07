@@ -346,6 +346,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   | a card or a node | `rename`, `duplicate`, `copy`, `cut`, `paste`, `code`, `remove` |
   | an edge | `insert`, `condition`, `reset_route`, `remove` |
   | the canvas | `paste`, `add_container`, `tidy`, `fit` |
+
+  The menu shows its items by their `group`, one section each in the order a section's first
+  item comes, a line between two sections: the builder's are `edit`, `clipboard`, `add`,
+  `arrange`, `view` and `danger` (Remove, last and red), and a plugin's item with no group goes
+  into `more`. A section the builder titles (Add, Arrange, View) shows its title over it, and a
+  plugin's group shows as its own title. An item may also carry, in `config`, `meta` (a short
+  muted word on its right), and `checked` or `disabled`, each `true` or a `{module, function}`
+  asked as `config.shown` is (`flag?/3`).
   """
   @spec context_actions(module(), map() | nil) :: [Descriptor.t()]
   def context_actions(kind, actor) do
@@ -373,27 +381,45 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
 
   def shown_for?(_action, _target), do: true
 
+  @doc """
+  Whether a context action's `config` flag `field` (`:checked` or `:disabled`) holds for the part
+  pressed: `true`, or a `{module, function}` that, handed `target` with the item's key as
+  `action`, answers `true`.
+  """
+  @spec flag?(Descriptor.t() | map(), :checked | :disabled, map()) :: boolean()
+  def flag?(%{key: key} = action, field, target) do
+    case action |> Map.get(:config, %{}) |> Map.get(field) do
+      true -> true
+      {module, function} -> apply(module, function, [Map.put(target, :action, key)]) == true
+      _other -> false
+    end
+  end
+
   @cards [:node, :container]
 
   defp context_seed(key) do
     [
-      {:rename, gettext_noop("Rename"), "pen", @cards},
-      {:duplicate, gettext_noop("Duplicate"), "copy", @cards},
-      {:copy, gettext_noop("Copy"), "copy", @cards},
-      {:cut, gettext_noop("Cut"), "move", @cards},
-      {:paste, gettext_noop("Paste"), "paperclip", @cards ++ [:canvas]},
-      {:code, gettext_noop("Code"), "code", @cards},
-      {:insert, gettext_noop("Add a step here"), "plus", [:edge]},
-      {:condition, gettext_noop("Edit the condition"), "edit", [:edge]},
-      {:reset_route, gettext_noop("Reset the route"), "refresh", [:edge]},
-      {:add_container, gettext_noop("Add a group"), "plus", [:canvas]},
-      {:tidy, gettext_noop("Tidy up"), "grid", [:canvas]},
-      {:fit, gettext_noop("Fit"), "frames", [:canvas]},
-      {:remove, gettext_noop("Remove"), "trash", @cards ++ [:edge]}
+      {:rename, gettext_noop("Rename"), "pen", "edit", @cards},
+      {:duplicate, gettext_noop("Duplicate"), "copy", "edit", @cards},
+      {:copy, gettext_noop("Copy"), "copy", "clipboard", @cards},
+      {:cut, gettext_noop("Cut"), "move", "clipboard", @cards},
+      {:paste, gettext_noop("Paste"), "paperclip", "clipboard", @cards ++ [:canvas]},
+      {:code, gettext_noop("Code"), "code", "edit", @cards},
+      {:insert, gettext_noop("Add a step here"), "plus", "edit", [:edge]},
+      {:condition, gettext_noop("Edit the condition"), "edit", "edit", [:edge]},
+      {:reset_route, gettext_noop("Reset the route"), "refresh", "edit", [:edge]},
+      {:add_container, gettext_noop("Add a group"), "frames", "add", [:canvas]},
+      {:tidy, gettext_noop("Tidy up"), "grid", "arrange", [:canvas]},
+      {:fit, gettext_noop("Fit"), "layout", "view", [:canvas]},
+      {:remove, gettext_noop("Remove"), "trash", "danger", @cards ++ [:edge]}
     ]
     |> Enum.with_index(1)
-    |> Enum.map(fn {{name, label, icon, on}, index} ->
-      descriptor(key, :context_action, name, label, index * 10, icon: icon, config: %{on: on})
+    |> Enum.map(fn {{name, label, icon, group, on}, index} ->
+      descriptor(key, :context_action, name, label, index * 10,
+        icon: icon,
+        group: group,
+        config: %{on: on}
+      )
     end)
   end
 

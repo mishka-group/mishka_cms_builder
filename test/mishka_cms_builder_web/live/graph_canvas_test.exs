@@ -272,12 +272,54 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       items = fn type ->
         view |> element("#pb-graph") |> render_hook("graph_ctx_menu", %{"type" => type})
         assert_reply(view, %{items: items})
-        Enum.map(items, & &1.key)
+        for %{kind: "item", key: key} <- items, do: key
       end
 
-      assert items.("container") == ~w(rename duplicate copy cut paste code remove)
+      assert items.("container") == ~w(rename duplicate code copy cut paste remove)
       assert items.("edge") == ~w(insert condition reset_route remove)
       assert items.("canvas") == ~w(paste add_container tidy fit)
+    end
+
+    test "the menu is sections of items, each with its icon and keys, titled on the canvas",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      entries = fn type ->
+        view |> element("#pb-graph") |> render_hook("graph_ctx_menu", %{"type" => type})
+        assert_reply(view, %{items: entries, check: [_ | _]})
+
+        Enum.map(entries, fn
+          %{kind: "item", key: key} -> key
+          %{kind: "heading", label: label} -> "# " <> label
+          %{kind: "separator"} -> "---"
+        end)
+      end
+
+      assert entries.("canvas") ==
+               [
+                 "# Add",
+                 "paste",
+                 "add_container",
+                 "---",
+                 "# Arrange",
+                 "tidy",
+                 "---",
+                 "# View",
+                 "fit"
+               ]
+
+      assert entries.("container") ==
+               ~w(rename duplicate code --- copy cut paste --- remove)
+
+      view |> element("#pb-graph") |> render_hook("graph_ctx_menu", %{"type" => "container"})
+      assert_reply(view, %{items: items})
+      by_key = for %{kind: "item"} = item <- items, into: %{}, do: {item.key, item}
+
+      assert %{tone: "danger", shortcut: "⌫", icon: [_ | _]} = by_key["remove"]
+
+      assert %{tone: "default", shortcut: "⌘C", icon: [[_tag, %{}] | _]} = by_key["copy"]
+
+      assert Enum.all?(Map.values(by_key), &(&1.checked == false and &1.disabled == false))
     end
 
     test "a group copied with its steps and pasted gets new ids, keeps its inner arrows only",

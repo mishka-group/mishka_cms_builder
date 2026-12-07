@@ -247,7 +247,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     * `graph_ctx_menu` (`type`, and `id` for a part) — answers the right-press menu's items for a
       node, a container, an edge or the canvas: the builder's and those on
       `builder:context:actions` whose `config.shown` lets them show for that part
-      (`MishkaCmsBuilderWeb.Live.KindParts.shown_for?/2`); `ctx` with a
+      (`MishkaCmsBuilderWeb.Live.KindParts.shown_for?/2`), as `items`: entries of `kind`
+      `"item"` (`key`, `label`, `icon` as `Panels.icon_shapes/1`, `shortcut`, `meta`, `tone`
+      `"default"` or `"danger"`, `checked`, `disabled`), `"heading"` (`label`) and
+      `"separator"`, one section per item `group`, and the `check` mark's shapes; `ctx` with a
       builder item (`rename`, `duplicate`, `remove`, `tidy`, `fit`, `add_container`) makes it;
     * `graph_copy` (`ids`) — hands the host the parts, what they hold and the edges among them
       to keep as the page's clipboard (`{:clip, kept, outcome}`) and answers only an opaque `clip`
@@ -465,14 +468,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     items =
       for action <- actions,
           KindParts.shown_for?(action, target),
-          do: %{
-            key: action.key,
-            label: translate(action.label),
-            danger: action.key == "remove",
-            shortcut: shortcut(action.key)
-          }
+          do: menu_item(action, where, target)
 
-    {:reply, %{items: items}}
+    {:reply, %{items: menu_entries(items), check: Panels.icon_shapes("check")}}
   end
 
   def event("graph_copy", params, session, _scene, _ctx) do
@@ -659,9 +657,49 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   defp pasted({:ops, ops, label}), do: revealed({:apply_all, ops, label})
   defp pasted({:error, sentence}), do: {:error, sentence}
 
+  defp menu_item(action, where, target) do
+    %{
+      kind: "item",
+      key: action.key,
+      label: translate(action.label),
+      icon: Panels.icon_shapes(action.icon),
+      shortcut: action.shortcut || shortcut(action.key),
+      meta: translate(action.config[:meta]),
+      tone: (action.group == "danger" && "danger") || "default",
+      checked: KindParts.flag?(action, :checked, target),
+      disabled: KindParts.flag?(action, :disabled, target),
+      section: menu_section(action, where)
+    }
+  end
+
+  # On the bare canvas Paste adds, so it sits with Add a group.
+  defp menu_section(%{key: "paste"}, :canvas), do: "add"
+  defp menu_section(%{group: group}, _where) when is_binary(group), do: group
+  defp menu_section(_action, _where), do: "more"
+
+  # The menu's entries: each section's items in the order its first item comes, a section the
+  # builder or a plugin titles under its heading, and a separator between two sections.
+  defp menu_entries(items) do
+    items
+    |> Enum.map(& &1.section)
+    |> Enum.uniq()
+    |> Enum.map(fn section ->
+      inside = for item <- items, item.section == section, do: Map.delete(item, :section)
+      menu_heading(section) ++ inside
+    end)
+    |> Enum.intersperse([%{kind: "separator"}])
+    |> Enum.concat()
+  end
+
+  defp menu_heading(section) when section in ~w(edit clipboard danger more), do: []
+  defp menu_heading("add"), do: [%{kind: "heading", label: gettext("Add")}]
+  defp menu_heading("arrange"), do: [%{kind: "heading", label: gettext("Arrange")}]
+  defp menu_heading("view"), do: [%{kind: "heading", label: gettext("View")}]
+  defp menu_heading(group), do: [%{kind: "heading", label: translate(group)}]
+
   # The pressed part, with the document as plain data, read only when an item asks for it.
   defp menu_target(actions, where, id, session, ctx) do
-    case Enum.any?(actions, &match?(%{config: %{shown: {_module, _function}}}, &1)) do
+    case Enum.any?(actions, &asks?/1) do
       true ->
         %{type: where, id: id, document: session.document_module.dump(session.document), ctx: ctx}
 
@@ -669,6 +707,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         %{type: where, id: id, document: nil, ctx: ctx}
     end
   end
+
+  # Whether an item asks a function of the pressed part: whether it shows, is checked or is off.
+  defp asks?(%{config: config}) when is_map(config),
+    do: Enum.any?([:shown, :checked, :disabled], &match?({_module, _function}, config[&1]))
+
+  defp asks?(_action), do: false
 
   defp revealed({:apply_all, _ops, _label} = apply),
     do: {:all, [apply, {:push, "pb:graph-reveal", %{selected: true}}]}
@@ -1182,7 +1226,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         role="menu"
         phx-update="ignore"
         hidden
-        class="fixed z-[95] w-[216px] rounded-[13px] border border-[#ecebe6] bg-white p-1.5 shadow-[0_18px_46px_rgba(20,18,26,.22)]"
+        aria-label={gettext("Actions")}
+        class="fixed z-[95] max-h-[min(70vh,440px)] w-[232px] overflow-y-auto overscroll-contain rounded-[13px] border border-[#ecebe6] bg-white p-1.5 shadow-[0_18px_46px_rgba(20,18,26,.22)]"
       >
       </div>
       <div

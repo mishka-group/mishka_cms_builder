@@ -16222,6 +16222,19 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   def icon_name(name), do: Map.get(@icon_names, name, :chevron)
 
   @doc """
+  The shapes of the icon a descriptor names, as `[tag, attrs]` pairs for a hook that draws the
+  icon itself (the graph canvas's right-press menu), on `icon/1`'s 24 px grid; `nil` for a name
+  the set does not hold, so the hook leaves the icon's room empty.
+  """
+  @spec icon_shapes(String.t() | nil) :: [[String.t() | map()]] | nil
+  def icon_shapes(name) do
+    case Map.fetch(@icon_names, name) do
+      {:ok, known} -> Enum.map(shapes(known), fn {tag, attrs} -> [tag, attrs] end)
+      :error -> nil
+    end
+  end
+
+  @doc """
   The icon this panel draws for a descriptor's `icon`, or `nil` when it names none or one the set
   does not hold: a tab or a button without an icon is drawn without one.
   """

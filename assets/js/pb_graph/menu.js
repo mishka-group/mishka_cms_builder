@@ -21,9 +21,61 @@
 //     for the builder or the plugin that added it.
 //   * ⌘C, ⌘X, ⌘V and ⌘D do the same on what is chosen (several containers chosen together, or the
 //     one selected), unless a text field has the keys.
+//   * The menu's entries are the server's: an item (its builder icon, words, a muted word, a check
+//     mark and its keys; Remove red), a section's title and a line between sections. The arrow
+//     keys, Home and End go through the items that can be pressed, Enter presses one. The menu
+//     flips left or above when it would leave the window and scrolls inside itself.
 //   * Escape or a press outside closes the menu.
 
 const TEXT_FIELD = /^(INPUT|TEXTAREA|SELECT)$/;
+const SVG = "http://www.w3.org/2000/svg";
+
+// The entries left once some items are not shown (Paste with nothing copied): a title with no
+// item under it goes, and so does a line at either end or next to another line.
+function pruned(entries) {
+  const kept = entries.filter(
+    (entry, at) =>
+      entry.kind !== "heading" || (entries[at + 1] && (entries[at + 1].kind || "item") === "item"),
+  );
+  return kept.filter(
+    (entry, at) =>
+      entry.kind !== "separator" ||
+      (at > 0 && at < kept.length - 1 && kept[at - 1].kind !== "separator"),
+  );
+}
+
+// The items the arrow keys go through: those that can be pressed.
+function menuButtons(pop) {
+  return Array.from(pop.querySelectorAll("[data-graph-menu-item]:not([disabled])"));
+}
+
+// A builder icon from its shapes (`[tag, attrs]` pairs on a 24 px grid), in its own room, or the
+// room alone when the item names none, so every label starts at one place.
+function glyph(shapes, className) {
+  const room = document.createElement("span");
+  room.className = className;
+  room.setAttribute("aria-hidden", "true");
+  if (!Array.isArray(shapes)) return room;
+  const svg = document.createElementNS(SVG, "svg");
+  for (const [name, value] of Object.entries({
+    width: "14",
+    height: "14",
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-width": "1.9",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+  }))
+    svg.setAttribute(name, value);
+  for (const [tag, attrs] of shapes) {
+    const shape = document.createElementNS(SVG, tag);
+    for (const [name, value] of Object.entries(attrs || {})) shape.setAttribute(name, value);
+    svg.append(shape);
+  }
+  room.append(svg);
+  return room;
+}
 
 function targetOf(el, root) {
   const row = el.closest?.("[data-tree-row]");
@@ -58,7 +110,9 @@ export const Menu = {
     });
   },
 
-  async openMenu(x, y, target, point) {
+  // `x`, `y` is where the menu's corner goes; it flips left of `x`, and above `above` (or `y`),
+  // when it would leave the window, and scrolls inside itself past its max height.
+  async openMenu(x, y, target, point, above = y) {
     const pop = this.el.querySelector("[data-graph-menu]");
     if (!pop) return;
     const menu = { target, point, pop, client: [x, y] };
@@ -70,32 +124,84 @@ export const Menu = {
     window.addEventListener("pointerdown", this.onMenuAway, true);
     window.addEventListener("keydown", this.onMenuKey, true);
 
-    const items = await this.menuItems(target);
+    const { items, check } = await this.menuItems(target);
     if (this.menu !== menu) return;
-    for (const item of items) {
-      if (item.key === "paste" && !this.clip) continue;
-      const button = document.createElement("button");
-      button.type = "button";
-      button.dataset.graphMenuItem = item.key;
-      button.className = `flex w-full items-center gap-2.5 rounded-[9px] px-2 py-[6px] text-left text-[11.5px] font-semibold ${
-        item.danger
-          ? "text-[#c0473d] hover:bg-[#fdf3f1]"
-          : "text-[#3a382f] hover:bg-[#f2f1fc] hover:text-[#4f4bcc]"
-      }`;
-      const label = document.createElement("span");
-      label.className = "flex-1 truncate";
-      label.textContent = item.label;
-      button.append(label);
-      if (item.shortcut) {
-        const keys = document.createElement("kbd");
-        keys.className = "font-sans text-[10.5px] font-medium text-[#9a978f]";
-        keys.textContent = item.shortcut;
-        button.append(keys);
-      }
-      button.addEventListener("click", () => this.pickMenu(menu, item.key));
-      pop.append(button);
+    const shown = pruned(items.filter((entry) => !(entry.key === "paste" && !this.clip)));
+    for (const entry of shown) pop.append(this.menuEntry(menu, entry, check));
+    this.placeMenu(pop, x, y, above);
+    menuButtons(pop)[0]?.focus({ preventScroll: true });
+  },
+
+  placeMenu(pop, x, y, above) {
+    const rect = pop.getBoundingClientRect();
+    const width = rect.width || 0;
+    const height = rect.height || 0;
+    const left = x + width > window.innerWidth - 6 ? x - width : x;
+    const top = y + height > window.innerHeight - 6 ? above - height : y;
+    pop.style.left = `${Math.round(Math.max(6, left))}px`;
+    pop.style.top = `${Math.round(Math.max(6, top))}px`;
+  },
+
+  // One entry of the menu: a line between sections, a section's title, or an item with its icon,
+  // its words, a muted word, its check mark and its keys.
+  menuEntry(menu, entry, check) {
+    if (entry.kind === "separator") {
+      const line = document.createElement("div");
+      line.setAttribute("role", "separator");
+      line.dataset.graphMenuSeparator = "";
+      line.className = "mx-1.5 my-1 h-px bg-[#f0efe9]";
+      return line;
     }
-    pop.querySelector("button")?.focus({ preventScroll: true });
+
+    if (entry.kind === "heading") {
+      const heading = document.createElement("div");
+      heading.setAttribute("role", "presentation");
+      heading.dataset.graphMenuHeading = "";
+      heading.className =
+        "px-2 pb-0.5 pt-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-[#a8a5a0]";
+      heading.textContent = entry.label;
+      return heading;
+    }
+
+    const danger = entry.tone === "danger" || entry.danger;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.graphMenuItem = entry.key;
+    button.setAttribute("role", entry.checked ? "menuitemcheckbox" : "menuitem");
+    if (entry.checked) button.setAttribute("aria-checked", "true");
+    if (entry.disabled) {
+      button.disabled = true;
+      button.setAttribute("aria-disabled", "true");
+    }
+    button.className = `flex w-full items-center gap-2.5 rounded-[8px] px-2 py-[6px] text-left text-[12px] font-semibold outline-none transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+      danger
+        ? "text-[#c0473d] hover:bg-[#fdf3f1] focus-visible:bg-[#fdf3f1]"
+        : "text-[#3a382f] hover:bg-[#f2f1fc] hover:text-[#4f4bcc] focus-visible:bg-[#f2f1fc] focus-visible:text-[#4f4bcc]"
+    }`;
+
+    button.append(glyph(entry.icon, "grid size-4 flex-none place-items-center opacity-70"));
+    const label = document.createElement("span");
+    label.className = "min-w-0 flex-1 truncate";
+    label.textContent = entry.label;
+    button.append(label);
+    if (entry.meta) {
+      const meta = document.createElement("span");
+      meta.className = "max-w-[84px] flex-none truncate text-[11px] font-medium text-[#a8a5a0]";
+      meta.textContent = entry.meta;
+      button.append(meta);
+    }
+    if (entry.checked) button.append(glyph(check, "grid size-4 flex-none place-items-center"));
+    if (entry.shortcut) {
+      const keys = document.createElement("kbd");
+      keys.className =
+        "flex-none rounded-[5px] border border-[#ecebe6] bg-[#faf9f6] px-1 py-px font-sans text-[10px] font-medium text-[#8a877f]";
+      keys.textContent = entry.shortcut;
+      button.append(keys);
+    }
+    button.addEventListener("click", () => {
+      if (!entry.disabled) this.pickMenu(menu, entry.key);
+    });
+    return button;
   },
 
   // A press on an arrow's badge opens the arrow's menu under the badge: the same items a right
@@ -121,6 +227,7 @@ export const Menu = {
       rect.bottom + 6,
       { type: "edge", id: badge.dataset.labelFor },
       { x: Math.max(8, Math.round(at.x)), y: Math.max(8, Math.round(at.y)) },
+      rect.top - 6,
     );
     return true;
   },
@@ -135,9 +242,9 @@ export const Menu = {
     const reply = await Promise.resolve(this.pushEvent("graph_ctx_menu", params)).catch(
       () => null,
     );
-    const items = Array.isArray(reply?.items) ? reply.items : [];
-    if (!id) this.menus[type] = items;
-    return items;
+    const answer = { items: Array.isArray(reply?.items) ? reply.items : [], check: reply?.check };
+    if (!id) this.menus[type] = answer;
+    return answer;
   },
 
   pickMenu(menu, action) {
@@ -237,12 +344,17 @@ export const Menu = {
       this.closeMenu();
       return;
     }
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    const items = Array.from(this.menu.pop.querySelectorAll("[data-graph-menu-item]"));
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const items = menuButtons(this.menu.pop);
     if (items.length === 0) return;
     event.preventDefault();
     const at = items.indexOf(document.activeElement);
-    const next = (at + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length;
+    const next = {
+      ArrowDown: (at + 1) % items.length,
+      ArrowUp: (at + items.length - 1) % items.length,
+      Home: 0,
+      End: items.length - 1,
+    }[event.key];
     items[next].focus();
   },
 

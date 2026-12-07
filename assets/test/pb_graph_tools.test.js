@@ -444,6 +444,91 @@ describe("the right-press menu and the clipboard", () => {
   });
 });
 
+describe("the right-press menu's look", () => {
+  const box = [["path", { d: "M3 3h18v18H3z" }]];
+  const replies = {
+    graph_ctx_menu: () => ({
+      check: [["path", { d: "M5 12l4 4 10-10" }]],
+      items: [
+        { kind: "heading", label: "Add" },
+        { kind: "item", key: "paste", label: "Paste", icon: box, shortcut: "⌘V" },
+        { kind: "separator" },
+        { kind: "heading", label: "Arrange" },
+        { kind: "item", key: "tidy", label: "Tidy up", icon: box, meta: "all" },
+        { kind: "item", key: "snap", label: "Snap", checked: true },
+        { kind: "item", key: "lock", label: "Lock", disabled: true },
+        { kind: "separator" },
+        { kind: "item", key: "fit", label: "Fit", icon: box, shortcut: "⇧1" },
+        { kind: "separator" },
+        { kind: "item", key: "remove", label: "Remove", icon: box, tone: "danger", shortcut: "⌫" },
+      ],
+    }),
+  };
+
+  const open = async (x = 600, y = 500) => {
+    $("viewport").dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y }),
+    );
+    await settle();
+    return Array.from($("menu").children).map(
+      (entry) =>
+        entry.dataset.graphMenuItem ||
+        (entry.dataset.graphMenuHeading !== undefined && `# ${entry.textContent}`) ||
+        "---",
+    );
+  };
+
+  it("draws titles, lines between sections, and leaves a title or a line with nothing under it", async () => {
+    mount(markup(), replies);
+    expect(await open()).toEqual(["# Arrange", "tidy", "snap", "lock", "---", "fit", "---", "remove"]);
+  });
+
+  it("draws each item's icon, muted word, check mark and keys, and Remove in red", async () => {
+    mount(markup(), replies);
+    await open();
+    const item = (key) => $("menu").querySelector(`[data-graph-menu-item=${key}]`);
+
+    expect(item("tidy").querySelector("svg path").getAttribute("d")).toBe("M3 3h18v18H3z");
+    expect(item("tidy").textContent).toContain("all");
+    expect(item("snap").getAttribute("role")).toBe("menuitemcheckbox");
+    expect(item("snap").getAttribute("aria-checked")).toBe("true");
+    expect(item("snap").querySelectorAll("svg")).toHaveLength(1);
+    expect(item("fit").querySelector("kbd").textContent).toBe("⇧1");
+    expect(item("remove").className).toContain("text-[#c0473d]");
+    expect(item("lock").disabled).toBe(true);
+  });
+
+  it("goes through the items it can press with the arrows, Home and End, skipping one that is off", async () => {
+    const { pushed } = mount(markup(), replies);
+    await open();
+    const key = (name) => window.dispatchEvent(new KeyboardEvent("keydown", { key: name }));
+    const focused = () => document.activeElement.dataset.graphMenuItem;
+
+    expect(focused()).toBe("tidy");
+    key("ArrowDown");
+    key("ArrowDown");
+    expect(focused()).toBe("fit");
+    key("End");
+    expect(focused()).toBe("remove");
+    key("Home");
+    expect(focused()).toBe("tidy");
+    key("ArrowUp");
+    expect(focused()).toBe("remove");
+
+    $("menu").querySelector("[data-graph-menu-item=lock]").click();
+    expect(named(pushed, "ctx")).toEqual([]);
+  });
+
+  it("flips left and above the pointer when it would leave the window", async () => {
+    mount(markup(), replies);
+    $("menu").getBoundingClientRect = () => ({ width: 232, height: 300 });
+    await open(window.innerWidth - 20, window.innerHeight - 20);
+
+    expect($("menu").style.left).toBe(`${window.innerWidth - 20 - 232}px`);
+    expect($("menu").style.top).toBe(`${window.innerHeight - 20 - 300}px`);
+  });
+});
+
 describe("the Layers tree", () => {
   it("carries a step row into a group row, one tree_drop", () => {
     const { pushed } = mount(markup());
