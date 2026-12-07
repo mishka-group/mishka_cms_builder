@@ -87,7 +87,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   Audit; ⌘F opens Layers.
 
   `resize` `{panel, value}` sets the left panel's width (`panel` `"left"`) or the right rail's,
-  kept between 260 and 560 pixels; `toggle_left` and `toggle_rail` fold them. Each change is pushed
+  kept between 260 and 560 pixels; `toggle_left` and `toggle_rail` fold them. A kind drawer's
+  grip (`MishkaCmsBuilderWeb.Live.KindDrawer`, panel `"kind-drawer"`) keeps its height in the
+  browser, so its `resize` changes nothing here. Each change is pushed
   as `pb:panes` (`%{left_width, left_hidden, rail_width, rail_hidden, rail_tab}`), which the
   body's `PbPanes` hook keeps in the browser tab's `sessionStorage`; after a reload the hook hands
   it back once as `panes`, so both open as they were left (the left tab is in the address). What
@@ -952,6 +954,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_event("toggle_rail", _params, socket),
     do: {:halt, socket |> update(:rail, &%{&1 | hidden?: not &1.hidden?}) |> kept_panes()}
+
+  def handle_event("resize", %{"panel" => "kind-drawer"}, socket), do: {:halt, socket}
 
   def handle_event("resize", %{"panel" => "left", "value" => value}, socket)
       when is_integer(value),

@@ -5,8 +5,9 @@
 defmodule MishkaCmsBuilderWeb.Live.KindCode do
   @moduledoc """
   An editor kind's code: the Code view (`editor/1`), the whole document as text in the kind's
-  `editor code language`, and the drawer under the canvas (`drawer/1`), one chosen part's
-  text.
+  `editor code language`, the drawer under the canvas (`drawer/1`), one chosen part's
+  text, and `box/1`, one box of code for a kind's own drawer (`MishkaCmsBuilderWeb.Live.KindDrawer`),
+  which sends its text to the kind's component.
 
   With `editor code write: true` the holder edits the text and applies it: `code_apply`
   `{text}` (read back with the document's `from_code/3`), `code_discard`, and in the drawer
@@ -292,6 +293,105 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
         </div>
       </form>
     </section>
+    """
+  end
+
+  attr(:id, :string, required: true)
+  attr(:text, :string, required: true, doc: "the code the box shows")
+  attr(:language, :string, default: "text")
+
+  attr(:submit, :string,
+    default: nil,
+    doc:
+      "the event the box's form sends with `text` (and `fields`); `nil` for a box that reads only"
+  )
+
+  attr(:target, :any, default: nil, doc: "the component `submit` goes to")
+  attr(:fields, :map, default: %{}, doc: "hidden fields sent with the text")
+  attr(:findings, :list, default: [], doc: "what stopped the last apply, `%{message, line}`")
+  attr(:said, :string, default: nil, doc: "the sentence after the last apply")
+  attr(:round, :integer, default: 0, doc: "raised to draw the text afresh over what was typed")
+  attr(:label, :string, default: nil, doc: "the box's name for a screen reader")
+
+  @doc """
+  One box of code on the drawer's dark surface, for a pane a kind's own component draws (inside
+  `MishkaCmsBuilderWeb.Live.KindDrawer.drawer/1`): the text in `PbCodeEditor`, and, when it has a
+  `submit` event, the amber "Not applied" mark and Apply (⌘↵) shown while the text differs from
+  what the server drew, the sentence of the last apply (`said`) and the findings that stopped one,
+  each with its line and "Show it". Without `submit` the box reads only.
+  """
+  def box(assigns) do
+    assigns =
+      assign(assigns,
+        key: key(assigns.id, "#{assigns.round}:#{assigns.text}"),
+        writable?: is_binary(assigns.submit)
+      )
+
+    ~H"""
+    <div
+      id={@id}
+      data-pane="kind-code-box"
+      phx-mounted={JS.ignore_attributes(["data-dirty"])}
+      class="group/box flex min-h-0 min-w-0 flex-1 flex-col"
+    >
+      <div
+        :if={@writable?}
+        class="flex flex-none items-center justify-end gap-2.5 border-b border-[#262429] px-4 py-1.5"
+      >
+        <span class="flex-1 text-[10.5px] font-medium text-[#a3a1ad]">
+          {gettext("Change it and apply.")}
+        </span>
+        <span class="hidden text-[10px] font-bold text-[#e0bd80] group-data-[dirty=true]/box:inline">
+          {gettext("Not applied")}
+        </span>
+        <button
+          type="submit"
+          form={"#{@id}-form"}
+          id={"#{@id}-apply"}
+          title={gettext("Apply this code (⌘↵)")}
+          class="hidden h-[22px] flex-none items-center gap-1.5 rounded-[7px] bg-[#2f7d5b] px-2.5 font-['Space_Grotesk'] text-[10.5px] font-bold text-white hover:bg-[#37916a] group-data-[dirty=true]/box:inline-flex"
+        >
+          {gettext("Apply")} <span class="text-[9.5px] font-medium opacity-70">⌘↵</span>
+        </button>
+      </div>
+      <p
+        :if={@said && @findings == []}
+        id={"#{@id}-said"}
+        role="status"
+        class="flex-none border-b border-[#262429] bg-[#1f2b25] px-4 py-1.5 text-[11px] font-bold text-[#8ee0b8] group-data-[dirty=true]/box:hidden"
+      >
+        {@said}
+      </p>
+      <.finding_rows id={@id} findings={@findings} hook={@key} dark?={true} />
+      <form
+        id={"#{@id}-form"}
+        phx-submit={@submit}
+        phx-target={@target}
+        phx-auto-recover="ignore"
+        class="flex min-h-0 flex-1 flex-col"
+      >
+        <input :for={{name, value} <- @fields} type="hidden" name={name} value={value} />
+        <div
+          id={@key}
+          phx-hook="PbCodeEditor"
+          phx-update="ignore"
+          data-language={@language}
+          data-fill="true"
+          data-readonly={to_string(not @writable?)}
+          data-marks={@writable? && marks(@findings)}
+          class="min-h-0 flex-1 overflow-hidden px-4 py-1"
+        >
+          <textarea
+            id={"#{@key}-field"}
+            name="text"
+            spellcheck="false"
+            readonly={not @writable?}
+            aria-label={@label}
+            class="h-full w-full resize-none border-0 bg-transparent py-2.5 font-['JetBrains_Mono',monospace] text-[11.5px] leading-[1.7] text-[#c9c7d1] outline-none"
+          >{@text}</textarea>
+        </div>
+      </form>
+    </div>
     """
   end
 

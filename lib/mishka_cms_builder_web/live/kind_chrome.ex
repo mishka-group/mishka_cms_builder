@@ -279,6 +279,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               kind={@kind_host.kind}
               overlay={@overlay}
               current_user={@current_user}
+              editable?={@editable?}
             />
           </div>
           <KindCode.drawer :if={@session.view == :canvas and assigns[:part_code]} {@part_code} />
