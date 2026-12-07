@@ -329,6 +329,22 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
       {:ok, outline, _html} = live(conn, @path <> "?view=outline")
       assert outline |> has_element?("#pb-outline-empty [data-testid=graph-empty-group]")
     end
+
+    test "a library entry pressed with no group to press puts itself in a new group at once",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_remove", %{"ids" => ~w(start work check done)})
+
+      view |> element("#pb-kind-entry-steps-email") |> render_click()
+
+      refute view |> has_element?("#pb-kind-library-picked")
+      assert [%{id: group}] = graph().containers
+      assert [%{type: "email"}] = Graph.nodes_of(graph(), group)
+      assert view |> has_element?("#pb-graph-container-#{group}")
+    end
   end
 
   describe "groups made and undone from the keyboard and the menu" do

@@ -1090,6 +1090,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   # PICK AND DROP: a press on a library entry picks it, a press on a container puts it there, and
   # a second press on the entry puts it down again. Dragging it onto a container does both at once.
+  # With no container on the canvas yet there is none to press, so the entry is added at once,
+  # where the kind puts it.
+  def handle_event(
+        "pick_entry",
+        %{"key" => key},
+        %{assigns: %{session: %{document: %{containers: []}}}} = socket
+      ),
+      do: {:halt, socket |> add(key, nil) |> assign(:picked, nil)}
+
   def handle_event("pick_entry", %{"key" => key}, socket),
     do: {:halt, update(socket, :picked, &if(&1 == key, do: nil, else: key))}
 

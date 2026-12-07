@@ -104,7 +104,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   and asks the browser to scroll it into view (`pb:graph-reveal`),
   and `{:op, kind}` of a remove makes it on what is
   selected. `{:add, node, target}` puts a node a library entry made into the container `target`
-  names, or the selected one, or the first; a `target` dropped by `PbGraph`
+  names, or the selected one, or the first (a new container on the stage holding it when there is
+  none); a `target` dropped by `PbGraph`
   (`%{"container" => id, "index" => index}`) puts it at that place among what the container holds,
   its nodes and the containers inside it as drawn (`MishkaCmsBuilder.Graph.Op`),
   and one let go on the bare stage (`%{"x" => x, "y" => y}`) makes a new container there holding
@@ -146,8 +147,30 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       do: {:apply, %{kind: kind, id: id}}
 
   def run({:add, node, %{"x" => x, "y" => y}}, %{document: graph, kind: kind})
-      when is_integer(x) and is_integer(y) do
-    opts = Keyword.put(Scene.options(kind), :at, {x, y})
+      when is_integer(x) and is_integer(y),
+      do: on_stage(node, graph, kind, Keyword.put(Scene.options(kind), :at, {x, y}))
+
+  def run({:add, node, %{"container" => container} = at}, _session) when is_binary(container),
+    do:
+      shown(
+        {:apply, %{kind: :add_node, container: container, item: node, index: at["index"]}},
+        container
+      )
+
+  def run({:add, node, target}, %{document: graph, selection: selection, kind: kind}) do
+    case target || selected_container(graph, selection) || first_container(graph) do
+      nil ->
+        on_stage(node, graph, kind, Scene.options(kind))
+
+      container ->
+        shown({:apply, %{kind: :add_node, container: container, item: node}}, container)
+    end
+  end
+
+  def run(_run, _session), do: :none
+
+  # A new container on the stage holding `node`, where the layout lands it (`opts[:at]` when given).
+  defp on_stage(node, graph, kind, opts) do
     id = Op.new_id("c")
     group = %{id: id, label: new_name(graph)}
     {x, y} = opts[:layout].land(graph, group, opts)
@@ -162,25 +185,6 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       id
     )
   end
-
-  def run({:add, node, %{"container" => container} = at}, _session) when is_binary(container),
-    do:
-      shown(
-        {:apply, %{kind: :add_node, container: container, item: node, index: at["index"]}},
-        container
-      )
-
-  def run({:add, node, target}, %{document: graph, selection: selection}) do
-    case target || selected_container(graph, selection) || first_container(graph) do
-      nil ->
-        {:error, gettext("Add a group first, then a step into it.")}
-
-      container ->
-        shown({:apply, %{kind: :add_node, container: container, item: node}}, container)
-    end
-  end
-
-  def run(_run, _session), do: :none
 
   # A change that adds to the container `id`, then that container brought into view, the least
   # scroll it takes (`pb:graph-reveal`).
