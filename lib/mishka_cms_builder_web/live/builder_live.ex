@@ -545,7 +545,6 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     |> assign_session_draft(section, record, actor, editor, connected?(socket))
     |> assign(:drafts_enabled?, Drafts.supported?(section) and not is_nil(record))
     |> assign(:drafts_resource, Drafts.resource(section))
-    |> assign(:drafts_revision, 0)
     |> assign_editor(editor)
     |> assign_defaults()
     |> open_note(params["note"], connected?(socket))
@@ -1569,14 +1568,15 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   # Everything the drafts table needs travels in `url_state`, because it is a LiveComponent: the
   # document whose drafts these are, the draft the editor is pointed at (which the rows mark
-  # "Editing"), and a revision this LiveView bumps when the list must be read again. Gervaz reloads
-  # exactly when this map stops matching the component's own state, so a map that is unchanged costs
-  # nothing on an unrelated re-render, and a changed one costs precisely one read.
+  # "Editing"). Gervaz reloads exactly when this map stops matching the component's own state, so a
+  # map that is unchanged costs nothing on an unrelated re-render. A draft saved, copied or deleted
+  # anywhere reaches the list through gervaz realtime (the drafts' `realtime` section, forwarded by
+  # `MishkaGervaz.Table.Realtime.attach/2` in mount), which reads only the row it names.
   defp assign_drafts_url_state(%{assigns: %{drafts_enabled?: false}} = socket),
     do: assign(socket, :drafts_url_state, nil)
 
   defp assign_drafts_url_state(socket) do
-    %{record: record, editor: editor, drafts_revision: revision} = socket.assigns
+    %{record: record, editor: editor} = socket.assigns
 
     assign(socket, :drafts_url_state, %{
       filters: %{},
@@ -1585,8 +1585,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       page_size: nil,
       path_params: %{
         Drafts.source_key(section(socket)) => record.id,
-        :editing_draft_id => editor.draft_id,
-        :revision => revision
+        :editing_draft_id => editor.draft_id
       }
     })
   end
@@ -1740,12 +1739,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   defp assign_studio_tokens(socket, _tokens), do: socket
 
-  # Nothing pushes rows into the table; the table reads again when the state it was handed changes.
-  defp refresh_drafts(socket) do
-    socket
-    |> update(:drafts_revision, &(&1 + 1))
-    |> assign_drafts_url_state()
-  end
+  # The rows come by realtime; this only keeps which draft the list marks "Editing" current.
+  defp refresh_drafts(socket), do: assign_drafts_url_state(socket)
 
   # Selecting on the canvas has to reveal the node in the layers tree, or the two panels disagree
   # about where you are. Ancestors are opened, never closed: a branch the author opened by hand
