@@ -98,7 +98,6 @@ defmodule MishkaCmsBuilder.Graph.SceneTest do
       assert scene.unplaced == ["lost"]
       assert scene.bounds == Layout.bounds(graph)
       assert Enum.map(scene.drawn, & &1.id) == ~w(a inner b)
-      assert scene.inner["a"] == Layout.inner_height(graph, "a")
     end
 
     test "draws every line through the points it gives, each leg straight" do

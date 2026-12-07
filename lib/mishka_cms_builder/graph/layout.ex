@@ -9,8 +9,9 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   A container's size follows from what it holds alone: a header, one fixed row per node, the
   containers inside it, and a drop box under them (`size/3`). So the server knows every container's
   box, and so every port, without measuring the page. A container inside another is drawn in its
-  parent's box, under the parent's nodes, narrower by the inset on each side; only the containers
-  on the stage are placed by `x` and `y`, and only they are tidied.
+  parent's box at its `place` among the parent's nodes (`MishkaCmsBuilder.Graph.members/2`),
+  narrower by the inset on each side; only the containers on the stage are placed by `x` and `y`,
+  and only they are tidied.
 
   `tidy/2` lays a graph out in columns: each container goes one column right of the furthest
   container that leads into it (the longest path), and an edge that closes a loop is left out of
@@ -131,36 +132,40 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   def box(%Graph{} = graph, %Container{parent: nil} = container, opts),
     do: Map.merge(%{x: container.x, y: container.y}, size(graph, container, opts))
 
-  def box(%Graph{} = graph, %Container{id: id, parent: parent} = container, opts) do
+  def box(%Graph{} = graph, %Container{parent: parent} = container, opts) do
     outer = box(graph, Graph.get(graph, parent), opts)
-    rows = length(Graph.nodes_of(graph, parent))
-
-    above =
-      graph
-      |> Graph.children(parent)
-      |> Enum.take_while(&(&1.id != id))
-      |> Enum.map(&(size(graph, &1, opts).h + @row_gap))
-      |> Enum.sum()
 
     Map.merge(
-      %{x: outer.x + @inset, y: outer.y + @header + rows * @row + above},
+      %{x: outer.x + @inset, y: outer.y + @header + above(graph, parent, container.id, opts)},
       size(graph, container, opts)
     )
   end
 
   def box(%Graph{} = graph, %Node{id: id, container: home}, opts) when is_binary(home) do
     container = box(graph, Graph.get(graph, home), opts)
-    index = graph |> Graph.nodes_of(home) |> Enum.find_index(&(&1.id == id))
 
     %{
       x: container.x + @inset,
-      y: container.y + @header + index * @row,
+      y: container.y + @header + above(graph, home, id, opts),
       w: container.w - 2 * @inset,
       h: @row - @row_gap
     }
   end
 
   def box(_graph, _node, _opts), do: nil
+
+  # How far below its container's header the member `id` starts: the rows and inner containers
+  # drawn above it.
+  defp above(graph, home, id, opts) do
+    graph
+    |> Graph.members(home)
+    |> Enum.take_while(&(&1.id != id))
+    |> Enum.map(&taken(graph, &1, opts))
+    |> Enum.sum()
+  end
+
+  defp taken(_graph, %Node{}, _opts), do: @row
+  defp taken(graph, %Container{} = container, opts), do: size(graph, container, opts).h + @row_gap
 
   @doc """
   The box of every container and of every node in a container, by id, worked out in one pass
@@ -180,26 +185,6 @@ defmodule MishkaCmsBuilder.Graph.Layout do
     boxes
   end
 
-  @doc """
-  The height the containers inside each container take in it, by the container's id: what
-  `inner_height/3` gives one by one, read from the `boxes/2` of the graph.
-  """
-  @spec inner_heights(Graph.t(), %{String.t() => box()}) :: %{String.t() => non_neg_integer()}
-  def inner_heights(%Graph{} = graph, boxes) do
-    kids = Enum.group_by(graph.containers, & &1.parent)
-
-    Map.new(graph.containers, fn %{id: id} ->
-      inner =
-        kids
-        |> Map.get(id, [])
-        |> Enum.flat_map(&List.wrap(boxes[&1.id]))
-        |> Enum.map(&(&1.h + @row_gap))
-        |> Enum.sum()
-
-      {id, inner}
-    end)
-  end
-
   defp index(graph),
     do: %{
       kids: Enum.group_by(graph.containers, & &1.parent),
@@ -208,29 +193,22 @@ defmodule MishkaCmsBuilder.Graph.Layout do
 
   defp put_box(index, %Container{id: id}, {x, y, w}, {boxes, heights}) do
     {h, heights} = height(index, id, heights)
-    rows = Map.get(index.rows, id, [])
-
-    boxes =
-      rows
-      |> Enum.with_index()
-      |> Enum.reduce(Map.put(boxes, id, %{x: x, y: y, w: w, h: h}), fn {node, i}, acc ->
-        Map.put(acc, node.id, %{
-          x: x + @inset,
-          y: y + @header + i * @row,
-          w: w - 2 * @inset,
-          h: @row - @row_gap
-        })
-      end)
-
-    first = y + @header + length(rows) * @row
+    members = Graph.members(Map.get(index.rows, id, []), Map.get(index.kids, id, []))
 
     {acc, _below} =
-      index.kids
-      |> Map.get(id, [])
-      |> Enum.reduce({{boxes, heights}, first}, fn kid, {acc, top} ->
-        {boxes, heights} = put_box(index, kid, {x + @inset, top, w - 2 * @inset}, acc)
-        {{boxes, heights}, top + Map.fetch!(heights, kid.id) + @row_gap}
-      end)
+      Enum.reduce(
+        members,
+        {{Map.put(boxes, id, %{x: x, y: y, w: w, h: h}), heights}, y + @header},
+        fn
+          %Node{id: node}, {{boxes, heights}, top} ->
+            box = %{x: x + @inset, y: top, w: w - 2 * @inset, h: @row - @row_gap}
+            {{Map.put(boxes, node, box), heights}, top + @row}
+
+          %Container{} = kid, {acc, top} ->
+            {boxes, heights} = put_box(index, kid, {x + @inset, top, w - 2 * @inset}, acc)
+            {{boxes, heights}, top + Map.fetch!(heights, kid.id) + @row_gap}
+        end
+      )
 
     acc
   end

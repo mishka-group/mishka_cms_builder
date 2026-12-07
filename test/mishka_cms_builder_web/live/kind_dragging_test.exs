@@ -51,6 +51,26 @@ defmodule MishkaCmsBuilderWeb.Live.KindDraggingTest do
     session
   end
 
+  defp held(graph, id), do: Enum.map(Graph.members(graph, id), & &1.id)
+
+  # What the container's card draws between its header and its drop box, top to bottom: each
+  # node's row by its id and the room kept for each container inside it as `slot:<id>`.
+  defp drawn(view, id) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(
+      "#pb-graph-container-#{id} > [data-graph-node], #pb-graph-container-#{id} > [data-graph-slot]"
+    )
+    |> Enum.map(fn row ->
+      case {LazyHTML.attribute(row, "data-graph-node"),
+            LazyHTML.attribute(row, "data-graph-slot")} do
+        {[node], _slot} -> node
+        {[], [slot]} -> "slot:" <> slot
+      end
+    end)
+  end
+
   defp d(view, edge) do
     view
     |> render()
@@ -318,6 +338,30 @@ defmodule MishkaCmsBuilderWeb.Live.KindDraggingTest do
       |> render_hook("graph_move", %{"id" => "save", "container" => "work", "index" => 0})
 
       assert session().document |> Graph.nodes_of("work") |> Enum.map(& &1.id) == ~w(save fetch)
+    end
+
+    test "a node or an entry let go under a container inside another lands under it",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      canvas = element(view, "#pb-graph")
+
+      render_hook(canvas, "graph_nest", %{"id" => "done", "container" => "work"})
+      assert held(session().document, "work") == ~w(fetch save done)
+
+      render_hook(canvas, "graph_move", %{"id" => "log", "container" => "work", "index" => 3})
+      assert_reply(view, %{ok: true})
+      assert held(session().document, "work") == ~w(fetch save done log)
+
+      render_hook(canvas, "graph_drop", %{
+        "entry" => "steps:http",
+        "container" => "work",
+        "index" => 2
+      })
+
+      assert ["fetch", "save", added, "done", "log"] = held(session().document, "work")
+      refute added in ~w(fetch save done log)
+
+      assert drawn(view, "work") == ["fetch", "save", added, "slot:done", "log"]
     end
 
     test "the browser's own drag and drop is off the nodes, so the pointer carries them",

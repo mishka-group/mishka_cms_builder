@@ -13,10 +13,10 @@ defmodule MishkaCmsBuilder.Graph.Op do
   | Kind | Needs | Does |
   |---|---|---|
   | `:add_container` | `item` | adds a container; an `item` without an `id` gets one |
-  | `:add_node` | `item` | adds a node to `container` (none in a graph without containers), at `index` among its nodes or last |
-  | `:move_node` | `id`, `container` | moves a node to `index` among another (or its own) container's nodes |
+  | `:add_node` | `item` | adds a node to `container` (none in a graph without containers), at `index` among what it holds or last |
+  | `:move_node` | `id`, `container` | moves a node to `index` among what another (or its own) container holds |
   | `:place` | `id`, `x`, `y` | puts a container's top left corner at `x`, `y`, never past the stage's 8 px edge |
-  | `:nest` | `id` | puts a container inside `container`, or back on the stage when `container` is empty; never inside itself or one of its own |
+  | `:nest` | `id` | puts a container inside `container`, at `index` among what it holds or last, or back on the stage when `container` is empty; never inside itself or one of its own |
   | `:rename` | `id`, `label` | renames a container, a node or an edge |
   | `:set_data` | `id`, `path` | puts `value` at `path` in an item's `data`; `nil` takes the key out |
   | `:remove_node` | `id` | removes a node and the edges that join it |
@@ -25,6 +25,13 @@ defmodule MishkaCmsBuilder.Graph.Op do
   | `:set_edge` | `id`, `item` | changes an edge's `from`, `to`, `on`, `label`, `tone` or `max_visits` |
   | `:remove_edge` | `id` | removes an edge |
   | `:replace` | `graph` | puts a whole graph in place: a tidy, a restore, an assistant's change |
+
+  An `index` counts what the container holds as the canvas draws it, its nodes and the containers
+  inside it (`MishkaCmsBuilder.Graph.members/2`), without the item being moved: `0` is the top, and
+  one past the last is the bottom. The containers inside it take the places that keep them where
+  they were drawn (`MishkaCmsBuilder.Graph.seat/3`), so a node dropped under an inner container
+  lands under it. A node with no `index` goes after the container's last node, and the inner
+  containers keep their places; a container with none goes last.
 
   `apply_to/2` gives back a graph `MishkaCmsBuilder.Graph.builder/1` would accept, or a sentence
   an admin can read. Whether the KIND allows the change (a node only in a container, a loop with a
@@ -209,15 +216,15 @@ defmodule MishkaCmsBuilder.Graph.Op do
     with {:ok, node} <- built(Node, attrs),
          :ok <- free(graph, node.id),
          :ok <- boxed(graph, op.container) do
-      {:ok, %{graph | nodes: placed(graph.nodes, node, op.index)}, node.id}
+      {:ok, slotted(graph, node, op.index), node.id}
     end
   end
 
   def apply_to(%{kind: :move_node} = op, graph) do
     with {:ok, node} <- fetch(graph.nodes, op.id),
          {:ok, _container} <- fetch(graph.containers, op.container) do
-      others = Enum.reject(graph.nodes, &(&1.id == op.id))
-      {:ok, %{graph | nodes: placed(others, %{node | container: op.container}, op.index)}}
+      moved = graph |> lifted(node) |> slotted(%{node | container: op.container}, op.index)
+      {:ok, moved}
     end
   end
 
@@ -233,7 +240,7 @@ defmodule MishkaCmsBuilder.Graph.Op do
 
     with {:ok, _container} <- fetch(graph.containers, op.id),
          :ok <- nestable(graph, op.id, into) do
-      {:ok, %{graph | containers: changed(graph.containers, op.id, &%{&1 | parent: into})}}
+      {:ok, nested(graph, op.id, into, op.index)}
     end
   end
 
@@ -256,8 +263,9 @@ defmodule MishkaCmsBuilder.Graph.Op do
   end
 
   def apply_to(%{kind: :remove_node} = op, graph) do
-    with {:ok, _node} <- fetch(graph.nodes, op.id) do
-      {:ok, without(graph, MapSet.new([op.id]))}
+    with {:ok, node} <- fetch(graph.nodes, op.id) do
+      left = graph |> lifted(node) |> without(MapSet.new([op.id]))
+      {:ok, left}
     end
   end
 
@@ -387,6 +395,43 @@ defmodule MishkaCmsBuilder.Graph.Op do
       {String.to_existing_atom(name), value}
     end
   end
+
+  # A node in a container goes to the slot `index` among what the container holds; one with no
+  # index after the container's last node, the inner containers keeping their places (a paste
+  # adds a container's nodes so); one in a graph without containers to `index` among the other
+  # loose nodes.
+  defp slotted(graph, %Node{container: home} = node, index)
+       when is_binary(home) and is_integer(index) do
+    members = Graph.members(graph, home)
+    at = slot(index, members)
+    before = members |> Enum.take(at) |> Enum.count(&match?(%Node{}, &1))
+    added = %{graph | nodes: placed(graph.nodes, node, before)}
+    Graph.seat(added, home, List.insert_at(members, at, node))
+  end
+
+  defp slotted(graph, node, index), do: %{graph | nodes: placed(graph.nodes, node, index)}
+
+  # The graph without the node, the containers inside its container kept where they were drawn.
+  defp lifted(graph, %Node{id: id, container: home}) do
+    rest = %{graph | nodes: Enum.reject(graph.nodes, &(&1.id == id))}
+
+    case home do
+      nil -> rest
+      home -> Graph.seat(rest, home, Enum.reject(Graph.members(graph, home), &(&1.id == id)))
+    end
+  end
+
+  defp nested(graph, id, nil, _index),
+    do: %{graph | containers: changed(graph.containers, id, &%{&1 | parent: nil, place: nil})}
+
+  defp nested(graph, id, into, index) do
+    members = graph |> Graph.members(into) |> Enum.reject(&(&1.id == id))
+    moved = %{graph | containers: changed(graph.containers, id, &%{&1 | parent: into})}
+    Graph.seat(moved, into, List.insert_at(members, slot(index, members), Graph.get(moved, id)))
+  end
+
+  defp slot(index, members) when is_integer(index), do: min(index, length(members))
+  defp slot(_index, members), do: length(members)
 
   # `index` counts the container's own nodes; the node goes before the one now at that place, or
   # after the container's last node when there is none, or at the end of the list.

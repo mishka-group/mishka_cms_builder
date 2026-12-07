@@ -53,8 +53,8 @@
 //     card the hook pushes `graph_reconnect` once (`id`, `end`, `to`); let go anywhere else, or
 //     Escape, and it stays as it was.
 //   * A node, or a library entry, is carried with the pointer (mouse, pen or a finger) to an exact
-//     place among a container's nodes, a line showing where: `graph_move` or `graph_drop` with the
-//     container and the index (`./pb_graph/pieces.js`).
+//     place among what a container holds (its nodes and the containers inside it), a line showing
+//     where: `graph_move` or `graph_drop` with the container and the index (`./pb_graph/pieces.js`).
 //   * A container the server just added, or added to (`pb:graph-reveal` with its id, or `selected`
 //     for the one the change chose), is scrolled into view, the least scroll it takes.
 //   * ⌘A (the host's `graph_select_all`, answered with `pb:graph-choose`) chooses every container

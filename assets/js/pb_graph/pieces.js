@@ -138,13 +138,16 @@ export const Pieces = {
     return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
   },
 
-  // The rows of the container `id` other than the carried node, as stage y of their middles.
+  // What the container `id` holds other than the carried node, top to bottom: its node rows and
+  // the room it keeps for each container inside it (`data-graph-slot`), with their stage tops and
+  // bottoms. An index counts these, so a piece let go under an inner container lands under it.
   rows(id, piece) {
     const card = this.card(id);
     if (!card) return [];
     const stage = this.stage().getBoundingClientRect();
     const zoom = this.zoom();
-    return Array.from(card.querySelectorAll(":scope > [data-graph-node]"))
+    const held = ":scope > [data-graph-node], :scope > [data-graph-slot]";
+    return Array.from(card.querySelectorAll(held))
       .filter((node) => !(piece.kind === "node" && node.dataset.graphNode === piece.id))
       .map((node) => {
         const rect = node.getBoundingClientRect();

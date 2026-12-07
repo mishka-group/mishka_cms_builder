@@ -770,6 +770,35 @@ describe("PbGraph carries a node or an entry to an exact place", () => {
     ]);
   });
 
+  it("counts the room kept for a container inside another, so a drop under it lands under it", () => {
+    const el = withPieces();
+    $("second").remove();
+    const slot = document.createElement("div");
+    slot.dataset.graphSlot = "inner";
+    slot.getBoundingClientRect = () => ({ left: 440, right: 680, top: 345, bottom: 365 });
+    $("done").appendChild(slot);
+    const { pushed } = mount(el);
+
+    for (const y of [372, 350]) {
+      $("tile").dispatchEvent(pointer("pointerdown", 20, 20));
+      window.dispatchEvent(pointer("pointermove", 60, 40));
+      window.dispatchEvent(pointer("pointermove", 500, y));
+      window.dispatchEvent(pointer("pointerup", 500, y));
+    }
+
+    $("lone").dispatchEvent(pointer("pointerdown", 450, 100));
+    window.dispatchEvent(pointer("pointermove", 480, 200));
+    window.dispatchEvent(pointer("pointermove", 500, 372));
+    expect(document.querySelector("[data-graph-insert]").dataset.graphInsert).toBe("2");
+    window.dispatchEvent(pointer("pointerup", 500, 372));
+
+    expect(moves(pushed)).toEqual([
+      ["graph_drop", { entry: "steps:log", container: "done", index: 2 }],
+      ["graph_drop", { entry: "steps:log", container: "done", index: 1 }],
+      ["graph_move", { id: "lone", container: "done", index: 2 }],
+    ]);
+  });
+
   it("leaves a press that did not travel to the click, and puts nothing down on Escape", () => {
     const { pushed } = mount(withPieces());
 

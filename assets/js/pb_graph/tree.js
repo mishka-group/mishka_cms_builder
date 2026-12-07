@@ -9,8 +9,8 @@
 //   * A press on a row chooses its part (the row's own `phx-click`) and brings its card into view.
 //   * A row carried by the pointer shows a line where it would go: before or after another row of
 //     its kind, or, held over the middle of a group's row, inside that group (the row is lit). The
-//     release pushes `tree_drop` once (`type`, `id`, `parent`, `index`: the place among the
-//     group's steps, counted without the carried one). Escape, or a release anywhere else, does
+//     release pushes `tree_drop` once (`type`, `id`, `parent`, `index`: the place among what the
+//     group holds, its steps and the groups inside it, counted without the carried one). Escape, or a release anywhere else, does
 //     nothing. A row the canvas's edges show ("→ target") is not carried; nor is a row the kind
 //     keeps where it is (`data-tree-fixed`), and the canvas's note says why (`tree_fixed`).
 //   * A double press, or F2, opens a field over the row's name: Enter or leaving the field pushes
@@ -111,7 +111,7 @@ export const Tree = {
       const parent = over.dataset.treeParent;
       const siblings = rows.filter(
         (row) =>
-          row.dataset.treeType === "node" &&
+          (row.dataset.treeType === "node" || row.dataset.treeType === "container") &&
           row.dataset.treeParent === parent &&
           row !== drag.row,
       );

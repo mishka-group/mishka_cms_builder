@@ -100,7 +100,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   and `{:op, kind}` of a remove makes it on what is
   selected. `{:add, node, target}` puts a node a library entry made into the container `target`
   names, or the selected one, or the first; a `target` dropped by `PbGraph`
-  (`%{"container" => id, "index" => index}`) puts it at that place among the container's nodes,
+  (`%{"container" => id, "index" => index}`) puts it at that place among what the container holds,
+  its nodes and the containers inside it as drawn (`MishkaCmsBuilder.Graph.Op`),
   and one let go on the bare stage (`%{"x" => x, "y" => y}`) makes a new container there holding
   it, both as one undo step.
   """
@@ -214,7 +215,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       with the lines of their edges there (`MishkaCmsBuilder.Graph.Scene.around/4`), as
       `%{routes: %{edge_id => %{d, points, label}}, seq}`, and changes nothing;
     * `graph_place` — a container let go at `x`, `y`;
-    * `graph_move` — a node let go on a container, at `index` among its nodes (last without one);
+    * `graph_move` — a node let go on a container, at `index` among what it holds, its nodes and
+      the containers inside it as drawn (last without one);
     * `graph_connect_start` — a line pressed out of the port of `from`: answers the hook with
       the `targets` the kind would take a line to, each tried as the kind's `new_edge/4` and
       `check/3` say, without changing anything;
@@ -583,10 +585,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     end
   end
 
-  def event("tree_fixed", %{"id" => id}, %{document: %Graph{nodes: nodes}} = session, _scene, ctx)
+  def event("tree_fixed", %{"id" => id}, %{document: %Graph{} = graph} = session, _scene, ctx)
       when is_binary(id) do
     note =
-      with {node, index} <- Enum.find(placed_nodes(nodes), fn {node, _index} -> node.id == id end),
+      with {node, index} <- Enum.find(placed_nodes(graph), fn {node, _index} -> node.id == id end),
            op = %{kind: :move_node, id: id, container: node.container, index: index},
            {:refused, sentence} when is_binary(sentence) <- tried(session, [op], ctx) do
         sentence
@@ -955,7 +957,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   @doc """
   The rows of the Layers tab (`MishkaCmsBuilderWeb.Live.KindTree`): every container on the stage
-  in the graph's order, its nodes under it, then the containers inside it, then a "→ target" row
+  in the graph's order, then what it holds as the canvas draws it (its nodes, and each container
+  inside it at its place among them, `MishkaCmsBuilder.Graph.members/2`), then a "→ target" row
   for each edge that leaves it or one of its nodes. A node's row carries the node as `item`, so the
   tree can draw it with the kind's node component, as its card is drawn.
   """
@@ -976,8 +979,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   they stand, such as a workflow's trigger. Their Layers rows are not dragged.
   """
   @impl MishkaCmsBuilderWeb.Canvas
-  def fixed(%{document: %Graph{nodes: nodes}} = session, ctx) do
-    for {node, index} <- placed_nodes(nodes),
+  def fixed(%{document: %Graph{} = graph} = session, ctx) do
+    for {node, index} <- placed_nodes(graph),
         not dry?(
           session,
           [%{kind: :move_node, id: node.id, container: node.container, index: index}],
@@ -988,10 +991,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   def fixed(_session, _ctx), do: []
 
-  defp placed_nodes(nodes) do
-    nodes
-    |> Enum.group_by(& &1.container)
-    |> Enum.flat_map(fn {_container, held} -> Enum.with_index(held) end)
+  # Every node in a container with its place among what the container holds: the index a move
+  # to where it stands names.
+  defp placed_nodes(graph) do
+    for container <- graph.containers,
+        {%Graph.Node{} = node, index} <- Enum.with_index(Graph.members(graph, container.id)),
+        do: {node, index}
   end
 
   defp container_rows(known, container, depth) do
@@ -1011,20 +1016,27 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       targets: Enum.map(edges, &%{edge: &1.id, label: target_label(known.graph, &1.to)})
     }
 
-    node_rows =
-      for node <- nodes,
-          do: %{
-            id: node.id,
-            type: :node,
-            label: node.label,
-            icon: node.icon,
-            item: node,
-            depth: depth + 1,
-            parent: container.id,
-            children?: false,
-            dots: [],
-            targets: []
-          }
+    member_rows =
+      Enum.flat_map(Graph.members(nodes, inner), fn
+        %Container{} = kid ->
+          container_rows(known, kid, depth + 1)
+
+        node ->
+          [
+            %{
+              id: node.id,
+              type: :node,
+              label: node.label,
+              icon: node.icon,
+              item: node,
+              depth: depth + 1,
+              parent: container.id,
+              children?: false,
+              dots: [],
+              targets: []
+            }
+          ]
+      end)
 
     edge_rows =
       for edge <- edges,
@@ -1041,7 +1053,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             targets: []
           }
 
-    [head | node_rows] ++ Enum.flat_map(inner, &container_rows(known, &1, depth + 1)) ++ edge_rows
+    [head | member_rows] ++ edge_rows
   end
 
   defp owner(graph, id) do
@@ -1088,7 +1100,6 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         bounds: scene.bounds,
         metrics: Layout.metrics(),
         boxes: scene.boxes,
-        inner: scene.inner,
         drawn: scene.drawn,
         routes:
           for(edge <- session.document.edges, route = scene.routes[edge.id], do: {edge, route}),
@@ -1445,67 +1456,68 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 </.part>
               </button>
 
-              <button
-                :for={node <- Graph.nodes_of(@graph, container.id)}
-                type="button"
-                id={"pb-graph-node-#{node.id}"}
-                data-testid="graph-node"
-                data-graph-node={node.id}
-                data-label={node.label}
-                data-selected={selected?(@selection, :node, node.id)}
-                data-end={@join == :nodes && node.id}
-                data-x={@join == :nodes && @boxes[node.id].x}
-                data-y={@join == :nodes && @boxes[node.id].y}
-                data-end-w={@join == :nodes && @boxes[node.id].w}
-                data-end-h={@join == :nodes && @boxes[node.id].h}
-                draggable="false"
-                phx-click={!@picked && "select"}
-                phx-value-type="node"
-                phx-value-id={node.id}
-                class={[
-                  "mx-[10px] mb-[8px] flex flex-none touch-none select-none flex-col justify-center rounded-[10px] border px-3 text-left data-[lifted]:opacity-40 data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-[#8b87ea] data-[connect-over]:ring-4 data-[connect-over]:ring-[#4f4bcc]",
-                  (selected?(@selection, :node, node.id) &&
-                     "border-[#4f4bcc] ring-2 ring-[#4f4bcc]/30") ||
-                    "border-[#ecebe6] bg-[#faf9f6] hover:border-[#c9c6bd]"
-                ]}
-                style={"height:#{@metrics.row - @metrics.gap}px"}
-              >
-                <span
-                  :if={@flagged[node.id]}
-                  data-testid="graph-problem"
-                  title={@flagged[node.id].message}
-                  class={[
-                    "absolute right-[18px] mt-[-14px] size-2 rounded-full",
-                    (@flagged[node.id].level == :error && "bg-[#c2410c]") || "bg-[#cf8a24]"
-                  ]}
+              <%= for member <- Graph.members(@graph, container.id) do %>
+                <div
+                  :if={match?(%Container{}, member)}
+                  data-graph-slot={member.id}
+                  class="flex-none"
+                  style={"height:#{@boxes[member.id].h + @metrics.gap}px"}
                 />
-                <.part
-                  component={@node_component}
-                  node={node}
-                  selected?={selected?(@selection, :node, node.id)}
-                  overlay={@overlay}
-                  marks={Map.get(@marks, node.id, [])}
+                <button
+                  :if={match?(%Graph.Node{}, member)}
+                  type="button"
+                  id={"pb-graph-node-#{member.id}"}
+                  data-testid="graph-node"
+                  data-graph-node={member.id}
+                  data-label={member.label}
+                  data-selected={selected?(@selection, :node, member.id)}
+                  data-end={@join == :nodes && member.id}
+                  data-x={@join == :nodes && @boxes[member.id].x}
+                  data-y={@join == :nodes && @boxes[member.id].y}
+                  data-end-w={@join == :nodes && @boxes[member.id].w}
+                  data-end-h={@join == :nodes && @boxes[member.id].h}
+                  draggable="false"
+                  phx-click={!@picked && "select"}
+                  phx-value-type="node"
+                  phx-value-id={member.id}
+                  class={[
+                    "mx-[10px] mb-[8px] flex flex-none touch-none select-none flex-col justify-center rounded-[10px] border px-3 text-left data-[lifted]:opacity-40 data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-[#8b87ea] data-[connect-over]:ring-4 data-[connect-over]:ring-[#4f4bcc]",
+                    (selected?(@selection, :node, member.id) &&
+                       "border-[#4f4bcc] ring-2 ring-[#4f4bcc]/30") ||
+                      "border-[#ecebe6] bg-[#faf9f6] hover:border-[#c9c6bd]"
+                  ]}
+                  style={"height:#{@metrics.row - @metrics.gap}px"}
                 >
-                  <span class="flex min-w-0 items-center gap-1.5">
-                    <span class="truncate text-[12.5px] font-semibold text-[#23221e]">
-                      {node.label}
+                  <span
+                    :if={@flagged[member.id]}
+                    data-testid="graph-problem"
+                    title={@flagged[member.id].message}
+                    class={[
+                      "absolute right-[18px] mt-[-14px] size-2 rounded-full",
+                      (@flagged[member.id].level == :error && "bg-[#c2410c]") || "bg-[#cf8a24]"
+                    ]}
+                  />
+                  <.part
+                    component={@node_component}
+                    node={member}
+                    selected?={selected?(@selection, :node, member.id)}
+                    overlay={@overlay}
+                    marks={Map.get(@marks, member.id, [])}
+                  >
+                    <span class="flex min-w-0 items-center gap-1.5">
+                      <span class="truncate text-[12.5px] font-semibold text-[#23221e]">
+                        {member.label}
+                      </span>
+                      <.mark
+                        :for={mark <- Map.get(@marks, member.id, [])}
+                        testid="node-mark"
+                        words={mark}
+                      />
                     </span>
-                    <.mark
-                      :for={mark <- Map.get(@marks, node.id, [])}
-                      testid="node-mark"
-                      words={mark}
-                    />
-                  </span>
-                  <span :if={node.line} class="truncate text-[11px] text-[#7a776f]">{node.line}</span>
-                </.part>
-              </button>
-
-              <div
-                :if={@inner[container.id] > 0}
-                data-graph-inner
-                class="flex-none"
-                style={"height:#{@inner[container.id]}px"}
-              />
+                    <span :if={member.line} class="truncate text-[11px] text-[#7a776f]">{member.line}</span>
+                  </.part>
+                </button>
+              <% end %>
               <div
                 class="mx-[10px] mb-[10px] grid flex-1 place-items-center rounded-[10px] border border-dashed border-[#dedbd3] text-[11px] text-[#9a978f]"
                 title={container.note}

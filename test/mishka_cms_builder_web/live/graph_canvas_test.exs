@@ -447,6 +447,35 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       assert %{label: "→ Check · saved"} = Enum.find(rows, &(&1.id == "p2"))
     end
 
+    test "a group inside a group sits among its parent's steps at its place, as on the canvas" do
+      {:ok, graph} =
+        Graph.builder(%{
+          containers: [
+            %{id: "g2", label: "Group 2", x: 8, y: 8},
+            %{id: "g3", label: "Group 3", parent: "g2", place: 1},
+            %{id: "g5", label: "Group 5", parent: "g3"},
+            %{id: "g4", label: "Group 4", parent: "g2"}
+          ],
+          nodes: [
+            %{id: "wait", container: "g2", label: "Wait"},
+            %{id: "fan", container: "g2", label: "Fan out"},
+            %{id: "pick", container: "g5", label: "Choose a path"}
+          ]
+        })
+
+      rows = GraphCanvas.tree(GraphCanvas.scene(graph, GraphDemo))
+
+      assert Enum.map(rows, &{&1.id, &1.depth, &1.parent}) == [
+               {"g2", 0, nil},
+               {"wait", 1, "g2"},
+               {"g3", 1, "g2"},
+               {"g5", 2, "g3"},
+               {"pick", 3, "g5"},
+               {"fan", 1, "g2"},
+               {"g4", 1, "g2"}
+             ]
+    end
+
     test "a filter keeps the matching rows and the groups they sit in; a fold hides a group's rows" do
       graph =
         elem(GraphDemo.Document.load(%{id: "demo"}), 1).document |> Graph.builder() |> elem(1)
