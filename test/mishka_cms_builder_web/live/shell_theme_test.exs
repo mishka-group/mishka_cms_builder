@@ -84,6 +84,34 @@ defmodule MishkaCmsBuilderWeb.Live.ShellThemeTest do
     end
   end
 
+  # WCAG's relative luminance and contrast ratio, for `#rrggbb`.
+  defp luminance("#" <> hex) do
+    [r, g, b] =
+      for <<pair::binary-size(2) <- hex>> do
+        c = String.to_integer(pair, 16) / 255
+        if c <= 0.03928, do: c / 12.92, else: :math.pow((c + 0.055) / 1.055, 2.4)
+      end
+
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+  end
+
+  defp contrast(a, b) do
+    [low, high] = Enum.sort([luminance(a), luminance(b)])
+    (high + 0.05) / (low + 0.05)
+  end
+
+  test "every word colour but the disabled one reads at 4.5:1 on the dark surfaces" do
+    tokens = declared(theme_classes(:tokens))
+    dark = fn name -> tokens[name] |> String.split([",", ")"]) |> Enum.at(1) end
+
+    for name <- Map.keys(tokens),
+        String.starts_with?(name, "text"),
+        name != "text-disabled",
+        ground <- ~w(float work fill) do
+      assert contrast(dark.(name), dark.(ground)) >= 4.5, "#{name} on #{ground}"
+    end
+  end
+
   test "four signals and no other chromatic family" do
     families =
       theme_classes(:tokens)
