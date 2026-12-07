@@ -314,6 +314,21 @@ defmodule MishkaCmsBuilderWeb.Live.StatefulCanvasTest do
       assert chrome =~
                ~r/:is\(\[data-pb-live\]:hover, \[data-pb-live\]\[data-selected="true"\]\)::after \{\s+content: "Live [^"]*" attr\(data-pb-live\)/
 
+      # The chip sits outside the box, so it never covers the component's own corner: above its
+      # top edge on hover, under its bottom edge once selected, where the element toolbar is not.
+      [_, chip] =
+        Regex.run(
+          ~r/:is\(\[data-pb-live\]:hover, \[data-pb-live\]\[data-selected="true"\]\)::after \{\s+position:([^}]*)\}/,
+          chrome
+        )
+
+      assert chip =~ "bottom: calc(100% + 2px)"
+      refute chip =~ ~r/top: \d+px/
+      assert chip =~ "pointer-events: none"
+
+      assert chrome =~
+               ~s|[data-pb-live][data-selected="true"]::after { bottom: auto; top: calc(100% + 2px); }|
+
       {:ok, _session} = EditorSession.set_preview(token(view), true)
       render(canvas)
 
