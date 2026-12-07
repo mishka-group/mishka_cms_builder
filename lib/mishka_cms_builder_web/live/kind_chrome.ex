@@ -55,7 +55,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   alias Phoenix.LiveView.JS
   alias MishkaCmsCore.Builder.Descriptor
   alias MishkaCmsCore.Builder.Kind.Info
-  alias MishkaCmsCore.CoreComponents
 
   @narrow_only "hidden max-[900px]:flex"
 
@@ -348,7 +347,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             overlay={@overlay}
             editable?={@editable?}
           />
-          <.notices flash={@flash} lifted?={@footer != nil and @session.view in [:canvas, :outline]} />
+          <.notices
+            flash={@flash}
+            undo={assigns[:toast_undo]}
+            lifted?={@footer != nil and @session.view in [:canvas, :outline]}
+          />
         </main>
 
         <Shell.rail
@@ -491,56 +494,28 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     """
   end
 
-  @notices [
-    success: %{icon: "hero-check-circle", colour: "[background:#16a34a]", after: 5000},
-    info: %{icon: "hero-information-circle", colour: "[background:#2563eb]", after: 5000},
-    warning: %{icon: "hero-exclamation-triangle", colour: "[background:#b45309]", after: 8000},
-    error: %{icon: "hero-x-circle", colour: "[background:#dc2626]", after: 8000}
-  ]
-
   attr(:flash, :map, required: true)
+  attr(:undo, :any, default: nil, doc: "`{kind, message}` of the toast that offers Undo")
   attr(:lifted?, :boolean, default: false, doc: "whether a kind's footer is drawn under them")
 
   @doc """
-  The page's notices, as the core's flash group draws them (`MishkaCmsCore.Layouts.flash_group/1`,
-  the same ids and the same `FlashAutoDismiss` hook), at the bottom-left of the canvas column, so
-  they never cover the rail's tabs, the toolbar or the top bar's buttons. One of each kind shows at
-  a time, stacked. A confirmation or an info leaves after 5 seconds; a warning or an error, such as
-  a refused connection, after 8, long enough to be read while the hand is still on the canvas, and
-  a press closes any of them at once. Over a kind's footer they sit above it (`lifted?`).
+  The page's notices (`Shell.toasts/1`), at the bottom centre of the canvas column, so they never
+  cover the rail's tabs, the toolbar or the top bar's buttons. They keep 176px clear on each side,
+  where the canvas keeps its corner controls (the graph's minimap and zoom row); on a canvas
+  narrower than 720px, where those shrink to one row, they sit above it instead. Over a kind's
+  footer they sit above it (`lifted?`).
   """
   def notices(assigns) do
-    assigns = assign(assigns, :notices, @notices)
-
     ~H"""
-    <div
-      id="mishka-flash"
+    <Shell.toasts
+      flash={@flash}
+      undo={@undo}
       class={[
-        "pointer-events-none absolute start-4 z-[60] flex max-w-[calc(100%-2rem)] flex-col items-start gap-2",
-        (@lifted? && "bottom-[72px]") || "bottom-4"
+        "absolute inset-x-0 z-[60] px-[176px] @max-[720px]/canvas:px-4",
+        (@lifted? && "bottom-[72px] @max-[720px]/canvas:bottom-[116px]") ||
+          "bottom-4 @max-[720px]/canvas:bottom-[60px]"
       ]}
-    >
-      <div
-        :for={{kind, notice} <- @notices}
-        :if={message = Phoenix.Flash.get(@flash, kind)}
-        id={"flash-#{kind}"}
-        phx-hook="FlashAutoDismiss"
-        data-kind={kind}
-        data-dismiss-after={notice.after}
-        phx-click={JS.push("lv:clear-flash", value: %{key: kind}) |> JS.hide(to: "#flash-#{kind}")}
-        role={if kind in [:warning, :error], do: "alert", else: "status"}
-        aria-live={if kind in [:warning, :error], do: "assertive", else: "polite"}
-        title={gettext("Press to close")}
-        class={[
-          "pointer-events-auto flex max-w-[28rem] cursor-pointer items-start gap-2 rounded-lg px-4 py-3 font-[system-ui,sans-serif] text-[13px] text-white [box-shadow:0_4px_12px_rgba(0,0,0,0.15)]",
-          notice.colour
-        ]}
-      >
-        <CoreComponents.icon name={notice.icon} class="mt-0.5 size-5 shrink-0" />
-        <span>{message}</span>
-        <CoreComponents.icon name="hero-x-mark" class="mt-0.5 size-4 shrink-0 opacity-70" />
-      </div>
-    </div>
+    />
     """
   end
 

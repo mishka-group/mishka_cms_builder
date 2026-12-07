@@ -19,6 +19,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   alias MishkaCmsBuilder.Presence
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsCore.Builder.Descriptor
+  alias MishkaCmsCore.CoreComponents
   alias MishkaCmsCore.Sidebar
   alias Phoenix.LiveView.JS
 
@@ -274,6 +275,16 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   @grip_reach "pointer-coarse:relative pointer-coarse:after:absolute pointer-coarse:after:-inset-[14px]"
 
   @full_bleed "max-[680px]:max-h-none max-[680px]:w-full max-[680px]:!max-w-none max-[680px]:!rounded-none max-[680px]:border-0"
+
+  @toasts [
+    success: %{icon: "hero-check-circle", tone: "text-(--pb-code-success)", after: 5000},
+    info: %{icon: "hero-information-circle", tone: "text-(--pb-code-violet)", after: 5000},
+    warning: %{icon: "hero-exclamation-triangle", tone: "text-(--pb-code-warning)", after: 8000},
+    error: %{icon: "hero-x-circle", tone: "text-(--pb-code-danger)", after: 8000}
+  ]
+
+  @toast_in {"motion-safe:transition-[opacity,transform] motion-safe:duration-[160ms] ease-out",
+             "opacity-0 translate-y-1.5", "opacity-100 translate-y-0"}
 
   @island "[[data-theme=dark]_&]:[color-scheme:light] [[data-theme=dark]_&]:[filter:invert(0.92)_hue-rotate(180deg)]"
 
@@ -1281,6 +1292,81 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   @doc "A drawer's width on a narrow screen, over its own stored width."
   @spec drawer_width() :: String.t()
   def drawer_width, do: "max-[900px]:!w-[min(312px,88%)]"
+
+  attr(:flash, :map, required: true)
+
+  attr(:undo, :any,
+    default: nil,
+    doc: "`{kind, message}`: the toast saying exactly that offers Undo"
+  )
+
+  attr(:class, :any, default: nil, doc: "where the stack sits, such as the bottom of the canvas")
+
+  @doc """
+  The page's notices, one dark strip (`toast`) for each kind said, stacked and centred. A strip
+  rises and fades in over 0.16s (at once under reduced motion), names its signal with an icon in
+  that signal's colour, and leaves by itself through the host's `FlashAutoDismiss` hook: a
+  confirmation or an info after 5 seconds, a warning or an error after 8, the clock held while the
+  pointer is on it. The stack takes no presses, so nothing under it is blocked; only its buttons
+  do: the close, and Undo on the toast `undo` names, which steps back the change it reports
+  exactly as ⌘Z does (`pb:step` on `#pb-root`, which `PbShortcuts` pushes) and closes the toast.
+
+  The wrapper is always drawn, empty or not, so a notice coming or going never moves what is
+  around it (the page editor's canvas is an iframe, which a move reloads). The ids are the core's
+  flash group's (`#mishka-flash`, `#flash-<kind>`).
+  """
+  def toasts(assigns) do
+    assigns = assign(assigns, kinds: @toasts, toast_in: @toast_in)
+
+    ~H"""
+    <div
+      id="mishka-flash"
+      data-role="pb-toasts"
+      class={["pointer-events-none flex flex-col items-center gap-2", @class]}
+    >
+      <div
+        :for={{kind, toast} <- @kinds}
+        :if={message = Phoenix.Flash.get(@flash, kind)}
+        id={"flash-#{kind}"}
+        phx-hook="FlashAutoDismiss"
+        data-kind={kind}
+        data-dismiss-after={toast.after}
+        phx-mounted={JS.transition(@toast_in, time: 160)}
+        role={(kind in [:warning, :error] && "alert") || "status"}
+        aria-live={(kind in [:warning, :error] && "assertive") || "polite"}
+        class="flex max-w-full items-center gap-2.5 rounded-[12px] bg-(--pb-toast) py-1.5 pl-3 pr-1.5 text-[12.5px] font-semibold leading-[1.45] text-white shadow-[0_14px_40px_rgba(20,18,26,.28)]"
+      >
+        <CoreComponents.icon name={toast.icon} class={"size-4 flex-none " <> toast.tone} />
+        <span class="min-w-0 flex-1 py-1">{message}</span>
+        <button
+          :if={@undo == {kind, message}}
+          type="button"
+          id={"flash-#{kind}-undo"}
+          phx-click={
+            JS.dispatch("pb:step", to: "#pb-root", detail: %{step: "undo"})
+            |> toast_close(kind)
+          }
+          class="pointer-events-auto h-7 flex-none rounded-[8px] bg-(--pb-toast-action) px-3 text-[11.5px] font-bold text-(--pb-code) hover:bg-(--pb-toast-action-hover)"
+        >
+          {gettext("Undo")}
+        </button>
+        <button
+          type="button"
+          id={"flash-#{kind}-close"}
+          phx-click={toast_close(kind)}
+          title={gettext("Close")}
+          aria-label={gettext("Close")}
+          class="pointer-events-auto grid size-7 flex-none place-items-center rounded-[8px] text-(--pb-code-text-muted) hover:bg-(--pb-code-raised) hover:text-white"
+        >
+          <CoreComponents.icon name="hero-x-mark" class="size-4" />
+        </button>
+      </div>
+    </div>
+    """
+  end
+
+  defp toast_close(js \\ %JS{}, kind),
+    do: js |> JS.push("lv:clear-flash", value: %{key: kind}) |> JS.hide(to: "#flash-#{kind}")
 
   @doc """
   What a resize handle adds under a finger: its press area reaches 14px past it on every side.

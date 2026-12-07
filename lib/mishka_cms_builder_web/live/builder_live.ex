@@ -8311,10 +8311,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   def render(assigns) do
     ~H"""
     <%!-- This page runs with `layout: false`, so the two things the admin shell used to provide are
-          here: the flash group, and the dark-mode treatment the whole console shares (a filter
-          inversion rather than a second palette — see the admin layout). --%>
+          here: the notices (the editors' own toasts, at the bottom centre), and the dark-mode
+          treatment the whole console shares (a filter inversion rather than a second palette — see
+          the admin layout). --%>
     <Shell.theme dark={:filter}>
-      <Layouts.flash_group flash={@flash} />
+      <Shell.toasts flash={@flash} class="fixed inset-x-0 bottom-5 z-[9999] px-4" />
 
       <%!-- The LTR/RTL toggle mirrors the DOCUMENT, not the editor: it rides on the session so the
           canvas inside the iframe picks it up (see `MishkaCmsBuilder.EditorSession.set_dir/2`).

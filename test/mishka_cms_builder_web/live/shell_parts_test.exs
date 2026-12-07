@@ -270,4 +270,49 @@ defmodule MishkaCmsBuilderWeb.Live.ShellPartsTest do
       assert html =~ Shell.full_bleed(:box)
     end
   end
+
+  describe "toasts/1" do
+    test "a dark strip for each kind said, which takes no press but on its buttons" do
+      html =
+        render_component(&Shell.toasts/1,
+          flash: %{"info" => "Saved.", "error" => "Refused."},
+          undo: {:info, "Saved."}
+        )
+
+      strips =
+        html |> doc() |> LazyHTML.query("[data-role=pb-toasts] > [phx-hook=FlashAutoDismiss]")
+
+      assert Enum.count(strips) == 2
+      assert attribute(html, "#mishka-flash", "class") =~ "pointer-events-none"
+      refute attribute(html, "#flash-info", "class") =~ "pointer-events-auto"
+      assert attribute(html, "#flash-info", "class") =~ "bg-(--pb-toast)"
+
+      for button <- ~w(#flash-info-undo #flash-info-close #flash-error-close) do
+        assert attribute(html, button, "class") =~ "pointer-events-auto"
+      end
+
+      refute html =~ ~s(id="flash-error-undo")
+      assert attribute(html, "#flash-error", "role") == "alert"
+      assert attribute(html, "#flash-info", "role") == "status"
+    end
+
+    test "each names its signal with an icon, and rises in over 0.16s unless motion is reduced" do
+      html = render_component(&Shell.toasts/1, flash: %{"warning" => "Careful."})
+
+      assert html =~ "hero-exclamation-triangle"
+      assert attribute(html, "#flash-warning", "data-dismiss-after") == "8000"
+
+      [["transition", %{"time" => 160, "transition" => [moving, _from, _to]}]] =
+        html |> attribute("#flash-warning", "phx-mounted") |> JSON.decode!()
+
+      assert "motion-safe:duration-[160ms]" in moving
+    end
+
+    test "with nothing to say the stack is still drawn, empty" do
+      html = render_component(&Shell.toasts/1, flash: %{})
+
+      assert html =~ ~s(id="mishka-flash")
+      refute html =~ "FlashAutoDismiss"
+    end
+  end
 end

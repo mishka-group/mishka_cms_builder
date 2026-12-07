@@ -154,10 +154,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   A kind's rail tab, window or form runs in the builder page's process but cannot reach its flash:
   a LiveComponent's `put_flash/3` reaches the page only from the component's own `handle_event/3`,
-  not from `update/2` or from a form's hook. Any of them calls `flash/2` instead, and the page shows
+  not from `update/2` or from a form's hook. Any of them calls `flash/3` instead, and the page shows
   the sentence as a toast:
 
       MishkaCmsBuilderWeb.Live.KindHost.flash(:info, gettext("The step is called %{name} now.", name: name))
+
+  A toast about a change the admin may want back (a removal) carries an Undo button with
+  `undo: true`.
 
   A window a `{:window, module}` or `{:drawer, module}` button opened closes itself once its work
   is done with `close_window/0`.
@@ -214,10 +217,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   @doc """
   Shows `message` as a toast of `kind` (`:info` or `:error`) on the builder page this process
   draws. Called from a kind's rail tab, window or form; outside a builder page it does nothing.
+
+  With `undo: true` the toast carries an Undo button that steps back the change it reports, as
+  ⌘Z does: say it right after a change made through the session as one undo step, such as a
+  removal. The sentence then needs no "Press ⌘Z".
   """
-  @spec flash(:info | :error, String.t()) :: :ok
-  def flash(kind, message) when kind in [:info, :error] and is_binary(message) do
-    send(self(), {:kind_flash, kind, message})
+  @spec flash(:info | :error, String.t(), keyword()) :: :ok
+  def flash(kind, message, opts \\ []) when kind in [:info, :error] and is_binary(message) do
+    said =
+      if opts[:undo], do: {:kind_flash, kind, message, :undo}, else: {:kind_flash, kind, message}
+
+    send(self(), said)
     :ok
   end
 
@@ -478,6 +488,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> assign(:command_open, false)
     |> assign(:command_query, "")
     |> assign(:window, nil)
+    |> assign(:toast_undo, nil)
     |> assign(:keeping?, false)
     |> assign(:save_error, nil)
     |> assign(:hold, %{
@@ -1766,6 +1777,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp repatched(%{redirected: {:live, :patch, _to}} = socket), do: %{socket | redirected: nil}
   defp repatched(socket), do: socket
 
+  # A toast, and whether it offers Undo: only the one said with `undo: true`, and only while it is
+  # the toast on screen.
+  defp toasted(socket, kind, message, undo) do
+    socket
+    |> put_flash(kind, message)
+    |> assign(:toast_undo, undo)
+  end
+
   # A patch from the server keeps only the notices said in the same event, so every notice on
   # the page is said again: a refusal still shows after the card it was about is chosen.
   defp kept_notices(%{assigns: %{flash: flash}} = socket),
@@ -1870,7 +1889,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_info({:kind_preview, params}, socket), do: {:halt, preview_start(socket, params)}
 
   def handle_info({:kind_flash, kind, message}, socket),
-    do: {:halt, put_flash(socket, kind, message)}
+    do: {:halt, toasted(socket, kind, message, nil)}
+
+  def handle_info({:kind_flash, kind, message, :undo}, socket),
+    do: {:halt, toasted(socket, kind, message, {kind, message})}
 
   def handle_info(:kind_close_window, socket), do: {:halt, assign(socket, :window, nil)}
   def handle_info(:kind_restage, socket), do: {:halt, restaged(socket)}

@@ -245,7 +245,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       coming in and one going out leaves them joined, the incoming one carried on to where the
       outgoing one went, as one undo step, when the kind's `check/3` takes the joined edge; a
       node that is the last thing its container holds takes the container with it when the
-      kind's document module says so (`remove_emptied?/3`), and a toast says what went;
+      kind's document module says so (`remove_emptied?/3`), and a toast says what went, with
+      Undo;
     * `graph_insert` (`edge`, `entry`) and `graph_splice` (`edge`, `node`) — a library entry, or
       a node already on the canvas, put on an edge: the kind's `splice/4`, or the builder's rule
       (`MishkaCmsBuilder.Graph.Splice`), one undo step, the new card chosen and brought into view;
@@ -1196,8 +1197,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         {:apply_all, ops, label}
 
       %{ops: ops, label: label} ->
-        said = gettext("%{change}. Press ⌘Z to bring them back.", change: label)
-        {:all, [{:apply_all, ops, label}, {:then, fn -> KindHost.flash(:info, said) end}]}
+        said = gettext("%{change}.", change: label)
+
+        {:all,
+         [{:apply_all, ops, label}, {:then, fn -> KindHost.flash(:info, said, undo: true) end}]}
     end
   end
 

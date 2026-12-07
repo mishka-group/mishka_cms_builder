@@ -92,7 +92,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
     send(view.pid, {:kind_flash, :error, "That line was refused."})
     send(view.pid, {:kind_flash, :info, "The step is called Fetch now."})
 
-    assert view |> has_element?("#flash-error[phx-click]")
+    assert view |> has_element?("#flash-error-close[phx-click]")
     assert view |> has_element?("#flash-error[data-dismiss-after='8000']")
     assert view |> has_element?("#flash-info[data-dismiss-after='5000']")
 
@@ -117,9 +117,40 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
     assert_received :kind_close_window
   end
 
-  test "flash/2 asks the calling page for the toast" do
+  test "flash/3 asks the calling page for the toast, with Undo when it says so" do
     assert MishkaCmsBuilderWeb.Live.KindHost.flash(:error, "It stays.") == :ok
     assert_received {:kind_flash, :error, "It stays."}
+
+    assert MishkaCmsBuilderWeb.Live.KindHost.flash(:info, "Removed.", undo: true) == :ok
+    assert_received {:kind_flash, :info, "Removed.", :undo}
+  end
+
+  test "a toast said with Undo steps back as ⌘Z does, and the next toast without it has none",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    send(view.pid, {:kind_flash, :info, "Removed the step.", :undo})
+
+    undo =
+      view
+      |> render()
+      |> LazyHTML.from_document()
+      |> LazyHTML.query("#flash-info-undo")
+      |> LazyHTML.attribute("phx-click")
+      |> hd()
+      |> JSON.decode!()
+
+    assert [
+             "dispatch",
+             %{"event" => "pb:step", "to" => "#pb-root", "detail" => %{"step" => "undo"}}
+           ] in undo
+
+    assert ["push", %{"event" => "lv:clear-flash", "value" => %{"key" => "info"}}] in undo
+
+    send(view.pid, {:kind_flash, :info, "The step is called Fetch now."})
+
+    assert flashes(view) =~ "The step is called Fetch now."
+    refute view |> has_element?("#flash-info-undo")
   end
 
   test "the address names what is chosen in the kind's own words", %{conn: conn} do
