@@ -304,6 +304,41 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
     assert view |> has_element?("#pb-outline-edge-p3 button[aria-current=true]")
   end
 
+  test "the outline is a tree: a group inside a group sits under it at its place, rows chosen",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    canvas = element(view, "#pb-graph")
+    render_hook(canvas, "graph_nest", %{"id" => "done", "container" => "work"})
+    render_hook(canvas, "graph_move", %{"id" => "log", "container" => "work", "index" => 1})
+
+    view |> element("#pb-kind-view-outline") |> render_click()
+
+    rows =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#pb-graph-outline [role=treeitem]")
+      |> Enum.map(&{hd(LazyHTML.attribute(&1, "id")), hd(LazyHTML.attribute(&1, "aria-level"))})
+      |> Enum.filter(fn {id, _level} -> id =~ ~r/-(work|fetch|log|save|done)$/ end)
+
+    assert rows == [
+             {"pb-outline-container-work", "1"},
+             {"pb-outline-node-fetch", "2"},
+             {"pb-outline-node-log", "2"},
+             {"pb-outline-node-save", "2"},
+             {"pb-outline-container-done", "2"}
+           ]
+
+    assert view |> has_element?("#pb-outline-container-work #pb-outline-container-done")
+    refute view |> has_element?("#pb-graph-outline > div > ul > #pb-outline-container-done")
+
+    view |> element("#pb-outline-node-log > button") |> render_click()
+    assert view |> has_element?("#pb-outline-node-log > button[aria-current=true]")
+
+    view |> element("#pb-outline-container-done > button") |> render_click()
+    assert view |> has_element?("#pb-outline-container-done > button[aria-current=true]")
+  end
+
   test "an arrow the canvas cannot draw is listed with the problems", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
 

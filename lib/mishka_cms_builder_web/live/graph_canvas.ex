@@ -51,7 +51,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   Enter on one of its ends carries that end (`graph_reconnect`). The canvas's note (`aria-live`)
   says each step, in the words of its `data-note-wire-*` attributes.
 
-  `outline/1` is the same graph as a nested list: each container and its nodes, in order, and
+  `outline/1` is the same graph as a tree: each container on the stage, then what it holds in the
+  canvas's order, a container inside it indented one step under it with what it holds in turn, and
   where each container's edges go.
 
   The right-press menu's own items (rename, duplicate, remove, tidy, fit, add a container) are made
@@ -81,6 +82,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   alias MishkaCmsBuilder.Graph.Scene
   alias MishkaCmsBuilder.Graph.Splice
   alias MishkaCmsBuilderWeb.Live.KindParts
+  alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsCore.Builder.Kind.Info
 
   @node_keys ~w(id type label line tone icon data)
@@ -1810,9 +1812,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   )
 
   @doc """
-  The graph as a nested list: every container with its nodes under it, then where its edges go
-  (each one chosen with a press, as on the canvas). Each row is drawn with the kind's own
-  `node_component`, `container_component` and `edge_label_component`, as its card is.
+  The graph as a tree, drawn as the page editor's Layers rows are: every container on the stage,
+  then what it holds as the canvas draws it (`MishkaCmsBuilder.Graph.members/2`), each node one
+  step in and each container inside it one step in with what it holds a step further, then where
+  its edges go (each one chosen with a press, as on the canvas). Each row is drawn with the kind's
+  own `node_component`, `container_component` and `edge_label_component`, as its card is, and a
+  press on a row chooses its part.
   """
   @impl MishkaCmsBuilderWeb.Canvas
   def outline(%{session: session} = assigns) do
@@ -1821,108 +1826,190 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     assigns =
       assign(assigns,
         graph: session.document,
-        selection: session.selection,
-        node_component: kind |> Info.graph_node_component() |> set(),
-        container_component: kind |> Info.graph_container_component() |> set(),
-        edge_label_component: kind |> Info.graph_edge_label_component() |> set()
+        tree: %{
+          graph: session.document,
+          selection: session.selection,
+          marks: assigns.marks,
+          overlay: assigns.overlay,
+          node_component: kind |> Info.graph_node_component() |> set(),
+          container_component: kind |> Info.graph_container_component() |> set(),
+          edge_label_component: kind |> Info.graph_edge_label_component() |> set()
+        }
       )
 
     ~H"""
     <div id="pb-graph-outline" class="min-h-0 flex-1 overflow-auto bg-[#f7f6f2] p-6">
-      <ul class="mx-auto max-w-xl space-y-3">
+      <div class="mx-auto max-w-xl rounded-[14px] border border-[#e6e4de] bg-white p-2 shadow-[0_1px_2px_rgba(0,0,0,.05)]">
+        <ul role="tree" aria-label={gettext("Outline")} class="space-y-px">
+          <.outline_branch
+            :for={container <- Graph.top(@graph)}
+            container={container}
+            depth={0}
+            tree={@tree}
+          />
+        </ul>
+      </div>
+    </div>
+    """
+  end
+
+  attr(:container, Container, required: true)
+  attr(:depth, :integer, required: true)
+  attr(:tree, :map, required: true, doc: "the graph, the selection and the kind's faces")
+
+  # One container's row and, one step in, what it holds and where its edges go.
+  defp outline_branch(assigns) do
+    assigns =
+      assign(assigns,
+        members: Graph.members(assigns.tree.graph, assigns.container.id),
+        edges: leaving(assigns.tree.graph, assigns.container.id),
+        chosen?: selected?(assigns.tree.selection, :container, assigns.container.id)
+      )
+
+    ~H"""
+    <li
+      id={"pb-outline-container-#{@container.id}"}
+      role="treeitem"
+      aria-level={@depth + 1}
+      aria-expanded="true"
+      aria-selected={to_string(@chosen?)}
+    >
+      <button
+        type="button"
+        phx-click="select"
+        phx-value-type="container"
+        phx-value-id={@container.id}
+        aria-current={to_string(@chosen?)}
+        class={outline_row(@chosen?, "font-bold")}
+        style={outline_indent(@depth)}
+      >
+        <span class={["grid size-[15px] flex-none place-items-center", outline_glyph(@chosen?)]}>
+          <Panels.icon name={:frames} size={13} />
+        </span>
+        <.part
+          component={@tree.container_component}
+          container={@container}
+          selected?={@chosen?}
+          marks={Map.get(@tree.marks, @container.id, [])}
+        >
+          <span class="min-w-0 flex-1 truncate">{@container.label}</span>
+          <.mark
+            :for={mark <- Map.get(@tree.marks, @container.id, [])}
+            testid="container-mark"
+            words={mark}
+          />
+          <span
+            :if={@container.badge}
+            class="flex-none rounded-full bg-[#f2f1ec] px-1.5 py-px text-[9.5px] font-semibold uppercase tracking-[0.06em] text-[#6d6a63]"
+          >
+            {@container.badge}
+          </span>
+        </.part>
+      </button>
+      <ul
+        :if={@members != [] or @edges != []}
+        role="group"
+        class="relative space-y-px before:absolute before:inset-y-1 before:left-[var(--pb-outline-guide)] before:w-px before:bg-[#ecebe6]"
+        style={"--pb-outline-guide:#{outline_guide(@depth)}px"}
+      >
+        <%= for member <- @members do %>
+          <.outline_branch
+            :if={match?(%Container{}, member)}
+            container={member}
+            depth={@depth + 1}
+            tree={@tree}
+          />
+          <li
+            :if={match?(%Graph.Node{}, member)}
+            id={"pb-outline-node-#{member.id}"}
+            role="treeitem"
+            aria-level={@depth + 2}
+            aria-selected={to_string(selected?(@tree.selection, :node, member.id))}
+          >
+            <button
+              type="button"
+              phx-click="select"
+              phx-value-type="node"
+              phx-value-id={member.id}
+              aria-current={to_string(selected?(@tree.selection, :node, member.id))}
+              class={outline_row(selected?(@tree.selection, :node, member.id), "font-medium")}
+              style={outline_indent(@depth + 1)}
+            >
+              <.part
+                component={@tree.node_component}
+                node={member}
+                selected?={selected?(@tree.selection, :node, member.id)}
+                overlay={@tree.overlay}
+                marks={Map.get(@tree.marks, member.id, [])}
+              >
+                <span class="min-w-0 flex-1 truncate">{member.label}</span>
+                <.mark
+                  :for={mark <- Map.get(@tree.marks, member.id, [])}
+                  testid="node-mark"
+                  words={mark}
+                />
+              </.part>
+            </button>
+          </li>
+        <% end %>
         <li
-          :for={container <- @graph.containers}
-          id={"pb-outline-container-#{container.id}"}
-          class="rounded-[12px] border border-[#e6e4de] bg-white p-2"
+          :for={edge <- @edges}
+          id={"pb-outline-edge-#{edge.id}"}
+          role="treeitem"
+          aria-level={@depth + 2}
+          aria-selected={to_string(selected?(@tree.selection, :edge, edge.id))}
         >
           <button
             type="button"
             phx-click="select"
-            phx-value-type="container"
-            phx-value-id={container.id}
-            aria-current={to_string(selected?(@selection, :container, container.id))}
+            phx-value-type="edge"
+            phx-value-id={edge.id}
+            aria-current={to_string(selected?(@tree.selection, :edge, edge.id))}
             class={[
-              "w-full rounded-[8px] px-2 py-1.5 text-left text-[13px] font-bold",
-              selected?(@selection, :container, container.id) && "bg-[#eeedfb] text-[#4f4bcc]"
+              outline_row(selected?(@tree.selection, :edge, edge.id), "font-medium"),
+              "text-[#5c5a54]"
             ]}
+            style={outline_indent(@depth + 1)}
           >
-            <.part
-              component={@container_component}
-              container={container}
-              selected?={selected?(@selection, :container, container.id)}
-              marks={Map.get(@marks, container.id, [])}
-            >
-              {container.label}
-              <.mark
-                :for={mark <- Map.get(@marks, container.id, [])}
-                testid="container-mark"
-                words={mark}
-              />
-            </.part>
+            <span class="grid size-[15px] flex-none place-items-center text-[#a8a5a0]">
+              <Panels.icon name={:arrow_right} size={12} />
+            </span>
+            <span class="flex-none font-semibold text-[#23221e]">
+              {target_label(@tree.graph, edge.to)}
+            </span>
+            <span :if={edge.label || edge.max_visits} class="min-w-0 truncate">
+              ·
+              <.part
+                component={@tree.edge_label_component}
+                edge={edge}
+                selected?={selected?(@tree.selection, :edge, edge.id)}
+              >
+                {edge.label}
+              </.part>
+            </span>
           </button>
-          <ul class="ml-4 mt-1 space-y-1">
-            <li :for={node <- Graph.nodes_of(@graph, container.id)} id={"pb-outline-node-#{node.id}"}>
-              <button
-                type="button"
-                phx-click="select"
-                phx-value-type="node"
-                phx-value-id={node.id}
-                aria-current={to_string(selected?(@selection, :node, node.id))}
-                class={[
-                  "w-full rounded-[8px] px-2 py-1 text-left text-[12.5px]",
-                  selected?(@selection, :node, node.id) && "bg-[#eeedfb] text-[#4f4bcc]"
-                ]}
-              >
-                <.part
-                  component={@node_component}
-                  node={node}
-                  selected?={selected?(@selection, :node, node.id)}
-                  overlay={@overlay}
-                  marks={Map.get(@marks, node.id, [])}
-                >
-                  {node.label}
-                  <.mark :for={mark <- Map.get(@marks, node.id, [])} testid="node-mark" words={mark} />
-                </.part>
-              </button>
-            </li>
-          </ul>
-          <ul
-            :if={leaving(@graph, container.id) != []}
-            class="ml-4 mt-1.5 space-y-1 border-t border-[#f0efe9] pt-1.5"
-            aria-label={gettext("Where it goes")}
-          >
-            <li :for={edge <- leaving(@graph, container.id)} id={"pb-outline-edge-#{edge.id}"}>
-              <button
-                type="button"
-                phx-click="select"
-                phx-value-type="edge"
-                phx-value-id={edge.id}
-                aria-current={to_string(selected?(@selection, :edge, edge.id))}
-                class={[
-                  "flex w-full items-center gap-1.5 rounded-[8px] px-2 py-1 text-left text-[12px] text-[#5c5a54]",
-                  selected?(@selection, :edge, edge.id) && "bg-[#eeedfb] text-[#4f4bcc]"
-                ]}
-              >
-                <span aria-hidden="true">→</span>
-                <span class="font-semibold text-[#23221e]">{target_label(@graph, edge.to)}</span>
-                <span :if={edge.label || edge.max_visits} class="min-w-0 truncate">
-                  ·
-                  <.part
-                    component={@edge_label_component}
-                    edge={edge}
-                    selected?={selected?(@selection, :edge, edge.id)}
-                  >
-                    {edge.label}
-                  </.part>
-                </span>
-              </button>
-            </li>
-          </ul>
         </li>
       </ul>
-    </div>
+    </li>
     """
   end
+
+  # The page editor's Layers row: full width, rounded, the chosen one tinted.
+  defp outline_row(chosen?, weight) do
+    [
+      "flex min-h-[30px] w-full items-center gap-2 rounded-[9px] border py-[5px] pr-[9px] text-left font-['Space_Grotesk'] text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-[#8b87ea]",
+      (chosen? && "border-[#dcdbf5] bg-[#f2f1fc] font-bold text-[#2e2b6b]") ||
+        "border-transparent text-[#3a382f] hover:bg-[#f7f6f3] #{weight}"
+    ]
+  end
+
+  defp outline_glyph(true), do: "text-[#4f4bcc]"
+  defp outline_glyph(false), do: "text-[#6d6a63]"
+
+  defp outline_indent(depth), do: "padding-left:#{9 + depth * 16}px"
+
+  # Where the line that joins a container's rows runs: under its own glyph's middle.
+  defp outline_guide(depth), do: 16 + depth * 16
 
   # The edges that leave the container `id` or one of its nodes, in the graph's order.
   defp leaving(graph, id) do
