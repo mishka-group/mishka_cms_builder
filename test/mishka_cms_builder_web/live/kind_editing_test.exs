@@ -43,6 +43,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
   defp count(view, selector),
     do: view |> render() |> LazyHTML.from_fragment() |> LazyHTML.query(selector) |> Enum.count()
 
+  defp held(id), do: Enum.map(Graph.members(graph(), id), & &1.id)
+
   defp graph do
     [token] =
       for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
@@ -121,7 +123,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
 
     assert Enum.map(Graph.nodes_of(graph(), "start"), & &1.type) == ["trigger", "log"]
 
-    view |> element("#pb-kind-library-search") |> render_change(%{"value" => "mail"})
+    view |> element("#pb-kind-library-search") |> render_change(%{"search" => "mail"})
     assert count(view, "[data-testid=kind-entry]") == 1
   end
 
@@ -273,6 +275,177 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
     assert view |> has_element?("#pb-graph-container-work")
   end
 
+  test "an empty group with one arrow in and one out, deleted from its menu, leaves them joined",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    view |> element("#pb-graph-node-end") |> render_click()
+    render_hook(view, "shortcut", %{"key" => "delete"})
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_connect", %{"from" => "done", "to" => "start"})
+
+    before = graph().edges
+
+    render_hook(view, "ctx", %{"action" => "remove", "type" => "container", "id" => "done"})
+
+    refute view |> has_element?("#pb-graph-container-done")
+
+    assert %{from: "work", to: "start", label: "failed"} =
+             Enum.find(graph().edges, &(&1.id == "p3"))
+
+    assert length(graph().edges) == length(before) - 1
+
+    render_hook(view, "shortcut", %{"key" => "undo"})
+    assert view |> has_element?("#pb-graph-container-done")
+    assert graph().edges == before
+  end
+
+  describe "an empty graph" do
+    test "the canvas, the Outline and Layers show one empty card whose actions add",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      refute view |> has_element?("[data-testid=graph-empty]")
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_remove", %{"ids" => ~w(start work check done)})
+
+      assert graph().containers == []
+      assert view |> has_element?("#pb-graph-empty", "Nothing here yet.")
+      assert view |> has_element?("#pb-graph-empty [data-testid=graph-empty-library]")
+
+      render_hook(view, "set_rail_tab", %{"tab" => "layers"})
+      assert view |> has_element?("#pb-kind-tree-empty [data-testid=graph-empty-group]")
+
+      view |> element("#pb-graph-empty [data-testid=graph-empty-library]") |> render_click()
+      assert view |> has_element?("#pb-left [data-testid=kind-entry]")
+
+      view |> element("#pb-graph-empty [data-testid=graph-empty-group]") |> render_click()
+      assert [%{label: "New group"}] = graph().containers
+      refute view |> has_element?("[data-testid=graph-empty]")
+
+      render_hook(view, "shortcut", %{"key" => "undo"})
+      {:ok, outline, _html} = live(conn, @path <> "?view=outline")
+      assert outline |> has_element?("#pb-outline-empty [data-testid=graph-empty-group]")
+    end
+
+    test "a library entry pressed with no group to press puts itself in a new group at once",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_remove", %{"ids" => ~w(start work check done)})
+
+      view |> element("#pb-kind-entry-steps-email") |> render_click()
+
+      refute view |> has_element?("#pb-kind-library-picked")
+      assert [%{id: group}] = graph().containers
+      assert [%{type: "email"}] = Graph.nodes_of(graph(), group)
+      assert view |> has_element?("#pb-graph-container-#{group}")
+    end
+  end
+
+  describe "groups made and undone from the keyboard and the menu" do
+    test "⌘G puts steps side by side in a new group at the first one's place; ⇧⌘G gives them back",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      canvas = element(view, "#pb-graph")
+
+      render_hook(canvas, "graph_group", %{"ids" => ["save", "fetch"]})
+
+      assert [%{id: group, parent: "work", label: "New group"}] =
+               Enum.reject(graph().containers, &(&1.id in ~w(start work check done)))
+
+      assert held("work") == [group]
+      assert held(group) == ~w(fetch save)
+      assert view |> has_element?("#pb-graph-container-#{group}[data-selected]")
+
+      render_hook(canvas, "graph_ungroup", %{"id" => group})
+      assert held("work") == ~w(fetch save)
+      refute Graph.get(graph(), group)
+
+      render_hook(view, "shortcut", %{"key" => "undo"})
+      assert held(group) == ~w(fetch save)
+      render_hook(view, "shortcut", %{"key" => "undo"})
+      assert held("work") == ~w(fetch save)
+      refute Graph.get(graph(), group)
+    end
+
+    test "groups on the stage go into a new group where the first stood", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      %{x: x, y: y} = Graph.get(graph(), "check")
+
+      view |> element("#pb-graph") |> render_hook("graph_group", %{"ids" => ["check"]})
+
+      assert [%{id: group, parent: nil, x: ^x, y: ^y}] =
+               Enum.reject(graph().containers, &(&1.id in ~w(start work check done)))
+
+      assert held(group) == ["check"]
+    end
+
+    test "parts apart, or a group on the stage with steps, are refused with a sentence",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      canvas = element(view, "#pb-graph")
+      before = graph()
+
+      render_hook(canvas, "graph_group", %{"ids" => ["fetch", "mail"]})
+      assert flashes(view) =~ "Choose steps or groups that sit side by side."
+
+      render_hook(canvas, "graph_ungroup", %{"id" => "work"})
+      assert flashes(view) =~ "Steps stay in a group."
+      assert graph() == before
+    end
+
+    test "Enter goes to the first part of a group, Shift+Enter to the group a part sits in",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      canvas = element(view, "#pb-graph")
+
+      render_hook(canvas, "graph_step", %{"id" => "work", "to" => "in"})
+      assert view |> has_element?("#pb-graph-node-fetch[data-selected]")
+
+      render_hook(canvas, "graph_step", %{"id" => "fetch", "to" => "out"})
+      assert view |> has_element?("#pb-graph-container-work[data-selected]")
+
+      render_hook(canvas, "graph_step", %{"id" => "work", "to" => "out"})
+      assert view |> has_element?("#pb-graph-container-work[data-selected]")
+    end
+
+    test "the menu's Group takes the parts chosen together, and Choose its group shows inside one",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      render_hook(view, "ctx", %{
+        "action" => "group",
+        "type" => "container",
+        "id" => "done",
+        "ids" => ["check", "done"]
+      })
+
+      [%{id: group}] = Enum.reject(graph().containers, &(&1.id in ~w(start work check done)))
+      assert held(group) == ~w(check done)
+
+      menu = fn type, id ->
+        view
+        |> element("#pb-graph")
+        |> render_hook("graph_ctx_menu", %{"type" => type, "id" => id})
+
+        assert_reply(view, %{items: items})
+        for %{kind: "item", key: key} <- items, do: key
+      end
+
+      assert "out" in menu.("container", "done")
+      refute "out" in menu.("container", group)
+      assert "out" in menu.("node", "fetch")
+
+      render_hook(view, "ctx", %{"action" => "out", "type" => "container", "id" => "done"})
+      assert view |> has_element?("#pb-graph-container-#{group}[data-selected]")
+    end
+  end
+
   test "an arrow with no label is chosen by pressing its line, and Delete removes it",
        %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
@@ -302,6 +475,41 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
 
     view |> element("#pb-outline-edge-p3 button") |> render_click()
     assert view |> has_element?("#pb-outline-edge-p3 button[aria-current=true]")
+  end
+
+  test "the outline is a tree: a group inside a group sits under it at its place, rows chosen",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    canvas = element(view, "#pb-graph")
+    render_hook(canvas, "graph_nest", %{"id" => "done", "container" => "work"})
+    render_hook(canvas, "graph_move", %{"id" => "log", "container" => "work", "index" => 1})
+
+    view |> element("#pb-kind-view-outline") |> render_click()
+
+    rows =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#pb-graph-outline [role=treeitem]")
+      |> Enum.map(&{hd(LazyHTML.attribute(&1, "id")), hd(LazyHTML.attribute(&1, "aria-level"))})
+      |> Enum.filter(fn {id, _level} -> id =~ ~r/-(work|fetch|log|save|done)$/ end)
+
+    assert rows == [
+             {"pb-outline-container-work", "1"},
+             {"pb-outline-node-fetch", "2"},
+             {"pb-outline-node-log", "2"},
+             {"pb-outline-node-save", "2"},
+             {"pb-outline-container-done", "2"}
+           ]
+
+    assert view |> has_element?("#pb-outline-container-work #pb-outline-container-done")
+    refute view |> has_element?("#pb-graph-outline > div > ul > #pb-outline-container-done")
+
+    view |> element("#pb-outline-node-log > button") |> render_click()
+    assert view |> has_element?("#pb-outline-node-log > button[aria-current=true]")
+
+    view |> element("#pb-outline-container-done > button") |> render_click()
+    assert view |> has_element?("#pb-outline-container-done > button[aria-current=true]")
   end
 
   test "an arrow the canvas cannot draw is listed with the problems", %{conn: conn} do

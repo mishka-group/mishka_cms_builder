@@ -425,9 +425,6 @@ defmodule MishkaCmsBuilder.Graph.LayoutTest do
 
     refute Map.has_key?(boxes, "loose")
 
-    for %{id: id} <- graph.containers,
-        do: assert(Layout.inner_heights(graph, boxes)[id] == Layout.inner_height(graph, id))
-
     assert Layout.bounds(graph, boxes) == Layout.bounds(graph, width: 300)
   end
 
@@ -475,6 +472,37 @@ defmodule MishkaCmsBuilder.Graph.LayoutTest do
       assert child.w == parent.w - 2 * inset
       assert parent.y + parent.h >= child.y + child.h
       assert Layout.box(graph, Graph.get(graph, "n2")).y > child.y
+    end
+
+    test "an inner container is drawn at its place among the parent's nodes, three deep" do
+      {:ok, graph} =
+        Graph.builder(%{
+          containers: [
+            %{id: "g2", x: 40, y: 40},
+            %{id: "g3", parent: "g2", place: 1},
+            %{id: "g4", parent: "g3"},
+            %{id: "g5", parent: "g4", place: 0}
+          ],
+          nodes: [
+            %{id: "wait", container: "g2"},
+            %{id: "fan", container: "g2"},
+            %{id: "deep", container: "g4"},
+            %{id: "pick", container: "g5"}
+          ]
+        })
+
+      boxes = Layout.boxes(graph)
+      %{header: header, row: row, gap: gap} = Layout.metrics()
+
+      for item <- graph.containers ++ graph.nodes,
+          do: assert(boxes[item.id] == Layout.box(graph, item))
+
+      assert boxes["g3"].y == boxes["wait"].y + row
+      assert boxes["fan"].y == boxes["g3"].y + boxes["g3"].h + gap
+      assert boxes["g4"].y == boxes["g3"].y + header
+      assert boxes["g5"].y == boxes["g4"].y + header
+      assert boxes["deep"].y == boxes["g5"].y + boxes["g5"].h + gap
+      assert boxes["g2"].y + boxes["g2"].h > boxes["fan"].y + boxes["fan"].h
     end
 
     test "tidy places only the containers at the top" do

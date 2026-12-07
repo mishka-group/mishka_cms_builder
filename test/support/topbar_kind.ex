@@ -114,6 +114,13 @@ defmodule MishkaCmsBuilder.Test.TopbarKind do
       run: {:window, Window}
     )
 
+    action(:archive,
+      label: "Archive",
+      icon: "hero-archive-box",
+      priority: 3,
+      run: {:window, Window}
+    )
+
     action(:export,
       label: "Export",
       icon: "hero-arrow-down-tray",

@@ -1288,8 +1288,8 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
         pointer-events: none;
       }
       [data-role="pb-component-note"][data-severity="note"] { border-color: #dcdbf5; background: #f6f5ff; color: #4f4bcc; }
-      /* A LIVE BLOCK DRAWS ITS OWN CHIP IN THE SAME CORNER on hover and selection ("Live · …"), so its
-         note sits at the bottom edge instead, and wraps to three lines rather than being cut. */
+      /* A LIVE BLOCK DRAWS ITS OWN CHIP ROUND ITS TOP CORNER on hover ("Live · …"), so its note
+         sits at the bottom edge instead, and wraps to three lines rather than being cut. */
       [data-pb-live] > [data-role="pb-component-note"] {
         top: auto;
         bottom: 4px;
@@ -1362,12 +1362,16 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
          crossed it. `data-pb-live` is only ever on the editor's own wrapper — see `live_label/1`. */
       [data-pb-live] { position: relative; }
 
+      /* Outside the box, so it never covers what the component draws in its corner: above the top
+         edge on hover (the stage keeps a band clear above the first element, see ROOM FOR THE BAR),
+         and under the bottom edge once selected, where the element toolbar, which owns the top
+         edge, is not. */
       :is([data-pb-live]:hover, [data-pb-live][data-selected="true"])::after {
         position: absolute;
-        top: 6px;
-        right: 6px;
+        bottom: calc(100% + 2px);
+        right: 0;
         z-index: 2147483646;
-        max-width: calc(100% - 12px);
+        max-width: 100%;
         padding: 3px 8px;
         border-radius: 999px;
         background: #4f4bcc;
@@ -1379,6 +1383,8 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
         text-overflow: ellipsis;
         pointer-events: none;
       }
+
+      [data-pb-live][data-selected="true"]::after { bottom: auto; top: calc(100% + 2px); }
 
       /* THE CHOOSER ON AN EMPTY PAGE. Every selector below is anchored to an id, so it outranks the
          site's own compiled utilities whatever they are — an author's stylesheet shares this
@@ -1490,6 +1496,13 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
           cannot live in a block that disappears. --%>
     <style id="pb-canvas-ui" nonce={assigns[:csp_nonce]}>
       #pb-canvas-root { box-sizing: border-box; min-height: 100vh; margin: 0; padding: 16px; }
+      /* IN DARK MODE THE STAGE'S RIM IS THE FRAME'S OWN GROUND. The stage's padding paints nothing,
+         so the frame's `bg-white` showed through it: unseen round a light page, a white ring round
+         a page that answers dark mode. The rim takes `--pb-float`'s dark value, which the frame's
+         filter and the editor's hand back unchanged, so it meets the frame's own ground with no
+         edge; inside it, what the document leaves unpainted stays the white a browser draws under
+         a published page. An example keeps its white sheet. */
+      [data-theme="dark"] #pb-canvas-root[data-example="false"] { background: linear-gradient(#fff, #fff) content-box, #141414; }
       /* An example is one component on an empty sheet, so it sits in the middle of the stage rather
          than pinned to the top — the prototype centres its mock the same way. */
       #pb-canvas-root[data-example="true"] { display: flex; flex-direction: column; justify-content: center; }

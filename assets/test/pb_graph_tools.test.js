@@ -10,8 +10,9 @@ import { nearestEdge } from "../js/pb_graph.js";
 // box, and beside it a Layers tree with the two groups and a step.
 function markup({ editable = true } = {}) {
   document.body.innerHTML = `
-    <div id="pb-graph" data-editable="${editable}" data-note-splice="Drop to put it here"
-      data-note-press-only="This is not dragged.">
+    <div id="pb-graph" data-editable="${editable}" data-note-press-only="This is not dragged."
+      data-new-name="New group 2" data-say-add="Add to {name}" data-say-move="Move to {name}"
+      data-say-splice="Insert on this pipe">
       <p data-graph-note></p>
       <div id="quick" data-graph-quick data-placeholder="Search" data-empty="None" hidden></div>
       <div id="menu" data-graph-menu hidden></div>
@@ -108,19 +109,59 @@ describe("nearestEdge", () => {
 });
 
 describe("a piece held over an arrow", () => {
-  it("lights the arrow, says so, and puts a library tile on it", () => {
+  it("lights the arrow, says so in the pill, and puts a library tile on it", () => {
     const { pushed } = mount(markup());
 
     $("entry").dispatchEvent(pointer("pointerdown", 900, 900));
     window.dispatchEvent(pointer("pointermove", 400, 150));
     expect($("pipe").dataset.splice).toBe("true");
-    expect(document.querySelector("[data-graph-note]").textContent).toBe("Drop to put it here");
+    expect(document.querySelector("[data-graph-pill]").textContent).toBe("Insert on this pipe");
 
     window.dispatchEvent(pointer("pointerup", 400, 150));
     expect(named(pushed, "graph_insert")).toEqual([
       ["graph_insert", { edge: "p1", entry: "steps:log" }],
     ]);
     expect($("pipe").dataset.splice).toBeUndefined();
+    expect(document.querySelector("[data-graph-pill]")).toBe(null);
+  });
+
+  it("draws the pill inside the theme box in the editor's inverse tokens", () => {
+    mount(markup());
+    const theme = document.createElement("div");
+    theme.dataset.role = "pb-theme";
+    document.body.append(theme);
+
+    $("entry").dispatchEvent(pointer("pointerdown", 900, 900));
+    window.dispatchEvent(pointer("pointermove", 400, 150));
+    const pill = document.querySelector("[data-graph-pill]");
+
+    expect(pill.parentElement).toBe(theme);
+    expect(pill.style.background).toContain("var(--pb-inverse");
+    expect(pill.style.color).toContain("var(--pb-on-inverse");
+
+    window.dispatchEvent(pointer("pointerup", 400, 150));
+    theme.remove();
+  });
+
+  it("says in the pill where a tile or a step lands: a group, or a new one on the stage", () => {
+    const { pushed } = mount(markup());
+    const pill = () => document.querySelector("[data-graph-pill]")?.textContent;
+
+    $("entry").dispatchEvent(pointer("pointerdown", 900, 900));
+    window.dispatchEvent(pointer("pointermove", 500, 300));
+    expect(pill()).toBe("Add to Done");
+    window.dispatchEvent(pointer("pointermove", 700, 500));
+    expect(pill()).toBe("Add to New group 2");
+    window.dispatchEvent(pointer("pointerup", 700, 500));
+    expect(named(pushed, "graph_drop")).toEqual([
+      ["graph_drop", { entry: "steps:log", x: 686, y: 486 }],
+    ]);
+
+    $("fetch").dispatchEvent(pointer("pointerdown", 200, 90));
+    window.dispatchEvent(pointer("pointermove", 500, 300));
+    expect(pill()).toBe("Move to Done");
+    window.dispatchEvent(pointer("pointermove", 700, 500));
+    expect(pill()).toBe(undefined);
   });
 
   it("puts a step dragged out of its card on it", () => {
@@ -250,6 +291,23 @@ describe("quick add", () => {
       ],
     }),
   };
+
+  it("draws its field and its entries in the editor's colour tokens", async () => {
+    mount(markup(), replies);
+
+    $("viewport").dispatchEvent(new MouseEvent("dblclick", { bubbles: true, clientX: 600, clientY: 500 }));
+    await settle();
+    const drawn = [
+      $("quick").querySelector("input"),
+      ...$("quick").querySelectorAll("[data-graph-quick-entry]"),
+      ...$("quick").querySelectorAll("[data-graph-quick-entry] > *"),
+    ].map((el) => el.className);
+
+    expect(drawn.join(" ")).toContain("bg-(--pb-subtle)");
+    expect(drawn.join(" ")).toContain("aria-selected:bg-(--pb-focus-soft)");
+    expect(drawn.join(" ")).toContain("text-(--pb-text-muted-2)");
+    expect(drawn.join(" ")).not.toMatch(/#[0-9a-f]{3,6}|bg-white/i);
+  });
 
   it("opens at a double press on the bare canvas, narrows as it is typed, and Enter adds there", async () => {
     const { pushed } = mount(markup(), replies);
@@ -384,6 +442,18 @@ describe("the right-press menu and the clipboard", () => {
     ]);
   });
 
+  it("draws the rename field in the editor's colour tokens", async () => {
+    mount(markup(), replies);
+    await menu($("grip"));
+    $("menu").querySelector("[data-graph-menu-item=rename]").click();
+    const field = $("menu").querySelector("[data-graph-rename]");
+
+    expect(field.className).toContain("bg-(--pb-float)");
+    expect(field.className).toContain("border-(--pb-focus-glow)");
+    expect(field.className).toContain("text-(--pb-text)");
+    expect(field.className).not.toMatch(/#[0-9a-f]{3,6}|bg-white/i);
+  });
+
   it("renames in place: Enter sends the name, Escape keeps the old one", async () => {
     const { pushed } = mount(markup(), replies);
 
@@ -444,6 +514,113 @@ describe("the right-press menu and the clipboard", () => {
   });
 });
 
+describe("the right-press menu's look", () => {
+  const box = [["path", { d: "M3 3h18v18H3z" }]];
+  const replies = {
+    graph_ctx_menu: () => ({
+      check: [["path", { d: "M5 12l4 4 10-10" }]],
+      items: [
+        { kind: "heading", label: "Add" },
+        { kind: "item", key: "paste", label: "Paste", icon: box, shortcut: "⌘V" },
+        { kind: "separator" },
+        { kind: "heading", label: "Arrange" },
+        { kind: "item", key: "tidy", label: "Tidy up", icon: box, meta: "all" },
+        { kind: "item", key: "snap", label: "Snap", checked: true },
+        { kind: "item", key: "lock", label: "Lock", disabled: true },
+        { kind: "separator" },
+        { kind: "item", key: "fit", label: "Fit", icon: box, shortcut: "⇧1" },
+        { kind: "separator" },
+        { kind: "item", key: "remove", label: "Remove", icon: box, tone: "danger", shortcut: "⌫" },
+      ],
+    }),
+  };
+
+  const open = async (x = 600, y = 500) => {
+    $("viewport").dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y }),
+    );
+    await settle();
+    return Array.from($("menu").children).map(
+      (entry) =>
+        entry.dataset.graphMenuItem ||
+        (entry.dataset.graphMenuHeading !== undefined && `# ${entry.textContent}`) ||
+        "---",
+    );
+  };
+
+  it("draws titles, lines between sections, and leaves a title or a line with nothing under it", async () => {
+    mount(markup(), replies);
+    expect(await open()).toEqual(["# Arrange", "tidy", "snap", "lock", "---", "fit", "---", "remove"]);
+  });
+
+  it("draws each item's icon, muted word, check mark and keys, and Remove in red", async () => {
+    mount(markup(), replies);
+    await open();
+    const item = (key) => $("menu").querySelector(`[data-graph-menu-item=${key}]`);
+
+    expect(item("tidy").querySelector("svg path").getAttribute("d")).toBe("M3 3h18v18H3z");
+    expect(item("tidy").textContent).toContain("all");
+    expect(item("snap").getAttribute("role")).toBe("menuitemcheckbox");
+    expect(item("snap").getAttribute("aria-checked")).toBe("true");
+    expect(item("snap").querySelectorAll("svg")).toHaveLength(1);
+    expect(item("fit").querySelector("kbd").textContent).toBe("⇧1");
+    expect(item("remove").className).toContain("text-(--pb-danger-5)");
+    expect(item("lock").disabled).toBe(true);
+  });
+
+  it("draws its titles, lines, items, hints and keys in the editor's colour tokens", async () => {
+    mount(markup(), replies);
+    await open();
+    const drawn = Array.from($("menu").querySelectorAll("*"))
+      .map((el) => el.getAttribute("class"))
+      .join(" ");
+
+    for (const token of [
+      "bg-(--pb-divider)",
+      "text-(--pb-text-faint)",
+      "text-(--pb-text-2)",
+      "hover:bg-(--pb-focus-soft)",
+      "hover:text-(--pb-focus)",
+      "border-(--pb-border)",
+      "bg-(--pb-subtle)",
+      "text-(--pb-text-muted-3)",
+    ]) {
+      expect(drawn).toContain(token);
+    }
+    expect(drawn).not.toMatch(/#[0-9a-f]{3,6}|bg-white/i);
+  });
+
+  it("goes through the items it can press with the arrows, Home and End, skipping one that is off", async () => {
+    const { pushed } = mount(markup(), replies);
+    await open();
+    const key = (name) => window.dispatchEvent(new KeyboardEvent("keydown", { key: name }));
+    const focused = () => document.activeElement.dataset.graphMenuItem;
+
+    expect(focused()).toBe("tidy");
+    key("ArrowDown");
+    key("ArrowDown");
+    expect(focused()).toBe("fit");
+    key("End");
+    expect(focused()).toBe("remove");
+    key("Home");
+    expect(focused()).toBe("tidy");
+    key("ArrowUp");
+    expect(focused()).toBe("remove");
+
+    $("menu").querySelector("[data-graph-menu-item=lock]").click();
+    expect(named(pushed, "ctx")).toEqual([]);
+  });
+
+  it("flips left and above the pointer when it would leave the window", async () => {
+    mount(markup(), replies);
+    $("menu").getBoundingClientRect = () => ({ width: 232, height: 300 });
+    await open(window.innerWidth - 20, window.innerHeight - 20);
+
+    expect($("menu").style.left).toBe(`${window.innerWidth - 20 - 232}px`);
+    expect($("menu").style.top).toBe(`${window.innerHeight - 20 - 300}px`);
+  });
+});
+
 describe("the Layers tree", () => {
   it("carries a step row into a group row, one tree_drop", () => {
     const { pushed } = mount(markup());
@@ -490,6 +667,22 @@ describe("the Layers tree", () => {
     again.value = "Other";
     again.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(named(pushed, "tree_rename").length).toBe(1);
+  });
+
+  it("draws the rename field in the editor's colour tokens, inside the theme box", () => {
+    mount(markup());
+    const theme = document.createElement("div");
+    theme.dataset.role = "pb-theme";
+    document.body.append(theme);
+
+    $("row-fetch").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    const input = document.querySelector("[data-tree-rename]");
+
+    expect(input.parentElement).toBe(theme);
+    expect(input.className).toContain("bg-(--pb-float)");
+    expect(input.className).toContain("border-(--pb-focus-glow)");
+    expect(input.className).not.toMatch(/#[0-9a-f]{3,6}|bg-white/i);
+    theme.remove();
   });
 
   it("keeps the field and what was typed when a patch redraws the row, and leaving it sends", () => {

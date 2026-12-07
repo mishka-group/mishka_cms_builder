@@ -131,14 +131,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindPreview do
       role="status"
       aria-live="polite"
       data-testid="kind-preview-bar"
-      class="flex flex-none justify-center border-b border-[#e6e4de] bg-[#f6f5f2] px-4 py-2"
+      class="flex flex-none justify-center border-b border-(--pb-border-strong) bg-(--pb-work) px-4 py-2"
     >
-      <div class="flex max-w-[760px] items-center gap-2.5 rounded-[12px] border border-[#d9d6f5] bg-[#17161a] py-1.5 pl-3 pr-1.5 text-white shadow-[0_14px_40px_rgba(20,18,26,.28)]">
+      <div class="flex max-w-[760px] items-center gap-2.5 rounded-[12px] border border-(--pb-focus-line-2) bg-(--pb-toast) py-1.5 pl-3 pr-1.5 text-white shadow-[0_14px_40px_rgba(20,18,26,.28)]">
         <span class="relative flex size-2.5 flex-none">
-          <span class="absolute inline-flex size-full animate-ping rounded-full bg-[#8b86ff] opacity-60"></span>
-          <span class="relative inline-flex size-2.5 rounded-full bg-[#8b86ff]"></span>
+          <span class="absolute inline-flex size-full animate-ping rounded-full bg-(--pb-code-focus) opacity-60"></span>
+          <span class="relative inline-flex size-2.5 rounded-full bg-(--pb-code-focus)"></span>
         </span>
-        <span class="flex-none font-['Space_Grotesk'] text-[11px] font-bold uppercase tracking-[0.1em] text-[#bdb9ff]">
+        <span class="flex-none font-['Space_Grotesk'] text-[11px] font-bold uppercase tracking-[0.1em] text-(--pb-code-violet)">
           {@label || gettext("Preview")}
         </span>
         <span id={"#{@id}-line"} class="min-w-0 flex-1 truncate text-[12.5px] font-semibold">
@@ -149,7 +149,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindPreview do
           id={"#{@id}-link"}
           href={elem(@overlay[:link], 1)}
           target="_blank"
-          class="flex-none rounded-[8px] px-2 py-1 text-[11.5px] font-bold text-[#bdb9ff] underline-offset-2 hover:underline"
+          class="flex-none rounded-[8px] px-2 py-1 text-[11.5px] font-bold text-(--pb-code-violet) underline-offset-2 hover:underline"
         >
           {elem(@overlay[:link], 0)}
         </a>
@@ -157,7 +157,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindPreview do
           type="button"
           id={"#{@id}-back"}
           phx-click="preview_toggle"
-          class="h-[28px] flex-none rounded-[8px] bg-white px-3 text-[11.5px] font-bold text-[#17161a] hover:bg-[#f2f1ec] focus-visible:outline-2 focus-visible:outline-[#8b86ff]"
+          class="h-[28px] flex-none rounded-[8px] bg-(--pb-toast-action) px-3 text-[11.5px] font-bold text-(--pb-code) hover:bg-(--pb-toast-action-hover) focus-visible:outline-2 focus-visible:outline-(--pb-code-focus)"
         >
           {gettext("Back to editing")}
         </button>
@@ -181,10 +181,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindPreview do
       id={@id}
       role="status"
       data-testid="kind-looking-bar"
-      class="flex flex-none justify-center border-b border-[#e6e4de] bg-[#f6f5f2] px-4 py-2"
+      class="flex flex-none justify-center border-b border-(--pb-border-strong) bg-(--pb-work) px-4 py-2"
     >
-      <div class="flex max-w-[760px] items-center gap-2.5 rounded-[12px] border border-[#efe1bd] bg-[#fdf8ea] py-1.5 pl-3 pr-1.5 text-[#5c4300] shadow-[0_14px_40px_rgba(20,18,26,.18)]">
-        <Panels.icon name={:eye} size={15} class="flex-none text-[#a5691a]" />
+      <div class="flex max-w-[760px] items-center gap-2.5 rounded-[12px] border border-(--pb-warning-line-2) bg-(--pb-warning-soft) py-1.5 pl-3 pr-1.5 text-(--pb-warning-2) shadow-[0_14px_40px_rgba(20,18,26,.18)]">
+        <Panels.icon name={:eye} size={15} class="flex-none text-(--pb-warning-4)" />
         <span class="min-w-0 flex-1 truncate text-[12.5px] font-semibold">
           {gettext("You are looking at %{name}. Nothing here can be changed.", name: @looking.label)}
         </span>
@@ -194,7 +194,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindPreview do
           id={"#{@id}-use"}
           phx-click="snapshot_use"
           phx-value-ref={@looking.ref}
-          class="h-[28px] flex-none rounded-[8px] border border-[#e8d6a8] bg-white px-3 text-[11.5px] font-bold text-[#5c4300] hover:bg-[#fffaf0]"
+          class="h-[28px] flex-none rounded-[8px] border border-(--pb-warning-line-3) bg-(--pb-float) px-3 text-[11.5px] font-bold text-(--pb-warning-2) hover:bg-(--pb-warning-soft-4)"
         >
           {gettext("Use it as the draft")}
         </button>
@@ -202,7 +202,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindPreview do
           type="button"
           id={"#{@id}-back"}
           phx-click="snapshot_leave"
-          class="h-[28px] flex-none rounded-[8px] bg-[#17161a] px-3 text-[11.5px] font-bold text-white hover:bg-[#2e2c33]"
+          class="h-[28px] flex-none rounded-[8px] bg-(--pb-inverse) px-3 text-[11.5px] font-bold text-(--pb-on-inverse) hover:bg-(--pb-inverse-hover)"
         >
           {gettext("Back to the draft")}
         </button>

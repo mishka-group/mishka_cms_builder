@@ -164,6 +164,57 @@ describe("a pipe's end, carried with a plain drag", () => {
   });
 });
 
+// The canvas's drop pill words, as `GraphCanvas` puts them on it.
+function sayings(el) {
+  Object.assign(el.dataset, {
+    sayConnect: "Connect to {name}",
+    sayRefused: "Can't connect here: {reason}",
+    sayRefusedWhy: "it does not take this line",
+  });
+  $("publish").dataset.label = "Publish";
+  return el;
+}
+
+const pill = () => document.querySelector("[data-graph-pill]");
+
+describe("the drop pill of a line drawn from a port", () => {
+  it("says which card it joins and rings the port it lands on", async () => {
+    mount(sayings(markup()), { graph_connect_start: () => ({ targets: ["publish"] }) });
+
+    $("decide-bottom").dispatchEvent(pointer("pointerdown", 331, 180, { shiftKey: true }));
+    window.dispatchEvent(pointer("pointermove", 131, 320));
+    await settle();
+
+    expect(pill().textContent).toBe("Connect to Publish");
+    expect(pill().dataset.tone).toBe("ok");
+    expect($("publish-top").dataset.lit).toBe("true");
+
+    window.dispatchEvent(pointer("pointerup", 131, 320));
+    expect(pill()).toBe(null);
+    expect($("publish-top").dataset.lit).toBeUndefined();
+  });
+
+  it("says why a card refuses it, in the kind's words or the canvas's own", async () => {
+    mount(sayings(markup()), {
+      graph_connect_start: () => ({ targets: [], refused: { publish: "Publish takes no line." } }),
+    });
+
+    $("decide-bottom").dispatchEvent(pointer("pointerdown", 331, 180, { shiftKey: true }));
+    window.dispatchEvent(pointer("pointermove", 131, 360));
+    await settle();
+
+    expect(pill().textContent).toBe("Can't connect here: Publish takes no line.");
+    expect(pill().dataset.tone).toBe("no");
+    expect($("publish-top").dataset.lit).toBeUndefined();
+
+    window.dispatchEvent(pointer("pointermove", 300, 100));
+    expect(pill().textContent).toBe("Can't connect here: it does not take this line");
+
+    window.dispatchEvent(pointer("pointermove", 900, 700));
+    expect(pill()).toBe(null);
+  });
+});
+
 describe("a group's grip", () => {
   it("drags the group even where a side port's press area lies over it", async () => {
     const { pushed } = mount(markup());

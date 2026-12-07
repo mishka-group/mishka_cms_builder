@@ -7,10 +7,12 @@
 // sits in the left panel, outside the canvas.
 //
 //   * A press on a row chooses its part (the row's own `phx-click`) and brings its card into view.
+//     Shift-click (or ⌘-click, Ctrl-click) on a step's or a group's row adds it to the parts chosen
+//     together on the canvas, or takes it away, as on the canvas itself; its row is marked.
 //   * A row carried by the pointer shows a line where it would go: before or after another row of
 //     its kind, or, held over the middle of a group's row, inside that group (the row is lit). The
-//     release pushes `tree_drop` once (`type`, `id`, `parent`, `index`: the place among the
-//     group's steps, counted without the carried one). Escape, or a release anywhere else, does
+//     release pushes `tree_drop` once (`type`, `id`, `parent`, `index`: the place among what the
+//     group holds, its steps and the groups inside it, counted without the carried one). Escape, or a release anywhere else, does
 //     nothing. A row the canvas's edges show ("→ target") is not carried; nor is a row the kind
 //     keeps where it is (`data-tree-fixed`), and the canvas's note says why (`tree_fixed`).
 //   * A double press, or F2, opens a field over the row's name: Enter or leaving the field pushes
@@ -111,7 +113,7 @@ export const Tree = {
       const parent = over.dataset.treeParent;
       const siblings = rows.filter(
         (row) =>
-          row.dataset.treeType === "node" &&
+          (row.dataset.treeType === "node" || row.dataset.treeType === "container") &&
           row.dataset.treeParent === parent &&
           row !== drag.row,
       );
@@ -146,7 +148,7 @@ export const Tree = {
       right: "6px",
       height: "2px",
       borderRadius: "2px",
-      background: "#4f4bcc",
+      background: "var(--pb-focus, #4f4bcc)",
       pointerEvents: "none",
       [before ? "top" : "bottom"]: "-1px",
     });
@@ -206,6 +208,17 @@ export const Tree = {
     const row = rowOf(pick);
     if (!row) return;
     const id = row.dataset.treeRow;
+    const part = row.dataset.treeType === "node" || row.dataset.treeType === "container";
+
+    if ((event.shiftKey || event.metaKey || event.ctrlKey) && part && this.treeEditable(row)) {
+      event.stopPropagation();
+      event.preventDefault();
+      return this.toggleChosen(id);
+    }
+    if (part) {
+      this.chosen.clear();
+      this.paintChosen();
+    }
     const card =
       row.dataset.treeType === "node"
         ? this.el.querySelector(`[data-graph-node="${CSS.escape(id)}"]`)?.closest("[data-card]")
@@ -213,6 +226,10 @@ export const Tree = {
           ? this.card(id)
           : null;
     if (card) this.reveal(card.dataset.id);
+  },
+
+  treeEditable(row) {
+    return row.closest("[data-graph-tree]")?.dataset.editable === "true";
   },
 
   // The name goes back a turn after the blur, never during it: a patch that removes the focused
@@ -261,7 +278,7 @@ export const Tree = {
     input.value = label || "";
     input.maxLength = 200;
     input.className =
-      "h-6 min-w-0 rounded-[6px] border border-[#8b87ea] bg-white px-1.5 text-[12px] outline-none";
+      "h-6 min-w-0 rounded-[6px] border border-(--pb-focus-glow) bg-(--pb-float) px-1.5 text-[12px] text-(--pb-text) outline-none";
     Object.assign(input.style, {
       position: "fixed",
       left: `${rect.left}px`,
@@ -269,7 +286,7 @@ export const Tree = {
       width: `${Math.max(rect.width, 140)}px`,
       zIndex: "2147483000",
     });
-    document.body.append(input);
+    (document.querySelector("[data-role='pb-theme']") || document.body).append(input);
     input.focus();
     input.select();
 

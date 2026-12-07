@@ -77,6 +77,19 @@ defmodule MishkaCmsBuilder.Graph.ClipboardTest do
     assert MapSet.member?(ids, edge.from) and MapSet.member?(ids, edge.to)
   end
 
+  test "a pasted group keeps a group inside it at its place among its steps" do
+    {:ok, op} = Op.build(%{kind: :nest, id: "b", container: "a", index: 1})
+    {:ok, graph} = Op.apply_to(op, graph())
+    assert graph |> Graph.members("a") |> Enum.map(& &1.id) == ~w(a1 b a2)
+
+    clip = graph |> Clipboard.copy(["a"]) |> Jason.encode!() |> Jason.decode!()
+    pasted = made(graph, Clipboard.paste(graph, clip, at: {100, 500}))
+    [copy] = Enum.filter(pasted.containers -- graph.containers, &is_nil(&1.parent))
+
+    assert pasted |> Graph.members(copy.id) |> Enum.map(& &1.label) ==
+             ["One copy", "B copy", "Two copy"]
+  end
+
   test "a duplicate lands 24 px off its source" do
     graph = graph()
     pasted = made(graph, Clipboard.paste(graph, Clipboard.copy(graph, ["c"]), shift: 24))

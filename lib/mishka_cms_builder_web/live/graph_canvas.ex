@@ -29,7 +29,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   through the `graph` section's `node_component`, `container_component` and
   `edge_label_component`; each is called with the item and `selected?`, and a node with the
   kind's `overlay` too (`MishkaCmsBuilderWeb.Live.KindHost`), so it can draw a live state on it.
-  A node and a container are also handed their `marks`, the words the kind's `marks/2` answers
+  A container is also handed `inside`, the label of the container it sits in (`nil` on the
+  stage), so its body can say whose step it is. A node and a container are also handed their `marks`, the words the kind's `marks/2` answers
   for them (`[]` for none); the builder's own chrome draws each as a small pill beside the name
   (`data-testid="node-mark"`, `"container-mark"`), on the card and in the outline.
   An edge is drawn as the kind's `graph edge` says: its `width` (one more when chosen), and its
@@ -51,7 +52,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   Enter on one of its ends carries that end (`graph_reconnect`). The canvas's note (`aria-live`)
   says each step, in the words of its `data-note-wire-*` attributes.
 
-  `outline/1` is the same graph as a nested list: each container and its nodes, in order, and
+  `outline/1` is the same graph as a tree: each container on the stage, then what it holds in the
+  canvas's order, a container inside it indented one step under it with what it holds in turn, and
   where each container's edges go.
 
   The right-press menu's own items (rename, duplicate, remove, tidy, fit, add a container) are made
@@ -80,7 +82,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   alias MishkaCmsBuilder.Graph.Route
   alias MishkaCmsBuilder.Graph.Scene
   alias MishkaCmsBuilder.Graph.Splice
+  alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsBuilderWeb.Live.KindParts
+  alias MishkaCmsBuilderWeb.Live.Panels
+  alias MishkaCmsBuilderWeb.Live.Shell
   alias MishkaCmsCore.Builder.Kind.Info
 
   @node_keys ~w(id type label line tone icon data)
@@ -99,8 +104,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   and asks the browser to scroll it into view (`pb:graph-reveal`),
   and `{:op, kind}` of a remove makes it on what is
   selected. `{:add, node, target}` puts a node a library entry made into the container `target`
-  names, or the selected one, or the first; a `target` dropped by `PbGraph`
-  (`%{"container" => id, "index" => index}`) puts it at that place among the container's nodes,
+  names, or the selected one, or the first (a new container on the stage holding it when there is
+  none); a `target` dropped by `PbGraph`
+  (`%{"container" => id, "index" => index}`) puts it at that place among what the container holds,
+  its nodes and the containers inside it as drawn (`MishkaCmsBuilder.Graph.Op`),
   and one let go on the bare stage (`%{"x" => x, "y" => y}`) makes a new container there holding
   it, both as one undo step.
   """
@@ -140,8 +147,30 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       do: {:apply, %{kind: kind, id: id}}
 
   def run({:add, node, %{"x" => x, "y" => y}}, %{document: graph, kind: kind})
-      when is_integer(x) and is_integer(y) do
-    opts = Keyword.put(Scene.options(kind), :at, {x, y})
+      when is_integer(x) and is_integer(y),
+      do: on_stage(node, graph, kind, Keyword.put(Scene.options(kind), :at, {x, y}))
+
+  def run({:add, node, %{"container" => container} = at}, _session) when is_binary(container),
+    do:
+      shown(
+        {:apply, %{kind: :add_node, container: container, item: node, index: at["index"]}},
+        container
+      )
+
+  def run({:add, node, target}, %{document: graph, selection: selection, kind: kind}) do
+    case target || selected_container(graph, selection) || first_container(graph) do
+      nil ->
+        on_stage(node, graph, kind, Scene.options(kind))
+
+      container ->
+        shown({:apply, %{kind: :add_node, container: container, item: node}}, container)
+    end
+  end
+
+  def run(_run, _session), do: :none
+
+  # A new container on the stage holding `node`, where the layout lands it (`opts[:at]` when given).
+  defp on_stage(node, graph, kind, opts) do
     id = Op.new_id("c")
     group = %{id: id, label: new_name(graph)}
     {x, y} = opts[:layout].land(graph, group, opts)
@@ -156,25 +185,6 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       id
     )
   end
-
-  def run({:add, node, %{"container" => container} = at}, _session) when is_binary(container),
-    do:
-      shown(
-        {:apply, %{kind: :add_node, container: container, item: node, index: at["index"]}},
-        container
-      )
-
-  def run({:add, node, target}, %{document: graph, selection: selection}) do
-    case target || selected_container(graph, selection) || first_container(graph) do
-      nil ->
-        {:error, gettext("Add a group first, then a step into it.")}
-
-      container ->
-        shown({:apply, %{kind: :add_node, container: container, item: node}}, container)
-    end
-  end
-
-  def run(_run, _session), do: :none
 
   # A change that adds to the container `id`, then that container brought into view, the least
   # scroll it takes (`pb:graph-reveal`).
@@ -214,25 +224,34 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       with the lines of their edges there (`MishkaCmsBuilder.Graph.Scene.around/4`), as
       `%{routes: %{edge_id => %{d, points, label}}, seq}`, and changes nothing;
     * `graph_place` — a container let go at `x`, `y`;
-    * `graph_move` — a node let go on a container, at `index` among its nodes (last without one);
+    * `graph_move` — a node let go on a container, at `index` among what it holds, its nodes and
+      the containers inside it as drawn (last without one);
     * `graph_connect_start` — a line pressed out of the port of `from`: answers the hook with
       the `targets` the kind would take a line to, each tried as the kind's `new_edge/4` and
-      `check/3` say, without changing anything;
+      `check/3` say, without changing anything, and the `refused` ones by id with the kind's
+      reason, for the drop pill;
     * `graph_connect` — the line let go on the card `to`: the edge the kind's `new_edge/4` makes
       (a plain `%{from, to}` when it has none, never one from a card to itself), its ops, the
       window it opens with `%{from, to}`, or its refusal;
     * `graph_place_many` — several containers let go together, `places` a list of `id`, `x`, `y`:
-      one undo step;
-    * `graph_remove_many` — Delete on several chosen containers, `ids`: one undo step;
+      one undo step; an id that is no container is left out;
+    * `graph_remove_many` — Delete on several chosen parts, `ids` (containers and nodes): the
+      nodes first, then each container after those inside it, one undo step;
     * `graph_nest` — the container `id` held over the container `container` and let go there:
-      it goes inside it; with `container` empty and an `x`, `y`, it comes out onto the stage at
-      that place, as one undo step;
+      it goes inside it, at `index` among what that one holds when given (last when not); with
+      `container` empty and an `x`, `y`, it comes out onto the stage at that place, as one undo
+      step;
     * `graph_nest_targets` — a container dragged and held: answers the hook with the `targets`
       it may go into, each tried through the document and `check/3` without changing anything, so
       only those are lit;
     * `graph_reconnect` — the `end` (`"from"` or `"to"`) of the edge `id` carried to the card
       `to`: one `:set_edge`, through the kind's `check/3` like any change;
-    * `remove` — Delete on what is selected;
+    * `remove` — Delete on what is selected (`removal/3`); a node or container with one edge
+      coming in and one going out leaves them joined, the incoming one carried on to where the
+      outgoing one went, as one undo step, when the kind's `check/3` takes the joined edge; a
+      node that is the last thing its container holds takes the container with it when the
+      kind's document module says so (`remove_emptied?/3`), and a toast says what went, with
+      Undo;
     * `graph_insert` (`edge`, `entry`) and `graph_splice` (`edge`, `node`) — a library entry, or
       a node already on the canvas, put on an edge: the kind's `splice/4`, or the builder's rule
       (`MishkaCmsBuilder.Graph.Splice`), one undo step, the new card chosen and brought into view;
@@ -243,7 +262,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     * `graph_ctx_menu` (`type`, and `id` for a part) — answers the right-press menu's items for a
       node, a container, an edge or the canvas: the builder's and those on
       `builder:context:actions` whose `config.shown` lets them show for that part
-      (`MishkaCmsBuilderWeb.Live.KindParts.shown_for?/2`); `ctx` with a
+      (`MishkaCmsBuilderWeb.Live.KindParts.shown_for?/2`), as `items`: entries of `kind`
+      `"item"` (`key`, `label`, `icon` as `Panels.icon_shapes/1`, `shortcut`, `meta`, `tone`
+      `"default"` or `"danger"`, `checked`, `disabled`), `"heading"` (`label`) and
+      `"separator"`, one section per item `group`, and the `check` mark's shapes; `ctx` with a
       builder item (`rename`, `duplicate`, `remove`, `tidy`, `fit`, `add_container`) makes it;
     * `graph_copy` (`ids`) — hands the host the parts, what they hold and the edges among them
       to keep as the page's clipboard (`{:clip, kept, outcome}`) and answers only an opaque `clip`
@@ -256,7 +278,15 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     * `tree_rename` (`id`, `value`) and `tree_drop` (`type`, `id`, `parent`, `index`) — the Layers
       tab's rename and drag: one `rename`, `move_node` or `nest`; `tree_fixed` (`id`) — a row the
       kind keeps where it is was dragged: answers the `note` the kind's `check/3` refuses its move
-      with (`nil` when it gave no words), and changes nothing.
+      with (`nil` when it gave no words), and changes nothing;
+    * `graph_group` (`ids`, ⌘G) — the chosen steps or groups, side by side in one container or
+      all on the stage, put in a new group at the place of the first of them, in their order, as
+      one undo step; the new group is chosen;
+    * `graph_ungroup` (`id`, ⌘⇧G) — a group inside another gives what it holds to that one, at
+      its own place and in its order, and goes, as one undo step; a group on the stage that holds
+      only groups lets them out onto the stage where it stood;
+    * `graph_step` (`id`, `to`) — Enter (`"in"`) chooses the first of what a group holds,
+      Shift+Enter (`"out"`) the group a step or group sits in.
   """
   @impl MishkaCmsBuilderWeb.Canvas
   def event("graph_drag", %{"ids" => ids, "dx" => dx, "dy" => dy} = params, session, scene, _ctx)
@@ -288,8 +318,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       ),
       do: {:apply, %{kind: :move_node, id: id, container: container, index: params["index"]}}
 
-  def event("remove", _params, %{selection: {type, id}}, _scene, _ctx),
-    do: {:apply, %{kind: remove(type), id: id}}
+  def event("remove", _params, %{selection: {type, id}} = session, _scene, ctx),
+    do: removed(session, type, id, ctx)
 
   def event("graph_connect_start", %{"from" => from}, session, _scene, ctx)
       when is_binary(from) do
@@ -304,8 +334,13 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
           []
       end
 
-    accepted = Enum.filter(targets, &accepted?(session, from, &1, ctx))
-    {:reply, %{targets: accepted}}
+    verdicts = for to <- targets, do: {to, verdict(session, from, to, ctx)}
+
+    {:reply,
+     %{
+       targets: for({to, :ok} <- verdicts, do: to),
+       refused: for({to, {:refused, why}} <- verdicts, is_binary(why), into: %{}, do: {to, why})
+     }}
   end
 
   def event("graph_connect", %{"from" => from, "to" => to}, session, _scene, ctx)
@@ -324,6 +359,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     ops =
       for %{"id" => id, "x" => x, "y" => y} <- places,
           is_integer(x) and is_integer(y),
+          match?(%Container{}, Graph.get(session.document, id)),
           do: %{kind: :place, id: id, x: x, y: y}
 
     w = Op.words(session.kind)
@@ -338,16 +374,16 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   end
 
   def event("graph_remove_many", %{"ids" => ids}, session, _scene, _ctx) when is_list(ids) do
-    ops = for id <- ids, is_binary(id), do: %{kind: :remove_container, id: id}
-    w = Op.words(session.kind)
+    items =
+      for id <- Enum.uniq(ids), is_binary(id), item = Graph.get(session.document, id), do: item
 
-    many(
-      ops,
-      &ngettext("Removed a %{container}", "Removed %{count} %{containers}", &1,
-        container: w.container,
-        containers: w.containers
-      )
-    )
+    nodes = for %Graph.Node{id: id} <- items, do: %{kind: :remove_node, id: id}
+
+    containers =
+      for %Container{id: id} <- inner_first(session.document, items),
+          do: %{kind: :remove_container, id: id}
+
+    many(nodes ++ containers, &removed_words(&1, nodes, Op.words(session.kind)))
   end
 
   def event("graph_nest_targets", %{"id" => id}, session, _scene, ctx) when is_binary(id) do
@@ -361,7 +397,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   end
 
   def event("graph_nest", %{"id" => id} = params, session, _scene, _ctx) do
-    nest = %{kind: :nest, id: id, container: params["container"] || ""}
+    nest = %{kind: :nest, id: id, container: params["container"] || "", index: params["index"]}
 
     case params do
       %{"x" => x, "y" => y} when is_integer(x) and is_integer(y) ->
@@ -461,14 +497,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     items =
       for action <- actions,
           KindParts.shown_for?(action, target),
-          do: %{
-            key: action.key,
-            label: translate(action.label),
-            danger: action.key == "remove",
-            shortcut: shortcut(action.key)
-          }
+          do: menu_item(action, where, target)
 
-    {:reply, %{items: items}}
+    {:reply, %{items: menu_entries(items), check: Panels.icon_shapes("check")}}
   end
 
   def event("graph_copy", params, session, _scene, _ctx) do
@@ -551,6 +582,16 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     context(action, target, params, session, ctx)
   end
 
+  def event("graph_group", %{"ids" => ids}, session, _scene, _ctx) when is_list(ids),
+    do: grouped(session, ids)
+
+  def event("graph_ungroup", %{"id" => id}, session, _scene, _ctx) when is_binary(id),
+    do: ungrouped(session, id)
+
+  def event("graph_step", %{"id" => id, "to" => to}, session, _scene, _ctx)
+      when is_binary(id) and to in ~w(in out),
+      do: stepped(session.document, id, to)
+
   def event("tree_rename", %{"id" => id, "value" => value}, session, _scene, _ctx)
       when is_binary(id) and is_binary(value) do
     case {String.trim(value), Graph.get(session.document, id)} do
@@ -583,10 +624,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     end
   end
 
-  def event("tree_fixed", %{"id" => id}, %{document: %Graph{nodes: nodes}} = session, _scene, ctx)
+  def event("tree_fixed", %{"id" => id}, %{document: %Graph{} = graph} = session, _scene, ctx)
       when is_binary(id) do
     note =
-      with {node, index} <- Enum.find(placed_nodes(nodes), fn {node, _index} -> node.id == id end),
+      with {node, index} <- Enum.find(placed_nodes(graph), fn {node, _index} -> node.id == id end),
            op = %{kind: :move_node, id: id, container: node.container, index: index},
            {:refused, sentence} when is_binary(sentence) <- tried(session, [op], ctx) do
         sentence
@@ -605,8 +646,26 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   defp context("duplicate", {_type, id}, _params, session, ctx),
     do: event("graph_duplicate", %{"ids" => [id]}, session, nil, ctx)
 
-  defp context("remove", {type, id}, _params, _session, _ctx),
-    do: {:apply, %{kind: remove(type), id: id}}
+  defp context("remove", {type, id}, _params, session, ctx),
+    do: removed(session, type, id, ctx)
+
+  defp context("group", {type, id}, params, session, _ctx) when type in [:node, :container] do
+    ids =
+      case params["ids"] do
+        [_ | _] = ids -> if id in ids, do: ids, else: [id]
+        _one -> [id]
+      end
+
+    grouped(session, ids)
+  end
+
+  defp context("ungroup", {:container, id}, _params, session, _ctx), do: ungrouped(session, id)
+
+  defp context("into", {:container, id}, _params, session, _ctx),
+    do: stepped(session.document, id, "in")
+
+  defp context("out", {_type, id}, _params, session, _ctx),
+    do: stepped(session.document, id, "out")
 
   defp context("reset_route", {_type, id}, _params, session, _ctx) do
     route = session.document.edges |> Enum.find(%{}, &(&1.id == id)) |> Route.route_of()
@@ -655,9 +714,49 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   defp pasted({:ops, ops, label}), do: revealed({:apply_all, ops, label})
   defp pasted({:error, sentence}), do: {:error, sentence}
 
+  defp menu_item(action, where, target) do
+    %{
+      kind: "item",
+      key: action.key,
+      label: translate(action.label),
+      icon: Panels.icon_shapes(action.icon),
+      shortcut: action.shortcut || shortcut(action.key),
+      meta: translate(action.config[:meta]),
+      tone: (action.group == "danger" && "danger") || "default",
+      checked: KindParts.flag?(action, :checked, target),
+      disabled: KindParts.flag?(action, :disabled, target),
+      section: menu_section(action, where)
+    }
+  end
+
+  # On the bare canvas Paste adds, so it sits with Add a group.
+  defp menu_section(%{key: "paste"}, :canvas), do: "add"
+  defp menu_section(%{group: group}, _where) when is_binary(group), do: group
+  defp menu_section(_action, _where), do: "more"
+
+  # The menu's entries: each section's items in the order its first item comes, a section the
+  # builder or a plugin titles under its heading, and a separator between two sections.
+  defp menu_entries(items) do
+    items
+    |> Enum.map(& &1.section)
+    |> Enum.uniq()
+    |> Enum.map(fn section ->
+      inside = for item <- items, item.section == section, do: Map.delete(item, :section)
+      menu_heading(section) ++ inside
+    end)
+    |> Enum.intersperse([%{kind: "separator"}])
+    |> Enum.concat()
+  end
+
+  defp menu_heading(section) when section in ~w(edit clipboard danger more), do: []
+  defp menu_heading("add"), do: [%{kind: "heading", label: gettext("Add")}]
+  defp menu_heading("arrange"), do: [%{kind: "heading", label: gettext("Arrange")}]
+  defp menu_heading("view"), do: [%{kind: "heading", label: gettext("View")}]
+  defp menu_heading(group), do: [%{kind: "heading", label: translate(group)}]
+
   # The pressed part, with the document as plain data, read only when an item asks for it.
   defp menu_target(actions, where, id, session, ctx) do
-    case Enum.any?(actions, &match?(%{config: %{shown: {_module, _function}}}, &1)) do
+    case Enum.any?(actions, &asks?/1) do
       true ->
         %{type: where, id: id, document: session.document_module.dump(session.document), ctx: ctx}
 
@@ -665,6 +764,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         %{type: where, id: id, document: nil, ctx: ctx}
     end
   end
+
+  # Whether an item asks a function of the pressed part: whether it shows, is checked or is off.
+  defp asks?(%{config: config}) when is_map(config),
+    do: Enum.any?([:shown, :checked, :disabled], &match?({_module, _function}, config[&1]))
+
+  defp asks?(_action), do: false
 
   defp revealed({:apply_all, _ops, _label} = apply),
     do: {:all, [apply, {:push, "pb:graph-reveal", %{selected: true}}]}
@@ -859,6 +964,11 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   defp shortcut("duplicate"), do: "⌘D"
   defp shortcut("code"), do: "⌘/"
   defp shortcut("remove"), do: "⌫"
+  defp shortcut("rename"), do: "F2"
+  defp shortcut("group"), do: "⌘G"
+  defp shortcut("ungroup"), do: "⇧⌘G"
+  defp shortcut("into"), do: "↵"
+  defp shortcut("out"), do: "⇧↵"
   defp shortcut("fit"), do: "⇧1"
   defp shortcut(_key), do: nil
 
@@ -866,6 +976,29 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   defp translate(other), do: other
 
   # Several ops as one undo step named by how many there are.
+  # The containers among `items`, each after those inside it, so one removed with another inside
+  # it finds the inner one gone already.
+  defp inner_first(graph, items) do
+    items
+    |> Enum.filter(&match?(%Container{}, &1))
+    |> Enum.sort_by(&depth(graph, &1), :desc)
+  end
+
+  defp depth(graph, %Container{parent: parent}) when is_binary(parent),
+    do: 1 + depth(graph, Graph.get(graph, parent))
+
+  defp depth(_graph, _top), do: 0
+
+  defp removed_words(count, [], w),
+    do:
+      ngettext("Removed a %{container}", "Removed %{count} %{containers}", count,
+        container: w.container,
+        containers: w.containers
+      )
+
+  defp removed_words(count, _nodes, _w),
+    do: ngettext("Removed a part", "Removed %{count} parts", count)
+
   defp many([], _label), do: :none
   defp many([op], _label), do: {:apply, op}
   defp many(ops, label), do: {:apply_all, ops, label.(length(ops))}
@@ -896,19 +1029,21 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   # Whether the kind would take a line from `from` to `to`: what `new_edge/4` makes, tried on the
   # document and through `check/3`, without storing anything. A window to fill counts as taken.
-  defp accepted?(session, from, to, ctx) do
+  # Whether a line from `from` may end on `to`: `:ok`, or `{:refused, sentence}` with the kind's
+  # reason (`nil` when it gave none), which the drop pill says over that card.
+  defp verdict(session, from, to, ctx) do
     case new_edge(session, from, to, ctx) do
       {:ok, edge} ->
-        dry?(session, [%{kind: :add_edge, item: Map.merge(%{from: from, to: to}, edge)}], ctx)
+        tried(session, [%{kind: :add_edge, item: Map.merge(%{from: from, to: to}, edge)}], ctx)
 
       {:ops, ops, _label} ->
-        dry?(session, ops, ctx)
+        tried(session, ops, ctx)
 
       {:window, _module} ->
-        true
+        :ok
 
-      {:error, _sentence} ->
-        false
+      {:error, sentence} ->
+        {:refused, sentence}
     end
   end
 
@@ -949,13 +1084,283 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       label: Tuple.to_list(route.label)
     }
 
+  # GROUPING FROM THE KEYBOARD AND THE MENU. What is grouped sits side by side: every one in the
+  # same container (steps and groups alike), or every one a group on the stage.
+  defp grouped(%{document: graph, kind: kind}, ids) do
+    items = ids |> Enum.uniq() |> Enum.map(&Graph.get(graph, &1))
+    homes = items |> Enum.map(&home/1) |> Enum.uniq()
+    w = Op.words(kind)
+    id = Op.new_id("c")
+    label = gettext("Grouped into a %{container}", container: w.container)
+
+    case homes do
+      [:none] -> {:error, gettext("Choose steps or groups to group.")}
+      [nil] -> grouped_on_stage(graph, items, id, label)
+      [parent] when is_binary(parent) -> grouped_inside(graph, parent, items, id, label)
+      _apart -> {:error, gettext("Choose steps or groups that sit side by side.")}
+    end
+  end
+
+  defp grouped_on_stage(graph, items, id, label) do
+    containers = Enum.sort_by(items, &{&1.y, &1.x})
+    x = containers |> Enum.map(& &1.x) |> Enum.min()
+    y = containers |> Enum.map(& &1.y) |> Enum.min()
+    group = %{kind: :add_container, item: %{id: id, label: new_name(graph), x: x, y: y}}
+    nests = for %{id: inner} <- containers, do: %{kind: :nest, id: inner, container: id}
+
+    chose({:apply_all, [group | nests], label}, id)
+  end
+
+  defp grouped_inside(graph, parent, items, id, label) do
+    chosen = MapSet.new(items, & &1.id)
+    members = Graph.members(graph, parent)
+    at = Enum.find_index(members, &MapSet.member?(chosen, &1.id))
+
+    moves =
+      members
+      |> Enum.filter(&MapSet.member?(chosen, &1.id))
+      |> Enum.with_index()
+      |> Enum.map(fn {item, index} -> placed(item, id, index) end)
+
+    ops = [
+      %{kind: :add_container, item: %{id: id, label: new_name(graph)}},
+      %{kind: :nest, id: id, container: parent, index: at} | moves
+    ]
+
+    chose({:apply_all, ops, label}, id)
+  end
+
+  defp home(%Container{parent: parent}), do: parent
+  defp home(%Graph.Node{container: container}) when is_binary(container), do: container
+  defp home(_other), do: :none
+
+  # The op that puts a member at `index` among what the container `into` holds.
+  defp placed(%Graph.Node{id: id}, into, index),
+    do: %{kind: :move_node, id: id, container: into, index: index}
+
+  defp placed(%Container{id: id}, into, index),
+    do: %{kind: :nest, id: id, container: into, index: index}
+
+  defp chose(apply, id),
+    do: {:all, [apply, {:select, {:container, id}}, {:push, "pb:graph-reveal", %{id: id}}]}
+
+  defp ungrouped(%{document: graph, kind: kind}, id) do
+    w = Op.words(kind)
+    label = gettext("Ungrouped a %{container}", container: w.container)
+
+    case Graph.get(graph, id) do
+      %Container{parent: nil} = group -> ungrouped_on_stage(graph, group, label)
+      %Container{parent: parent} -> ungrouped_inside(graph, id, parent, label)
+      _other -> {:error, gettext("Choose a group to ungroup.")}
+    end
+  end
+
+  defp ungrouped_inside(graph, id, parent, label) do
+    at = graph |> Graph.members(parent) |> Enum.find_index(&(&1.id == id))
+
+    moves =
+      graph
+      |> Graph.members(id)
+      |> Enum.with_index(at)
+      |> Enum.map(fn {item, index} -> placed(item, parent, index) end)
+
+    {:apply_all, moves ++ [%{kind: :remove_container, id: id}], label}
+  end
+
+  defp ungrouped_on_stage(graph, %Container{id: id, x: x, y: y}, label) do
+    case Graph.nodes_of(graph, id) do
+      [] ->
+        outs =
+          graph
+          |> Graph.children(id)
+          |> Enum.with_index()
+          |> Enum.flat_map(fn {%{id: inner}, index} ->
+            [
+              %{kind: :nest, id: inner, container: ""},
+              %{kind: :place, id: inner, x: x + index * 24, y: y + index * 24}
+            ]
+          end)
+
+        {:apply_all, outs ++ [%{kind: :remove_container, id: id}], label}
+
+      _steps ->
+        {:error, gettext("Steps stay in a group. Ungroup a group that sits inside another.")}
+    end
+  end
+
+  # Enter goes into a group, to the first of what it holds; Shift+Enter out, to the group it sits in.
+  defp stepped(graph, id, "in") do
+    case Graph.get(graph, id) do
+      %Container{} -> graph |> Graph.members(id) |> List.first() |> chosen_part()
+      _other -> :none
+    end
+  end
+
+  defp stepped(graph, id, "out") do
+    case Graph.get(graph, id) do
+      %Graph.Node{container: container} when is_binary(container) ->
+        chosen_part(Graph.get(graph, container))
+
+      %Container{parent: parent} when is_binary(parent) ->
+        chosen_part(Graph.get(graph, parent))
+
+      _other ->
+        :none
+    end
+  end
+
+  defp chosen_part(%Container{id: id}),
+    do: {:all, [{:select, {:container, id}}, {:push, "pb:graph-reveal", %{selected: true}}]}
+
+  defp chosen_part(%Graph.Node{id: id}),
+    do: {:all, [{:select, {:node, id}}, {:push, "pb:graph-reveal", %{selected: true}}]}
+
+  defp chosen_part(_none), do: :none
+
+  defp removed(session, type, id, ctx) when type in [:node, :container] do
+    case removal(session, {type, id}, ctx) do
+      %{ops: [op], emptied: nil} ->
+        {:apply, op}
+
+      %{ops: ops, label: label, emptied: nil} ->
+        {:apply_all, ops, label}
+
+      %{ops: ops, label: label} ->
+        said = gettext("%{change}.", change: label)
+
+        {:all,
+         [{:apply_all, ops, label}, {:then, fn -> KindHost.flash(:info, said, undo: true) end}]}
+    end
+  end
+
+  defp removed(_session, type, id, _ctx), do: {:apply, %{kind: remove(type), id: id}}
+
+  @doc """
+  What Delete on the node or container of `target` (`{:node, id}` or `{:container, id}`) makes,
+  read from the editing `session` and tried through the kind's `check/3` with `ctx`: the `ops`,
+  as one undo step named `label`, and the container that went with its last node (`emptied`,
+  `nil` when none did).
+
+  When exactly one edge comes into what goes from outside and one goes out (edges between its own
+  nodes not counted), the two not joining the same cards already or making a loop, the flow
+  heals: the edge coming in is pointed at where the one going out went (keeping its id, its
+  branch and the pin of its start), then the item goes. When the kind refuses the joined edge,
+  the item goes alone.
+
+  A node that is the only thing its container holds (no other node, no container inside it)
+  takes the container with it, healed the same way, when the kind's document module answers
+  `remove_emptied?(container, document, ctx)` with `true` for that container (a plain map, as
+  `check/3` is handed the document). A container an admin added empty is never removed this way:
+  only a Delete on its last node empties it.
+  """
+  @spec removal(map(), {:node | :container, String.t()}, map()) :: %{
+          ops: [map()],
+          label: String.t(),
+          emptied: Container.t() | nil
+        }
+  def removal(session, {type, id}, ctx) do
+    w = Op.words(session.kind)
+
+    with %Container{} = container <- emptied(session, type, id, ctx),
+         both = [%{kind: :remove_node, id: id}, %{kind: :remove_container, id: container.id}],
+         true <- dry?(session, both, ctx) do
+      label =
+        gettext("Removed the %{node} and its empty %{container} %{name}",
+          node: w.node,
+          container: w.container,
+          name: container.label
+        )
+
+      gone = gone(session.document, :container, container.id)
+      %{ops: healed(session, gone, both, ctx), label: label, emptied: container}
+    else
+      _alone ->
+        remove = %{kind: remove(type), id: id}
+        ops = healed(session, gone(session.document, type, id), [remove], ctx)
+        %{ops: ops, label: Op.label(remove, w), emptied: nil}
+    end
+  end
+
+  # The container a Delete on the node `id` empties, when the kind takes it away too.
+  defp emptied(%{document: graph, kind: kind}, :node, id, ctx) do
+    document = Info.editor_document!(kind)
+
+    with %Graph.Node{container: container} when is_binary(container) <- Graph.get(graph, id),
+         [%Graph.Node{id: ^id}] <- Graph.members(graph, container),
+         true <- function_exported?(document, :remove_emptied?, 3),
+         %Container{} = held <- Graph.get(graph, container),
+         true <- document.remove_emptied?(Map.from_struct(held), Graph.dump(graph), ctx) do
+      held
+    else
+      _kept -> nil
+    end
+  end
+
+  defp emptied(_session, _type, _id, _ctx), do: nil
+
+  # The ops that join the edge coming into `gone` to the one leaving it, then `removes`; just
+  # `removes` when there is no such pair or the kind refuses the joined edge.
+  defp healed(session, gone, removes, ctx) do
+    case bridged(session.document, gone) do
+      nil ->
+        removes
+
+      ops ->
+        case dry?(session, ops ++ removes, ctx) do
+          true -> ops ++ removes
+          false -> removes
+        end
+    end
+  end
+
+  defp gone(_graph, :node, id), do: MapSet.new([id])
+
+  defp gone(graph, :container, id),
+    do: MapSet.new([id | for(node <- Graph.nodes_of(graph, id), do: node.id)])
+
+  defp bridged(graph, gone) do
+    into = Enum.filter(graph.edges, &(&1.to in gone and &1.from not in gone))
+    out = Enum.filter(graph.edges, &(&1.from in gone and &1.to not in gone))
+
+    case {into, out} do
+      {[%{from: from} = into], [%{to: to} = out]} when from != to ->
+        case Enum.any?(graph.edges, &(&1.from == from and &1.to == to)) do
+          true -> nil
+          false -> [%{kind: :set_edge, id: into.id, item: %{to: to}} | rerouted(into, out)]
+        end
+
+      _other ->
+        nil
+    end
+  end
+
+  # The joined edge keeps the pin of its start and takes the pin the outgoing edge had at its end;
+  # bends drawn for the old way are dropped.
+  defp rerouted(into, out) do
+    before = Route.route_of(into)
+
+    route =
+      before
+      |> Map.take(["from"])
+      |> Map.merge(Map.take(Route.route_of(out), ["to"]))
+
+    case route == before do
+      true -> []
+      false -> [%{kind: :set_data, id: into.id, path: ["route"], value: empty_nil(route)}]
+    end
+  end
+
+  defp empty_nil(map) when map_size(map) == 0, do: nil
+  defp empty_nil(map), do: map
+
   defp remove(:node), do: :remove_node
   defp remove(:container), do: :remove_container
   defp remove(:edge), do: :remove_edge
 
   @doc """
   The rows of the Layers tab (`MishkaCmsBuilderWeb.Live.KindTree`): every container on the stage
-  in the graph's order, its nodes under it, then the containers inside it, then a "→ target" row
+  in the graph's order, then what it holds as the canvas draws it (its nodes, and each container
+  inside it at its place among them, `MishkaCmsBuilder.Graph.members/2`), then a "→ target" row
   for each edge that leaves it or one of its nodes. A node's row carries the node as `item`, so the
   tree can draw it with the kind's node component, as its card is drawn.
   """
@@ -976,8 +1381,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   they stand, such as a workflow's trigger. Their Layers rows are not dragged.
   """
   @impl MishkaCmsBuilderWeb.Canvas
-  def fixed(%{document: %Graph{nodes: nodes}} = session, ctx) do
-    for {node, index} <- placed_nodes(nodes),
+  def fixed(%{document: %Graph{} = graph} = session, ctx) do
+    for {node, index} <- placed_nodes(graph),
         not dry?(
           session,
           [%{kind: :move_node, id: node.id, container: node.container, index: index}],
@@ -988,10 +1393,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   def fixed(_session, _ctx), do: []
 
-  defp placed_nodes(nodes) do
-    nodes
-    |> Enum.group_by(& &1.container)
-    |> Enum.flat_map(fn {_container, held} -> Enum.with_index(held) end)
+  # Every node in a container with its place among what the container holds: the index a move
+  # to where it stands names.
+  defp placed_nodes(graph) do
+    for container <- graph.containers,
+        {%Graph.Node{} = node, index} <- Enum.with_index(Graph.members(graph, container.id)),
+        do: {node, index}
   end
 
   defp container_rows(known, container, depth) do
@@ -1011,20 +1418,27 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       targets: Enum.map(edges, &%{edge: &1.id, label: target_label(known.graph, &1.to)})
     }
 
-    node_rows =
-      for node <- nodes,
-          do: %{
-            id: node.id,
-            type: :node,
-            label: node.label,
-            icon: node.icon,
-            item: node,
-            depth: depth + 1,
-            parent: container.id,
-            children?: false,
-            dots: [],
-            targets: []
-          }
+    member_rows =
+      Enum.flat_map(Graph.members(nodes, inner), fn
+        %Container{} = kid ->
+          container_rows(known, kid, depth + 1)
+
+        node ->
+          [
+            %{
+              id: node.id,
+              type: :node,
+              label: node.label,
+              icon: node.icon,
+              item: node,
+              depth: depth + 1,
+              parent: container.id,
+              children?: false,
+              dots: [],
+              targets: []
+            }
+          ]
+      end)
 
     edge_rows =
       for edge <- edges,
@@ -1041,7 +1455,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             targets: []
           }
 
-    [head | node_rows] ++ Enum.flat_map(inner, &container_rows(known, &1, depth + 1)) ++ edge_rows
+    [head | member_rows] ++ edge_rows
   end
 
   defp owner(graph, id) do
@@ -1088,7 +1502,6 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         bounds: scene.bounds,
         metrics: Layout.metrics(),
         boxes: scene.boxes,
-        inner: scene.inner,
         drawn: scene.drawn,
         routes:
           for(edge <- session.document.edges, route = scene.routes[edge.id], do: {edge, route}),
@@ -1128,7 +1541,15 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       data-note-offline={
         gettext("The move was not saved: the page lost its connection. The card went back.")
       }
-      data-note-splice={gettext("Drop to put it here")}
+      data-new-name={new_name(@graph)}
+      data-say-add={gettext("Add to %{name}", name: "{name}")}
+      data-say-move={gettext("Move to %{name}", name: "{name}")}
+      data-say-splice={gettext("Insert on this %{edge}", edge: @words.edge)}
+      data-say-nest={gettext("Put inside %{name}", name: "{name}")}
+      data-say-out={gettext("Take it out onto the canvas")}
+      data-say-connect={gettext("Connect to %{name}", name: "{name}")}
+      data-say-refused={gettext("Can't connect here: %{reason}", reason: "{reason}")}
+      data-say-refused-why={gettext("it does not take this line")}
       data-note-press-only={gettext("This is not dragged: press it to use it.")}
       data-note-wire-start={
         gettext("Drawing a line: the arrow keys choose where it goes, Enter joins, Escape stops.")
@@ -1145,6 +1566,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       data-note-tree-fixed={
         gettext("This %{node} stays where it is: it cannot be moved.", node: @words.node)
       }
+      data-ask-remove-parts={
+        gettext("Remove these %{count} parts? Undo brings them back.", count: "{count}")
+      }
       data-ask-remove-many={
         gettext("Remove these %{count} %{containers}? Undo brings them back.",
           count: "{count}",
@@ -1160,7 +1584,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         data-empty={gettext("Nothing in the library matches.")}
         phx-update="ignore"
         hidden
-        class="fixed z-[95] w-[248px] rounded-[13px] border border-[#ecebe6] bg-white p-2 shadow-[0_18px_46px_rgba(20,18,26,.22)]"
+        class="fixed z-[95] w-[248px] rounded-[13px] border border-(--pb-border) bg-(--pb-float) p-2 shadow-[0_18px_46px_rgba(20,18,26,.22)]"
       >
       </div>
       <div
@@ -1169,7 +1593,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         role="menu"
         phx-update="ignore"
         hidden
-        class="fixed z-[95] w-[216px] rounded-[13px] border border-[#ecebe6] bg-white p-1.5 shadow-[0_18px_46px_rgba(20,18,26,.22)]"
+        aria-label={gettext("Actions")}
+        class="fixed z-[95] max-h-[min(70vh,440px)] w-[232px] overflow-y-auto overscroll-contain rounded-[13px] border border-(--pb-border) bg-(--pb-float) p-1.5 shadow-[0_18px_46px_rgba(20,18,26,.22)]"
       >
       </div>
       <div
@@ -1181,7 +1606,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         data-remove={gettext("Remove")}
         phx-update="ignore"
         hidden
-        class="absolute left-1/2 top-16 z-[96] w-[300px] -translate-x-1/2 rounded-[14px] border border-[#ecebe6] bg-white p-4 shadow-[0_18px_46px_rgba(20,18,26,.22)]"
+        class="absolute left-1/2 top-16 z-[96] w-[300px] -translate-x-1/2 rounded-[14px] border border-(--pb-border) bg-(--pb-float) p-4 shadow-[0_18px_46px_rgba(20,18,26,.22)]"
       >
       </div>
       <p
@@ -1190,13 +1615,25 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         role="status"
         aria-live="polite"
         phx-update="ignore"
-        class="pointer-events-none absolute left-1/2 top-3 z-40 m-0 hidden -translate-x-1/2 rounded-lg bg-[#17161a] px-3 py-1.5 text-[12px] font-semibold text-white data-[shown]:block"
+        class="pointer-events-none absolute left-1/2 top-3 z-40 m-0 hidden -translate-x-1/2 rounded-lg bg-(--pb-toast) px-3 py-1.5 text-[12px] font-semibold text-white data-[shown]:block"
       >
       </p>
       <div
+        :if={@graph.containers == [] and @graph.nodes == []}
+        class="pointer-events-none absolute inset-0 z-30 grid place-items-center p-6"
+      >
+        <Panels.empty_card
+          id="pb-graph-empty"
+          words={@words}
+          library?={assigns[:library?] == true}
+          editable?={assigns[:editable?] != false}
+          class="pointer-events-auto w-full max-w-[340px] shadow-[0_10px_30px_rgba(20,18,26,.08)]"
+        />
+      </div>
+      <div
         id="pb-graph-viewport"
         data-graph-viewport
-        class="relative min-h-0 flex-1 touch-none select-none overflow-auto bg-[#f7f6f2] [container-type:size] data-[space-held]:cursor-grab data-[panning]:cursor-grabbing data-[drop-stage]:outline-dashed data-[drop-stage]:outline-2 data-[drop-stage]:-outline-offset-4 data-[drop-stage]:outline-[#8b87ea] transition-shadow data-[edge=left]:shadow-[inset_36px_0_28px_-20px_rgba(139,135,234,0.8)] data-[edge=right]:shadow-[inset_-36px_0_28px_-20px_rgba(139,135,234,0.8)] data-[edge=top]:shadow-[inset_0_36px_28px_-20px_rgba(139,135,234,0.8)] data-[edge=bottom]:shadow-[inset_0_-36px_28px_-20px_rgba(139,135,234,0.8)] data-[edge=left]:data-[edge-wait]:shadow-[inset_36px_0_28px_-20px_rgba(139,135,234,0.35)] data-[edge=right]:data-[edge-wait]:shadow-[inset_-36px_0_28px_-20px_rgba(139,135,234,0.35)] data-[edge=top]:data-[edge-wait]:shadow-[inset_0_36px_28px_-20px_rgba(139,135,234,0.35)] data-[edge=bottom]:data-[edge-wait]:shadow-[inset_0_-36px_28px_-20px_rgba(139,135,234,0.35)] [background-image:radial-gradient(#d9d6ce_1px,transparent_1px)] [background-size:18px_18px]"
+        class="relative min-h-0 flex-1 touch-none select-none overflow-auto bg-(--pb-work-canvas) [container-type:size] data-[space-held]:cursor-grab data-[panning]:cursor-grabbing data-[drop-stage]:outline-dashed data-[drop-stage]:outline-2 data-[drop-stage]:-outline-offset-4 data-[drop-stage]:outline-(--pb-focus-glow) transition-shadow data-[edge=left]:shadow-[inset_36px_0_28px_-20px_rgba(139,135,234,0.8)] data-[edge=right]:shadow-[inset_-36px_0_28px_-20px_rgba(139,135,234,0.8)] data-[edge=top]:shadow-[inset_0_36px_28px_-20px_rgba(139,135,234,0.8)] data-[edge=bottom]:shadow-[inset_0_-36px_28px_-20px_rgba(139,135,234,0.8)] data-[edge=left]:data-[edge-wait]:shadow-[inset_36px_0_28px_-20px_rgba(139,135,234,0.35)] data-[edge=right]:data-[edge-wait]:shadow-[inset_-36px_0_28px_-20px_rgba(139,135,234,0.35)] data-[edge=top]:data-[edge-wait]:shadow-[inset_0_36px_28px_-20px_rgba(139,135,234,0.35)] data-[edge=bottom]:data-[edge-wait]:shadow-[inset_0_-36px_28px_-20px_rgba(139,135,234,0.35)] [background-image:radial-gradient(var(--pb-dot)_1px,transparent_1px)] [background-size:18px_18px]"
       >
         <div
           id="pb-graph-air"
@@ -1216,7 +1653,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             data-max={@range[:max]}
             data-step={@range[:step]}
             phx-click="select"
-            class={["relative", @picked && "[&_[data-card]]:cursor-copy"]}
+            data-pb-island={Shell.island?(@kind)}
+            class={["relative", Shell.island(@kind), @picked && "[&_[data-card]]:cursor-copy"]}
             style={"--pb-graph-zoom:#{@zoom / 100}; zoom:var(--pb-graph-zoom); width:#{@bounds.w + 160}px; height:#{@bounds.h + 160}px"}
           >
             <svg
@@ -1258,7 +1696,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 stroke-dasharray={if edge.tone == :loop, do: "5 4"}
                 marker-end={@line[:ends] == :arrow && "url(#pb-graph-arrow-#{edge.tone})"}
                 style={"--pb-edge-w:#{@line[:width]}px"}
-                class="transition-[stroke-width,opacity] data-[splice]:[stroke-width:calc(var(--pb-edge-w)+2.25px)] data-[walked=yes]:[stroke-width:calc(var(--pb-edge-w)+1.25px)] data-[walked=no]:opacity-55"
+                class="transition-[stroke-width,opacity] data-[splice]:[stroke-width:calc(var(--pb-edge-w)+2.25px)] data-[splice]:stroke-(--pb-focus) data-[splice]:[filter:drop-shadow(0_0_1.5px_var(--pb-focus-glow))_drop-shadow(0_0_3px_var(--pb-focus-glow))] data-[walked=yes]:[stroke-width:calc(var(--pb-edge-w)+1.25px)] data-[walked=no]:opacity-55"
               />
               <path
                 :for={{{a, b}, ids} <- @trunks}
@@ -1310,12 +1748,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   ]}
                 >
                   <title>{gettext("Add a step on this line")}</title>
-                  <circle r="9" fill="#fff" stroke="#4f4bcc" stroke-width="1.5" />
+                  <circle r="9" stroke-width="1.5" class="fill-(--pb-float) stroke-(--pb-focus)" />
                   <path
                     d="M-4 0 H4 M0 -4 V4"
-                    stroke="#4f4bcc"
                     stroke-width="1.8"
                     stroke-linecap="round"
+                    class="stroke-(--pb-focus)"
                   />
                 </g>
               </g>
@@ -1329,8 +1767,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               data-problem-for={edge.id}
               title={@edge_flags[edge.id].message}
               class={[
-                "pointer-events-auto absolute z-10 grid size-4 -translate-x-1/2 -translate-y-[150%] place-items-center rounded-full text-[10px] font-bold text-white",
-                (@edge_flags[edge.id].level == :error && "bg-[#c2410c]") || "bg-[#cf8a24]"
+                "pointer-events-auto absolute z-10 grid size-4 -translate-x-1/2 -translate-y-[150%] place-items-center rounded-full text-[10px] font-bold text-(--pb-on-signal)",
+                (@edge_flags[edge.id].level == :error && "bg-(--pb-danger-4)") ||
+                  "bg-(--pb-warning-solid)"
               ]}
               style={"left:#{elem(route.label, 0)}px; top:#{elem(route.label, 1)}px"}
             >
@@ -1354,8 +1793,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               phx-value-type="edge"
               phx-value-id={edge.id}
               class={[
-                "absolute z-[12] inline-flex h-6 -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 whitespace-nowrap rounded-[12px] border px-2.5 text-[11px] font-bold shadow-[0_1px_2px_rgba(30,28,24,.08)] outline-none focus-visible:ring-2 focus-visible:ring-[#8b87ea] data-[ghost]:border-dashed",
-                selected?(@selection, :edge, edge.id) && "ring-2 ring-[#4f4bcc]"
+                "absolute z-[12] inline-flex h-6 -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 whitespace-nowrap rounded-[12px] border px-2.5 text-[11px] font-bold shadow-[0_1px_2px_rgba(30,28,24,.08)] outline-none focus-visible:ring-2 focus-visible:ring-(--pb-focus-glow) data-[ghost]:border-dashed",
+                selected?(@selection, :edge, edge.id) && "ring-2 ring-(--pb-focus)"
               ]}
               style={badge_style(route, tone(@tones, edge.tone))}
             >
@@ -1403,9 +1842,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               phx-click={@picked && "graph_place_picked"}
               phx-value-container={container.id}
               class={[
-                "group/card absolute flex flex-col rounded-[14px] border bg-white shadow-[0_1px_2px_rgba(0,0,0,.05)] transition-opacity data-[dragging]:z-10 data-[dragging]:shadow-[0_14px_34px_rgba(30,28,24,.18)] data-[drop-target]:ring-2 data-[drop-target]:ring-[#8b87ea] data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-[#8b87ea] data-[connect-over]:ring-4 data-[connect-over]:ring-[#4f4bcc] data-[nest-target]:bg-[#f2f1fc] data-[nest-target]:ring-4 data-[nest-target]:ring-[#4f4bcc] data-[chosen]:ring-2 data-[chosen]:ring-[#4f4bcc]/60",
+                "group/card absolute flex flex-col rounded-[14px] border bg-(--pb-float) shadow-[0_1px_2px_rgba(0,0,0,.05)] transition-opacity data-[dragging]:z-10 data-[dragging]:shadow-[0_14px_34px_rgba(30,28,24,.18)] data-[drop-target]:ring-2 data-[drop-target]:ring-(--pb-focus-glow) data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-(--pb-focus-glow) data-[connect-over]:ring-4 data-[connect-over]:ring-(--pb-focus) data-[nest-target]:bg-(--pb-focus-soft) data-[nest-target]:ring-4 data-[nest-target]:ring-(--pb-focus) data-[chosen]:ring-2 data-[chosen]:ring-(--pb-focus)/60",
                 (selected?(@selection, :container, container.id) &&
-                   "border-[#4f4bcc] ring-2 ring-[#4f4bcc]/30") || "border-[#e6e4de]"
+                   "border-(--pb-focus) ring-2 ring-(--pb-focus)/30") || "border-(--pb-border-strong)"
               ]}
               style={"left:#{@boxes[container.id].x}px; top:#{@boxes[container.id].y}px; width:#{@boxes[container.id].w}px; height:#{@boxes[container.id].h}px"}
             >
@@ -1425,10 +1864,11 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 <.part
                   component={@container_component}
                   container={container}
+                  inside={inside(@graph, container)}
                   selected?={selected?(@selection, :container, container.id)}
                   marks={Map.get(@marks, container.id, [])}
                 >
-                  <span class="min-w-0 flex-1 truncate text-[13px] font-bold text-[#23221e]">
+                  <span class="min-w-0 flex-1 truncate text-[13px] font-bold text-(--pb-text-code)">
                     {container.label}
                   </span>
                   <.mark
@@ -1438,76 +1878,78 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   />
                   <span
                     :if={container.badge}
-                    class="flex-none rounded-full bg-[#f2f1ec] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[#6d6a63]"
+                    class="flex-none rounded-full bg-(--pb-fill) px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-(--pb-text-muted)"
                   >
                     {container.badge}
                   </span>
                 </.part>
               </button>
 
-              <button
-                :for={node <- Graph.nodes_of(@graph, container.id)}
-                type="button"
-                id={"pb-graph-node-#{node.id}"}
-                data-testid="graph-node"
-                data-graph-node={node.id}
-                data-label={node.label}
-                data-selected={selected?(@selection, :node, node.id)}
-                data-end={@join == :nodes && node.id}
-                data-x={@join == :nodes && @boxes[node.id].x}
-                data-y={@join == :nodes && @boxes[node.id].y}
-                data-end-w={@join == :nodes && @boxes[node.id].w}
-                data-end-h={@join == :nodes && @boxes[node.id].h}
-                draggable="false"
-                phx-click={!@picked && "select"}
-                phx-value-type="node"
-                phx-value-id={node.id}
-                class={[
-                  "mx-[10px] mb-[8px] flex flex-none touch-none select-none flex-col justify-center rounded-[10px] border px-3 text-left data-[lifted]:opacity-40 data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-[#8b87ea] data-[connect-over]:ring-4 data-[connect-over]:ring-[#4f4bcc]",
-                  (selected?(@selection, :node, node.id) &&
-                     "border-[#4f4bcc] ring-2 ring-[#4f4bcc]/30") ||
-                    "border-[#ecebe6] bg-[#faf9f6] hover:border-[#c9c6bd]"
-                ]}
-                style={"height:#{@metrics.row - @metrics.gap}px"}
-              >
-                <span
-                  :if={@flagged[node.id]}
-                  data-testid="graph-problem"
-                  title={@flagged[node.id].message}
-                  class={[
-                    "absolute right-[18px] mt-[-14px] size-2 rounded-full",
-                    (@flagged[node.id].level == :error && "bg-[#c2410c]") || "bg-[#cf8a24]"
-                  ]}
+              <%= for member <- Graph.members(@graph, container.id) do %>
+                <div
+                  :if={match?(%Container{}, member)}
+                  data-graph-slot={member.id}
+                  class="flex-none"
+                  style={"height:#{@boxes[member.id].h + @metrics.gap}px"}
                 />
-                <.part
-                  component={@node_component}
-                  node={node}
-                  selected?={selected?(@selection, :node, node.id)}
-                  overlay={@overlay}
-                  marks={Map.get(@marks, node.id, [])}
+                <button
+                  :if={match?(%Graph.Node{}, member)}
+                  type="button"
+                  id={"pb-graph-node-#{member.id}"}
+                  data-testid="graph-node"
+                  data-graph-node={member.id}
+                  data-label={member.label}
+                  data-selected={selected?(@selection, :node, member.id)}
+                  data-end={@join == :nodes && member.id}
+                  data-x={@join == :nodes && @boxes[member.id].x}
+                  data-y={@join == :nodes && @boxes[member.id].y}
+                  data-end-w={@join == :nodes && @boxes[member.id].w}
+                  data-end-h={@join == :nodes && @boxes[member.id].h}
+                  draggable="false"
+                  phx-click={!@picked && "select"}
+                  phx-value-type="node"
+                  phx-value-id={member.id}
+                  class={[
+                    "mx-[10px] mb-[8px] flex flex-none touch-none select-none flex-col justify-center rounded-[10px] border px-3 text-left data-[lifted]:opacity-40 data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-(--pb-focus-glow) data-[connect-over]:ring-4 data-[connect-over]:ring-(--pb-focus) data-[chosen]:ring-2 data-[chosen]:ring-(--pb-focus)/60",
+                    (selected?(@selection, :node, member.id) &&
+                       "border-(--pb-focus) ring-2 ring-(--pb-focus)/30") ||
+                      "border-(--pb-border) bg-(--pb-subtle) hover:border-(--pb-border-hover)"
+                  ]}
+                  style={"height:#{@metrics.row - @metrics.gap}px"}
                 >
-                  <span class="flex min-w-0 items-center gap-1.5">
-                    <span class="truncate text-[12.5px] font-semibold text-[#23221e]">
-                      {node.label}
+                  <span
+                    :if={@flagged[member.id]}
+                    data-testid="graph-problem"
+                    title={@flagged[member.id].message}
+                    class={[
+                      "absolute right-[18px] mt-[-14px] size-2 rounded-full",
+                      (@flagged[member.id].level == :error && "bg-(--pb-danger-4)") ||
+                        "bg-(--pb-warning-solid)"
+                    ]}
+                  />
+                  <.part
+                    component={@node_component}
+                    node={member}
+                    selected?={selected?(@selection, :node, member.id)}
+                    overlay={@overlay}
+                    marks={Map.get(@marks, member.id, [])}
+                  >
+                    <span class="flex min-w-0 items-center gap-1.5">
+                      <span class="truncate text-[12.5px] font-semibold text-(--pb-text-code)">
+                        {member.label}
+                      </span>
+                      <.mark
+                        :for={mark <- Map.get(@marks, member.id, [])}
+                        testid="node-mark"
+                        words={mark}
+                      />
                     </span>
-                    <.mark
-                      :for={mark <- Map.get(@marks, node.id, [])}
-                      testid="node-mark"
-                      words={mark}
-                    />
-                  </span>
-                  <span :if={node.line} class="truncate text-[11px] text-[#7a776f]">{node.line}</span>
-                </.part>
-              </button>
-
+                    <span :if={member.line} class="truncate text-[11px] text-(--pb-text-muted-2)">{member.line}</span>
+                  </.part>
+                </button>
+              <% end %>
               <div
-                :if={@inner[container.id] > 0}
-                data-graph-inner
-                class="flex-none"
-                style={"height:#{@inner[container.id]}px"}
-              />
-              <div
-                class="mx-[10px] mb-[10px] grid flex-1 place-items-center rounded-[10px] border border-dashed border-[#dedbd3] text-[11px] text-[#9a978f]"
+                class="mx-[10px] mb-[10px] grid flex-1 place-items-center rounded-[10px] border border-dashed border-(--pb-border-dashed) text-[11px] text-(--pb-text-faint-2)"
                 title={container.note}
               >
                 {container.note || gettext("Drop a %{node} here", node: @words.node)}
@@ -1545,7 +1987,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 data-port-plus={container.id}
                 title={gettext("Add the next group")}
                 aria-label={gettext("Add the next group")}
-                class="absolute z-20 grid size-5 -translate-y-1/2 place-items-center rounded-full border border-[#c9c6bd] bg-white text-[13px] font-bold leading-none text-[#4f4bcc] opacity-0 transition-opacity hover:border-[#4f4bcc] focus:opacity-100 group-hover/card:opacity-100"
+                class="absolute z-20 grid size-5 -translate-y-1/2 place-items-center rounded-full border border-(--pb-border-hover) bg-(--pb-float) text-[13px] font-bold leading-none text-(--pb-focus) opacity-0 transition-opacity hover:border-(--pb-focus) focus:opacity-100 group-hover/card:opacity-100"
                 style={"left:calc(100% + 14px); top:#{side_top(@port_y)}"}
               >
                 +
@@ -1568,8 +2010,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   cx={x}
                   cy={y}
                   r="4.5"
-                  fill="#fff"
                   stroke={tone(@tones, edge.tone).line}
+                  class="fill-(--pb-float)"
                   stroke-width="2"
                 />
               </g>
@@ -1587,11 +2029,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 width={if axis == :y, do: 18, else: 8}
                 height={if axis == :y, do: 8, else: 18}
                 rx="4"
-                fill="#fff"
-                stroke="#4f4bcc"
                 stroke-width="2"
                 pointer-events="all"
-                class={(axis == :y && "cursor-row-resize") || "cursor-col-resize"}
+                class={[
+                  "fill-(--pb-float) stroke-(--pb-focus)",
+                  (axis == :y && "cursor-row-resize") || "cursor-col-resize"
+                ]}
                 style="touch-action:none"
               />
               <circle
@@ -1619,11 +2062,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 cx={x}
                 cy={y}
                 r="6"
-                fill="#fff"
-                stroke="#4f4bcc"
                 stroke-width="2"
                 pointer-events="all"
-                class="cursor-grab outline-none focus-visible:[stroke-width:4]"
+                class="cursor-grab fill-(--pb-float) stroke-(--pb-focus) outline-none focus-visible:[stroke-width:4]"
                 style="touch-action:none"
               />
             </svg>
@@ -1675,7 +2116,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       <span
         data-port-dot
         class={[
-          "size-3 rounded-full border-2 border-white shadow-[0_0_0_1px_#8b87ea] transition-opacity group-hover/port:opacity-100 group-focus-visible/port:opacity-100 group-focus-visible/port:ring-2 group-focus-visible/port:ring-[#4f4bcc] group-data-[connect-over]/card:opacity-100 group-data-[lit]/port:size-4 group-data-[lit]/port:bg-[#4f4bcc] group-data-[lit]/port:opacity-100 group-data-[lit]/port:ring-4 group-data-[lit]/port:ring-[#4f4bcc]/25",
+          "size-3 rounded-full border-2 border-(--pb-float) shadow-[0_0_0_1px_var(--pb-focus-glow)] transition-opacity group-hover/port:opacity-100 group-focus-visible/port:opacity-100 group-focus-visible/port:ring-2 group-focus-visible/port:ring-(--pb-focus) group-data-[connect-over]/card:opacity-100 group-data-[lit]/port:size-4 group-data-[lit]/port:bg-(--pb-focus) group-data-[lit]/port:opacity-100 group-data-[lit]/port:ring-4 group-data-[lit]/port:ring-(--pb-focus)/25",
           dot_look(@joined?, @dots?)
         ]}
       />
@@ -1685,12 +2126,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   # A joined port is lit; with ringed ends the ring stands for it, and its dot shows only under
   # the pointer. A free port shows on the card's hover, focus and choice.
-  defp dot_look(true, false), do: "bg-[#8b87ea] opacity-100"
-  defp dot_look(true, true), do: "bg-[#4f4bcc] opacity-0"
+  defp dot_look(true, false), do: "bg-(--pb-focus-glow) opacity-100"
+  defp dot_look(true, true), do: "bg-(--pb-focus) opacity-0"
 
   defp dot_look(false, _dots?),
     do:
-      "bg-[#4f4bcc] opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 group-data-[selected]/card:opacity-100"
+      "bg-(--pb-focus) opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 group-data-[selected]/card:opacity-100"
 
   attr(:graph, Graph, required: true)
   attr(:bounds, :map, required: true)
@@ -1709,11 +2150,11 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     ~H"""
     <div
       id="pb-graph-minimap"
-      class="absolute bottom-3.5 right-3.5 z-20 w-[150px] rounded-[12px] border border-[#e6e4de] bg-white p-2 shadow-[0_6px_18px_rgba(30,28,24,0.08)] @max-[720px]/graph:w-auto @max-[720px]/graph:p-1"
+      class="absolute bottom-3.5 right-3.5 z-20 w-[150px] rounded-[12px] border border-(--pb-border-strong) bg-(--pb-float) p-2 shadow-[0_6px_18px_rgba(30,28,24,0.08)] @max-[720px]/graph:w-auto @max-[720px]/graph:p-1"
     >
       <div
         data-minimap
-        class="relative cursor-pointer overflow-hidden rounded-[8px] bg-[#f6f5f2] @max-[720px]/graph:hidden"
+        class="relative cursor-pointer overflow-hidden rounded-[8px] bg-(--pb-work) @max-[720px]/graph:hidden"
         style={"height:#{max(round((@bounds.h + 160) * @scale), 40)}px"}
       >
         <span
@@ -1721,16 +2162,17 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
           data-testid="graph-minimap-box"
           class={[
             "absolute rounded-[3px]",
-            (selected?(@selection, :container, container.id) && "bg-[#8b87ea]") || "bg-[#cfcdc6]"
+            (selected?(@selection, :container, container.id) && "bg-(--pb-focus-glow)") ||
+              "bg-(--pb-handle)"
           ]}
           style={"left:#{round(container.x * @scale)}px; top:#{round(container.y * @scale)}px; width:#{max(round(@boxes[container.id].w * @scale), 4)}px; height:#{max(round(@boxes[container.id].h * @scale), 4)}px"}
         />
         <span
           data-minimap-frame
-          class="pointer-events-none absolute rounded-[3px] border border-[#4f4bcc]/60 bg-[#4f4bcc]/5"
+          class="pointer-events-none absolute rounded-[3px] border border-(--pb-focus)/60 bg-(--pb-focus)/5"
         />
       </div>
-      <div class="mt-1.5 flex items-center justify-between gap-1 font-['JetBrains_Mono',monospace] text-[10px] text-[#5c5a54] @max-[720px]/graph:mt-0">
+      <div class="mt-1.5 flex items-center justify-between gap-1 font-['JetBrains_Mono',monospace] text-[10px] text-(--pb-text-3) @max-[720px]/graph:mt-0">
         <button
           type="button"
           id="pb-graph-zoom-out"
@@ -1738,7 +2180,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
           phx-value-step="-1"
           disabled={@zoom <= @range[:min]}
           aria-label={gettext("Smaller")}
-          class="px-1 disabled:text-[#c3c0b8]"
+          class="px-1 disabled:text-(--pb-text-disabled)"
         >
           −
         </button>
@@ -1750,7 +2192,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
           phx-value-step="1"
           disabled={@zoom >= @range[:max]}
           aria-label={gettext("Larger")}
-          class="px-1 disabled:text-[#c3c0b8]"
+          class="px-1 disabled:text-(--pb-text-disabled)"
         >
           +
         </button>
@@ -1777,7 +2219,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     ~H"""
     <span
       data-testid={@testid}
-      class="flex-none whitespace-nowrap rounded-full bg-[#eeedfb] px-1.5 py-px text-[10px] font-semibold text-[#4f4bcc]"
+      class="flex-none whitespace-nowrap rounded-full bg-(--pb-focus-soft-2) px-1.5 py-px text-[10px] font-semibold text-(--pb-focus)"
     >
       {@words}
     </span>
@@ -1798,9 +2240,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   )
 
   @doc """
-  The graph as a nested list: every container with its nodes under it, then where its edges go
-  (each one chosen with a press, as on the canvas). Each row is drawn with the kind's own
-  `node_component`, `container_component` and `edge_label_component`, as its card is.
+  The graph as a tree, drawn as the page editor's Layers rows are: every container on the stage,
+  then what it holds as the canvas draws it (`MishkaCmsBuilder.Graph.members/2`), each node one
+  step in and each container inside it one step in with what it holds a step further, then where
+  its edges go (each one chosen with a press, as on the canvas). Each row is drawn with the kind's
+  own `node_component`, `container_component` and `edge_label_component`, as its card is, and a
+  press on a row chooses its part.
   """
   @impl MishkaCmsBuilderWeb.Canvas
   def outline(%{session: session} = assigns) do
@@ -1809,114 +2254,212 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     assigns =
       assign(assigns,
         graph: session.document,
-        selection: session.selection,
-        node_component: kind |> Info.graph_node_component() |> set(),
-        container_component: kind |> Info.graph_container_component() |> set(),
-        edge_label_component: kind |> Info.graph_edge_label_component() |> set()
+        words: Op.words(kind),
+        tree: %{
+          graph: session.document,
+          selection: session.selection,
+          marks: assigns.marks,
+          overlay: assigns.overlay,
+          node_component: kind |> Info.graph_node_component() |> set(),
+          container_component: kind |> Info.graph_container_component() |> set(),
+          edge_label_component: kind |> Info.graph_edge_label_component() |> set()
+        }
       )
 
     ~H"""
-    <div id="pb-graph-outline" class="min-h-0 flex-1 overflow-auto bg-[#f7f6f2] p-6">
-      <ul class="mx-auto max-w-xl space-y-3">
+    <div id="pb-graph-outline" class="min-h-0 flex-1 overflow-auto bg-(--pb-work-canvas) p-6">
+      <Panels.empty_card
+        :if={@graph.containers == []}
+        id="pb-outline-empty"
+        words={@words}
+        library?={assigns[:library?] == true}
+        editable?={assigns[:editable?] != false}
+        class="mx-auto max-w-xl"
+      />
+      <div
+        :if={@graph.containers != []}
+        class="mx-auto max-w-xl rounded-[14px] border border-(--pb-border-strong) bg-(--pb-float) p-2 shadow-[0_1px_2px_rgba(0,0,0,.05)]"
+      >
+        <ul role="tree" aria-label={gettext("Outline")} class="space-y-px">
+          <.outline_branch
+            :for={container <- Graph.top(@graph)}
+            container={container}
+            depth={0}
+            tree={@tree}
+          />
+        </ul>
+      </div>
+    </div>
+    """
+  end
+
+  attr(:container, Container, required: true)
+  attr(:depth, :integer, required: true)
+  attr(:tree, :map, required: true, doc: "the graph, the selection and the kind's faces")
+
+  # One container's row and, one step in, what it holds and where its edges go.
+  defp outline_branch(assigns) do
+    assigns =
+      assign(assigns,
+        members: Graph.members(assigns.tree.graph, assigns.container.id),
+        edges: leaving(assigns.tree.graph, assigns.container.id),
+        chosen?: selected?(assigns.tree.selection, :container, assigns.container.id)
+      )
+
+    ~H"""
+    <li
+      id={"pb-outline-container-#{@container.id}"}
+      role="treeitem"
+      aria-level={@depth + 1}
+      aria-expanded="true"
+      aria-selected={to_string(@chosen?)}
+    >
+      <button
+        type="button"
+        phx-click="select"
+        phx-value-type="container"
+        phx-value-id={@container.id}
+        aria-current={to_string(@chosen?)}
+        class={outline_row(@chosen?, "font-bold")}
+        style={outline_indent(@depth)}
+      >
+        <span class={["grid size-[15px] flex-none place-items-center", outline_glyph(@chosen?)]}>
+          <Panels.icon name={:frames} size={13} />
+        </span>
+        <.part
+          component={@tree.container_component}
+          container={@container}
+          inside={inside(@tree.graph, @container)}
+          selected?={@chosen?}
+          marks={Map.get(@tree.marks, @container.id, [])}
+        >
+          <span class="min-w-0 flex-1 truncate">{@container.label}</span>
+          <.mark
+            :for={mark <- Map.get(@tree.marks, @container.id, [])}
+            testid="container-mark"
+            words={mark}
+          />
+          <span
+            :if={@container.badge}
+            class="flex-none rounded-full bg-(--pb-fill) px-1.5 py-px text-[9.5px] font-semibold uppercase tracking-[0.06em] text-(--pb-text-muted)"
+          >
+            {@container.badge}
+          </span>
+        </.part>
+      </button>
+      <ul
+        :if={@members != [] or @edges != []}
+        role="group"
+        class="relative space-y-px before:absolute before:inset-y-1 before:left-[var(--pb-outline-guide)] before:w-px before:bg-(--pb-border)"
+        style={"--pb-outline-guide:#{outline_guide(@depth)}px"}
+      >
+        <%= for member <- @members do %>
+          <.outline_branch
+            :if={match?(%Container{}, member)}
+            container={member}
+            depth={@depth + 1}
+            tree={@tree}
+          />
+          <li
+            :if={match?(%Graph.Node{}, member)}
+            id={"pb-outline-node-#{member.id}"}
+            role="treeitem"
+            aria-level={@depth + 2}
+            aria-selected={to_string(selected?(@tree.selection, :node, member.id))}
+          >
+            <button
+              type="button"
+              phx-click="select"
+              phx-value-type="node"
+              phx-value-id={member.id}
+              aria-current={to_string(selected?(@tree.selection, :node, member.id))}
+              class={outline_row(selected?(@tree.selection, :node, member.id), "font-medium")}
+              style={outline_indent(@depth + 1)}
+            >
+              <.part
+                component={@tree.node_component}
+                node={member}
+                selected?={selected?(@tree.selection, :node, member.id)}
+                overlay={@tree.overlay}
+                marks={Map.get(@tree.marks, member.id, [])}
+              >
+                <span class="min-w-0 flex-1 truncate">{member.label}</span>
+                <.mark
+                  :for={mark <- Map.get(@tree.marks, member.id, [])}
+                  testid="node-mark"
+                  words={mark}
+                />
+              </.part>
+            </button>
+          </li>
+        <% end %>
         <li
-          :for={container <- @graph.containers}
-          id={"pb-outline-container-#{container.id}"}
-          class="rounded-[12px] border border-[#e6e4de] bg-white p-2"
+          :for={edge <- @edges}
+          id={"pb-outline-edge-#{edge.id}"}
+          role="treeitem"
+          aria-level={@depth + 2}
+          aria-selected={to_string(selected?(@tree.selection, :edge, edge.id))}
         >
           <button
             type="button"
             phx-click="select"
-            phx-value-type="container"
-            phx-value-id={container.id}
-            aria-current={to_string(selected?(@selection, :container, container.id))}
+            phx-value-type="edge"
+            phx-value-id={edge.id}
+            aria-current={to_string(selected?(@tree.selection, :edge, edge.id))}
             class={[
-              "w-full rounded-[8px] px-2 py-1.5 text-left text-[13px] font-bold",
-              selected?(@selection, :container, container.id) && "bg-[#eeedfb] text-[#4f4bcc]"
+              outline_row(selected?(@tree.selection, :edge, edge.id), "font-medium"),
+              "text-(--pb-text-3)"
             ]}
+            style={outline_indent(@depth + 1)}
           >
-            <.part
-              component={@container_component}
-              container={container}
-              selected?={selected?(@selection, :container, container.id)}
-              marks={Map.get(@marks, container.id, [])}
-            >
-              {container.label}
-              <.mark
-                :for={mark <- Map.get(@marks, container.id, [])}
-                testid="container-mark"
-                words={mark}
-              />
-            </.part>
+            <span class="grid size-[15px] flex-none place-items-center text-(--pb-text-faint)">
+              <Panels.icon name={:arrow_right} size={12} />
+            </span>
+            <span class="flex-none font-semibold text-(--pb-text-code)">
+              {target_label(@tree.graph, edge.to)}
+            </span>
+            <span :if={edge.label || edge.max_visits} class="min-w-0 truncate">
+              ·
+              <.part
+                component={@tree.edge_label_component}
+                edge={edge}
+                selected?={selected?(@tree.selection, :edge, edge.id)}
+              >
+                {edge.label}
+              </.part>
+            </span>
           </button>
-          <ul class="ml-4 mt-1 space-y-1">
-            <li :for={node <- Graph.nodes_of(@graph, container.id)} id={"pb-outline-node-#{node.id}"}>
-              <button
-                type="button"
-                phx-click="select"
-                phx-value-type="node"
-                phx-value-id={node.id}
-                aria-current={to_string(selected?(@selection, :node, node.id))}
-                class={[
-                  "w-full rounded-[8px] px-2 py-1 text-left text-[12.5px]",
-                  selected?(@selection, :node, node.id) && "bg-[#eeedfb] text-[#4f4bcc]"
-                ]}
-              >
-                <.part
-                  component={@node_component}
-                  node={node}
-                  selected?={selected?(@selection, :node, node.id)}
-                  overlay={@overlay}
-                  marks={Map.get(@marks, node.id, [])}
-                >
-                  {node.label}
-                  <.mark :for={mark <- Map.get(@marks, node.id, [])} testid="node-mark" words={mark} />
-                </.part>
-              </button>
-            </li>
-          </ul>
-          <ul
-            :if={leaving(@graph, container.id) != []}
-            class="ml-4 mt-1.5 space-y-1 border-t border-[#f0efe9] pt-1.5"
-            aria-label={gettext("Where it goes")}
-          >
-            <li :for={edge <- leaving(@graph, container.id)} id={"pb-outline-edge-#{edge.id}"}>
-              <button
-                type="button"
-                phx-click="select"
-                phx-value-type="edge"
-                phx-value-id={edge.id}
-                aria-current={to_string(selected?(@selection, :edge, edge.id))}
-                class={[
-                  "flex w-full items-center gap-1.5 rounded-[8px] px-2 py-1 text-left text-[12px] text-[#5c5a54]",
-                  selected?(@selection, :edge, edge.id) && "bg-[#eeedfb] text-[#4f4bcc]"
-                ]}
-              >
-                <span aria-hidden="true">→</span>
-                <span class="font-semibold text-[#23221e]">{target_label(@graph, edge.to)}</span>
-                <span :if={edge.label || edge.max_visits} class="min-w-0 truncate">
-                  ·
-                  <.part
-                    component={@edge_label_component}
-                    edge={edge}
-                    selected?={selected?(@selection, :edge, edge.id)}
-                  >
-                    {edge.label}
-                  </.part>
-                </span>
-              </button>
-            </li>
-          </ul>
         </li>
       </ul>
-    </div>
+    </li>
     """
   end
+
+  # The page editor's Layers row: full width, rounded, the chosen one tinted.
+  defp outline_row(chosen?, weight) do
+    [
+      "flex min-h-[30px] w-full items-center gap-2 rounded-[9px] border py-[5px] pr-[9px] text-left font-['Space_Grotesk'] text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-(--pb-focus-glow)",
+      (chosen? && "border-(--pb-focus-line) bg-(--pb-focus-soft) font-bold text-(--pb-focus-ink)") ||
+        "border-transparent text-(--pb-text-2) hover:bg-(--pb-hover) #{weight}"
+    ]
+  end
+
+  defp outline_glyph(true), do: "text-(--pb-focus)"
+  defp outline_glyph(false), do: "text-(--pb-text-muted)"
+
+  defp outline_indent(depth), do: "padding-left:#{9 + depth * 16}px"
+
+  # Where the line that joins a container's rows runs: under its own glyph's middle.
+  defp outline_guide(depth), do: 16 + depth * 16
 
   # The edges that leave the container `id` or one of its nodes, in the graph's order.
   defp leaving(graph, id) do
     from = MapSet.new([id | Enum.map(Graph.nodes_of(graph, id), & &1.id)])
     Enum.filter(graph.edges, &MapSet.member?(from, &1.from))
   end
+
+  defp inside(_graph, %Container{parent: nil}), do: nil
+  defp inside(graph, %Container{parent: parent}), do: target_label(graph, parent)
 
   defp target_label(graph, id) do
     case Graph.get(graph, id) do

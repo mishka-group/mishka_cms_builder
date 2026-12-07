@@ -11,7 +11,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   canvas type's drawing of the document; the two panels; the ⌘K palette; and a kind's window or
   drawer. The canvas column is a CSS container (`canvas`): while it is narrower than 720px a
   toolbar button with an icon shows the icon alone, named by its title and `aria-label`, so the
-  toolbar never cuts a label.
+  toolbar never cuts a label; a toolbar still too narrow hands its buttons other than the primary
+  one to a ••• menu at its end (`MishkaCmsBuilderWeb.Live.Shell.overflow_bar/1`).
 
   The panels are laid out as the page editor's. The left panel (`Shell.side_panel/1`, the kind's
   `chrome left_width` wide, 260 to 560 pixels by its grip) holds the Library and the Inspector:
@@ -40,6 +41,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsBuilder.LibraryEntry
   alias MishkaCmsBuilderWeb.Live.KindAssistant
   alias MishkaCmsBuilderWeb.Live.KindAudit
   alias MishkaCmsBuilderWeb.Live.KindCode
@@ -53,7 +55,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   alias Phoenix.LiveView.JS
   alias MishkaCmsCore.Builder.Descriptor
   alias MishkaCmsCore.Builder.Kind.Info
-  alias MishkaCmsCore.CoreComponents
 
   @narrow_only "hidden max-[900px]:flex"
 
@@ -66,10 +67,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
   Below 560px, a phone's width, the editor is not offered: a notice in the kind's words
   (`chrome` `narrow_notice`) covers it, with the way back. Below 900px, a tablet's width, the
-  canvas keeps the screen: the two panels leave the row and become drawers over it, each opened
+  canvas keeps the screen: the two panels leave the row and become drawers over it
+  (`Shell.drawer_width/0` wide, over a shade a press on which closes them), each opened
   and closed by pressing its 34px strip on the screen's edge (`Phoenix.LiveView.JS` sets
   `data-open-library` or `data-open-rail` on the body, and the press opens the panel if it was
-  folded), and the toolbar stays one row that scrolls sideways. One drawer is open at a time:
+  folded), and the toolbar stays one row: what does not fit moves into its own ••• menu
+  (`Shell.overflow_bar/1`). One drawer is open at a time:
   opening one closes the other, and Escape closes both. Picking a library entry closes the
   drawer, so the group it goes into can be pressed.
 
@@ -91,8 +94,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     assigns =
       assign(assigns,
         narrow_only: @narrow_only,
-        library_drawer: @library_drawer,
-        rail_drawer: @rail_drawer,
+        library_drawer: [Shell.drawer_width(), @library_drawer],
+        rail_drawer: [Shell.drawer_width(), @rail_drawer],
         read_only?: read_only?(assigns),
         left_hidden?: Map.get(assigns, :left_hidden?, false),
         may_publish?: Map.get(assigns, :may_publish?, true),
@@ -114,7 +117,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       phx-hook="PbShortcuts"
       data-kind={@session.section}
       data-selection={selection_key(@session.selection)}
-      class="flex h-screen flex-col overflow-hidden bg-[#f6f5f2] font-[Manrope,ui-sans-serif,system-ui,sans-serif] text-[#1b1a18] antialiased [&_button]:cursor-pointer [&_button:disabled]:cursor-not-allowed [[data-theme=dark]_&]:[filter:invert(0.92)_hue-rotate(180deg)]"
+      class="flex h-screen flex-col overflow-hidden bg-(--pb-work) font-[Manrope,ui-sans-serif,system-ui,sans-serif] text-(--pb-text) antialiased [&_button]:cursor-pointer [&_button:disabled]:cursor-not-allowed"
     >
       <span id="pb-kind-clip" phx-hook="PbClip" data-kind={@session.section} hidden></span>
       <KindTopbar.bar
@@ -147,6 +150,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         }
         phx-key="Escape"
       >
+        <Shell.drawer_backdrop
+          id="pb-kind-backdrop"
+          click={
+            JS.remove_attribute("data-open-library", to: "#pb-kind-body")
+            |> JS.remove_attribute("data-open-rail", to: "#pb-kind-body")
+          }
+          class="max-[900px]:[[data-open-library]_&]:block max-[900px]:[[data-open-rail]_&]:block"
+        />
         <Shell.collapsed_rail
           :if={@left_tabs != []}
           id="pb-kind-left-strip"
@@ -181,10 +192,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           <.library
             :if={@left_tab == "library"}
             palette={@kind_host.palette}
-            tab={@palette_tab || elem(hd(@kind_host.palette), 0)}
+            tab={@palette_tab}
             query={@palette_query}
             picked={@picked}
-            class={@read_only? && "pointer-events-none opacity-50"}
+            class={[Shell.island(@kind_host.kind), @read_only? && "pointer-events-none opacity-50"]}
+            current_user={@current_user}
           />
           <.inspector
             :if={@left_tab == "inspector"}
@@ -220,15 +232,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           <div
             :if={@session.view == :canvas}
             id="pb-kind-toolbar"
+            phx-hook="PbFit"
+            data-overflow
             class={[
-              "flex flex-none items-center gap-2 overflow-x-auto border-b border-[#e6e4de] bg-white px-3.5 py-[9px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+              "flex flex-none items-center gap-2 border-b border-(--pb-border-strong) bg-(--pb-chrome) px-3.5 py-[9px]",
               @read_only? && "pointer-events-none opacity-50"
             ]}
           >
             <Shell.history_buttons undo={undo_line(@session)} redo={redo_line(@session)} />
             <span
               :if={@kind_host.toolbar != []}
-              class="mx-0.5 h-5 w-px flex-none bg-[#ecebe6]"
+              class="mx-0.5 h-5 w-px flex-none bg-(--pb-border)"
             />
             <KindTopbar.action
               :for={action <- @kind_host.toolbar}
@@ -241,10 +255,25 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             <span
               :if={is_binary(@kind_host.loaded[:hint])}
               id="pb-kind-toolbar-hint"
-              class="ml-auto min-w-0 truncate pl-3 text-[11.5px] font-medium text-[#6f6d68] max-[1060px]:hidden"
+              class="ml-auto min-w-0 truncate pl-3 text-[11.5px] font-medium text-(--pb-text-hint) max-[1060px]:hidden"
             >
               {@kind_host.loaded[:hint]}
             </span>
+            <Shell.more_menu
+              id="pb-kind-toolbar-more"
+              only_overflow
+              overflow={
+                for action <- @kind_host.toolbar,
+                    action.config[:primary] != true,
+                    do:
+                      KindTopbar.overflow_action(
+                        action,
+                        "pb-kind-tool-#{action.key}",
+                        @session,
+                        @overlay
+                      )
+              }
+            />
           </div>
           <div id="pb-kind-bars" class="contents">
             <KindPreview.looking_bar looking={assigns[:looking]} editable?={@hold_editable?} />
@@ -261,6 +290,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             scene={@scene}
             kind={@kind_host.kind}
             picked={@picked}
+            library?={@kind_host.palette != []}
             editable?={@hold.mine? and not @read_only?}
             problems={@findings}
             overlay={@overlay}
@@ -269,7 +299,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           <div
             :if={@footer && @session.view in [:canvas, :outline]}
             id="pb-kind-footer"
-            class="flex-none"
+            data-pb-island={Shell.island?(@kind_host.kind)}
+            class={["flex-none", Shell.island(@kind_host.kind)]}
           >
             <.drawn
               part={@footer}
@@ -277,30 +308,31 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               kind={@kind_host.kind}
               overlay={@overlay}
               current_user={@current_user}
+              editable?={@editable?}
             />
           </div>
           <KindCode.drawer :if={@session.view == :canvas and assigns[:part_code]} {@part_code} />
           <div
             :if={@session.view == :code and is_nil(assigns[:code_view])}
             id="pb-kind-code"
-            class="min-h-0 flex-1 overflow-auto bg-[#f7f6f2] p-6"
+            class="min-h-0 flex-1 overflow-auto bg-(--pb-work-canvas) p-6"
           >
-            <div class="mx-auto max-w-3xl rounded-[12px] border border-[#e6e4de] bg-white">
-              <div class="flex items-center gap-2 border-b border-[#f0efea] px-4 py-2.5 text-[12px] font-semibold text-[#6d6a63]">
+            <div class="mx-auto max-w-3xl rounded-[12px] border border-(--pb-border-strong) bg-(--pb-float)">
+              <div class="flex items-center gap-2 border-b border-(--pb-divider) px-4 py-2.5 text-[12px] font-semibold text-(--pb-text-muted)">
                 <span class="flex-1">{gettext("The document as data, as a save writes it.")}</span>
                 <button
                   type="button"
                   id="pb-kind-code-copy"
                   phx-hook="PbCopy"
                   data-copy={@code}
-                  class="rounded-[8px] border border-[#ecebe6] px-2.5 py-1 text-[11.5px] font-bold text-[#3a382f]"
+                  class="rounded-[8px] border border-(--pb-border) px-2.5 py-1 text-[11.5px] font-bold text-(--pb-text-2)"
                 >
                   {gettext("Copy")}
                 </button>
               </div>
               <pre
                 id="pb-kind-code-text"
-                class="overflow-auto p-4 font-['JetBrains_Mono',monospace] text-[12px] leading-[1.55] text-[#23221e]"
+                class="overflow-auto p-4 font-['JetBrains_Mono',monospace] text-[12px] leading-[1.55] text-(--pb-text-code)"
               >{@code}</pre>
             </div>
           </div>
@@ -315,7 +347,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             overlay={@overlay}
             editable?={@editable?}
           />
-          <.notices flash={@flash} lifted?={@footer != nil and @session.view in [:canvas, :outline]} />
+          <.notices
+            flash={@flash}
+            undo={assigns[:toast_undo]}
+            lifted?={@footer != nil and @session.view in [:canvas, :outline]}
+          />
         </main>
 
         <Shell.rail
@@ -428,7 +464,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   defp plugin_view(%{view: %{render: module}} = assigns)
        when is_atom(module) and not is_nil(module) do
     ~H"""
-    <div id={"pb-kind-view-body-#{@view.key}"} class="min-h-0 flex-1 overflow-auto">
+    <div
+      id={"pb-kind-view-body-#{@view.key}"}
+      data-pb-island
+      class={["min-h-0 flex-1 overflow-auto", Shell.island()]}
+    >
       <.live_component
         module={@view.render}
         id={"pb-kind-view-#{@view.key}-body"}
@@ -444,62 +484,38 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
   defp plugin_view(assigns) do
     ~H"""
-    <div id={"pb-kind-view-body-#{@view.key}"} class="min-h-0 flex-1 overflow-auto">
+    <div
+      id={"pb-kind-view-body-#{@view.key}"}
+      data-pb-island
+      class={["min-h-0 flex-1 overflow-auto", Shell.island()]}
+    >
       {Descriptor.render(@view, assigns)}
     </div>
     """
   end
 
-  @notices [
-    success: %{icon: "hero-check-circle", colour: "[background:#16a34a]", after: 5000},
-    info: %{icon: "hero-information-circle", colour: "[background:#2563eb]", after: 5000},
-    warning: %{icon: "hero-exclamation-triangle", colour: "[background:#b45309]", after: 8000},
-    error: %{icon: "hero-x-circle", colour: "[background:#dc2626]", after: 8000}
-  ]
-
   attr(:flash, :map, required: true)
+  attr(:undo, :any, default: nil, doc: "`{kind, message}` of the toast that offers Undo")
   attr(:lifted?, :boolean, default: false, doc: "whether a kind's footer is drawn under them")
 
   @doc """
-  The page's notices, as the core's flash group draws them (`MishkaCmsCore.Layouts.flash_group/1`,
-  the same ids and the same `FlashAutoDismiss` hook), at the bottom-left of the canvas column, so
-  they never cover the rail's tabs, the toolbar or the top bar's buttons. One of each kind shows at
-  a time, stacked. A confirmation or an info leaves after 5 seconds; a warning or an error, such as
-  a refused connection, after 8, long enough to be read while the hand is still on the canvas, and
-  a press closes any of them at once. Over a kind's footer they sit above it (`lifted?`).
+  The page's notices (`Shell.toasts/1`), at the bottom centre of the canvas column, so they never
+  cover the rail's tabs, the toolbar or the top bar's buttons. They keep 176px clear on each side,
+  where the canvas keeps its corner controls (the graph's minimap and zoom row); on a canvas
+  narrower than 720px, where those shrink to one row, they sit above it instead. Over a kind's
+  footer they sit above it (`lifted?`).
   """
   def notices(assigns) do
-    assigns = assign(assigns, :notices, @notices)
-
     ~H"""
-    <div
-      id="mishka-flash"
+    <Shell.toasts
+      flash={@flash}
+      undo={@undo}
       class={[
-        "pointer-events-none absolute start-4 z-[60] flex max-w-[calc(100%-2rem)] flex-col items-start gap-2",
-        (@lifted? && "bottom-[72px]") || "bottom-4"
+        "absolute inset-x-0 z-[60] px-[176px] @max-[720px]/canvas:px-4",
+        (@lifted? && "bottom-[72px] @max-[720px]/canvas:bottom-[116px]") ||
+          "bottom-4 @max-[720px]/canvas:bottom-[60px]"
       ]}
-    >
-      <div
-        :for={{kind, notice} <- @notices}
-        :if={message = Phoenix.Flash.get(@flash, kind)}
-        id={"flash-#{kind}"}
-        phx-hook="FlashAutoDismiss"
-        data-kind={kind}
-        data-dismiss-after={notice.after}
-        phx-click={JS.push("lv:clear-flash", value: %{key: kind}) |> JS.hide(to: "#flash-#{kind}")}
-        role={if kind in [:warning, :error], do: "alert", else: "status"}
-        aria-live={if kind in [:warning, :error], do: "assertive", else: "polite"}
-        title={gettext("Press to close")}
-        class={[
-          "pointer-events-auto flex max-w-[28rem] cursor-pointer items-start gap-2 rounded-lg px-4 py-3 font-[system-ui,sans-serif] text-[13px] text-white [box-shadow:0_4px_12px_rgba(0,0,0,0.15)]",
-          notice.colour
-        ]}
-      >
-        <CoreComponents.icon name={notice.icon} class="mt-0.5 size-5 shrink-0" />
-        <span>{message}</span>
-        <CoreComponents.icon name="hero-x-mark" class="mt-0.5 size-4 shrink-0 opacity-70" />
-      </div>
-    </div>
+    />
     """
   end
 
@@ -537,13 +553,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     <div id="pb-kind-inspector" data-tab={@tab.key} class="flex min-h-0 flex-1 flex-col">
       <header
         id="pb-kind-inspector-head"
-        class="mx-3.5 mt-3 flex flex-none items-center gap-2.5 rounded-[11px] border border-[#ecebe6] bg-[#faf9f6] px-2.5 py-2"
+        class="mx-3.5 mt-3 flex flex-none items-center gap-2.5 rounded-[11px] border border-(--pb-border) bg-(--pb-subtle) px-2.5 py-2"
       >
-        <span class="grid size-[26px] flex-none place-items-center rounded-[8px] bg-[#f2f1fc] text-[#4f4bcc]">
+        <span class="grid size-[26px] flex-none place-items-center rounded-[8px] bg-(--pb-focus-soft) text-(--pb-focus)">
           <Panels.icon name={Panels.known_icon(@tab.icon) || :sliders} size={14} />
         </span>
         <span class="flex min-w-0 flex-col">
-          <span class="text-[10px] font-bold uppercase tracking-[0.06em] text-[#7a776f]">
+          <span class="text-[10px] font-bold uppercase tracking-[0.06em] text-(--pb-text-muted-2)">
             {translate(@tab.label)}
           </span>
           <span
@@ -552,7 +568,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             data-rename-id={renamed(@session.selection, :id)}
             data-rename-type={renamed(@session.selection, :type)}
             data-rename-label={@name}
-            class="truncate text-[13px] font-bold text-[#1b1a18]"
+            class="truncate text-[13px] font-bold text-(--pb-text)"
             title={@name}
           >
             {@name}
@@ -608,7 +624,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       actions: kind_host.context_actions,
       editable?: assigns.hold.mine? and not assigns.read_only?,
       fixed: fixed_rows(kind_host.canvas, session, assigns.current_user),
-      marks: assigns.marks
+      marks: assigns.marks,
+      library?: kind_host.palette != []
     }
   end
 
@@ -632,164 +649,32 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   end
 
   attr(:palette, :list, required: true)
-  attr(:tab, :string, required: true)
-  attr(:query, :string, default: "")
+
+  attr(:tab, :string,
+    default: nil,
+    doc: "the palette tab the reader chose last, the one it opens on"
+  )
+
+  attr(:query, :string, default: "", doc: "the words the reader searched by last")
   attr(:picked, :string, default: nil)
   attr(:class, :any, default: nil)
+  attr(:current_user, :map, default: nil)
 
-  # THE LIBRARY: the kind's palette tabs, a search, and the entries in their groups. Pressing an
-  # entry picks it (a press on a container then puts it there, a second press on it puts it back);
-  # dragging it onto a container puts it there at once, through `PbGraph`'s drop. The note that
-  # says an entry is picked floats over the panel's foot, so no entry moves under the pointer.
+  # The Library: a MishkaGervaz table over `MishkaCmsBuilder.LibraryEntry`, drawn by
+  # `MishkaCmsBuilderWeb.Templates.Library`. It is taken out of the DOM while another left tab is
+  # open, so it opens with the tab and the words the reader chose last, which the kind's host keeps
+  # from the table's `on_filter` hook.
   defp library(assigns) do
-    assigns =
-      assign(assigns,
-        entries:
-          assigns.palette
-          |> List.keyfind(assigns.tab, 0, hd(assigns.palette))
-          |> elem(2)
-          |> matching(assigns.query)
-      )
-
     ~H"""
-    <div id="pb-kind-library-body" class={["relative flex min-h-0 flex-1 flex-col", @class]}>
-      <div :if={length(@palette) > 1} class="flex flex-none gap-0.5 px-3.5 pt-3">
-        <div class="flex min-w-0 flex-1 gap-0.5 rounded-[10px] bg-[#f2f1ec] p-[3px]">
-          <button
-            :for={{name, label, _entries} <- @palette}
-            type="button"
-            id={"pb-kind-library-tab-#{name}"}
-            phx-click="palette_tab"
-            phx-value-tab={name}
-            class={[
-              "h-[30px] min-w-0 flex-1 truncate rounded-[8px] px-1 text-[10.5px] font-bold",
-              (name == @tab && "bg-white text-[#4f4bcc] shadow-[0_1px_3px_rgba(30,28,24,.12)]") ||
-                "text-[#6d6a63]"
-            ]}
-          >
-            {label}
-          </button>
-        </div>
-      </div>
-      <form
-        id="pb-kind-library-search"
-        phx-change="palette_query"
-        phx-submit="palette_query"
-        class="flex-none px-3.5 pt-3"
-      >
-        <input
-          type="text"
-          name="value"
-          value={@query}
-          phx-debounce="80"
-          aria-label={gettext("Search the library")}
-          placeholder={gettext("Search…")}
-          autocomplete="off"
-          class="h-8 w-full rounded-[9px] border border-[#ecebe6] bg-[#faf9f6] px-2.5 text-[12px] outline-none focus:border-[#8b87ea]"
-        />
-      </form>
-      <div class={["min-h-0 flex-1 space-y-1 overflow-y-auto px-3.5 py-3", @picked && "pb-14"]}>
-        <p :if={@entries == []} class="py-6 text-center text-[12px] font-medium text-[#6d6a63]">
-          {gettext("Nothing in the library matches.")}
-        </p>
-        <section
-          :for={{section, entries} <- sections(@entries)}
-          data-testid="kind-library-section"
-          class="pb-2"
-        >
-          <h3
-            :if={section}
-            class="mb-1.5 mt-1 text-[10.5px] font-bold uppercase tracking-[0.06em] text-[#7a776f]"
-          >
-            {translate(section)}
-          </h3>
-          <div class={(tiles?(entries) && "grid grid-cols-2 gap-[7px]") || "space-y-1"}>
-            <button
-              :for={entry <- entries}
-              type="button"
-              id={"pb-kind-entry-#{String.replace(entry.key, ":", "-")}"}
-              data-testid="kind-entry"
-              data-graph-entry={entry.key}
-              draggable={to_string(entry.config[:pick] != false)}
-              data-drag-tip={entry.config[:drag_tip]}
-              phx-click={
-                JS.push((entry.config[:pick] == false && "add_entry") || "pick_entry")
-                |> JS.remove_attribute("data-open-library", to: "#pb-kind-body")
-              }
-              phx-value-key={entry.key}
-              aria-pressed={to_string(entry.key == @picked)}
-              title={entry.config[:line]}
-              class={[
-                "flex w-full min-w-0 touch-pan-y select-none items-center gap-2 border text-left font-semibold",
-                (entry.config[:tile] &&
-                   "min-h-[44px] rounded-[11px] px-2 py-1.5 text-[11.5px] leading-[1.25]") ||
-                  "rounded-[10px] px-2.5 py-2 text-[12px]",
-                (entry.key == @picked && "border-[#8b87ea] bg-[#f2f1fc] text-[#4f4bcc]") ||
-                  "border-[#ecebe6] bg-white text-[#23221e] hover:border-[#c9c6bd]"
-              ]}
-            >
-              <span
-                :if={entry.config[:svg]}
-                class="grid size-[26px] flex-none place-items-center rounded-[8px]"
-                style={"background:#{entry.config[:tile] || "#f2f1ec"};color:#{entry.config[:ink] || "#5c5a54"}"}
-              >
-                <svg
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path d={entry.config[:svg]} />
-                </svg>
-              </span>
-              <Panels.icon
-                :if={entry.icon && !entry.config[:svg]}
-                name={Panels.icon_name(entry.icon)}
-                size={13}
-                class="flex-none text-[#6d6a63]"
-              />
-              <span class={[
-                "min-w-0",
-                (entry.config[:tile] && "break-words [hyphens:auto]") || "truncate"
-              ]}>
-                {translate(entry.label)}
-              </span>
-            </button>
-          </div>
-        </section>
-      </div>
-      <p
-        :if={@picked}
-        id="pb-kind-library-picked"
-        phx-window-keydown="unpick_entry"
-        phx-key="Escape"
-        class="absolute inset-x-3.5 bottom-3 z-10 rounded-[9px] bg-[#f2f1fc] px-2.5 py-1.5 text-[11px] font-semibold text-[#4f4bcc] shadow-[0_4px_14px_rgba(30,28,24,.12)]"
-      >
-        {gettext("Press a group to put it there, or Escape to put it back.")}
-      </p>
-    </div>
+    <.live_component
+      module={MishkaGervaz.Table.Web.Live}
+      id="pb-kind-library-body"
+      resource={LibraryEntry}
+      current_user={@current_user}
+      filters={%{tab: @tab, search: @query}}
+      url_state={%{path_params: %{palette: @palette, picked: @picked, class: @class}}}
+    />
     """
-  end
-
-  # A kind's entries that name a `section` in their config are drawn under its heading, in the
-  # order the entries come; an entry with a `tile` colour is drawn as a tile, two in a row.
-  defp sections(entries),
-    do: entries |> Enum.chunk_by(& &1.config[:section]) |> Enum.map(&{section_label(&1), &1})
-
-  defp section_label([entry | _rest]), do: entry.config[:section_label]
-
-  defp tiles?(entries), do: Enum.all?(entries, & &1.config[:tile])
-
-  defp matching(entries, ""), do: entries
-
-  defp matching(entries, query) do
-    needle = String.downcase(query)
-    Enum.filter(entries, &String.contains?(String.downcase(translate(&1.label) || ""), needle))
   end
 
   attr(:tab, :map, required: true)
@@ -824,6 +709,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     <div id="pb-kind-layers" class="flex h-full min-h-0 flex-col">
       <KindTree.tree
         rows={@rows}
+        library?={@library?}
         selection={@session.selection}
         filter={@tree[:filter] || ""}
         collapsed={@tree[:collapsed] || []}
@@ -847,37 +733,64 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
   defp rail_body(%{tab: %{key: "audit", render: nil}} = assigns) do
     ~H"""
-    <KindAudit.tab
-      session={@session}
-      kind={@kind}
-      findings={@findings}
-      current_user={@current_user}
-      overlay={@overlay}
-      palette={@palette}
-      may_publish?={@may_publish?}
-      refusal={@refusal}
-      locked={@stage[:locked]}
-      stage={@stage}
-    />
+    <.island>
+      <KindAudit.tab
+        session={@session}
+        kind={@kind}
+        findings={@findings}
+        current_user={@current_user}
+        overlay={@overlay}
+        palette={@palette}
+        may_publish?={@may_publish?}
+        refusal={@refusal}
+        locked={@stage[:locked]}
+        stage={@stage}
+      />
+    </.island>
     """
   end
 
   defp rail_body(%{tab: %{render: module}} = assigns)
        when is_atom(module) and not is_nil(module) do
     ~H"""
-    <.live_component
-      module={@tab.render}
-      id={"pb-kind-rail-#{@tab.key}"}
-      session={@session}
-      kind={@kind}
-      current_user={@current_user}
-      overlay={@overlay}
-      editable?={@editable?}
-    />
+    <.island kind={@kind} own?={@tab.config[:own] == true}>
+      <.live_component
+        module={@tab.render}
+        id={"pb-kind-rail-#{@tab.key}"}
+        session={@session}
+        kind={@kind}
+        current_user={@current_user}
+        overlay={@overlay}
+        editable?={@editable?}
+      />
+    </.island>
     """
   end
 
-  defp rail_body(%{tab: tab} = assigns), do: Descriptor.render(tab, assigns)
+  defp rail_body(assigns) do
+    ~H"""
+    <.island kind={@kind} own?={@tab.config[:own] == true}>
+      {Descriptor.render(@tab, assigns)}
+    </.island>
+    """
+  end
+
+  attr(:kind, :atom, default: nil)
+  attr(:own?, :boolean, default: false, doc: "whether the kind itself brings the tab")
+  slot(:inner_block, required: true)
+
+  # A plugin's or a library's tab body, which draws with colours of its own: `Shell.island/0`.
+  # The kind's own tab is one only when its `chrome` keeps the filter (`Shell.island/2`).
+  defp island(assigns) do
+    assigns =
+      assign(assigns, :island?, is_nil(assigns.kind) or Shell.island?(assigns.kind, assigns.own?))
+
+    ~H"""
+    <div data-pb-island={@island?} class={["h-full", @island? && Shell.island()]}>
+      {render_slot(@inner_block)}
+    </div>
+    """
+  end
 
   attr(:kind, :atom, required: true)
   attr(:title, :string, required: true)
@@ -892,15 +805,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     <div
       id="pb-kind-narrow"
       role="alert"
-      class="fixed inset-0 z-[95] hidden flex-col items-stretch justify-center gap-3 bg-[#f6f5f2] p-6 max-[560px]:flex"
+      class="fixed inset-0 z-[95] hidden flex-col items-stretch justify-center gap-3 bg-(--pb-work) p-6 max-[560px]:flex"
     >
-      <h2 class="m-0 text-[17px] font-bold text-[#17161a]">{@title}</h2>
-      <p class="m-0 rounded-[12px] bg-[#f2f1ec] px-3 py-2.5 text-[13px] font-semibold leading-[1.5] text-[#5c5a54]">
+      <h2 class="m-0 text-[17px] font-bold text-(--pb-ink)">{@title}</h2>
+      <p class="m-0 rounded-[12px] bg-(--pb-fill) px-3 py-2.5 text-[13px] font-semibold leading-[1.5] text-(--pb-text-3)">
         {@notice}
       </p>
       <a
         href={@back}
-        class="inline-flex h-11 items-center justify-center rounded-[12px] border border-[#ecebe6] bg-white text-[13.5px] font-bold text-[#3a382f]"
+        class="inline-flex h-11 items-center justify-center rounded-[12px] border border-(--pb-border) bg-(--pb-float) text-[13.5px] font-bold text-(--pb-text-2)"
       >
         {gettext("Back")}
       </a>
@@ -922,7 +835,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
   # A kind's `{:window, module}` or `{:drawer, module}` button: its LiveComponent, over the page. A
   # window is the kind's `chrome` `window` box (its width and corners), in the middle of the page
-  # and never taller than the screen; on a phone it takes the whole screen.
+  # and never taller than the screen; below 680px it takes the whole screen.
   defp window(assigns) do
     assigns = assign(assigns, :box, Info.chrome_window!(assigns.kind))
 
@@ -930,22 +843,27 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     <div
       id="pb-kind-window"
       class={[
-        "fixed inset-0 z-[90] flex bg-[#17161a]/[.42]",
+        "fixed inset-0 z-[90] flex bg-(--pb-scrim)/[.42]",
         (@window.as == :drawer && "justify-end") ||
-          "items-center justify-center px-6 py-8 max-[560px]:p-0"
+          ["items-center justify-center px-6 py-8", Shell.full_bleed(:shade)]
       ]}
     >
       <div
         id="pb-kind-window-box"
+        data-pb-island={Shell.island?(@kind)}
         phx-click-away="close_window"
         style={
           @window.as != :drawer && "max-width:#{@box[:width]}px; border-radius:#{@box[:radius]}px"
         }
         class={[
-          "overflow-y-auto bg-white",
+          "overflow-y-auto bg-(--pb-float)",
+          Shell.island(@kind),
           (@window.as == :drawer &&
-             "h-full w-full max-w-[480px] shadow-[0_30px_80px_rgba(20,18,26,.42)]") ||
-            "max-h-[calc(100vh-64px)] w-full shadow-[0_30px_80px_rgba(23,22,26,.32)] max-[560px]:h-full max-[560px]:max-h-none max-[560px]:!rounded-none"
+             "h-full w-full max-w-[480px] shadow-[0_30px_80px_rgba(20,18,26,.42)] max-[680px]:max-w-none") ||
+            [
+              "max-h-[calc(100vh-64px)] w-full shadow-[0_30px_80px_rgba(23,22,26,.32)]",
+              Shell.full_bleed(:box)
+            ]
         ]}
       >
         <.live_component

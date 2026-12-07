@@ -34,16 +34,25 @@
 //     and dulls the rest, draws the line to the pointer, snaps it to a lit card within 24 px, and on
 //     release over a card pushes `graph_connect` once; the server makes the edge, or says why not.
 //     Let go on the bare stage, or Escape, and the line goes away with nothing made.
-//   * A container held for 400 ms over another container's body lights it; let go there and the
-//     hook pushes `graph_nest` instead of `graph_place`. A container inside another, dragged off
+//   * While anything is carried, the drop pill beside the pointer says what letting go does
+//     ("Add to Work", "Insert on this pipe", "Put inside Check", "Can't connect here: …"), from
+//     the same target the release uses, and the target is marked: a ring on the port a line lands
+//     on, an outline on a line a step goes onto, a tint on a group another goes into
+//     (`./pb_graph/pill.js`).
+//   * A container held for 400 ms over another container's body lights it, and a line across it
+//     shows where among its steps and inner containers the dragged one lands; let go there and
+//     the hook pushes `graph_nest` (with that `index`) instead of `graph_place`. A container inside another, dragged off
 //     its parent, comes out onto the stage where it was let go (`graph_nest` with no container and
 //     the place); let go over its own parent, it goes back.
-//   * Shift-click on a container's title, or a Shift-drag on the bare stage (a box), chooses
-//     several containers; the browser keeps the set (the server's selection stays the one last
-//     pressed). Dragging one of them moves them all, and the release pushes `graph_place_many`
-//     once, one undo step. Delete with several chosen asks once, in the canvas's own window
-//     (`data-graph-ask`, not the browser's), then pushes `graph_remove_many`.
-//   * The arrow keys move the chosen container (or the containers chosen together) 8 px, 40 px
+//   * Shift-click (or ⌘-click, Ctrl-click) on a container's title or on a step, or on its row in
+//     Layers, adds it to the parts chosen together or takes it away; a Shift-drag on the bare
+//     stage (a box) chooses the containers on the stage it touches, or the steps it touches when
+//     they all sit in one container. The browser keeps the set (the server's selection stays the
+//     one last pressed). Dragging one of the containers moves them all, and the release pushes
+//     `graph_place_many` once, one undo step; steps chosen stay where they are. ⌘G groups them
+//     all (`graph_group` with `ids`). Delete with several chosen asks once, in the canvas's own
+//     window (`data-graph-ask`, not the browser's), then pushes `graph_remove_many`.
+//   * The arrow keys move the chosen container (or the containers chosen together) 8 px, 32 px
 //     with Shift; its lines follow as in a drag, and once the keys rest for 500 ms the hook pushes
 //     the place once, so a burst of presses is one undo step.
 //   * A line is drawn, a chosen arrow's end carried and an arrow chosen with the keyboard alone
@@ -53,14 +62,15 @@
 //     card the hook pushes `graph_reconnect` once (`id`, `end`, `to`); let go anywhere else, or
 //     Escape, and it stays as it was.
 //   * A node, or a library entry, is carried with the pointer (mouse, pen or a finger) to an exact
-//     place among a container's nodes, a line showing where: `graph_move` or `graph_drop` with the
-//     container and the index (`./pb_graph/pieces.js`).
+//     place among what a container holds (its nodes and the containers inside it), a line showing
+//     where: `graph_move` or `graph_drop` with the container and the index (`./pb_graph/pieces.js`).
 //   * A container the server just added, or added to (`pb:graph-reveal` with its id, or `selected`
 //     for the one the change chose), is scrolled into view, the least scroll it takes.
 //   * ⌘A (the host's `graph_select_all`, answered with `pb:graph-choose`) chooses every container
 //     on the stage, as a Shift-drag box would.
 //   * Quick add (`./pb_graph/quick.js`), the right-press menu and the clipboard
-//     (`./pb_graph/menu.js`), the Layers tree's hands (`./pb_graph/tree.js`) and a line's route
+//     (`./pb_graph/menu.js`), the grouping keys ⌘G, ⇧⌘G, Enter, Shift+Enter and F2
+//     (`./pb_graph/keys.js`), the Layers tree's hands (`./pb_graph/tree.js`) and a line's route
 //     set by hand, its bend dragged and its ends carried to another port (`./pb_graph/reroute.js`),
 //     are mixed in.
 //   * "Fit" asks for the zoom at which the whole stage fits the viewport: only the browser knows the
@@ -83,6 +93,8 @@
 //
 // Pure geometry is exported so it can be tested without a page.
 
+import { Keys } from "./pb_graph/keys.js";
+import { Pill } from "./pb_graph/pill.js";
 import { Menu } from "./pb_graph/menu.js";
 import { Pieces } from "./pb_graph/pieces.js";
 import { Quick } from "./pb_graph/quick.js";
@@ -201,6 +213,9 @@ const PORT_REACH = 28;
 const FOREGROUND =
   "[data-card], [data-port], [data-edge-end], [data-label-for], [data-edge-hit], [data-edge-plus], button, a, input, textarea, select";
 
+// A press that adds to the parts chosen together, or takes one away: Shift, ⌘ or Ctrl held.
+const adding = (event) => event.shiftKey || event.metaKey || event.ctrlKey;
+
 const touches = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 const PbGraph = {
@@ -295,12 +310,14 @@ const PbGraph = {
     this.onWireKey = (event) => this.wireKey(event);
     this.onWireAway = () => this.wireAway();
     this.onRename = (event) => this.renameFrom(event);
+    this.onGroupKey = (event) => this.groupKey(event);
 
     this.el.addEventListener("pointerdown", this.onDown);
     window.addEventListener("keydown", this.onWireKey, true);
     document.addEventListener("pointerdown", this.onWireAway, true);
     window.addEventListener("keydown", this.onDeleteKey, true);
     window.addEventListener("keydown", this.onNudgeKey);
+    window.addEventListener("keydown", this.onGroupKey);
     this.el.addEventListener("click", this.onClickCapture, true);
     document.addEventListener("dragstart", this.onDragStart);
     document.addEventListener("selectstart", this.onSelectStart);
@@ -363,6 +380,7 @@ const PbGraph = {
     document.removeEventListener("pointerdown", this.onWireAway, true);
     window.removeEventListener("keydown", this.onDeleteKey, true);
     window.removeEventListener("keydown", this.onNudgeKey);
+    window.removeEventListener("keydown", this.onGroupKey);
     clearTimeout(this.drag?.rest);
     this.endMarquee();
     this.el.removeEventListener("click", this.onClickCapture, true);
@@ -431,7 +449,8 @@ const PbGraph = {
     this.cancel();
 
     const id = card.dataset.id;
-    const ids = this.chosen.has(id) && this.chosen.size > 1 ? [...this.chosen] : [id];
+    const cards = this.chosenCards();
+    const ids = this.chosen.has(id) && cards.length > 1 ? cards : [id];
     this.drag = this.dragState(card, ids, event.clientX, event.clientY);
 
     window.addEventListener("pointermove", this.onMove);
@@ -620,6 +639,8 @@ const PbGraph = {
     drag.dy = Math.round(dy + snap.dy);
     this.drawGuides(snap.guides);
     this.hold(drag, point);
+    this.nestLine(drag, point);
+    this.sayDrag(drag);
 
     this.paint();
     this.ask();
@@ -635,9 +656,13 @@ const PbGraph = {
     if (over === drag.hover) return;
 
     clearTimeout(drag.nestTimer);
-    if (drag.nest) delete this.card(drag.nest)?.dataset.nestTarget;
+    if (drag.nest) {
+      delete this.card(drag.nest)?.dataset.nestTarget;
+      this.drawInsert(null);
+    }
     drag.hover = over;
     drag.nest = null;
+    drag.nestIndex = null;
     if (!over || over === drag.parent) return;
     this.askNestable(drag);
 
@@ -647,7 +672,29 @@ const PbGraph = {
       drag.nest = over;
       const card = this.card(over);
       if (card) card.dataset.nestTarget = "true";
+      this.nestLine(drag, this.stagePoint(...drag.client));
+      this.sayDrag(drag);
     }, NEST_HOLD);
+  },
+
+  // What the release does with one container, in the drop pill (`./pb_graph/pill.js`): into the one
+  // lit, or out of its parent onto the stage; a plain move says nothing.
+  sayDrag(drag) {
+    let text = null;
+    if (drag.ids.length === 1 && drag.nest)
+      text = this.said("nest", { name: this.partName(drag.nest) });
+    else if (drag.ids.length === 1 && drag.parent && drag.hover !== drag.parent)
+      text = this.said("out");
+    this.pill(drag.client, text);
+  },
+
+  // While a container is lit as the one the dragged one goes into, a line across it shows the
+  // place among what it holds where the dragged one lands (`nestIndex`, sent with `graph_nest`).
+  nestLine(drag, point) {
+    if (!drag.nest) return;
+    const piece = { kind: "container", id: drag.id };
+    drag.nestIndex = this.indexIn(drag.nest, point.y, piece);
+    this.drawInsert(drag.nest, drag.nestIndex, piece);
   },
 
   // Which containers the dragged one may go into, asked of the server once a drag: until it
@@ -691,7 +738,7 @@ const PbGraph = {
         position: "absolute",
         pointerEvents: "none",
         zIndex: "30",
-        background: "#4f4bcc",
+        background: "var(--pb-focus, #4f4bcc)",
         left: `${along ? guide.at : guide.from - GUIDE_REACH}px`,
         top: `${along ? guide.from - GUIDE_REACH : guide.at}px`,
         width: along ? "1px" : `${guide.to - guide.from + 2 * GUIDE_REACH}px`,
@@ -927,6 +974,7 @@ const PbGraph = {
 
     drag.pending = true;
     drag.at = at;
+    this.dropPill();
     if (drag.timer) clearTimeout(drag.timer);
     clearTimeout(drag.nestTimer);
     this.swallow();
@@ -983,7 +1031,11 @@ const PbGraph = {
   // stage, or to the place it was let go.
   landing(drag, at) {
     if (drag.ids.length > 1) return ["graph_place_many", { places: this.places(drag) }];
-    if (drag.nest) return ["graph_nest", { id: drag.id, container: drag.nest }];
+    if (drag.nest) {
+      const params = { id: drag.id, container: drag.nest };
+      if (Number.isInteger(drag.nestIndex)) params.index = drag.nestIndex;
+      return ["graph_nest", params];
+    }
     if (drag.parent) return ["graph_nest", { id: drag.id, container: "", x: at.x, y: at.y }];
     return ["graph_place", { id: drag.id, x: at.x, y: at.y }];
   },
@@ -1013,7 +1065,7 @@ const PbGraph = {
       drag.nudging = true;
     }
 
-    const size = event.shiftKey ? 40 : 8;
+    const size = event.shiftKey ? 32 : 8;
     drag.dx += step[0] * size;
     drag.dy += step[1] * size;
     this.paint();
@@ -1031,45 +1083,79 @@ const PbGraph = {
     });
   },
 
-  // SEVERAL CONTAINERS CHOSEN. Shift-click on a title adds or takes one away; a plain press on a
-  // title or on the stage chooses one again, as the server does.
+  // SEVERAL PARTS CHOSEN. Shift-click (or ⌘-click, Ctrl-click) on a title or a step adds it or
+  // takes it away; a plain press on a title, a step or the stage chooses one again, as the server
+  // does.
   choose(event) {
     const grip = event.target.closest && event.target.closest("[data-grip]");
     const card = grip && grip.closest("[data-card]");
+    const node = event.target.closest && event.target.closest("[data-graph-node]");
+    const part = node
+      ? { type: "node", id: node.dataset.graphNode }
+      : card && { type: "container", id: card.dataset.id };
 
-    if (event.shiftKey && card && this.el.dataset.editable === "true") {
+    if (adding(event) && part && this.el.dataset.editable === "true") {
       event.stopPropagation();
       event.preventDefault();
-      const id = card.dataset.id;
-      if (this.chosen.size === 0) {
-        const selected = this.el.querySelector("[data-card][data-selected]");
-        if (selected) this.chosen.add(selected.dataset.id);
-      }
-      if (this.chosen.has(id)) this.chosen.delete(id);
-      else this.chosen.add(id);
-      this.paintChosen();
-    } else if (card || this.background(event) || event.target.closest?.("[data-graph-node]")) {
+      this.toggleChosen(part.id);
+    } else if (part || this.background(event)) {
       this.chosen.clear();
       this.paintChosen();
-      this.pressed = card ? { id: card.dataset.id, at: Date.now() } : null;
+      this.pressed = part ? { ...part, at: Date.now() } : null;
     }
   },
 
-  // The card pressed last is the chosen one for the arrow keys until the server marks it so (or
-  // PRESSED_FOR ms pass without that): a key pressed in between moves it, not the one before.
+  // Adds the part `id` (a container or a node) to the parts chosen together, or takes it away.
+  // The first one added brings the part the server has selected along, so Shift-click on a second
+  // part chooses both.
+  toggleChosen(id) {
+    if (this.chosen.size === 0) {
+      const selected = this.selectedPart();
+      if (selected && selected.id !== id) this.chosen.add(selected.id);
+    }
+    if (this.chosen.has(id)) this.chosen.delete(id);
+    else this.chosen.add(id);
+    this.paintChosen();
+  },
+
+  // The part pressed last is the selected one for the keys (the arrows, ⌘G, ⇧⌘G) until the
+  // server marks it so (or PRESSED_FOR ms pass without that): a key pressed in between acts on
+  // it, not on the one before.
   caughtUp() {
     if (!this.pressed) return;
-    const selected = this.el.querySelector("[data-card][data-selected]")?.dataset.id;
+    const selector =
+      this.pressed.type === "node"
+        ? "[data-graph-node][data-selected]"
+        : "[data-card][data-selected]";
+    const marked = this.el.querySelector(selector);
+    const selected = marked && (marked.dataset.graphNode || marked.dataset.id);
     if (selected === this.pressed.id || Date.now() - this.pressed.at > PRESSED_FOR)
       this.pressed = null;
   },
 
+  node(id) {
+    return this.el.querySelector(`[data-graph-node="${CSS.escape(id)}"]`);
+  },
+
+  // The containers among the parts chosen together.
+  chosenCards() {
+    return [...this.chosen].filter((id) => this.card(id));
+  },
+
+  // Marks the parts chosen together: their cards, their steps and their rows in Layers.
   paintChosen() {
-    for (const id of this.chosen) if (!this.card(id)) this.chosen.delete(id);
-    this.el.querySelectorAll("[data-card]").forEach((card) => {
-      if (this.chosen.has(card.dataset.id)) card.dataset.chosen = "true";
-      else delete card.dataset.chosen;
-    });
+    for (const id of this.chosen) if (!this.card(id) && !this.node(id)) this.chosen.delete(id);
+    const mark = (el, id) => {
+      if (this.chosen.has(id)) el.dataset.chosen = "true";
+      else delete el.dataset.chosen;
+    };
+    this.el.querySelectorAll("[data-card]").forEach((card) => mark(card, card.dataset.id));
+    this.el
+      .querySelectorAll("[data-graph-node]")
+      .forEach((node) => mark(node, node.dataset.graphNode));
+    document
+      .querySelectorAll("[data-graph-tree] [data-tree-row]")
+      .forEach((row) => mark(row, row.dataset.treeRow));
   },
 
   // A Shift-drag on the bare stage draws a box; the containers on the stage it touches are chosen.
@@ -1081,8 +1167,8 @@ const PbGraph = {
     box.dataset.graphMarquee = "";
     Object.assign(box.style, {
       position: "absolute",
-      border: "1px solid #4f4bcc",
-      background: "rgba(79,75,204,.08)",
+      border: "1px solid var(--pb-focus, #4f4bcc)",
+      background: "color-mix(in srgb, var(--pb-focus, #4f4bcc) 8%, transparent)",
       pointerEvents: "none",
       zIndex: "30",
     });
@@ -1120,12 +1206,40 @@ const PbGraph = {
     if (!marquee.rect || marquee.rect.w + marquee.rect.h < TRAVEL) return;
 
     this.swallow();
-    this.chosen = new Set(
-      Array.from(this.el.querySelectorAll("[data-card]:not([data-parent])"))
-        .filter((card) => touches(this.box(card), marquee.rect))
-        .map((card) => card.dataset.id),
-    );
+    this.chosen = new Set(this.boxed(marquee.rect));
     this.paintChosen();
+  },
+
+  // What a box drawn on the stage chooses: the containers on the stage it touches, or, when it
+  // touches steps that all sit in one container and no other container on the stage, those steps.
+  boxed(rect) {
+    const cards = Array.from(this.el.querySelectorAll("[data-card]:not([data-parent])")).filter(
+      (card) => touches(this.box(card), rect),
+    );
+    const nodes = Array.from(this.el.querySelectorAll("[data-graph-node]")).filter((node) =>
+      touches(this.nodeBox(node), rect),
+    );
+    const homes = new Set(nodes.map((node) => node.closest("[data-card]")?.dataset.id));
+    const top = (id) => {
+      let card = this.card(id);
+      while (card?.dataset.parent) card = this.card(card.dataset.parent);
+      return card?.dataset.id;
+    };
+
+    if (nodes.length > 0 && homes.size === 1 && cards.length <= 1) {
+      const [home] = homes;
+      if (cards.length === 0 || cards[0].dataset.id === top(home))
+        return nodes.map((node) => node.dataset.graphNode);
+    }
+    return cards.map((card) => card.dataset.id);
+  },
+
+  // A step's box on the stage, from where the page draws it.
+  nodeBox(node) {
+    const rect = node.getBoundingClientRect();
+    const zoom = this.zoom();
+    const at = this.stagePoint(rect.left, rect.top);
+    return { x: at.x, y: at.y, w: rect.width / zoom, h: rect.height / zoom };
   },
 
   endMarquee() {
@@ -1147,7 +1261,11 @@ const PbGraph = {
     event.preventDefault();
     event.stopImmediatePropagation();
     const ids = [...this.chosen];
-    this.askFirst((this.el.dataset.askRemoveMany || "").replace("{count}", ids.length), () => {
+    const words =
+      ids.some((id) => !this.card(id)) && this.el.dataset.askRemoveParts
+        ? this.el.dataset.askRemoveParts
+        : this.el.dataset.askRemoveMany || "";
+    this.askFirst(words.replace("{count}", ids.length), () => {
       this.chosen.clear();
       this.paintChosen();
       this.pushEvent("graph_remove_many", { ids });
@@ -1164,7 +1282,7 @@ const PbGraph = {
     const back = document.activeElement;
     const text = document.createElement("p");
     text.id = "pb-graph-ask-text";
-    text.className = "m-0 text-[13px] font-semibold text-[#23221e]";
+    text.className = "m-0 text-[13px] font-semibold text-(--pb-text-code)";
     text.textContent = question;
     const row = document.createElement("div");
     row.className = "mt-3 flex justify-end gap-2";
@@ -1179,9 +1297,9 @@ const PbGraph = {
     const keep = button(
       "keep",
       pop.dataset.keep,
-      "border border-[#ecebe6] bg-white text-[#3a382f] hover:bg-[#f6f5f2]",
+      "border border-(--pb-border) bg-(--pb-float) text-(--pb-text-2) hover:bg-(--pb-work)",
     );
-    const remove = button("remove", pop.dataset.remove, "bg-[#c0473d] text-white hover:bg-[#a83c33]");
+    const remove = button("remove", pop.dataset.remove, "bg-(--pb-danger-5) text-(--pb-on-signal) hover:brightness-90");
     row.append(keep, remove);
     pop.replaceChildren(text, row);
     pop.setAttribute("aria-labelledby", text.id);
@@ -1276,9 +1394,11 @@ const PbGraph = {
 
   clearCards(drag) {
     this.drawGuides([]);
+    this.dropPill();
     this.hideTrunks(drag, false);
     clearTimeout(drag.nestTimer);
     if (drag.nest) delete this.card(drag.nest)?.dataset.nestTarget;
+    this.el.querySelectorAll("[data-graph-insert]").forEach((line) => line.remove());
     for (const id of drag.cards) {
       const card = this.card(id);
       if (!card) continue;
@@ -1371,7 +1491,7 @@ const PbGraph = {
     card.dataset.connect = "from";
 
     Promise.resolve(this.pushEvent("graph_connect_start", { from }))
-      .then((reply) => this.lit(connect, reply?.targets || []))
+      .then((reply) => this.lit(connect, reply?.targets || [], reply?.refused))
       .catch(() => this.lit(connect, []));
 
     window.addEventListener("pointermove", this.onConnectMove);
@@ -1386,16 +1506,17 @@ const PbGraph = {
     const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
     line.setAttribute("data-connect-line", "");
     line.setAttribute("fill", "none");
-    line.setAttribute("stroke", "#4f4bcc");
+    line.setAttribute("stroke", "var(--pb-focus, #4f4bcc)");
     line.setAttribute("stroke-width", "2");
     line.setAttribute("stroke-dasharray", "6 4");
     svg.appendChild(line);
     return line;
   },
 
-  lit(connect, targets) {
+  lit(connect, targets, refused) {
     if (this.connecting !== connect) return;
     connect.targets = new Set(targets);
+    connect.refused = refused || {};
     this.el.querySelectorAll("[data-end]").forEach((card) => {
       if (card.dataset.end === connect.from && !connect.targets.has(connect.from)) return;
       card.dataset.connect = connect.targets.has(card.dataset.end) ? "target" : "dull";
@@ -1432,6 +1553,8 @@ const PbGraph = {
           })
         : null;
     if (connect.edge) this.litPort(connect, over, at, PORT_REACH / this.zoom(), port);
+    else this.ringPort(connect, over && { of: over, side: sideFacing(boxes[over], connect.start).side });
+    this.sayConnect(connect, at, over, boxes);
 
     const end = connect.port
       ? connect.port.point
@@ -1439,6 +1562,28 @@ const PbGraph = {
         ? sideFacing(boxes[over], connect.start).point
         : [Math.round(at.x), Math.round(at.y)];
     connect.line?.setAttribute("d", pathOf(connectPath(connect.start, connect.side, end)));
+  },
+
+  // The port a new line lands on, ringed as a carried end's is.
+  ringPort(connect, ring) {
+    const was = connect.ring;
+    if (was?.of === ring?.of && was?.side === ring?.side) return;
+    if (was) delete this.portEl(was.of, was.side)?.dataset.lit;
+    connect.ring = ring || null;
+    const el = ring && this.portEl(ring.of, ring.side);
+    if (el) el.dataset.lit = "true";
+  },
+
+  // What the release does with the line, in the drop pill: joins the card it snapped to, or is
+  // refused on a card the server said no to, with its reason. The keyboard's line has its note.
+  sayConnect(connect, at, over, boxes) {
+    if (connect.keyboard || !connect.moved) return this.dropPill();
+    if (over && !(connect.edge && over === connect.now))
+      return this.pill(connect.client, this.said("connect", { name: this.partName(over) }));
+    const under = !over && connect.targets ? cardAt({ at, boxes }) : null;
+    if (!under) return this.dropPill();
+    const reason = connect.refused?.[under] || this.said("refusedWhy");
+    this.pill(connect.client, this.said("refused", { reason }), "no");
   },
 
   markOver(connect, over) {
@@ -1512,6 +1657,8 @@ const PbGraph = {
     connect.line?.remove();
     if (connect.path) connect.path.style.opacity = "";
     if (connect.port) delete this.portEl(connect.port.of, connect.port.side)?.dataset.lit;
+    if (connect.ring) delete this.portEl(connect.ring.of, connect.ring.side)?.dataset.lit;
+    this.dropPill();
     this.el.querySelectorAll("[data-connect], [data-connect-over]").forEach((card) => {
       delete card.dataset.connect;
       delete card.dataset.connectOver;
@@ -1620,7 +1767,11 @@ const PbGraph = {
     const selected =
       this.el.querySelector("[data-card][data-selected]")?.dataset.id ||
       this.el.querySelector("[data-graph-node][data-selected]")?.closest("[data-card]")?.dataset.id;
-    const ids = this.chosen.size > 0 ? [...this.chosen] : [selected].filter(Boolean);
+    const home = (id) => (this.card(id) ? id : this.node(id)?.closest("[data-card]")?.dataset.id);
+    const ids =
+      this.chosen.size > 0
+        ? [...new Set([...this.chosen].map(home).filter(Boolean))]
+        : [selected].filter(Boolean);
     if (ids.length === 0) return;
     event.preventDefault();
     this.fit(ids);
@@ -1950,6 +2101,6 @@ const PbGraph = {
   },
 };
 
-Object.assign(PbGraph, Pieces, Quick, Menu, Tree, Wire, Reroute);
+Object.assign(PbGraph, Pieces, Quick, Menu, Tree, Wire, Reroute, Keys, Pill);
 
 export default PbGraph;

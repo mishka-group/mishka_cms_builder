@@ -87,8 +87,15 @@ defmodule MishkaCmsBuilder.HistoryTest do
       nobody = create_user!(site_id: context.site.id)
       {:ok, _} = text_edit(context.token, heading(context.session), "Talk to us")
 
-      assert {:error, {:partial, 0}} = History.flush(context.token, nobody)
+      {result, log} =
+        ExUnit.CaptureLog.with_log(fn -> History.flush(context.token, nobody) end)
+
+      assert {:error, {:partial, 0}} = result
       assert rows(context.page) == []
+
+      assert log =~ "could not record set_text on"
+      assert log =~ "(page): forbidden by the resource's policies"
+      refute log =~ "%Ash.Error", "the log line carries the message, not the error struct"
 
       # Put back rather than dropped, so the next flush by somebody who may write still records it.
       assert {:ok, 1} = History.flush(context.token, context.author)

@@ -1258,16 +1258,55 @@ export function fitStrip(el) {
   return el.dataset.fit;
 }
 
+// A bar too narrow for one row hands its buttons to its ••• menu: priority 3 before 2, the rightmost
+// first, while the row runs past its edge or squeezes the title block under `data-identity-min`. A
+// button leaves only when the menu holds its entry (`data-overflow-for`); every pass starts from all
+// of them in the row, so a wider bar takes them back. Returns the ids that left.
+export function overflowBar(bar) {
+  const entry = (id) => bar.querySelector(`[data-overflow-for="${CSS.escape(id)}"]`);
+  const items = [...bar.querySelectorAll("[data-priority]")];
+  const more = bar.querySelector("[data-overflow-more]");
+  const identity = bar.querySelector("[data-role='pb-identity']");
+  const room = Number(bar.dataset.identityMin || 0);
+
+  for (const item of items) {
+    item.removeAttribute("data-overflowed");
+    const twin = entry(item.id);
+    if (twin) twin.hidden = true;
+  }
+  if (more) more.hidden = true;
+
+  const tight = () =>
+    bar.scrollWidth > bar.clientWidth + 1 || (identity && identity.clientWidth < room);
+
+  const order = items
+    .map((item, index) => ({ item, index, priority: Number(item.dataset.priority) }))
+    .filter(({ item, priority }) => priority > 1 && entry(item.id))
+    .sort((a, b) => b.priority - a.priority || b.index - a.index);
+
+  const left = [];
+  for (const { item } of order) {
+    if (!tight()) break;
+    if (more) more.hidden = false;
+    item.setAttribute("data-overflowed", "");
+    entry(item.id).hidden = false;
+    left.push(item.id);
+  }
+  return left;
+}
+
+const fit = (el) => ("overflow" in el.dataset ? overflowBar(el) : fitStrip(el));
+
 const PbFit = {
   mounted() {
     if (typeof ResizeObserver !== "undefined") {
-      this.observer = new ResizeObserver(() => fitStrip(this.el));
+      this.observer = new ResizeObserver(() => fit(this.el));
       this.observer.observe(this.el);
     }
-    fitStrip(this.el);
+    fit(this.el);
   },
   updated() {
-    fitStrip(this.el);
+    fit(this.el);
   },
   destroyed() {
     this.observer?.disconnect();

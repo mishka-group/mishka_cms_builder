@@ -87,7 +87,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   Audit; ⌘F opens Layers.
 
   `resize` `{panel, value}` sets the left panel's width (`panel` `"left"`) or the right rail's,
-  kept between 260 and 560 pixels; `toggle_left` and `toggle_rail` fold them. Each change is pushed
+  kept between 260 and 560 pixels; `toggle_left` and `toggle_rail` fold them. A kind drawer's
+  grip (`MishkaCmsBuilderWeb.Live.KindDrawer`, panel `"kind-drawer"`) keeps its height in the
+  browser, so its `resize` changes nothing here. Each change is pushed
   as `pb:panes` (`%{left_width, left_hidden, rail_width, rail_hidden, rail_tab}`), which the
   body's `PbPanes` hook keeps in the browser tab's `sessionStorage`; after a reload the hook hands
   it back once as `panes`, so both open as they were left (the left tab is in the address). What
@@ -152,10 +154,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   A kind's rail tab, window or form runs in the builder page's process but cannot reach its flash:
   a LiveComponent's `put_flash/3` reaches the page only from the component's own `handle_event/3`,
-  not from `update/2` or from a form's hook. Any of them calls `flash/2` instead, and the page shows
+  not from `update/2` or from a form's hook. Any of them calls `flash/3` instead, and the page shows
   the sentence as a toast:
 
       MishkaCmsBuilderWeb.Live.KindHost.flash(:info, gettext("The step is called %{name} now.", name: name))
+
+  A toast about a change the admin may want back (a removal) carries an Undo button with
+  `undo: true`.
 
   A window a `{:window, module}` or `{:drawer, module}` button opened closes itself once its work
   is done with `close_window/0`.
@@ -180,6 +185,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   alias MishkaCmsBuilder.Graph.Scene
   alias MishkaCmsBuilder.EditorSession.Keeper
   alias MishkaCmsBuilder.Hold
+  alias MishkaCmsBuilder.LibraryEntry
   alias MishkaCmsBuilder.EditorSession
   alias MishkaCmsBuilder.Presence
   alias MishkaCmsBuilderWeb.Canvas
@@ -211,10 +217,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   @doc """
   Shows `message` as a toast of `kind` (`:info` or `:error`) on the builder page this process
   draws. Called from a kind's rail tab, window or form; outside a builder page it does nothing.
+
+  With `undo: true` the toast carries an Undo button that steps back the change it reports, as
+  ⌘Z does: say it right after a change made through the session as one undo step, such as a
+  removal. The sentence then needs no "Press ⌘Z".
   """
-  @spec flash(:info | :error, String.t()) :: :ok
-  def flash(kind, message) when kind in [:info, :error] and is_binary(message) do
-    send(self(), {:kind_flash, kind, message})
+  @spec flash(:info | :error, String.t(), keyword()) :: :ok
+  def flash(kind, message, opts \\ []) when kind in [:info, :error] and is_binary(message) do
+    said =
+      if opts[:undo], do: {:kind_flash, kind, message, :undo}, else: {:kind_flash, kind, message}
+
+    send(self(), said)
     :ok
   end
 
@@ -475,6 +488,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> assign(:command_open, false)
     |> assign(:command_query, "")
     |> assign(:window, nil)
+    |> assign(:toast_undo, nil)
     |> assign(:keeping?, false)
     |> assign(:save_error, nil)
     |> assign(:hold, %{
@@ -952,6 +966,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_event("toggle_rail", _params, socket),
     do: {:halt, socket |> update(:rail, &%{&1 | hidden?: not &1.hidden?}) |> kept_panes()}
 
+  def handle_event("resize", %{"panel" => "kind-drawer"}, socket), do: {:halt, socket}
+
   def handle_event("resize", %{"panel" => "left", "value" => value}, socket)
       when is_integer(value),
       do: {:halt, socket |> assign(:left_width, pane_width(value)) |> kept_panes()}
@@ -1072,14 +1088,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     {:halt, next}
   end
 
-  def handle_event("palette_tab", %{"tab" => tab}, socket),
-    do: {:halt, assign(socket, :palette_tab, tab)}
-
-  def handle_event("palette_query", %{"value" => value}, socket),
-    do: {:halt, assign(socket, :palette_query, value)}
-
   # PICK AND DROP: a press on a library entry picks it, a press on a container puts it there, and
   # a second press on the entry puts it down again. Dragging it onto a container does both at once.
+  # With no container on the canvas yet there is none to press, so the entry is added at once,
+  # where the kind puts it.
+  def handle_event(
+        "pick_entry",
+        %{"key" => key},
+        %{assigns: %{session: %{document: %{containers: []}}}} = socket
+      ),
+      do: {:halt, socket |> add(key, nil) |> assign(:picked, nil)}
+
   def handle_event("pick_entry", %{"key" => key}, socket),
     do: {:halt, update(socket, :picked, &if(&1 == key, do: nil, else: key))}
 
@@ -1767,6 +1786,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp repatched(%{redirected: {:live, :patch, _to}} = socket), do: %{socket | redirected: nil}
   defp repatched(socket), do: socket
 
+  # A toast, and whether it offers Undo: only the one said with `undo: true`, and only while it is
+  # the toast on screen.
+  defp toasted(socket, kind, message, undo) do
+    socket
+    |> put_flash(kind, message)
+    |> assign(:toast_undo, undo)
+  end
+
   # A patch from the server keeps only the notices said in the same event, so every notice on
   # the page is said again: a refusal still shows after the card it was about is chosen.
   defp kept_notices(%{assigns: %{flash: flash}} = socket),
@@ -1871,7 +1898,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_info({:kind_preview, params}, socket), do: {:halt, preview_start(socket, params)}
 
   def handle_info({:kind_flash, kind, message}, socket),
-    do: {:halt, put_flash(socket, kind, message)}
+    do: {:halt, toasted(socket, kind, message, nil)}
+
+  def handle_info({:kind_flash, kind, message, :undo}, socket),
+    do: {:halt, toasted(socket, kind, message, {kind, message})}
 
   def handle_info(:kind_close_window, socket), do: {:halt, assign(socket, :window, nil)}
   def handle_info(:kind_restage, socket), do: {:halt, restaged(socket)}
@@ -1886,6 +1916,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   end
 
   def handle_info({:kind_overlay, :opened}, socket), do: {:halt, overlaid(socket, :opened)}
+
+  def handle_info({LibraryEntry, :filtered, values}, socket),
+    do: {:halt, assign(socket, palette_tab: values[:tab], palette_query: values[:search] || "")}
 
   def handle_info(message, socket), do: {:halt, overlaid(socket, message)}
 
@@ -2048,33 +2081,35 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     assigns = assign(assigns, :chrome, chrome(assigns))
 
     ~H"""
-    {KindChrome.page(@chrome)}
-    <KindSheet.sheet
-      tab={@sheet}
-      tabs={@kind_host.sheet_tabs}
-      entries={(@sheet && DocumentSession.entries(@session)) || []}
-      ctx={ctx(@current_user, %{"id" => @session.resource_id}, @session.token)}
-      document={(@sheet && plain(@session)) || %{}}
-      kind={@kind_host.kind}
-      editable?={@hold.mine? and is_nil(@frozen)}
-      session={@session}
-      current_user={@current_user}
-    />
-    <KindSheet.shortcuts
-      open?={@shortcuts?}
-      commands={
-        commands(
-          @kind_host.commands,
-          @may_publish?,
-          (@shortcuts? &&
-             hidden_actions(
-               @kind_host.topbar,
-               action_ctx(%{session: @session, current_user: @current_user, overlay: @overlay})
-             )) || []
-        )
-      }
-    />
-    <KindCode.ask to={@code_state.leave} />
+    <Shell.theme dark={:tokens}>
+      {KindChrome.page(@chrome)}
+      <KindSheet.sheet
+        tab={@sheet}
+        tabs={@kind_host.sheet_tabs}
+        entries={(@sheet && DocumentSession.entries(@session)) || []}
+        ctx={ctx(@current_user, %{"id" => @session.resource_id}, @session.token)}
+        document={(@sheet && plain(@session)) || %{}}
+        kind={@kind_host.kind}
+        editable?={@hold.mine? and is_nil(@frozen)}
+        session={@session}
+        current_user={@current_user}
+      />
+      <KindSheet.shortcuts
+        open?={@shortcuts?}
+        commands={
+          commands(
+            @kind_host.commands,
+            @may_publish?,
+            (@shortcuts? &&
+               hidden_actions(
+                 @kind_host.topbar,
+                 action_ctx(%{session: @session, current_user: @current_user, overlay: @overlay})
+               )) || []
+          )
+        }
+      />
+      <KindCode.ask to={@code_state.leave} />
+    </Shell.theme>
     """
   end
 

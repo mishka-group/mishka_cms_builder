@@ -5,9 +5,11 @@
 defmodule MishkaCmsBuilder.Graph.Container do
   @moduledoc """
   A box on a graph canvas that holds nodes: a workflow's group. `x` and `y` are where its top left
-  corner sits on the stage, in stage pixels. `parent` is the container it sits inside, drawn under
-  the parent's nodes (`MishkaCmsBuilder.Graph.Layout`), or `nil` for one placed on the stage.
-  `data` is the kind's own map, which the builder never reads inside.
+  corner sits on the stage, in stage pixels. `parent` is the container it sits inside, or `nil` for
+  one placed on the stage. `place` is where it sits among its parent's nodes: after that many of
+  them, or after all of them when `nil` (`MishkaCmsBuilder.Graph.members/2`); the canvas draws it
+  there (`MishkaCmsBuilder.Graph.Layout`). `data` is the kind's own map, which the builder never
+  reads inside.
   """
   use GuardedStruct
 
@@ -23,6 +25,7 @@ defmodule MishkaCmsBuilder.Graph.Container do
     field(:x, integer(), default: 8, derives: "validate(integer)")
     field(:y, integer(), default: 8, derives: "validate(integer)")
     field(:parent, String.t(), derives: "validate(string, max_len=80)")
+    field(:place, integer(), derives: "validate(integer, min_len=0)")
     dynamic_field(:data)
   end
 end
@@ -31,7 +34,8 @@ defmodule MishkaCmsBuilder.Graph.Node do
   @moduledoc """
   One node of a graph: a workflow's step. `container` is the id of the container it sits in (`nil`
   in a graph without containers), and its place among that container's nodes is its order in
-  `MishkaCmsBuilder.Graph`'s `nodes`. `type` is the kind's own type name; `line` is the second line
+  `MishkaCmsBuilder.Graph`'s `nodes`; the containers inside the same container sit between them by
+  their `place`. `type` is the kind's own type name; `line` is the second line
   drawn under the label; `tone` and `icon` are names the kind's node component reads. `data` is the
   kind's own map.
   """
@@ -272,12 +276,90 @@ defmodule MishkaCmsBuilder.Graph do
   def edges_from(%__MODULE__{edges: edges}, id), do: Enum.filter(edges, &(&1.from == id))
 
   @doc """
-  Every container followed by its nodes, then the nodes that sit in no container: the order the
-  Outline view lists them in.
+  What container `id` holds, top to bottom as the canvas draws it: its nodes in their order, and
+  each container inside it at its `place`, after that many of the nodes (after all of them when
+  the place is `nil` or past the last one). Containers at one place keep their order in
+  `containers`. A workflow's run walks a group's steps and inner groups in this same order.
+
+  In place of the graph and the id it takes the container's nodes and inner containers when they
+  are already at hand, each list in its order in the graph.
+  """
+  @spec members(t() | [Node.t()], String.t() | [Container.t()]) :: [Node.t() | Container.t()]
+  def members(%__MODULE__{} = graph, id), do: members(nodes_of(graph, id), children(graph, id))
+
+  def members(nodes, []) when is_list(nodes), do: nodes
+
+  def members(nodes, kids) when is_list(nodes) do
+    count = length(nodes)
+
+    kids
+    |> Enum.map(&{min(&1.place || count, count), &1})
+    |> Enum.sort_by(&elem(&1, 0))
+    |> Enum.reverse()
+    |> Enum.reduce(nodes, fn {at, kid}, acc -> List.insert_at(acc, at, kid) end)
+  end
+
+  @doc """
+  The graph with container `id` holding `members` in that order, `members/2`'s answer after a
+  change: its nodes take that order among themselves, each container inside it takes the place it
+  has there (`nil` when no node comes after it), and those containers take that order in
+  `containers`. `members` holds every node and inner container of `id` and nothing else.
+  """
+  @spec seat(t(), String.t(), [Node.t() | Container.t()]) :: t()
+  def seat(%__MODULE__{} = graph, id, members) do
+    {places, _count} =
+      Enum.flat_map_reduce(members, 0, fn
+        %Node{}, count -> {[], count + 1}
+        %Container{id: kid}, count -> {[{kid, count}], count}
+      end)
+
+    total = Enum.count(members, &match?(%Node{}, &1))
+    places = for {kid, count} <- places, into: %{}, do: {kid, if(count < total, do: count)}
+
+    order = fn items, held -> in_order(items, held, Enum.filter(members, &held.(&1))) end
+    node? = &match?(%Node{container: ^id}, &1)
+    kid? = &match?(%Container{parent: ^id}, &1)
+
+    containers =
+      graph.containers
+      |> order.(kid?)
+      |> Enum.map(fn
+        %Container{parent: ^id, id: kid} = container -> %{container | place: places[kid]}
+        container -> container
+      end)
+
+    %{graph | nodes: order.(graph.nodes, node?), containers: containers}
+  end
+
+  # The items `held` picks take the places those items already have in `items`, in `wanted`'s
+  # order, matched by id.
+  defp in_order(items, held, wanted) do
+    by_id = Map.new(items, &{&1.id, &1})
+
+    {placed, _rest} =
+      Enum.map_reduce(items, Enum.map(wanted, & &1.id), fn item, ids ->
+        case {held.(item), ids} do
+          {true, [next | rest]} -> {by_id[next], rest}
+          {_other, ids} -> {item, ids}
+        end
+      end)
+
+    placed
+  end
+
+  @doc """
+  Every container on the stage, then what it holds in `members/2`'s order, each container inside
+  it followed by what that one holds, then the nodes that sit in no container: the order the
+  Outline view and the Layers tab list them in.
   """
   @spec walk(t()) :: [Container.t() | Node.t()]
   def walk(%__MODULE__{} = graph) do
-    boxed = Enum.flat_map(graph.containers, &[&1 | nodes_of(graph, &1.id)])
+    boxed = graph |> top() |> Enum.flat_map(&walked(graph, &1))
     boxed ++ Enum.filter(graph.nodes, &is_nil(&1.container))
   end
+
+  defp walked(graph, %Container{} = container),
+    do: [container | Enum.flat_map(members(graph, container.id), &walked(graph, &1))]
+
+  defp walked(_graph, %Node{} = node), do: [node]
 end

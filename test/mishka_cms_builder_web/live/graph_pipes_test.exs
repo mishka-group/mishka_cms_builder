@@ -109,7 +109,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphPipesTest do
         |> LazyHTML.attribute("class")
         |> hd()
 
-      refute class =~ "bg-[#8b87ea] opacity-100"
+      refute class =~ "bg-(--pb-focus-glow) opacity-100"
       refute class =~ "group-data-[selected]/card:opacity-100"
     end
   end

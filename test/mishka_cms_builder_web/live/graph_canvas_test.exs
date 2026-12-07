@@ -24,6 +24,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilderWeb.Live.GraphCanvas
   alias MishkaCmsBuilderWeb.Live.KindTree
+  alias MishkaCmsBuilderWeb.Live.Panels
 
   @path "/admin/dashboard/runtime/builder/builder.graph_demo/demo"
 
@@ -201,6 +202,17 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       assert has_element?(view, "[data-edge-end=to][data-edge-of=p1][role=button][tabindex='0']")
     end
 
+    test "the canvas carries the drop pill's words and the name a new group gets",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert has_element?(view, "#pb-graph[data-new-name='New group']")
+      assert has_element?(view, "#pb-graph[data-say-add='Add to {name}']")
+      assert has_element?(view, "#pb-graph[data-say-nest='Put inside {name}']")
+      assert has_element?(view, "#pb-graph[data-say-splice='Insert on this connection']")
+      assert has_element?(view, "#pb-graph[data-say-refused='Can\\'t connect here: {reason}']")
+    end
+
     test "a line drawn with Enter goes through the events a drag pushes, so the kind decides",
          %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
@@ -272,12 +284,68 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       items = fn type ->
         view |> element("#pb-graph") |> render_hook("graph_ctx_menu", %{"type" => type})
         assert_reply(view, %{items: items})
-        Enum.map(items, & &1.key)
+        for %{kind: "item", key: key} <- items, do: key
       end
 
-      assert items.("container") == ~w(rename duplicate copy cut paste code remove)
+      assert items.("container") ==
+               ~w(rename duplicate code copy cut paste group ungroup into remove)
+
       assert items.("edge") == ~w(insert condition reset_route remove)
       assert items.("canvas") == ~w(paste add_container tidy fit)
+    end
+
+    test "the menu is sections of items, each with its icon and keys, titled on the canvas",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      entries = fn type ->
+        view |> element("#pb-graph") |> render_hook("graph_ctx_menu", %{"type" => type})
+        assert_reply(view, %{items: entries, check: [_ | _]})
+
+        Enum.map(entries, fn
+          %{kind: "item", key: key} -> key
+          %{kind: "heading", label: label} -> "# " <> label
+          %{kind: "separator"} -> "---"
+        end)
+      end
+
+      assert entries.("canvas") ==
+               [
+                 "# Add",
+                 "paste",
+                 "add_container",
+                 "---",
+                 "# Arrange",
+                 "tidy",
+                 "---",
+                 "# View",
+                 "fit"
+               ]
+
+      assert entries.("container") ==
+               ~w(rename duplicate code --- copy cut paste ---) ++
+                 ["# Arrange", "group", "ungroup", "---", "# View", "into", "---", "remove"]
+
+      view |> element("#pb-graph") |> render_hook("graph_ctx_menu", %{"type" => "container"})
+      assert_reply(view, %{items: items})
+      by_key = for %{kind: "item"} = item <- items, into: %{}, do: {item.key, item}
+
+      assert %{tone: "danger", shortcut: "⌫", icon: [_ | _]} = by_key["remove"]
+
+      assert %{tone: "default", shortcut: "⌘C", icon: [[_tag, %{}] | _]} = by_key["copy"]
+      assert %{shortcut: "F2"} = by_key["rename"]
+      assert %{shortcut: "⌘G", icon: [_ | _]} = by_key["group"]
+      assert %{shortcut: "⇧⌘G"} = by_key["ungroup"]
+      assert %{shortcut: "↵"} = by_key["into"]
+
+      assert Enum.all?(Map.values(by_key), &(&1.checked == false and &1.disabled == false))
+    end
+
+    test "an icon a kind's menu item names is drawn when the set holds it, and leaves room when not" do
+      for name <- ~w(chevr x split check trash),
+          do: assert([[_tag, %{}] | _] = Panels.icon_shapes(name))
+
+      assert Panels.icon_shapes("no-such-icon") == nil
     end
 
     test "a group copied with its steps and pasted gets new ids, keeps its inner arrows only",
@@ -445,6 +513,35 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
              ] = Enum.map(rows, &{&1.type, &1.id, &1.depth})
 
       assert %{label: "→ Check · saved"} = Enum.find(rows, &(&1.id == "p2"))
+    end
+
+    test "a group inside a group sits among its parent's steps at its place, as on the canvas" do
+      {:ok, graph} =
+        Graph.builder(%{
+          containers: [
+            %{id: "g2", label: "Group 2", x: 8, y: 8},
+            %{id: "g3", label: "Group 3", parent: "g2", place: 1},
+            %{id: "g5", label: "Group 5", parent: "g3"},
+            %{id: "g4", label: "Group 4", parent: "g2"}
+          ],
+          nodes: [
+            %{id: "wait", container: "g2", label: "Wait"},
+            %{id: "fan", container: "g2", label: "Fan out"},
+            %{id: "pick", container: "g5", label: "Choose a path"}
+          ]
+        })
+
+      rows = GraphCanvas.tree(GraphCanvas.scene(graph, GraphDemo))
+
+      assert Enum.map(rows, &{&1.id, &1.depth, &1.parent}) == [
+               {"g2", 0, nil},
+               {"wait", 1, "g2"},
+               {"g3", 1, "g2"},
+               {"g5", 2, "g3"},
+               {"pick", 3, "g5"},
+               {"fan", 1, "g2"},
+               {"g4", 1, "g2"}
+             ]
     end
 
     test "a filter keeps the matching rows and the groups they sit in; a fold hides a group's rows" do

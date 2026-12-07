@@ -540,8 +540,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
       palette_uses = [
         {"the Components tab clicked",
          &render_click(&1, "set_left_tab", %{"tab" => "components"})},
-        {"a search typed", &render_hook(&1, "palette_query", %{"value" => "icon"})},
-        {"a category chosen", &render_hook(&1, "palette_cat", %{"cat" => "general"})},
+        {"a search typed",
+         &(&1 |> form("#pb-palette-search-form", %{"search" => "icon"}) |> render_change())},
+        {"a category chosen",
+         fn view ->
+           view
+           |> with_target("#pb-palette")
+           |> render_click("set_filter", %{"name" => "group", "value" => "general"})
+         end},
         {"the palette untouched", fn _view -> :ok end}
       ]
 
@@ -1986,7 +1992,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
       {:ok, view, _html} = open_builder(conn, page)
       _loaded = render_async(view)
 
-      render_click(view, "palette_query", %{"value" => "zzzznothing"})
+      view |> form("#pb-palette-search-form", %{"search" => "zzzznothing"}) |> render_change()
       assert view |> element("#pb-palette-search") |> render() =~ ~s(value="zzzznothing")
 
       view |> element(~s([data-for="pb-palette-search"])) |> render_click()

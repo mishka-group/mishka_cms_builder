@@ -215,7 +215,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       for aim <- [:open_canvas, :born_container] do
         empty = create_page!(site_id: site.id, template: PageStarter.blank())
         {:ok, view, _html} = open_builder(conn, empty)
-        render_change(view, "palette_query", %{"value" => "site-navbar"})
+        view |> form("#pb-palette-search-form", %{"search" => "site-navbar"}) |> render_change()
 
         [template] =
           view
@@ -297,6 +297,38 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
         live(conn, "/admin/dashboard/runtime/builder-canvas/#{token(view)}")
 
       refute html =~ ~s(id="pb-page-starter")
+    end
+
+    # In dark mode the stage's padding round the page showed the frame's white ground as a ring
+    # round a page that answers dark mode; the rim now takes the frame's dark ground, and only
+    # under `[data-theme="dark"]`, so a light page is drawn as before.
+    test "in dark mode the stage's rim is the frame's dark ground, never white", %{
+      conn: conn,
+      page: page
+    } do
+      {:ok, view, _html} = open_builder(conn, page)
+
+      {:ok, _canvas, html} =
+        live(conn, "/admin/dashboard/runtime/builder-canvas/#{token(view)}")
+
+      [stage] =
+        html |> LazyHTML.from_document() |> LazyHTML.query("style#pb-canvas-ui") |> Enum.to_list()
+
+      rules = stage |> LazyHTML.text() |> String.split("\n") |> Enum.map(&String.trim/1)
+
+      dark =
+        ~s|[data-theme="dark"] #pb-canvas-root[data-example="false"] { background: linear-gradient(#fff, #fff) content-box, #141414; }|
+
+      assert dark in rules
+
+      refute Enum.any?(
+               rules,
+               &(String.starts_with?(&1, "#pb-canvas-root {") and &1 =~ "background")
+             ),
+             "the light stage paints nothing of its own"
+
+      assert html =~ ~s(id="pb-canvas-root")
+      assert html =~ ~s(data-example="false")
     end
 
     # THE FORMATTER PUTS A NEWLINE BETWEEN EVERY PAIR OF CHILDREN, so a grid authored tight comes
@@ -1707,13 +1739,16 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
         create_page!(
           site_id: site.id,
           template:
-            ~s(<div id="root"><.input type="text" name="plain" phx-click="author_click" /></div>)
+            ~s(<div id="root"><.input type="text" name="plain" value="" phx-click="author_click" /></div>)
         )
 
       {:ok, view, _html} = open_builder(conn, page)
 
       {:ok, _canvas, html} =
         live(conn, "/admin/dashboard/runtime/builder-canvas/#{token(view)}")
+
+      assert html =~ ~s(name="plain"),
+             "the input was drawn, so the refusal below is about the binding"
 
       refute html =~ "author_click"
     end

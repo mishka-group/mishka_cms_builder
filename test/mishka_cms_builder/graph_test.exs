@@ -174,6 +174,127 @@ defmodule MishkaCmsBuilder.GraphTest do
     end
   end
 
+  describe "what a container holds, in the order the canvas draws it" do
+    # g2 holds wait, fan, then g3 (empty) and g4 (holding g5, which holds pick): the shape of a
+    # workflow with groups three deep.
+    defp nested do
+      {:ok, graph} =
+        Graph.builder(%{
+          containers: [
+            %{id: "g2", x: 8, y: 8},
+            %{id: "g3", parent: "g2"},
+            %{id: "g4", parent: "g2"},
+            %{id: "g5", parent: "g4"}
+          ],
+          nodes: [
+            %{id: "wait", container: "g2"},
+            %{id: "fan", container: "g2"},
+            %{id: "pick", container: "g5"}
+          ]
+        })
+
+      graph
+    end
+
+    defp held(graph, id), do: Enum.map(Graph.members(graph, id), & &1.id)
+
+    test "an inner container sits after the nodes its place counts, after all of them without one" do
+      graph = nested()
+      assert held(graph, "g2") == ~w(wait fan g3 g4)
+
+      placed = %{graph | containers: Enum.map(graph.containers, &place(&1, %{"g4" => 1}))}
+      assert held(placed, "g2") == ~w(wait g4 fan g3)
+
+      first = %{graph | containers: Enum.map(graph.containers, &place(&1, %{"g3" => 0}))}
+      assert held(first, "g2") == ~w(g3 wait fan g4)
+    end
+
+    test "a node let go at the bottom of a container lands after its inner containers" do
+      graph = run(nested(), %{kind: :add_node, container: "g2", index: 4, item: %{id: "log"}})
+
+      assert held(graph, "g2") == ~w(wait fan g3 g4 log)
+      assert Enum.map(Graph.nodes_of(graph, "g2"), & &1.id) == ~w(wait fan log)
+      assert Graph.get(graph, "g3").place == 2
+      assert Graph.get(graph, "g4").place == 2
+    end
+
+    test "every slot of a container puts the node exactly there" do
+      for {index, order} <- [
+            {0, ~w(log wait fan g3 g4)},
+            {1, ~w(wait log fan g3 g4)},
+            {2, ~w(wait fan log g3 g4)},
+            {3, ~w(wait fan g3 log g4)},
+            {4, ~w(wait fan g3 g4 log)},
+            {nil, ~w(wait fan log g3 g4)}
+          ] do
+        graph =
+          run(nested(), %{kind: :add_node, container: "g2", index: index, item: %{id: "log"}})
+
+        assert held(graph, "g2") == order, "index #{inspect(index)}"
+        assert Graph.builder(Graph.dump(graph)) == {:ok, graph}
+      end
+    end
+
+    test "the slots of a container two and three deep put the node exactly there" do
+      graph = run(nested(), %{kind: :add_node, container: "g4", index: 1, item: %{id: "after"}})
+      assert held(graph, "g4") == ~w(g5 after)
+
+      graph = run(graph, %{kind: :add_node, container: "g4", index: 0, item: %{id: "before"}})
+      assert held(graph, "g4") == ~w(before g5 after)
+
+      graph = run(graph, %{kind: :add_node, container: "g5", index: 1, item: %{id: "deep"}})
+      assert held(graph, "g5") == ~w(pick deep)
+      assert held(graph, "g2") == ~w(wait fan g3 g4)
+    end
+
+    test "moving a node keeps the inner containers where they were drawn, in both containers" do
+      graph = run(nested(), %{kind: :move_node, id: "wait", container: "g2", index: 2})
+      assert held(graph, "g2") == ~w(fan g3 wait g4)
+
+      graph = run(graph, %{kind: :move_node, id: "fan", container: "g4", index: 1})
+      assert held(graph, "g2") == ~w(g3 wait g4)
+      assert held(graph, "g4") == ~w(g5 fan)
+
+      graph = run(graph, %{kind: :move_node, id: "fan", container: "g4", index: 0})
+      assert held(graph, "g4") == ~w(fan g5)
+    end
+
+    test "removing a node keeps the inner containers where they were drawn" do
+      graph = run(nested(), %{kind: :add_node, container: "g2", index: 4, item: %{id: "log"}})
+      graph = run(graph, %{kind: :remove_node, id: "wait"})
+
+      assert held(graph, "g2") == ~w(fan g3 g4 log)
+    end
+
+    test "nest puts a container at its slot, or last without one, and out takes its place away" do
+      {:ok, graph} =
+        Graph.builder(%{
+          containers: [%{id: "g2", x: 8, y: 8}, %{id: "g3", parent: "g2"}, %{id: "g6", x: 900}],
+          nodes: [%{id: "wait", container: "g2"}, %{id: "fan", container: "g2"}]
+        })
+
+      at_one = run(graph, %{kind: :nest, id: "g6", container: "g2", index: 1})
+      assert held(at_one, "g2") == ~w(wait g6 fan g3)
+
+      last = run(graph, %{kind: :nest, id: "g6", container: "g2"})
+      assert held(last, "g2") == ~w(wait fan g3 g6)
+
+      out = run(at_one, %{kind: :nest, id: "g6", container: ""})
+      assert %{parent: nil, place: nil} = Graph.get(out, "g6")
+      assert held(out, "g2") == ~w(wait fan g3)
+    end
+
+    test "walk lists every container then what it holds, depth first, in the drawn order" do
+      graph = run(nested(), %{kind: :add_node, container: "g2", index: 3, item: %{id: "log"}})
+      assert Enum.map(Graph.walk(graph), & &1.id) == ~w(g2 wait fan g3 log g4 g5 pick)
+    end
+
+    defp place(%{id: id} = container, places) when is_map_key(places, id),
+      do: %{container | place: places[id]}
+
+    defp place(container, _places), do: container
+  end
+
   test "a patch carries what changed, not the whole graph" do
     before = graph()
     after_op = run(before, %{kind: :rename, id: "fetch", label: "Get"})

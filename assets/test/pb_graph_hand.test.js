@@ -401,6 +401,18 @@ describe("PbGraph snaps a dragged card to guides", () => {
     ]);
   });
 
+  it("draws the guide in the focus token", () => {
+    const el = markup();
+    el.dataset.snapGuides = "6";
+    mount(el);
+
+    $("grip").dispatchEvent(pointer("pointerdown", 0, 0));
+    window.dispatchEvent(pointer("pointermove", 20, 223));
+
+    expect(document.querySelector("[data-graph-guide]").style.background).toContain("var(--pb-focus");
+    window.dispatchEvent(pointer("pointerup", 20, 223));
+  });
+
   it("moves freely with Alt held, and draws no guide", () => {
     const el = markup();
     el.dataset.snapGuides = "6";
@@ -756,6 +768,18 @@ describe("PbGraph carries a node or an entry to an exact place", () => {
     expect($("done").dataset.dropTarget).toBe(undefined);
   });
 
+  it("draws the line that shows where a node lands in the focus token", () => {
+    mount(withPieces());
+
+    $("lone").dispatchEvent(pointer("pointerdown", 450, 100));
+    window.dispatchEvent(pointer("pointermove", 480, 200));
+    window.dispatchEvent(pointer("pointermove", 500, 345));
+
+    const line = document.querySelector("[data-graph-insert]");
+    expect(line.style.background).toContain("var(--pb-focus");
+    window.dispatchEvent(pointer("pointerup", 500, 345));
+  });
+
   it("carries a library entry out of its drawer onto a container, first of its nodes", () => {
     const { pushed } = mount(withPieces());
 
@@ -767,6 +791,35 @@ describe("PbGraph carries a node or an entry to an exact place", () => {
     window.dispatchEvent(pointer("pointerup", 500, 290, { pointerType: "touch" }));
     expect(moves(pushed)).toEqual([
       ["graph_drop", { entry: "steps:log", container: "done", index: 0 }],
+    ]);
+  });
+
+  it("counts the room kept for a container inside another, so a drop under it lands under it", () => {
+    const el = withPieces();
+    $("second").remove();
+    const slot = document.createElement("div");
+    slot.dataset.graphSlot = "inner";
+    slot.getBoundingClientRect = () => ({ left: 440, right: 680, top: 345, bottom: 365 });
+    $("done").appendChild(slot);
+    const { pushed } = mount(el);
+
+    for (const y of [372, 350]) {
+      $("tile").dispatchEvent(pointer("pointerdown", 20, 20));
+      window.dispatchEvent(pointer("pointermove", 60, 40));
+      window.dispatchEvent(pointer("pointermove", 500, y));
+      window.dispatchEvent(pointer("pointerup", 500, y));
+    }
+
+    $("lone").dispatchEvent(pointer("pointerdown", 450, 100));
+    window.dispatchEvent(pointer("pointermove", 480, 200));
+    window.dispatchEvent(pointer("pointermove", 500, 372));
+    expect(document.querySelector("[data-graph-insert]").dataset.graphInsert).toBe("2");
+    window.dispatchEvent(pointer("pointerup", 500, 372));
+
+    expect(moves(pushed)).toEqual([
+      ["graph_drop", { entry: "steps:log", container: "done", index: 2 }],
+      ["graph_drop", { entry: "steps:log", container: "done", index: 1 }],
+      ["graph_move", { id: "lone", container: "done", index: 2 }],
     ]);
   });
 
@@ -836,20 +889,54 @@ function withInner() {
 const sent = (pushed, name) => pushed.filter(([event]) => event === name);
 
 describe("PbGraph puts a container inside another, and takes it out", () => {
-  it("lights a container held over for 400 ms, and nests on release", () => {
+  it("lights a container held over for 400 ms, says so in the pill, and nests on release", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const { pushed } = mount(markup());
+    const el = markup();
+    el.dataset.sayNest = "Put inside {name}";
+    $("done").dataset.label = "Done";
+    const { pushed } = mount(el);
+    const pill = () => document.querySelector("[data-graph-pill]")?.textContent;
 
     $("grip").dispatchEvent(pointer("pointerdown", 110, 50));
     window.dispatchEvent(pointer("pointermove", 500, 300));
     vi.advanceTimersByTime(300);
     expect($("done").dataset.nestTarget).toBe(undefined);
+    expect(pill()).toBe(undefined);
     vi.advanceTimersByTime(150);
     expect($("done").dataset.nestTarget).toBe("true");
+    expect(pill()).toBe("Put inside Done");
 
     window.dispatchEvent(pointer("pointerup", 500, 300));
-    expect(sent(pushed, "graph_nest")).toEqual([["graph_nest", { id: "work", container: "done" }]]);
+    expect(sent(pushed, "graph_nest")).toEqual([
+      ["graph_nest", { id: "work", container: "done", index: 0 }],
+    ]);
     expect(sent(pushed, "graph_place")).toEqual([]);
+  });
+
+  it("draws a line where the held container lands among what the other holds, and sends that index", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { pushed } = mount(withPieces());
+    const slot = document.createElement("div");
+    slot.dataset.graphSlot = "work";
+    $("done").appendChild(slot);
+
+    $("grip").dispatchEvent(pointer("pointerdown", 110, 50));
+    window.dispatchEvent(pointer("pointermove", 500, 345));
+    expect(document.querySelector("[data-graph-insert]")).toBe(null);
+    vi.advanceTimersByTime(450);
+    expect($("done").dataset.nestTarget).toBe("true");
+    expect($("done").querySelector("[data-graph-insert]").dataset.graphInsert).toBe("1");
+
+    window.dispatchEvent(pointer("pointermove", 500, 380));
+    expect(document.querySelectorAll("[data-graph-insert]").length).toBe(1);
+    expect($("done").querySelector("[data-graph-insert]").dataset.graphInsert).toBe("2");
+
+    window.dispatchEvent(pointer("pointerup", 500, 380));
+    expect(sent(pushed, "graph_nest")).toEqual([
+      ["graph_nest", { id: "work", container: "done", index: 2 }],
+    ]);
+    for (let i = 0; i < 3; i++) await Promise.resolve();
+    expect(document.querySelector("[data-graph-insert]")).toBe(null);
   });
 
   it("lights no container the server says it may not go into", async () => {
@@ -886,17 +973,23 @@ describe("PbGraph puts a container inside another, and takes it out", () => {
   });
 
   it("takes an inner container out onto the stage where it is let go, and back over its parent", () => {
-    const { pushed } = mount(withInner());
+    const el = withInner();
+    el.dataset.sayOut = "Take it out onto the canvas";
+    const { pushed } = mount(el);
+    const pill = () => document.querySelector("[data-graph-pill]")?.textContent;
 
     $("inner-grip").dispatchEvent(pointer("pointerdown", 120, 110));
     window.dispatchEvent(pointer("pointermove", 150, 130));
+    expect(pill()).toBe(undefined);
     window.dispatchEvent(pointer("pointerup", 150, 130));
     expect(pushed.filter(([event]) => event !== "graph_drag")).toEqual([]);
     expect($("inner").style.transform).toBe("");
 
     $("inner-grip").dispatchEvent(pointer("pointerdown", 120, 110));
     window.dispatchEvent(pointer("pointermove", 820, 610));
+    expect(pill()).toBe("Take it out onto the canvas");
     window.dispatchEvent(pointer("pointerup", 820, 610));
+    expect(pill()).toBe(undefined);
     expect(sent(pushed, "graph_nest")).toEqual([
       ["graph_nest", { id: "inner", container: "", x: 810, y: 600 }],
     ]);
@@ -963,6 +1056,38 @@ describe("PbGraph chooses several containers and moves them as one", () => {
     expect($("viewport").scrollLeft).toBe(0);
   });
 
+  it("draws the box in the focus token", () => {
+    mount(markup());
+
+    $("stage").dispatchEvent(pointer("pointerdown", 50, 20, { shiftKey: true }));
+    window.dispatchEvent(pointer("pointermove", 450, 270));
+
+    const box = document.querySelector("[data-graph-marquee]");
+    expect(box.style.border).toContain("var(--pb-focus");
+    expect(box.style.background).toContain("var(--pb-focus");
+    window.dispatchEvent(pointer("pointerup", 450, 270));
+  });
+
+  it("draws the question window in the editor's colour tokens", () => {
+    const el = markup();
+    el.insertAdjacentHTML(
+      "afterbegin",
+      '<div data-graph-ask data-keep="Keep them" data-remove="Remove" hidden></div>',
+    );
+    el.dataset.askRemoveMany = "Remove these {count} groups?";
+    mount(el);
+    click($("grip"), { shiftKey: true });
+    click($("done").querySelector("[data-grip]"), { shiftKey: true });
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+
+    const pop = el.querySelector("[data-graph-ask]");
+    const drawn = Array.from(pop.querySelectorAll("*")).map((node) => node.className).join(" ");
+    expect(pop.querySelector("p").className).toContain("text-(--pb-text-code)");
+    expect(pop.querySelector("[data-graph-ask='keep']").className).toContain("bg-(--pb-float)");
+    expect(pop.querySelector("[data-graph-ask='remove']").className).toContain("bg-(--pb-danger-5)");
+    expect(drawn).not.toMatch(/#[0-9a-f]{3,6}|bg-white/i);
+  });
+
   it("asks once in the canvas's own window, then removes all of them with Delete", () => {
     const el = markup();
     el.insertAdjacentHTML(
@@ -993,6 +1118,149 @@ describe("PbGraph chooses several containers and moves them as one", () => {
 
 const key = (name, extra = {}) =>
   new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...extra });
+
+describe("PbGraph chooses several steps", () => {
+  it("adds a step with Shift-click or ⌘-click, takes it away with another, and marks it", () => {
+    const { hook } = mount(withPieces());
+    $("lone").dataset.selected = "true";
+
+    click($("first"), { shiftKey: true });
+    expect([...hook.chosen]).toEqual(["lone", "first"]);
+
+    click($("second"), { metaKey: true });
+    expect($("first").dataset.chosen).toBe("true");
+    expect($("second").dataset.chosen).toBe("true");
+
+    click($("lone"), { ctrlKey: true });
+    expect($("lone").dataset.chosen).toBe(undefined);
+    expect([...hook.chosen]).toEqual(["first", "second"]);
+
+    click($("first"));
+    expect(hook.chosen.size).toBe(0);
+    expect($("second").dataset.chosen).toBe(undefined);
+  });
+
+  it("keeps a step chosen with a group, and marks it again after a patch", () => {
+    const { hook } = mount(withPieces());
+
+    click($("grip"), { shiftKey: true });
+    click($("first"), { shiftKey: true });
+    delete $("first").dataset.chosen;
+    hook.updated();
+
+    expect([...hook.chosen]).toEqual(["work", "first"]);
+    expect($("work").dataset.chosen).toBe("true");
+    expect($("first").dataset.chosen).toBe("true");
+  });
+
+  it("groups the steps chosen with ⌘G", () => {
+    const { pushed } = mount(withPieces());
+    click($("first"), { shiftKey: true });
+    click($("second"), { shiftKey: true });
+
+    document.body.dispatchEvent(key("g", { code: "KeyG", metaKey: true }));
+    expect(sent(pushed, "graph_group")).toEqual([
+      ["graph_group", { ids: ["first", "second"] }],
+    ]);
+  });
+
+  it("takes ⌘G and ⇧⌘G right after a click, before the server marks what was pressed", () => {
+    const { pushed } = mount(withPieces());
+    $("done").dataset.selected = "true";
+
+    click($("lone"));
+    document.body.dispatchEvent(key("g", { code: "KeyG", metaKey: true }));
+    expect(sent(pushed, "graph_group")).toEqual([["graph_group", { ids: ["lone"] }]]);
+
+    click($("grip"));
+    document.body.dispatchEvent(key("G", { code: "KeyG", metaKey: true, shiftKey: true }));
+    expect(sent(pushed, "graph_ungroup")).toEqual([["graph_ungroup", { id: "work" }]]);
+  });
+
+  it("chooses the steps a Shift-drag box touches when they sit in one group", () => {
+    const { hook } = mount(withPieces());
+
+    $("stage").dispatchEvent(pointer("pointerdown", 450, 310, { shiftKey: true }));
+    window.dispatchEvent(pointer("pointermove", 460, 360));
+    window.dispatchEvent(pointer("pointerup", 460, 360));
+
+    expect([...hook.chosen]).toEqual(["first", "second"]);
+    expect($("done").dataset.chosen).toBe(undefined);
+  });
+
+  it("chooses the groups, not their steps, when the box touches two groups", () => {
+    const { hook } = mount(withPieces());
+
+    $("stage").dispatchEvent(pointer("pointerdown", 50, 20, { shiftKey: true }));
+    window.dispatchEvent(pointer("pointermove", 450, 270));
+    window.dispatchEvent(pointer("pointerup", 450, 270));
+
+    expect([...hook.chosen]).toEqual(["work", "done"]);
+  });
+
+  it("moves only the groups among what is chosen, and places only them", () => {
+    const { pushed } = mount(withPieces());
+    click($("grip"), { shiftKey: true });
+    click($("done").querySelector("[data-grip]"), { shiftKey: true });
+    click($("first"), { shiftKey: true });
+
+    $("grip").dispatchEvent(pointer("pointerdown", 0, 0));
+    window.dispatchEvent(pointer("pointermove", 40, 30));
+    window.dispatchEvent(pointer("pointerup", 40, 30));
+
+    const [[, { places }]] = sent(pushed, "graph_place_many");
+    expect(places.map((place) => place.id)).toEqual(["work", "done"]);
+  });
+
+  it("asks in the parts' words when steps are among what Delete removes, and sends them all", () => {
+    const el = withPieces();
+    el.insertAdjacentHTML(
+      "afterbegin",
+      '<div data-graph-ask data-keep="Keep them" data-remove="Remove" hidden></div>',
+    );
+    el.dataset.askRemoveMany = "Remove these {count} groups?";
+    el.dataset.askRemoveParts = "Remove these {count} parts?";
+    const { pushed } = mount(el);
+    click($("grip"), { shiftKey: true });
+    click($("first"), { shiftKey: true });
+
+    document.body.dispatchEvent(key("Delete"));
+    expect(el.querySelector("[data-graph-ask]").textContent).toContain("Remove these 2 parts?");
+
+    el.querySelector("[data-graph-ask='remove']").click();
+    expect(sent(pushed, "graph_remove_many")).toEqual([
+      ["graph_remove_many", { ids: ["work", "first"] }],
+    ]);
+  });
+
+  it("adds a Layers row's part with Shift-click, and marks the row", () => {
+    const el = withPieces();
+    el.insertAdjacentHTML(
+      "afterend",
+      `<ul data-graph-tree data-editable="true">
+        <li id="row-first" data-tree-row="first" data-tree-type="node">
+          <button id="pick-first" data-tree-pick>First</button>
+        </li>
+        <li id="row-second" data-tree-row="second" data-tree-type="node">
+          <button id="pick-second" data-tree-pick>Second</button>
+        </li>
+      </ul>`,
+    );
+    const { hook } = mount(el);
+    $("viewport").scrollTo = () => {};
+
+    click($("pick-first"), { shiftKey: true });
+    click($("pick-second"), { metaKey: true });
+
+    expect([...hook.chosen]).toEqual(["first", "second"]);
+    expect($("row-first").dataset.chosen).toBe("true");
+    expect($("second").dataset.chosen).toBe("true");
+
+    click($("pick-first"));
+    expect(hook.chosen.size).toBe(0);
+    expect($("row-second").dataset.chosen).toBe(undefined);
+  });
+});
 
 describe("PbGraph grows the stage under a drag, within bounds", () => {
   it("grows it to hold the card, never more than 1600 px past the server's size", () => {
@@ -1090,7 +1358,7 @@ describe("PbGraph selects no page text while a hand gesture runs", () => {
 });
 
 describe("PbGraph moves the chosen container with the arrow keys", () => {
-  it("moves it 8 px a press, 40 px with Shift, and places it once the keys rest", () => {
+  it("moves it 8 px a press, 32 px with Shift, and places it once the keys rest", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { pushed } = mount(markup());
     $("work").dataset.selected = "true";
@@ -1100,7 +1368,7 @@ describe("PbGraph moves the chosen container with the arrow keys", () => {
     document.body.dispatchEvent(down);
 
     expect(down.defaultPrevented).toBe(true);
-    expect($("work").style.transform).toBe("translate(24px, 40px)");
+    expect($("work").style.transform).toBe("translate(24px, 32px)");
     expect(sent(pushed, "graph_place")).toEqual([]);
 
     vi.advanceTimersByTime(300);
@@ -1109,7 +1377,7 @@ describe("PbGraph moves the chosen container with the arrow keys", () => {
     expect(sent(pushed, "graph_place")).toEqual([]);
 
     vi.advanceTimersByTime(300);
-    expect(sent(pushed, "graph_place")).toEqual([["graph_place", { id: "work", x: 116, y: 80 }]]);
+    expect(sent(pushed, "graph_place")).toEqual([["graph_place", { id: "work", x: 116, y: 72 }]]);
   });
 
   it("moves the card just pressed, before the server has marked it chosen", () => {
@@ -1176,5 +1444,87 @@ describe("PbGraph scrolls a new container into view", () => {
     expect(calls.length).toBe(1);
     expect(calls[0].left).toBe(430 + 262 + 32 - 400);
     expect(calls[0].top).toBe(260 + 120 + 32 - 200);
+  });
+});
+
+describe("PbGraph's grouping keys", () => {
+  it("groups what is chosen with ⌘G and ungroups the selected group with ⇧⌘G", () => {
+    const { hook, pushed } = mount(markup());
+    hook.chosen = new Set(["work", "done"]);
+
+    const group = key("g", { code: "KeyG", metaKey: true });
+    document.body.dispatchEvent(group);
+    expect(group.defaultPrevented).toBe(true);
+    expect(sent(pushed, "graph_group")).toEqual([["graph_group", { ids: ["work", "done"] }]]);
+
+    hook.chosen = new Set();
+    $("done").dataset.selected = "true";
+    document.body.dispatchEvent(key("G", { code: "KeyG", metaKey: true, shiftKey: true }));
+    expect(sent(pushed, "graph_ungroup")).toEqual([["graph_ungroup", { id: "done" }]]);
+  });
+
+  it("takes no grouping key in a field, or on a page that only watches", () => {
+    const el = markup();
+    const { pushed } = mount(el);
+    $("work").dataset.selected = "true";
+    const field = document.createElement("input");
+    document.body.appendChild(field);
+
+    field.dispatchEvent(key("g", { code: "KeyG", metaKey: true }));
+    el.dataset.editable = "false";
+    document.body.dispatchEvent(key("g", { code: "KeyG", metaKey: true }));
+    expect(sent(pushed, "graph_group")).toEqual([]);
+  });
+
+  it("steps into a group with Enter and out to the group a step sits in with Shift+Enter", () => {
+    const { pushed } = mount(withPieces());
+    $("done").dataset.selected = "true";
+
+    const enter = key("Enter");
+    document.body.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(true);
+
+    delete $("done").dataset.selected;
+    $("first").dataset.selected = "true";
+    document.body.dispatchEvent(key("Enter"));
+    $("first").dispatchEvent(key("Enter", { shiftKey: true }));
+
+    expect(sent(pushed, "graph_step")).toEqual([
+      ["graph_step", { id: "done", to: "in" }],
+      ["graph_step", { id: "first", to: "out" }],
+    ]);
+  });
+
+  it("leaves Enter to a focused port or button", () => {
+    const { pushed } = mount(markup());
+    $("work").dataset.selected = "true";
+    const port = document.createElement("button");
+    port.dataset.port = "";
+    $("work").appendChild(port);
+
+    const button = document.createElement("button");
+    document.body.appendChild(button);
+
+    port.dispatchEvent(key("Enter"));
+    const enter = key("Enter");
+    button.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(false);
+    expect(sent(pushed, "graph_step")).toEqual([]);
+  });
+
+  it("opens the name field over the selected group with F2, and Enter renames it", () => {
+    const { pushed } = mount(markup());
+    $("work").dataset.selected = "true";
+    $("work").dataset.label = "Work";
+
+    document.body.dispatchEvent(key("F2"));
+    const field = document.querySelector("[data-tree-rename]");
+    expect(field.value).toBe("Work");
+
+    field.value = "Do it";
+    field.dispatchEvent(key("Enter"));
+    expect(sent(pushed, "tree_rename")).toEqual([
+      ["tree_rename", { type: "container", id: "work", value: "Do it" }],
+    ]);
   });
 });

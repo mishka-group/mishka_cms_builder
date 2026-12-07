@@ -110,7 +110,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
             id="pb-kind-crumb"
             href={elem(@crumb, 1)}
             title={Enum.map_join(@crumbs, " › ", &elem(&1, 0))}
-            class="inline-flex flex-none items-center gap-1 text-[12px] font-semibold text-[#7a776f] hover:text-[#4f4bcc] max-[1060px]:hidden"
+            class="inline-flex flex-none items-center gap-1 text-[12px] font-semibold text-(--pb-text-muted-2) hover:text-(--pb-focus) max-[1060px]:hidden"
           >
             {elem(@crumb, 0)}
             <Panels.icon name={:chevron} size={11} class="flex-none opacity-70" />
@@ -139,7 +139,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
             title={saved_line(@session, @keeping?, @save_error)}
             class={[
               "min-w-0 truncate",
-              (@save_error && "font-semibold text-[#b45309]") || "max-[1180px]:hidden"
+              (@save_error && "font-semibold text-(--pb-warning-5)") || "max-[1180px]:hidden"
             ]}
           >
             {saved_line(@session, @keeping?, @save_error)}
@@ -167,7 +167,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
           <span
             :if={@hold.single? and not @hold.mine?}
             id="pb-kind-watching"
-            class="inline-flex h-5 min-w-0 items-center gap-1.5 truncate rounded-full border border-[#f0e1b8] bg-[#fdf8ea] px-2 text-[10.5px] font-bold text-[#7a5200]"
+            class="inline-flex h-5 min-w-0 items-center gap-1.5 truncate rounded-full border border-(--pb-warning-line) bg-(--pb-warning-soft) px-2 text-[10.5px] font-bold text-(--pb-warning)"
           >
             <span class="truncate">{watching_line(@hold, @editors, @current_user)}</span>
             <button
@@ -175,14 +175,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
               type="button"
               id="pb-kind-take-over"
               phx-click="claim_hold"
-              class="flex-none underline hover:text-[#4f4bcc]"
+              class="flex-none underline hover:text-(--pb-focus)"
             >
               {(own_hold?(@hold, @current_user) && gettext("Edit here")) || gettext("Edit it")}
             </button>
           </span>
         </:status>
       </Shell.title_block>
-      <Shell.more_menu id="pb-kind-more" items={more_items(assigns)} />
+      <Shell.more_menu id="pb-kind-more" items={more_items(assigns)} overflow={overflow(assigns)} />
       <Shell.divider :if={length(@kind_host.views) > 1} />
       <Shell.segment
         :if={length(@kind_host.views) > 1}
@@ -205,6 +205,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
         active={@preview != nil}
         tone={:green}
         fold={:bar}
+        priority={2}
       />
       <Shell.bar_button
         id="pb-kind-history"
@@ -213,6 +214,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
         event="open_sheet"
         value={%{tab: "history"}}
         fold={:always}
+        priority={3}
       />
       <.action
         :for={action <- @bar_actions}
@@ -300,8 +302,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
   @doc """
   One kind button of a bar, drawn with `Shell.bar_button/1`: a `topbar` or `toolbar` action's
   descriptor (`MishkaCmsBuilderWeb.Live.KindParts.topbar/1`, `toolbar/2`), pushing `kind_action`
-  with its key. A `primary` action is solid violet. The canvas's toolbar draws its buttons with it
-  too.
+  with its key. A `primary` action is solid violet and never leaves a narrow bar; any other leaves
+  it for the ••• menu (`Shell.overflow_bar/1`, `overflow_action/4`) at the `priority` the kind
+  names, 2 when it names none. The canvas's toolbar draws its buttons with it too.
   """
   def action(assigns) do
     assigns =
@@ -318,8 +321,59 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
       event={JS.push("kind_action", value: %{key: @action.key})}
       primary={@action.config[:primary] == true}
       fold={@fold || :bar}
+      priority={action_priority(@action)}
     />
     """
+  end
+
+  defp action_priority(%{config: %{priority: priority}}) when priority in 1..3, do: priority
+  defp action_priority(%{config: %{primary: true}}), do: 1
+  defp action_priority(_action), do: 2
+
+  @doc """
+  The ••• menu's entry for the bar button `id` that `action/1` draws for `action`, should a
+  narrow bar hand it over (`MishkaCmsBuilderWeb.Live.Shell.overflow_bar/1`).
+  """
+  @spec overflow_action(map(), String.t(), map(), map()) :: map()
+  def overflow_action(action, id, session, overlay) do
+    Shell.overflow_bar(%{
+      id: id,
+      icon: (action.icon && Panels.icon_name(action.icon)) || :sliders,
+      label: action_label(action, session, overlay),
+      event: JS.push("kind_action", value: %{key: action.key}),
+      shortcut: action.shortcut
+    })
+  end
+
+  # The bar's buttons that a narrow bar hands to the ••• menu: the preview, History and the
+  # kind's `place: :bar` actions whose priority is not 1.
+  defp overflow(assigns) do
+    preview =
+      Info.preview?(assigns.kind_host.kind) &&
+        Shell.overflow_bar(%{
+          id: "pb-kind-preview",
+          icon: :play,
+          label: translate(Info.preview_label!(assigns.kind_host.kind)),
+          event: "preview_toggle",
+          active: assigns.preview != nil,
+          shortcut: "⌘P"
+        })
+
+    history =
+      Shell.overflow_bar(%{
+        id: "pb-kind-history",
+        icon: :history,
+        label: gettext("History"),
+        event: "open_sheet",
+        value: %{tab: "history"}
+      })
+
+    actions =
+      for action <- assigns.bar_actions, action_priority(action) > 1 do
+        overflow_action(action, "pb-kind-top-#{action.key}", assigns.session, assigns.overlay)
+      end
+
+    Enum.reject([preview, history | actions], &(&1 in [nil, false]))
   end
 
   defp place(%{config: %{place: place}}) when place in [:bar, :status, :title, :more], do: place

@@ -126,13 +126,19 @@ defmodule MishkaCmsBuilder.UiKit.DropRenderableTest do
 
   describe "every component the palette can place" do
     test "renders when it is dropped with nothing filled in" do
-      broken =
-        installed()
-        |> Enum.map(&dropped/1)
-        |> Enum.reject(&match?({_name, :ok, _markup}, &1))
-        |> Enum.map(fn {name, {kind, detail}, markup} ->
-          "#{name} (#{kind}): #{detail}\n      placed as: #{String.slice(markup, 0, 200)}"
+      {broken, log} =
+        ExUnit.CaptureLog.with_log(fn ->
+          installed()
+          |> Enum.map(&dropped/1)
+          |> Enum.reject(&match?({_name, :ok, _markup}, &1))
+          |> Enum.map(fn {name, {kind, detail}, markup} ->
+            "#{name} (#{kind}): #{detail}\n      placed as: #{String.slice(markup, 0, 200)}"
+          end)
         end)
+
+      # The blank icon is the one drop the compiler has to catch: its body refuses a blank name and
+      # the component renders with the assigns it was given, saying so once.
+      assert log =~ "[Runtime] chelekom-icon's body did not apply"
 
       assert broken == [],
              "#{length(broken)} component(s) do not survive being dropped:\n" <>

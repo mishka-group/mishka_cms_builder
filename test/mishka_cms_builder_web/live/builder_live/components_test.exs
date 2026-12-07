@@ -9,6 +9,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
   use MishkaCmsBuilder.LiveCase
 
   alias MishkaCmsBuilder.Test.Plugins.BuilderExamplesPlugin
+  alias MishkaCmsCore.Runtime.Authoring.CodeSignature
 
   # A READER HAS TO BE ABLE TO TELL THE TWO APART. A live component answers clicks and keeps
   # state between renders; a function component structurally cannot. Two cards, two rows and two
@@ -120,6 +121,56 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
              "the handler was stored unsigned, so it would compile to an inert clause"
 
       assert MishkaCmsCore.Runtime.Authoring.CodeSignature.trusted?(helper)
+    end
+
+    # THE CHECK BEFORE THE SAVE SEES WHAT THE SAVE STORES. A helper the row holds unsigned stays
+    # unsigned through the save, so it runs inert, and the check compiles it inert too: it neither
+    # blocks the author's save nor gets signed by it.
+    test "a helper planted beside it stays unsigned, and does not block the save",
+         %{conn: conn, site: site} do
+      planted = %{"name" => "planted", "args" => "", "code" => "no_such_function_here()"}
+
+      component =
+        create_component!(
+          name: "planted-live",
+          site_id: site.id,
+          stateful: true,
+          template:
+            ~s(<div id={@id} {@rest}><button phx-click="tick" phx-target={@myself}>go</button></div>),
+          attrs: [%{"name" => "rest", "type" => "global", "opts" => %{}}],
+          helpers: [planted]
+        )
+
+      Application.put_env(:mishka_cms_core, :code_signing_key, "a-test-signing-key-long-enough")
+      on_exit(fn -> Application.delete_env(:mishka_cms_core, :code_signing_key) end)
+
+      {:ok, view} = open_component(conn, component)
+
+      render_click(view, "source_tab", %{"tab" => "helpers"})
+      render_click(view, "add_code", %{"tab" => "helpers"})
+
+      submit = fn ->
+        view
+        |> form("#pb-code-form", %{
+          "tab" => "helpers",
+          "entry" => %{
+            "0" => planted,
+            "1" => %{
+              "name" => "handle_event",
+              "args" => ~s|"tick", _params, socket|,
+              "code" => "{:noreply, socket}"
+            }
+          }
+        })
+        |> render_submit()
+      end
+
+      assert ExUnit.CaptureLog.capture_log(submit) =~ ~s([CodeSignature] helper "planted")
+
+      stored = Ash.get!(MishkaCmsCore.Runtime.Component, component.id, authorize?: false)
+      trust = Map.new(stored.helpers, &{&1.name, CodeSignature.trusted?(&1)})
+
+      assert trust == %{"planted" => false, "handle_event" => true}
     end
   end
 
@@ -559,7 +610,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       )
 
       {:ok, view, _html} = open_builder(conn, page)
-      render_change(view, "palette_query", %{"value" => "post-detail"})
+      view |> form("#pb-palette-search-form", %{"search" => "post-detail"}) |> render_change()
 
       [template] =
         view
@@ -2056,8 +2107,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
         )
 
       {:ok, view, _html} = open_builder(conn, page)
-      {:ok, canvas, html} = live(conn, "/admin/dashboard/runtime/builder-canvas/#{token(view)}")
 
+      {{:ok, canvas, html}, log} =
+        ExUnit.CaptureLog.with_log(fn ->
+          live(conn, "/admin/dashboard/runtime/builder-canvas/#{token(view)}")
+        end)
+
+      assert log =~ "boom raised while rendering:"
       assert has_element?(canvas, ~s([data-render-error="true"]))
       assert html =~ "could not render"
 
@@ -2107,7 +2163,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
     # GenServer which is not running — an `exit`, and the likeliest of the three in a component that
     # talks to anything — went straight past the guard above and killed the canvas, which is the very
     # outcome that guard exists to prevent.
-    for {function, leaving} <- [{"tossed", "throws"}, {"departed", "exits"}] do
+    for {function, leaving, verb} <- [
+          {"tossed", "throws", "threw"},
+          {"departed", "exits", "exited"}
+        ] do
       test "a component that #{leaving} leaves the canvas standing too", %{
         conn: conn,
         site: site
@@ -2122,8 +2181,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
           )
 
         {:ok, view, _html} = open_builder(conn, page)
-        {:ok, canvas, html} = live(conn, "/admin/dashboard/runtime/builder-canvas/#{token(view)}")
 
+        {{:ok, canvas, html}, log} =
+          ExUnit.CaptureLog.with_log(fn ->
+            live(conn, "/admin/dashboard/runtime/builder-canvas/#{token(view)}")
+          end)
+
+        assert log =~ "#{unquote(function)} #{unquote(verb)} while rendering:"
         assert has_element?(canvas, ~s([data-render-error="true"]))
         assert html =~ "after", "the page around it is unharmed"
         assert Process.alive?(canvas.pid)
@@ -3210,10 +3274,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
 
       assert has_element?(view, "#pb-comp-hero-card")
 
-      render_change(view, "palette_query", %{"value" => "zzzz"})
+      view |> form("#pb-palette-search-form", %{"search" => "zzzz"}) |> render_change()
       refute has_element?(view, "#pb-comp-hero-card")
 
-      render_change(view, "palette_query", %{"value" => "hero"})
+      view |> form("#pb-palette-search-form", %{"search" => "hero"}) |> render_change()
       assert has_element?(view, "#pb-comp-hero-card")
     end
 
@@ -3223,7 +3287,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
     test "a search no component matches offers the Blocks that do", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
 
-      render_change(view, "palette_query", %{"value" => "pricing"})
+      view |> form("#pb-palette-search-form", %{"search" => "pricing"}) |> render_change()
 
       assert has_element?(view, "#pb-palette", "No components match.")
       assert has_element?(view, "#pb-palette-blocks", "In Blocks")
@@ -3240,13 +3304,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
     test "a search components match also offers the Blocks that do", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
 
-      render_change(view, "palette_query", %{"value" => "hero"})
+      view |> form("#pb-palette-search-form", %{"search" => "hero"}) |> render_change()
 
       assert has_element?(view, "#pb-comp-hero-card")
       assert has_element?(view, "#pb-palette-blocks", "Also in Blocks")
       assert has_element?(view, "#pb-palette-blocks #pb-palette-block-hero-centred", "Hero")
 
-      render_change(view, "palette_query", %{"value" => ""})
+      view |> form("#pb-palette-search-form", %{"search" => ""}) |> render_change()
       refute has_element?(view, "#pb-palette-blocks")
     end
 
@@ -3256,10 +3320,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       {:ok, view, _html} = open_builder(conn, page)
 
       render_click(view, "block_cat", %{"cat" => "Forms"})
-      render_change(view, "palette_query", %{"value" => "pricing"})
+      view |> form("#pb-palette-search-form", %{"search" => "pricing"}) |> render_change()
       view |> element("#pb-palette-blocks-open") |> render_click()
 
-      assert has_element?(view, "#pb-lefttab-blocks.bg-white")
+      assert has_element?(view, "#pb-lefttab-blocks.bg-\\(--pb-float\\)")
       assert has_element?(view, ~s(#pb-block-search[value="pricing"]))
       assert has_element?(view, "#pb-block-pricing-three")
     end

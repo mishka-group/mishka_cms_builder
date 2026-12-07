@@ -52,7 +52,7 @@ defmodule MishkaCmsBuilderWeb.Live.ShellPartsTest do
         )
 
       assert attribute(html, "#pb-x-try", "aria-pressed") == "true"
-      assert attribute(html, "#pb-x-try", "class") =~ "text-[#177a53]"
+      assert attribute(html, "#pb-x-try", "class") =~ "text-(--pb-success)"
       assert html |> doc() |> LazyHTML.query("#pb-x-try-count") |> LazyHTML.text() =~ "2"
     end
   end
@@ -110,7 +110,7 @@ defmodule MishkaCmsBuilderWeb.Live.ShellPartsTest do
       html = stage(state: :live, label: "v3 is live")
 
       assert attribute(html, "#pb-x-stage", "data-state") == "live"
-      assert attribute(html, "#pb-x-stage-main", "class") =~ "bg-[#f2f1fc]"
+      assert attribute(html, "#pb-x-stage-main", "class") =~ "bg-(--pb-focus-soft)"
       assert attribute(html, "#pb-x-stage-main", "title") == "Nothing new to publish"
     end
 
@@ -146,9 +146,9 @@ defmodule MishkaCmsBuilderWeb.Live.ShellPartsTest do
       label = render_component(&Shell.status_chip/1, id: "pb-x-scope", label: "site-b")
 
       assert button |> doc() |> LazyHTML.query("button#pb-x-count") |> Enum.count() == 1
-      assert attribute(button, "#pb-x-count", "class") =~ "text-[#a23a52]"
+      assert attribute(button, "#pb-x-count", "class") =~ "text-(--pb-danger)"
       assert label |> doc() |> LazyHTML.query("span#pb-x-scope") |> Enum.count() == 1
-      assert attribute(label, "#pb-x-scope", "class") =~ "text-[#5c5a54]"
+      assert attribute(label, "#pb-x-scope", "class") =~ "text-(--pb-text-3)"
     end
   end
 
@@ -234,6 +234,104 @@ defmodule MishkaCmsBuilderWeb.Live.ShellPartsTest do
              |> Enum.count() == 1
 
       assert html |> doc() |> LazyHTML.query("#pb-xtab-library-mark") |> Enum.count() == 0
+    end
+  end
+
+  describe "on a narrow or touch screen" do
+    test "a grip takes presses 14px past it under a finger, and looks the same" do
+      html =
+        render_component(&Shell.grip/1,
+          id: "pb-grip-x",
+          panel: "left",
+          min: 260,
+          max: 560,
+          var: "--pb-x-w"
+        )
+
+      class = attribute(html, "[data-role=pb-grip]", "class")
+
+      assert class =~ "pointer-coarse:after:-inset-[14px]"
+      assert class =~ "w-1.5"
+    end
+
+    test "a press on a drawer's shade runs its close" do
+      html = render_component(&Shell.drawer_backdrop/1, id: "pb-x-shade", click: "close")
+
+      assert attribute(html, "#pb-x-shade", "phx-click") == "close"
+      assert attribute(html, "#pb-x-shade", "aria-hidden") == "true"
+      assert attribute(html, "#pb-x-shade", "class") =~ "hidden"
+    end
+
+    test "the command palette takes the whole screen below 680px" do
+      html =
+        render_component(&Shell.command_palette/1, commands: [], goto: [])
+
+      assert attribute(html, "#pb-command", "class") =~ Shell.full_bleed(:shade)
+      assert html =~ Shell.full_bleed(:box)
+    end
+  end
+
+  describe "toasts/1" do
+    test "a dark strip for each kind said, which takes no press but on its buttons" do
+      html =
+        render_component(&Shell.toasts/1,
+          flash: %{"info" => "Saved.", "error" => "Refused."},
+          undo: {:info, "Saved."}
+        )
+
+      strips =
+        html |> doc() |> LazyHTML.query("[data-role=pb-toasts] > [phx-hook=FlashAutoDismiss]")
+
+      assert Enum.count(strips) == 2
+      assert attribute(html, "#mishka-flash", "class") =~ "pointer-events-none"
+      refute attribute(html, "#flash-info", "class") =~ "pointer-events-auto"
+      assert attribute(html, "#flash-info", "class") =~ "bg-(--pb-toast)"
+
+      for button <- ~w(#flash-info-undo #flash-info-close #flash-error-close) do
+        assert attribute(html, button, "class") =~ "pointer-events-auto"
+      end
+
+      refute html =~ ~s(id="flash-error-undo")
+      assert attribute(html, "#flash-error", "role") == "alert"
+      assert attribute(html, "#flash-info", "role") == "status"
+    end
+
+    test "each names its signal with an icon, and rises in over 0.16s unless motion is reduced" do
+      html = render_component(&Shell.toasts/1, flash: %{"warning" => "Careful."})
+
+      assert html =~ "hero-exclamation-triangle"
+      assert attribute(html, "#flash-warning", "data-dismiss-after") == "8000"
+
+      [["transition", %{"time" => 160, "transition" => [moving, _from, _to]}]] =
+        html |> attribute("#flash-warning", "phx-mounted") |> JSON.decode!()
+
+      assert "motion-safe:duration-[160ms]" in moving
+    end
+
+    test "a confirmation that offers Undo stays 8 seconds, as long as a warning; one without stays 5" do
+      html =
+        render_component(&Shell.toasts/1,
+          flash: %{"success" => "Removed the step.", "info" => "Saved."},
+          undo: {:success, "Removed the step."}
+        )
+
+      assert attribute(html, "#flash-success", "data-dismiss-after") == "8000"
+      assert attribute(html, "#flash-info", "data-dismiss-after") == "5000"
+
+      html =
+        render_component(&Shell.toasts/1,
+          flash: %{"success" => "Removed the step."},
+          undo: {:success, "Something else."}
+        )
+
+      assert attribute(html, "#flash-success", "data-dismiss-after") == "5000"
+    end
+
+    test "with nothing to say the stack is still drawn, empty" do
+      html = render_component(&Shell.toasts/1, flash: %{})
+
+      assert html =~ ~s(id="mishka-flash")
+      refute html =~ "FlashAutoDismiss"
     end
   end
 end

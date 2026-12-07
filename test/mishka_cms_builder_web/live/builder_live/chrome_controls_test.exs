@@ -2460,12 +2460,30 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeControlsTest do
       assert view |> element("#pb-right") |> render() =~ "max-[900px]:hidden"
     end
 
+    test "the panel it names is a drawer over the canvas, and a press on its shade closes it",
+         %{conn: conn, page: page} do
+      {:ok, view, _html} = open_builder(conn, page)
+      refute has_element?(view, "#pb-backdrop")
+
+      view |> element("#pb-mobtab-inspector") |> render_click()
+
+      assert view |> element("#pb-left") |> render() =~
+               MishkaCmsBuilderWeb.Live.Shell.drawer_width()
+
+      assert has_element?(view, "#pb-canvaswrap")
+
+      view |> element("#pb-backdrop") |> render_click()
+
+      refute has_element?(view, "#pb-backdrop")
+      assert view |> element("#pb-left") |> render() =~ "max-[900px]:hidden"
+    end
+
     test "a mobile panel tab also selects that panel's tab", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
 
       view |> element("#pb-mobtab-inspector") |> render_click()
 
-      assert has_element?(view, "#pb-lefttab-inspector.bg-white")
+      assert has_element?(view, "#pb-lefttab-inspector.bg-\\(--pb-float\\)")
     end
 
     test "the mobile bar's overlay tabs open overlays, not panels", %{conn: conn, page: page} do

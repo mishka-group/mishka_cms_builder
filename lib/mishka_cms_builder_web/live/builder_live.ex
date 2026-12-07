@@ -1164,6 +1164,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     |> assign_new(:command_query, fn -> "" end)
     |> assign_new(:palette_query, fn -> "" end)
     |> assign_new(:palette_cat, fn -> "all" end)
+    |> assign_new(:palette_scope, fn -> "all" end)
     |> assign_new(:attr_form, fn -> false end)
     |> assign_new(:examples_for, fn -> nil end)
     |> assign_new(:examples, fn -> Phoenix.LiveView.AsyncResult.ok([]) end)
@@ -2618,6 +2619,17 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   def handle_info({:put_flash, level, message}, socket),
     do: {:noreply, put_flash(socket, level, message)}
 
+  def handle_info({MishkaCmsBuilder.PaletteCard, :filtered, values}, socket) do
+    new_socket =
+      assign(socket,
+        palette_query: values[:search] || "",
+        palette_cat: values[:group] || "all",
+        palette_scope: values[:scope] || "all"
+      )
+
+    {:noreply, new_socket}
+  end
+
   def handle_info({:asset_build, _bundle, _type}, socket) do
     %{editor: editor, current_user: actor} = socket.assigns
     {:noreply, assign(socket, :asset_failures, asset_failures(editor, actor))}
@@ -3400,7 +3412,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # mistake.
   #
   # It is checked first, because the author is looking at the box the fault belongs to and will not
-  # be by the time a flash arrives.
+  # be by the time a flash arrives. It is checked against the record as stored, so an entry the
+  # record holds unsigned is checked inert, the way the save stores and runs it.
   # A TAB SWITCH SUBMITS THE FORM RATHER THAN NAVIGATING AWAY FROM IT — see `Panels.leaving/2`. What
   # was typed reaches the server this way and nowhere else, so this clause keeps it and moves on
   # without writing anything to the record: leaving a tab is not a save, and running `CodeCheck` over
@@ -3421,7 +3434,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     key = tab_atom(tab, [:events, :infos, :state, :helpers])
     fragments = Map.put(socket.assigns.fragments, key, submitted_entries(params))
 
-    case CodeCheck.check(checkable(socket, fragments)) do
+    case CodeCheck.check(checkable(socket, fragments), stored: socket.assigns.record) do
       :ok -> {:noreply, write_code(socket, fragments)}
       {:error, [fault | _rest]} -> {:noreply, held(socket, fragments, fault)}
     end
@@ -3785,12 +3798,6 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   def handle_event("command_query", %{"value" => value}, socket),
     do: {:noreply, assign(socket, :command_query, value)}
-
-  def handle_event("palette_query", %{"value" => value}, socket),
-    do: {:noreply, assign(socket, :palette_query, value)}
-
-  def handle_event("palette_cat", %{"cat" => cat}, socket),
-    do: {:noreply, assign(socket, :palette_cat, cat)}
 
   # The pick rides on the SESSION, not on this LiveView: the click that places the component lands
   # inside the canvas, which is a different LiveView and cannot see these assigns.
@@ -8309,219 +8316,225 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   def render(assigns) do
     ~H"""
     <%!-- This page runs with `layout: false`, so the two things the admin shell used to provide are
-          here: the flash group, and the dark-mode treatment the whole console shares (a filter
-          inversion rather than a second palette — see the admin layout). --%>
-    <Layouts.flash_group flash={@flash} />
+          here: the notices (the editors' own toasts, at the bottom centre), and the dark-mode
+          treatment the whole console shares (a filter inversion rather than a second palette — see
+          the admin layout). --%>
+    <Shell.theme dark={:filter}>
+      <Shell.toasts flash={@flash} class="fixed inset-x-0 bottom-5 z-[9999] px-4" />
 
-    <%!-- The LTR/RTL toggle mirrors the DOCUMENT, not the editor: it rides on the session so the
+      <%!-- The LTR/RTL toggle mirrors the DOCUMENT, not the editor: it rides on the session so the
           canvas inside the iframe picks it up (see `MishkaCmsBuilder.EditorSession.set_dir/2`).
           Flipping this chrome instead would mirror the panels and leave the page unchanged. --%>
-    <%!-- `[&_button]:cursor-pointer` once here rather than on each of the two hundred buttons this
+      <%!-- `[&_button]:cursor-pointer` once here rather than on each of the two hundred buttons this
           editor draws: a `<button>` gets `cursor: default` from the user agent, so every tab, chip
           and icon in the chrome read as scenery — nothing said "you can click this". A disabled one
           says so instead. Anything that wants a different cursor (the drag grips, the palette's
           grab strip) sets its own further down the tree and wins. --%>
-    <%!-- `data-selection` is what the chrome last drew as selected: a key pressed out here names it,
+      <%!-- `data-selection` is what the chrome last drew as selected: a key pressed out here names it,
           so it acts on what the author was looking at (`selection_shortcut/3`). --%>
-    <div
-      id="pb-root"
-      phx-hook="PbShortcuts"
-      {%{"data-selection" => @selection}}
-      class="flex h-screen flex-col overflow-hidden bg-[#f6f5f2] font-[Manrope,ui-sans-serif,system-ui,sans-serif] text-[#1b1a18] antialiased [&_button]:cursor-pointer [&_button:disabled]:cursor-not-allowed [[data-theme=dark]_&]:[filter:invert(0.92)_hue-rotate(180deg)] [[data-theme=dark]_&]:[transition:filter_.3s_ease]"
-    >
-      <Panels.top_bar
-        editor={@editor}
-        record={@record}
-        section={@section}
-        back_link={@back_link}
-        current_user={@current_user}
-        editors={@editors}
-        invite_url={invite_url(assigns)}
-        draft={@draft}
-        drafts_enabled?={@drafts_enabled?}
-        dirty?={@dirty?}
-        saved_at={@saved_at}
-        stage={@stage}
-        applied_stage={@applied_stage}
-        device={@device}
-        dir={@dir}
-        zoom={@zoom}
-        preview?={@preview?}
-        source_modal={@source_modal}
-        dev_mode?={@dev_mode?}
-        open_bugs={@open_bugs}
-        studio_badge={@studio_badge}
-        history_position={@history_position}
-        history_total={@history_total}
-        problems={@problems}
-      />
-      <Panels.mobile_bar mob_panel={@mob_panel} dir={@dir} />
-
-      <div data-role="pb-body" class="flex min-h-0 flex-1">
-        <Panels.left_panel
+      <div
+        id="pb-root"
+        phx-hook="PbShortcuts"
+        {%{"data-selection" => @selection}}
+        data-pb-island
+        class="flex h-screen flex-col overflow-hidden bg-(--pb-work) font-[Manrope,ui-sans-serif,system-ui,sans-serif] text-(--pb-text) antialiased [&_button]:cursor-pointer [&_button:disabled]:cursor-not-allowed [[data-theme=dark]_&]:[filter:invert(0.92)_hue-rotate(180deg)] [[data-theme=dark]_&]:[transition:filter_.3s_ease]"
+      >
+        <Panels.top_bar
           editor={@editor}
+          record={@record}
           section={@section}
-          palette={@palette}
-          component_presets={@component_presets}
-          picked={@picked}
-          palette_query={@palette_query}
-          palette_cat={@palette_cat}
-          block_query={@block_query}
-          block_cat={@block_cat}
-          block_library={@block_library}
-          element_library={@element_library}
-          left_hidden={@left_hidden}
-          left_tab={@left_tab}
-          left_w={@left_w}
-          mob_panel={@mob_panel}
-          selected_node={@selected_node}
-          attr_form={@attr_form}
-          typed={@typed}
-          breakpoint={@breakpoint}
-          pseudo={@pseudo}
-          focus_attr={@focus_attr}
-          group_folds={@group_folds}
-          style_tokens={@style_tokens}
-          icon_picker={@icon_picker}
-          icon_query={@icon_query}
-          icon_library={@icon_library}
-          icon_variant={@icon_variant}
-          choice_picker={@choice_picker}
-          element_css={@element_css}
-          element_css_error={@element_css_error}
-          element_css_advice={@element_css_advice}
-          js_hooks={@js_hooks}
-          fragments={@fragments}
-          rename_origin={@rename_origin}
-          retagged={@retagged}
-          code_allowed?={@code_allowed?}
-          record={@record}
-          aim_target={@aim_target}
-          act_action={@act_action}
+          back_link={@back_link}
           current_user={@current_user}
-          device={@device}
-        />
-        <Panels.center
-          editor={@editor}
-          tree={@tree}
-          token={@token}
-          record={@record}
-          stage={@stage}
+          editors={@editors}
+          invite_url={invite_url(assigns)}
+          draft={@draft}
+          drafts_enabled?={@drafts_enabled?}
           dirty?={@dirty?}
-          keeping_draft?={@keeping_draft?}
-          crumbs={@crumbs}
-          selection={@selection}
-          selected_node={@selected_node}
-          picked={@picked}
+          saved_at={@saved_at}
+          stage={@stage}
+          applied_stage={@applied_stage}
           device={@device}
+          dir={@dir}
           zoom={@zoom}
-          frame_row={@frame_row}
-          frame_zoom={@frame_zoom}
-          breakpoint={@breakpoint}
-          status={@status}
-          statuses={@statuses}
-          resumable={@resumable}
-          inherited_draft={@inherited_draft}
-          asset_failures={@asset_failures}
-          original_changed?={
-            is_binary(@editor.draft_id) and Drafts.original_changed?(@section, @record, @draft)
-          }
-          code_open={@code_open}
-          code_tab={@code_tab}
-          drawer_h={@drawer_h}
-          marked={@marked}
-          element_css={@element_css}
-          element_css_error={@element_css_error}
-          element_css_advice={@element_css_advice}
-          heex_error={@heex_error}
+          preview?={@preview?}
+          source_modal={@source_modal}
+          dev_mode?={@dev_mode?}
+          open_bugs={@open_bugs}
+          studio_badge={@studio_badge}
+          history_position={@history_position}
+          history_total={@history_total}
+          problems={@problems}
         />
-        <Panels.right_panel
-          rails={@rails}
-          right_tab={@right_tab}
-          right_hidden={@right_hidden}
-          right_w={@right_w}
-          mob_panel={@mob_panel}
-          editor={@editor}
-          tree={@tree}
-          selection={@selection}
-          expanded={@expanded}
-          selected_node={@selected_node}
-          ai_messages={@ai_messages}
-          ai_prompt={@ai_prompt}
-          ai_backend={@ai_backend}
-          ai_attachment={@ai_attachment}
-          record={@record}
-          section={@section}
-          current_user={@current_user}
-        />
-      </div>
+        <Panels.mobile_bar mob_panel={@mob_panel} dir={@dir} />
 
-      <Shell.command_palette
-        :if={@command_open}
-        commands={@commands}
-        goto={@goto}
-        command_query={@command_query}
-      />
-      <Panels.reload_modal :if={@reload_confirm} />
-      <Panels.problems_modal
-        :if={@problems != []}
-        problems={@problems}
-        tree={@tree}
-        opened={@problems_opened}
-      />
-      <Panels.leave_modal :if={@leave_to} />
-      <Panels.source_modal
-        :if={@source_modal}
-        source={@source_draft || stored_source(@editor)}
-        error={@source_error}
-        label={source_label(assigns)}
-        tab={@source_tab}
-        fragments={@fragments}
-        fault={@code_fault}
-        rules={@element_css_rules}
-        tree={@editor.tree}
-        code_allowed?={@code_allowed?}
-        section={@section}
-        record={@record}
-        current_user={@current_user}
-        code_focus={@code_focus}
-        retagged={@retagged}
-      />
-      <Panels.examples_modal
-        :if={examples_entry(assigns)}
-        entry={examples_entry(assigns)}
-        token={@token}
-        example_index={@example_index}
-        example_device={@example_device}
-        example_tab={@example_tab}
-        wizard={@wizard}
-        site_name={@editor.site_name}
-        components={@editor.components}
-        preset?={Presets.get(@editor.site_id, examples_entry(assigns).name) != %{}}
-      />
-      <%!-- ONE menu for both surfaces. The layers rail right-clicks into it directly; the canvas is a
+        <div data-role="pb-body" class="flex min-h-0 flex-1 max-[900px]:relative">
+          <Panels.drawer_backdrop mob_panel={@mob_panel} />
+          <Panels.left_panel
+            editor={@editor}
+            section={@section}
+            palette={@palette}
+            component_presets={@component_presets}
+            picked={@picked}
+            palette_query={@palette_query}
+            palette_cat={@palette_cat}
+            palette_scope={@palette_scope}
+            block_query={@block_query}
+            block_cat={@block_cat}
+            block_library={@block_library}
+            element_library={@element_library}
+            left_hidden={@left_hidden}
+            left_tab={@left_tab}
+            left_w={@left_w}
+            mob_panel={@mob_panel}
+            selected_node={@selected_node}
+            attr_form={@attr_form}
+            typed={@typed}
+            breakpoint={@breakpoint}
+            pseudo={@pseudo}
+            focus_attr={@focus_attr}
+            group_folds={@group_folds}
+            style_tokens={@style_tokens}
+            icon_picker={@icon_picker}
+            icon_query={@icon_query}
+            icon_library={@icon_library}
+            icon_variant={@icon_variant}
+            choice_picker={@choice_picker}
+            element_css={@element_css}
+            element_css_error={@element_css_error}
+            element_css_advice={@element_css_advice}
+            js_hooks={@js_hooks}
+            fragments={@fragments}
+            rename_origin={@rename_origin}
+            retagged={@retagged}
+            code_allowed?={@code_allowed?}
+            record={@record}
+            aim_target={@aim_target}
+            act_action={@act_action}
+            current_user={@current_user}
+            device={@device}
+          />
+          <Panels.center
+            editor={@editor}
+            tree={@tree}
+            token={@token}
+            record={@record}
+            stage={@stage}
+            dirty?={@dirty?}
+            keeping_draft?={@keeping_draft?}
+            crumbs={@crumbs}
+            selection={@selection}
+            selected_node={@selected_node}
+            picked={@picked}
+            device={@device}
+            zoom={@zoom}
+            frame_row={@frame_row}
+            frame_zoom={@frame_zoom}
+            breakpoint={@breakpoint}
+            status={@status}
+            statuses={@statuses}
+            resumable={@resumable}
+            inherited_draft={@inherited_draft}
+            asset_failures={@asset_failures}
+            original_changed?={
+              is_binary(@editor.draft_id) and Drafts.original_changed?(@section, @record, @draft)
+            }
+            code_open={@code_open}
+            code_tab={@code_tab}
+            drawer_h={@drawer_h}
+            marked={@marked}
+            element_css={@element_css}
+            element_css_error={@element_css_error}
+            element_css_advice={@element_css_advice}
+            heex_error={@heex_error}
+          />
+          <Panels.right_panel
+            rails={@rails}
+            right_tab={@right_tab}
+            right_hidden={@right_hidden}
+            right_w={@right_w}
+            mob_panel={@mob_panel}
+            editor={@editor}
+            tree={@tree}
+            selection={@selection}
+            expanded={@expanded}
+            selected_node={@selected_node}
+            ai_messages={@ai_messages}
+            ai_prompt={@ai_prompt}
+            ai_backend={@ai_backend}
+            ai_attachment={@ai_attachment}
+            record={@record}
+            section={@section}
+            current_user={@current_user}
+          />
+        </div>
+
+        <Shell.command_palette
+          :if={@command_open}
+          commands={@commands}
+          goto={@goto}
+          command_query={@command_query}
+        />
+        <Panels.reload_modal :if={@reload_confirm} />
+        <Panels.problems_modal
+          :if={@problems != []}
+          problems={@problems}
+          tree={@tree}
+          opened={@problems_opened}
+        />
+        <Panels.leave_modal :if={@leave_to} />
+        <Panels.source_modal
+          :if={@source_modal}
+          source={@source_draft || stored_source(@editor)}
+          error={@source_error}
+          label={source_label(assigns)}
+          tab={@source_tab}
+          fragments={@fragments}
+          fault={@code_fault}
+          rules={@element_css_rules}
+          tree={@editor.tree}
+          code_allowed?={@code_allowed?}
+          section={@section}
+          record={@record}
+          current_user={@current_user}
+          code_focus={@code_focus}
+          retagged={@retagged}
+        />
+        <Panels.examples_modal
+          :if={examples_entry(assigns)}
+          entry={examples_entry(assigns)}
+          token={@token}
+          example_index={@example_index}
+          example_device={@example_device}
+          example_tab={@example_tab}
+          wizard={@wizard}
+          site_name={@editor.site_name}
+          components={@editor.components}
+          preset?={Presets.get(@editor.site_id, examples_entry(assigns).name) != %{}}
+        />
+        <%!-- ONE menu for both surfaces. The layers rail right-clicks into it directly; the canvas is a
             frame with none of this stylesheet, so it forwards its right-clicks here rather than
             drawing a second, inline-styled copy that would drift. --%>
-      <Panels.find_modal :if={@find_open} find={@find} replace={@replace} hits={@find_hits} />
-      <Panels.context_menu id="pb-ctx" target="[data-layer-row]" key="layerRow" />
-      <Panels.sheet :if={@sheet not in [:none, :examples]} {assigns} />
-      <Panels.new_document
-        :if={@new_document? and is_nil(@record)}
-        section={@section}
-        current_user={@current_user}
-        hidden_fields={hidden_fields(Section.resource(@section))}
-      />
-      <Panels.settings_modal
-        :if={@settings_open? and not is_nil(@record)}
-        section={@section}
-        record={@record}
-        draft={settings_draft(@stage, @draft)}
-        current_user={@current_user}
-        tab={@settings_tab}
-        seo_form?={@seo_form?}
-        hidden?={@sheet != :none}
-      />
-    </div>
+        <Panels.find_modal :if={@find_open} find={@find} replace={@replace} hits={@find_hits} />
+        <Panels.context_menu id="pb-ctx" target="[data-layer-row]" key="layerRow" />
+        <Panels.sheet :if={@sheet not in [:none, :examples]} {assigns} />
+        <Panels.new_document
+          :if={@new_document? and is_nil(@record)}
+          section={@section}
+          current_user={@current_user}
+          hidden_fields={hidden_fields(Section.resource(@section))}
+        />
+        <Panels.settings_modal
+          :if={@settings_open? and not is_nil(@record)}
+          section={@section}
+          record={@record}
+          draft={settings_draft(@stage, @draft)}
+          current_user={@current_user}
+          tab={@settings_tab}
+          seo_form?={@seo_form?}
+          hidden?={@sheet != :none}
+        />
+      </div>
+    </Shell.theme>
     """
   end
 

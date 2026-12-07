@@ -1,0 +1,86 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilder.Test.LibraryKind.Document do
+  @moduledoc """
+  Test document: the graph demo's, with a second library tab, Triggers, whose entries are a
+  form, a timer and "Mark it urgent", which is made at once when pressed (`pick: false`), and an
+  Inspector tab for nothing chosen.
+  """
+  @behaviour MishkaCmsCore.Builder.Kind.Document
+
+  use Phoenix.Component
+
+  alias MishkaCmsBuilder.Dev.GraphDemo
+
+  @impl true
+  defdelegate load(ctx), to: GraphDemo.Document
+
+  @impl true
+  defdelegate save(document, ctx), to: GraphDemo.Document
+
+  @impl true
+  defdelegate check(op, document, ctx), to: GraphDemo.Document
+
+  @impl true
+  defdelegate problems(document, ctx), to: GraphDemo.Document
+
+  @impl true
+  defdelegate new_node(entry, document, ctx), to: GraphDemo.Document
+
+  @doc "The Inspector's tab while nothing is chosen."
+  def empty(assigns) do
+    ~H"""
+    <p id="library-kind-body">the open tab</p>
+    """
+  end
+
+  @doc "The Triggers tab's entries."
+  @spec triggers(map()) :: [map()]
+  def triggers(_ctx) do
+    [
+      %{type: "form", label: "A form is sent", icon: "form", line: "Form"},
+      %{type: "timer", label: "On a timer", icon: "history", line: "Timer"},
+      %{type: "urgent", label: "Mark it urgent", icon: "bolt", pick: false, drag_tip: "Press it."}
+    ]
+  end
+end
+
+defmodule MishkaCmsBuilder.Test.LibraryKind do
+  @moduledoc """
+  Test editor kind for the Library: the graph demo's steps in a Steps tab, and a Triggers tab
+  (`MishkaCmsBuilder.Test.LibraryKind.Document.triggers/1`), and the Inspector beside it.
+  """
+  use MishkaCmsCore.Builder.Kind
+
+  alias MishkaCmsBuilder.Test.LibraryKind.Document
+
+  editor do
+    key "test.library"
+    label "Library graph"
+    canvas(:graph)
+    persists(false)
+    views([:canvas])
+    document(Document)
+  end
+
+  palette do
+    tab(:steps, label: "Steps", entries: {MishkaCmsBuilder.Dev.GraphDemo.Document, :entries})
+    tab(:triggers, label: "Triggers", entries: {Document, :triggers})
+  end
+
+  rail do
+    tab(:record, label: "Workflow", icon: "sliders", render: {Document, :empty})
+    tab(:step, label: "Step", icon: "box", selection: :node, render: {Document, :empty})
+  end
+end
+
+defmodule MishkaCmsBuilder.Test.LibraryKind.Plugin do
+  @moduledoc "Adds `MishkaCmsBuilder.Test.LibraryKind` on `builder:kinds`."
+  use MishkaInstaller.Event.Hook, event: "builder:kinds"
+
+  @impl true
+  def call(%{kinds: kinds} = payload),
+    do: {:reply, %{payload | kinds: kinds ++ [MishkaCmsBuilder.Test.LibraryKind]}}
+end

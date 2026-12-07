@@ -1,0 +1,172 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilderWeb.Live.KindLibraryTest do
+  @moduledoc """
+  An editor kind's Library, the MishkaGervaz table over `MishkaCmsBuilder.LibraryEntry`, on
+  `MishkaCmsBuilder.Test.LibraryKind` (a Steps tab and a Triggers tab): its entries are in the
+  first render, its tabs and its search are the table's filters and keep each other, the tab and
+  the words stay when another left tab is opened and closed, each entry carries what `PbGraph`'s
+  drag reads and pushes the host's own events, and none of it reads the database.
+  """
+  use MishkaCmsBuilder.LiveCase
+
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.LibraryEntry
+  alias MishkaCmsBuilder.Test.LibraryKind
+
+  @path "/admin/dashboard/runtime/builder/test.library/demo"
+  @query [:mishka_cms_builder, :repo, :query]
+
+  setup do
+    plugin = LibraryKind.Plugin
+
+    {:ok, _} =
+      Event.write(%{
+        name: plugin,
+        event: "builder:kinds",
+        extension: :mishka_installer,
+        status: :started
+      })
+
+    :ok = EventHandler.do_compile("builder:kinds", :start, false)
+    on_exit(fn -> Event.unregister(:name, plugin, false) end)
+
+    on_exit(fn ->
+      for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
+          match?({:ok, _session}, DocumentSession.fetch(token)),
+          do: DocumentSession.close(token)
+    end)
+
+    :ok
+  end
+
+  defp entries(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("#pb-kind-library-body [data-testid=kind-entry]")
+    |> LazyHTML.attribute("data-graph-entry")
+  end
+
+  defp search(view, words),
+    do: view |> element("#pb-kind-library-search") |> render_change(%{"search" => words})
+
+  defp tab_on?(view, name),
+    do: has_element?(view, ~s|#pb-kind-library-tab-#{name}[class~="bg-(--pb-float)"]|)
+
+  test "the entries are drawn in the first render, before and after the socket connects", %{
+    conn: conn
+  } do
+    dead = conn |> get(@path) |> html_response(200)
+    assert dead =~ ~s(id="pb-kind-entry-steps-http")
+    refute dead =~ "data-gervaz-loading"
+
+    {:ok, view, html} = live(conn, @path)
+
+    refute html =~ "data-gervaz-loading"
+    assert entries(view) == ~w(steps:http steps:record steps:email steps:log steps:delay)
+    assert tab_on?(view, "steps")
+    refute tab_on?(view, "triggers")
+  end
+
+  test "a tab shows its own entries, and the search keeps narrowing them", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    search(view, "FORM")
+    assert entries(view) == []
+    assert has_element?(view, "#pb-kind-library-body p", "Nothing in the library matches.")
+
+    view |> element("#pb-kind-library-tab-triggers") |> render_click()
+    assert tab_on?(view, "triggers")
+    assert entries(view) == ["triggers:form"]
+    assert view |> element("#pb-kind-library-search input") |> render() =~ ~s(value="FORM")
+
+    search(view, "")
+    assert entries(view) == ~w(triggers:form triggers:timer triggers:urgent)
+  end
+
+  test "the tab and the words stay while another left tab is open", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    view |> element("#pb-kind-library-tab-triggers") |> render_click()
+    search(view, "on a")
+
+    view |> element("#pb-lefttab-inspector") |> render_click()
+    refute has_element?(view, "#pb-kind-library-body")
+
+    view |> element("#pb-lefttab-library") |> render_click()
+    assert tab_on?(view, "triggers")
+    assert entries(view) == ["triggers:timer"]
+    assert view |> element("#pb-kind-library-search input") |> render() =~ ~s(value="on a")
+  end
+
+  test "each entry carries what the drag reads and pushes the host's events", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    view |> element("#pb-kind-library-tab-triggers") |> render_click()
+
+    assert has_element?(
+             view,
+             ~s(#pb-kind-entry-triggers-form[data-graph-entry="triggers:form"][draggable=true])
+           )
+
+    assert has_element?(
+             view,
+             ~s(#pb-kind-entry-triggers-urgent[draggable=false][data-drag-tip="Press it."])
+           )
+
+    view |> element("#pb-kind-entry-triggers-form") |> render_click()
+    assert has_element?(view, "#pb-kind-entry-triggers-form[aria-pressed=true]")
+    assert has_element?(view, "#pb-kind-library-picked")
+
+    view |> element("#pb-kind-library-picked") |> render_keydown(%{"key" => "Escape"})
+    refute has_element?(view, "#pb-kind-library-picked")
+    assert has_element?(view, "#pb-kind-entry-triggers-form[aria-pressed=false]")
+
+    nodes = count_nodes(view)
+    view |> element("#pb-kind-entry-triggers-urgent") |> render_click()
+    assert count_nodes(view) == nodes + 1
+    refute has_element?(view, "#pb-kind-library-picked")
+  end
+
+  test "searching and changing tab read nothing from the database", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    render_async(view)
+    ref = :telemetry_test.attach_event_handlers(self(), [@query])
+
+    search(view, "e")
+    view |> element("#pb-kind-library-tab-triggers") |> render_click()
+    search(view, "")
+
+    assert entries(view) == ~w(triggers:form triggers:timer triggers:urgent)
+    refute_received {@query, ^ref, _measurements, _meta}
+  end
+
+  describe "the read" do
+    test "hands the data layer the tab's entries, the first tab's when it names none" do
+      palette = MishkaCmsBuilderWeb.Live.KindParts.palette(LibraryKind, %{actor: nil})
+
+      read = fn args ->
+        LibraryEntry
+        |> Ash.Query.for_read(:read, args)
+        |> Ash.read!(page: false)
+        |> Enum.map(& &1.id)
+      end
+
+      assert read.(%{palette: palette, tab: "triggers"}) ==
+               ~w(triggers:form triggers:timer triggers:urgent)
+
+      assert read.(%{palette: palette}) == read.(%{palette: palette, tab: "gone"})
+      assert hd(read.(%{palette: palette})) == "steps:http"
+      assert read.(%{}) == []
+    end
+  end
+
+  defp count_nodes(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=graph-node]")
+    |> Enum.count()
+  end
+end

@@ -124,15 +124,51 @@ defmodule MishkaCmsBuilderWeb.Live.KindConnectingTest do
       {:ok, view, _html} = live(conn, @nodes)
 
       view |> element("#pb-graph") |> render_hook("graph_connect_start", %{"from" => "fetch"})
-      assert_reply(view, %{targets: targets})
+      assert_reply(view, %{targets: targets, refused: refused})
       assert "mail" in targets and "save" in targets
       refute "fetch" in targets
       refute "work" in targets
+      assert refused == %{"fetch" => "A line goes to another card."}
 
       line(view, "fetch", "mail")
 
       assert_reply(view, %{ok: true})
       assert {"fetch", "mail", :ok} in edges(view)
+    end
+
+    test "a step with one line in and one out, deleted, leaves the two joined; undo puts it back",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @nodes)
+      line(view, "fetch", "save")
+      line(view, "save", "mail")
+      before = edges(view)
+
+      view |> element("#pb-graph-node-save") |> render_click()
+      render_hook(view, "shortcut", %{"key" => "delete"})
+
+      refute has_element?(view, "#pb-graph-node-save")
+      assert {"fetch", "mail", :ok} in edges(view)
+      refute Enum.any?(edges(view), fn {from, to, _tone} -> "save" in [from, to] end)
+
+      render_hook(view, "shortcut", %{"key" => "undo"})
+      assert has_element?(view, "#pb-graph-node-save")
+      assert edges(view) == before
+    end
+
+    test "a step with two lines going out, deleted, takes its lines with it", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @nodes)
+      line(view, "fetch", "save")
+      line(view, "save", "mail")
+      line(view, "save", "log")
+
+      view |> element("#pb-graph-node-save") |> render_click()
+      render_hook(view, "shortcut", %{"key" => "delete"})
+
+      refute has_element?(view, "#pb-graph-node-save")
+
+      refute Enum.any?(edges(view), fn {from, to, _tone} ->
+               "fetch" == from or "save" in [from, to]
+             end)
     end
   end
 end
