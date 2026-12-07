@@ -361,6 +361,24 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
       assert has_element?(clear, ~s(#pb-kind-checks-publish[phx-click="stage_publish"]))
     end
 
+    test "a draft that is already live offers no Publish and says what is live", %{conn: conn} do
+      live = %{state: :live, label: "v2 is live"}
+      view = panel(conn, %{findings: [], publish_event: "stage_publish", stage: live})
+
+      assert has_element?(view, "#pb-kind-checks-title", "Nothing to fix.")
+      assert has_element?(view, "#pb-kind-checks-summary", "v2 is live, nothing new to publish.")
+      refute has_element?(view, "#pb-kind-checks-publish")
+
+      changed =
+        panel(conn, %{
+          findings: [],
+          publish_event: "stage_publish",
+          stage: %{live | state: :changes}
+        })
+
+      assert has_element?(changed, "#pb-kind-checks-publish")
+    end
+
     test "two equal findings fold into one row with ×2, and its fix is handed both parts", %{
       conn: conn
     } do

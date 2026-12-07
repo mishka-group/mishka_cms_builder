@@ -115,7 +115,7 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
         worst={@summary.worst}
         heading={@context[:heading] || gettext("Audit")}
         title={title(@summary.open)}
-        summary={summary_line(@summary.counts, @context[:publish_event])}
+        summary={summary_line(@summary.counts, @context[:publish_event], @context[:live])}
         note={@context[:note]}
         rerun_event={@context[:rerun_event]}
         publish_event={@context[:publish_event]}
@@ -280,10 +280,13 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
   defp title(0), do: gettext("Nothing to fix.")
   defp title(open), do: ngettext("1 thing to fix", "%{count} things to fix", open)
 
-  defp summary_line(%{error: 0, warning: 0}, nil), do: gettext("Every check passes.")
-  defp summary_line(%{error: 0, warning: 0}, _publish), do: gettext("Ready to publish.")
+  defp summary_line(%{error: 0, warning: 0}, _publish, live) when is_binary(live),
+    do: gettext("%{live}, nothing new to publish.", live: live)
 
-  defp summary_line(%{error: errors, warning: warnings}, _publish) do
+  defp summary_line(%{error: 0, warning: 0}, nil, _live), do: gettext("Every check passes.")
+  defp summary_line(%{error: 0, warning: 0}, _publish, _live), do: gettext("Ready to publish.")
+
+  defp summary_line(%{error: errors, warning: warnings}, _publish, _live) do
     [
       errors > 0 && ngettext("%{count} stops a publish", "%{count} stop a publish", errors),
       warnings > 0 && ngettext("%{count} warning", "%{count} warnings", warnings),

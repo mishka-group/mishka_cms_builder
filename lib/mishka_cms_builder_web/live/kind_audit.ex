@@ -123,6 +123,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
     doc: "what a person who may not publish is told (the kind's `stage locked`)"
   )
 
+  attr(:stage, :map,
+    default: %{},
+    doc:
+      "the stage (`KindPublish.stage/2`): at `state: :live` the draft is what is live, so the Audit offers no Publish and says its `label`"
+  )
+
   @doc """
   An editor kind's Audit tab in its right rail, handed what every rail tab is
   (`MishkaCmsBuilderWeb.Live.KindChrome`). Its `KindAudit.Live` component reads the rest itself
@@ -141,6 +147,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
       palette={@palette}
       may_publish?={@may_publish?}
       locked={@locked}
+      stage={@stage}
       audited={@overlay[:audited] || 0}
     />
     """
@@ -535,21 +542,27 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit.Live do
         current_user: actor
       })
 
-  defp in_context(%{assigns: assigns} = socket),
-    do:
-      assign(socket, :context, %{
-        findings: assigns.panel_findings,
-        parts: assigns.parts,
-        groups: assigns.groups,
-        summary: assigns.summary,
-        heading: assigns[:heading],
-        note: assigns[:note],
-        rerun_event: assigns[:rerun_event],
-        publish_event: assigns[:publish_event],
-        may_publish?: assigns[:may_publish?] != false,
-        selection: assigns[:selection],
-        refused: assigns.refused
-      })
+  defp in_context(%{assigns: assigns} = socket) do
+    live = live(assigns[:stage])
+
+    assign(socket, :context, %{
+      findings: assigns.panel_findings,
+      parts: assigns.parts,
+      groups: assigns.groups,
+      summary: assigns.summary,
+      heading: assigns[:heading],
+      note: assigns[:note],
+      rerun_event: assigns[:rerun_event],
+      publish_event: (live == nil && assigns[:publish_event]) || nil,
+      live: live,
+      may_publish?: assigns[:may_publish?] != false,
+      selection: assigns[:selection],
+      refused: assigns.refused
+    })
+  end
+
+  defp live(%{state: :live, label: label}) when is_binary(label), do: label
+  defp live(_stage), do: nil
 
   defp note(true, _locked), do: nil
   defp note(false, locked) when is_binary(locked), do: locked

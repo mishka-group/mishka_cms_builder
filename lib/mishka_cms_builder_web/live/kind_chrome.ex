@@ -841,6 +841,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       palette={@palette}
       may_publish?={@may_publish?}
       locked={@stage[:locked]}
+      stage={@stage}
     />
     """
   end

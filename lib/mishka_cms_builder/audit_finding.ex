@@ -70,8 +70,9 @@ defmodule MishkaCmsBuilder.AuditFinding do
   @typedoc """
   What the Audit's table is handed in its `path_params`: the findings and their `parts` the read
   folds, the `groups` its headings stand in, the `summary` of them, the editor's words (`heading`,
-  `note`), its events (`rerun_event`, `publish_event`), whether this person `may_publish?`, the
-  part chosen now (`selection`) and the refusals said under rows (`refused`).
+  `note`), its events (`rerun_event`, `publish_event`), the words of a draft that is already live
+  (`live`, such as "v2 is live", `nil` while there is something to publish), whether this person
+  `may_publish?`, the part chosen now (`selection`) and the refusals said under rows (`refused`).
   """
   @type context :: %{
           findings: [map()],
@@ -82,6 +83,7 @@ defmodule MishkaCmsBuilder.AuditFinding do
           note: String.t() | nil,
           rerun_event: String.t() | nil,
           publish_event: String.t() | nil,
+          live: String.t() | nil,
           may_publish?: boolean(),
           selection: {atom(), String.t()} | nil,
           refused: %{String.t() => String.t()}
