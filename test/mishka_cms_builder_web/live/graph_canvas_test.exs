@@ -24,6 +24,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilderWeb.Live.GraphCanvas
   alias MishkaCmsBuilderWeb.Live.KindTree
+  alias MishkaCmsBuilderWeb.Live.Panels
 
   @path "/admin/dashboard/runtime/builder/builder.graph_demo/demo"
 
@@ -320,6 +321,13 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       assert %{tone: "default", shortcut: "⌘C", icon: [[_tag, %{}] | _]} = by_key["copy"]
 
       assert Enum.all?(Map.values(by_key), &(&1.checked == false and &1.disabled == false))
+    end
+
+    test "an icon a kind's menu item names is drawn when the set holds it, and leaves room when not" do
+      for name <- ~w(chevr x split check trash),
+          do: assert([[_tag, %{}] | _] = Panels.icon_shapes(name))
+
+      assert Panels.icon_shapes("no-such-icon") == nil
     end
 
     test "a group copied with its steps and pasted gets new ids, keeps its inner arrows only",

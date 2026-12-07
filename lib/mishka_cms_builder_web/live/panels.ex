@@ -305,6 +305,9 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     chevron_up: "m6 15 6-6 6 6",
     chevron_down: "m6 9 6 6 6-6",
     close: "M18 6 6 18M6 6l12 12",
+    x: "M18 6 6 18M6 6l12 12",
+    chevr: "m9 6 6 6-6 6",
+    split: "M5 4v6a4 4 0 0 0 4 4h6a4 4 0 0 1 4 4v2M5 20v-6",
     crop:
       "M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3",
     pen: "M4 20h4L18.5 9.5a2 2 0 0 0-3-3L5 17z",
