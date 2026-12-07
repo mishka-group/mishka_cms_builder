@@ -8697,7 +8697,9 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   # The box is drawn at the scaled width, and the frame keeps the device's width and takes the scale
   # as `zoom`, so the page inside measures the device and the canvas's own coordinates stay in it.
   # The scale is the column's width over the device's, at most 1, times `--pb-single-zoom`. The
-  # height is the column's, so a smaller scale shows more of the page.
+  # height is the column's, so a smaller scale shows more of the page. Its edge and ground are the
+  # theme's tokens; its shadow goes in dark mode, where the page's invert filter turned it into a
+  # light glow round the bottom and the sides.
   defp single_frame(assigns) do
     assigns =
       assign(assigns,
@@ -8708,7 +8710,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     ~H"""
     <div
       data-role="pb-single-frame"
-      class="relative flex h-full min-h-0 flex-none self-stretch overflow-hidden rounded-[14px] border border-[#e6e4de] bg-white shadow-[0_2px_10px_rgba(20,18,26,.05)]"
+      class="relative flex h-full min-h-0 flex-none self-stretch overflow-hidden rounded-[14px] border border-(--pb-border-strong) bg-(--pb-float) shadow-[0_2px_10px_rgba(20,18,26,.05)] [[data-theme=dark]_&]:shadow-none"
       style={"width:calc(min(#{@viewport}, #{single_room()}) * var(--pb-single-zoom) + 2px)"}
     >
       <%!-- No `src` until the socket is connected. The static render has no registered session, and
@@ -8767,8 +8769,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         </div>
         <div
           class={[
-            "relative overflow-hidden rounded-[12px] border bg-white",
-            (frame_active?(@breakpoint, label) && "border-[#8481de]") || "border-[#e6e4de]"
+            "relative overflow-hidden rounded-[12px] border bg-(--pb-float)",
+            (frame_active?(@breakpoint, label) && "border-[#8481de]") || "border-(--pb-border-strong)"
           ]}
           style={"width:calc(#{width}px * var(--pb-frame-zoom))"}
         >
