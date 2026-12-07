@@ -3407,7 +3407,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # mistake.
   #
   # It is checked first, because the author is looking at the box the fault belongs to and will not
-  # be by the time a flash arrives.
+  # be by the time a flash arrives. It is checked against the record as stored, so an entry the
+  # record holds unsigned is checked inert, the way the save stores and runs it.
   # A TAB SWITCH SUBMITS THE FORM RATHER THAN NAVIGATING AWAY FROM IT — see `Panels.leaving/2`. What
   # was typed reaches the server this way and nowhere else, so this clause keeps it and moves on
   # without writing anything to the record: leaving a tab is not a save, and running `CodeCheck` over
@@ -3428,7 +3429,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     key = tab_atom(tab, [:events, :infos, :state, :helpers])
     fragments = Map.put(socket.assigns.fragments, key, submitted_entries(params))
 
-    case CodeCheck.check(checkable(socket, fragments)) do
+    case CodeCheck.check(checkable(socket, fragments), stored: socket.assigns.record) do
       :ok -> {:noreply, write_code(socket, fragments)}
       {:error, [fault | _rest]} -> {:noreply, held(socket, fragments, fault)}
     end

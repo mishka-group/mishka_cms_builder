@@ -9,6 +9,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
   use MishkaCmsBuilder.LiveCase
 
   alias MishkaCmsBuilder.Test.Plugins.BuilderExamplesPlugin
+  alias MishkaCmsCore.Runtime.Authoring.CodeSignature
 
   # A READER HAS TO BE ABLE TO TELL THE TWO APART. A live component answers clicks and keeps
   # state between renders; a function component structurally cannot. Two cards, two rows and two
@@ -120,6 +121,56 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
              "the handler was stored unsigned, so it would compile to an inert clause"
 
       assert MishkaCmsCore.Runtime.Authoring.CodeSignature.trusted?(helper)
+    end
+
+    # THE CHECK BEFORE THE SAVE SEES WHAT THE SAVE STORES. A helper the row holds unsigned stays
+    # unsigned through the save, so it runs inert, and the check compiles it inert too: it neither
+    # blocks the author's save nor gets signed by it.
+    test "a helper planted beside it stays unsigned, and does not block the save",
+         %{conn: conn, site: site} do
+      planted = %{"name" => "planted", "args" => "", "code" => "no_such_function_here()"}
+
+      component =
+        create_component!(
+          name: "planted-live",
+          site_id: site.id,
+          stateful: true,
+          template:
+            ~s(<div id={@id} {@rest}><button phx-click="tick" phx-target={@myself}>go</button></div>),
+          attrs: [%{"name" => "rest", "type" => "global", "opts" => %{}}],
+          helpers: [planted]
+        )
+
+      Application.put_env(:mishka_cms_core, :code_signing_key, "a-test-signing-key-long-enough")
+      on_exit(fn -> Application.delete_env(:mishka_cms_core, :code_signing_key) end)
+
+      {:ok, view} = open_component(conn, component)
+
+      render_click(view, "source_tab", %{"tab" => "helpers"})
+      render_click(view, "add_code", %{"tab" => "helpers"})
+
+      submit = fn ->
+        view
+        |> form("#pb-code-form", %{
+          "tab" => "helpers",
+          "entry" => %{
+            "0" => planted,
+            "1" => %{
+              "name" => "handle_event",
+              "args" => ~s|"tick", _params, socket|,
+              "code" => "{:noreply, socket}"
+            }
+          }
+        })
+        |> render_submit()
+      end
+
+      assert ExUnit.CaptureLog.capture_log(submit) =~ ~s([CodeSignature] helper "planted")
+
+      stored = Ash.get!(MishkaCmsCore.Runtime.Component, component.id, authorize?: false)
+      trust = Map.new(stored.helpers, &{&1.name, CodeSignature.trusted?(&1)})
+
+      assert trust == %{"planted" => false, "handle_event" => true}
     end
   end
 
