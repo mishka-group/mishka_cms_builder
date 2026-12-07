@@ -126,11 +126,12 @@ defmodule MishkaCmsBuilder.Snippet do
         end
       end
 
-      # A snippet changes when someone in THIS editor saves or deletes one, and that path already
-      # reloads the table by bumping its revision. Subscribing would hand the broadcast to
-      # `BuilderLive`, whose catch-all `handle_info/2` drops it.
+      # A snippet saved or deleted anywhere, in this editor or another, comes in over the
+      # resource's own `pub_sub`: `BuilderLive` hands it on (`MishkaGervaz.Table.Realtime.attach/2`)
+      # and the table reads that one row again through `:for_editor`, which keeps out a snippet of
+      # another document, editor or site.
       realtime do
-        enabled false
+        prefix "snippet"
       end
 
       empty_state message: dgettext_noop("mishka_gervaz", "No snippets saved yet"),

@@ -287,26 +287,28 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # A THREAD IS ROWS, AND ROWS ARE SEEN BY EVERYONE. Two people who each opened this page from the
   # list have two SESSIONS and two session topics, so the session channel cannot tell them about
   # each other's notes — the notes themselves are the only thing they share. These are
-  # `MishkaCmsBuilder.PageComment`'s own `pub_sub` topics.
+  # `MishkaCmsBuilder.PageComment`'s own `pub_sub` topics, the ones its table's `realtime` follows.
+  #
+  # The badge needs them while the Review sheet is shut, so the page subscribes from mount on behalf
+  # of the thread (`MishkaGervaz.Table.Realtime.follow/5`): when the thread mounts, gervaz finds the
+  # topics taken and does not subscribe a second time, so no note arrives twice.
   #
   # THE UNSCOPED FOUR ARE THE WHOLE FEED. `publish :create, [[nil, :site_id], "created"]` emits the
   # `nil` alternative for every row, so `page_comment:created` already carries every site's notes
-  # and the global ones; `page_comment:<site>:created` is a strict subset, and subscribing to both
-  # would deliver a tenant's own writes twice — the same thing
-  # `MishkaCmsCoreWeb.Live.Admin.Runtime.SettingsLive` records about the identical shape.
-  #
-  # The suffixes are the resource's own words rather than Gervaz's `created/updated/destroyed`:
-  # resolving is an `:update` action that publishes `…:resolved`, so a generic realtime helper would
-  # sit on `page_comment:updated` and never hear a thing.
-  @review_topics ~w(
-    page_comment:created
-    page_comment:resolved
-    page_comment:reopened
-    page_comment:destroyed
-  )
+  # and the global ones; `page_comment:<site>:created` is a strict subset that a site user hears as
+  # well. The badge counts on the unscoped copy alone.
+  @review_thread "pb-review-thread"
+  @review_events ~w(created resolved reopened destroyed)
+  @review_topics Enum.map(@review_events, &"page_comment:#{&1}")
 
-  defp subscribe_review do
-    Enum.each(@review_topics, &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
+  defp subscribe_review(actor) do
+    MishkaGervaz.Table.Realtime.follow(
+      @review_thread,
+      MishkaCmsCore.PubSub,
+      [{"page_comment", @review_events}],
+      [PageComment],
+      actor
+    )
   end
 
   # A NOTE'S "now" HAS TO BECOME "1m ago" BY ITSELF. The thread draws a coarse relative time, and
@@ -332,6 +334,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     media_category:updated
     media_category:destroyed
   )
+
+  # The gallery's own topics, unscoped: what the folder rail counts again on (`handle_info/2`).
+  @media_topics ~w(media:created media:updated media:destroyed)
 
   defp subscribe_folders do
     Enum.each(@folder_topics, &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
@@ -459,13 +464,17 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       Events.session_opened(editor)
       EditorSession.subscribe(editor.token)
       Presence.join(editor.token, actor)
-      subscribe_review()
+      subscribe_review(actor)
       subscribe_folders()
       subscribe_asset_builds(editor)
       tick_review_clock()
     end
 
-    socket = load_palette_async(socket, editor, actor)
+    socket =
+      socket
+      |> MishkaGervaz.Table.Realtime.attach(halt: false)
+      |> load_palette_async(editor, actor)
+
     socket = warm_components(socket, editor)
 
     socket
@@ -1157,8 +1166,6 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     |> assign_new(:palette_query, fn -> "" end)
     |> assign_new(:palette_cat, fn -> "all" end)
     |> assign_new(:attr_form, fn -> false end)
-    |> assign_new(:tokens_revision, fn -> 0 end)
-    |> assign_new(:snippets_revision, fn -> 0 end)
     |> assign_new(:examples_for, fn -> nil end)
     |> assign_new(:examples, fn -> Phoenix.LiveView.AsyncResult.ok([]) end)
     |> assign_new(:example_index, fn -> 0 end)
@@ -1601,8 +1608,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   # WHAT THE EDITOR IS ON, which is what the timeline shows: this record, on this branch. `draft_id`
   # is part of the scope, so switching between the live document and a draft changes which history
-  # you are reading rather than filtering one list. `revision` is what makes a freshly written row
-  # appear — the table re-reads when the state it was handed stops matching.
+  # you are reading rather than filtering one list. A freshly written row arrives over the table's
+  # `realtime`; `revision` reads the sheet again after a publish (`bump_history_revision/1`).
   defp assign_history_url_state(socket) do
     %{record: record, editor: editor} = socket.assigns
 
@@ -1627,14 +1634,12 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   end
 
   # The Studio's tokens table, scoped the same way the draft picker is: everything it needs travels
-  # in `path_params`. `revision` is what makes an edited token reappear — the table reads again when
-  # the state it was handed changes, and a token write changes nothing it is subscribed to.
-  # Read with defaults rather than destructured: this runs alongside the drafts state, before
-  # `assign_defaults/1` has put `token_format` and `tokens_revision` on the socket.
+  # in `path_params`. An edited token reaches it over its `realtime`, which follows the stylesheets
+  # the token is a line of. Read with defaults rather than destructured: this runs alongside the
+  # drafts state, before `assign_defaults/1` has put `token_format` on the socket.
   defp assign_tokens_url_state(socket) do
     editor = socket.assigns.editor
     format = Map.get(socket.assigns, :token_format, :tw)
-    revision = Map.get(socket.assigns, :tokens_revision, 0)
 
     # `path_params` and nothing else. The category chips are the TABLE's own filters, the sort is
     # its `default_sort`, and its depth is whatever the reader built with "load more" — claiming any
@@ -1644,17 +1649,17 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       path_params: %{
         site_id: editor.site_id,
         token_format: format,
-        revision: revision,
         # The chips count every token, not the loaded page — so they cannot be counted from the
         # table's own rows. Counting them means parsing the site's stylesheets, which is 33 ms, so
-        # it happens here once per revision rather than on each of the table's renders.
+        # it happens here once per write rather than on each of the table's renders.
         token_categories: Map.get(socket.assigns, :token_categories, [])
       }
     })
   end
 
   # The snippet list is a Gervaz table, so only `path_params` travels — the scope chips are the
-  # table's own filter and its depth is whatever the reader built. The keys are PREFIXED because
+  # table's own filter and its depth is whatever the reader built. A snippet saved or deleted
+  # reaches it over its `realtime`, so nothing here makes it read again. The keys are PREFIXED because
   # Gervaz turns a path param named after an attribute into an equality filter, and `site_id == X`
   # would drop exactly the global snippets this list exists to include.
   #
@@ -1667,8 +1672,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       path_params: %{
         editor_site_id: editor.site_id,
         editor_section: editor.section,
-        editor_document_id: record && record.id,
-        revision: Map.get(socket.assigns, :snippets_revision, 0)
+        editor_document_id: record && record.id
       }
     })
   end
@@ -1710,14 +1714,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     )
   end
 
-  defp refresh_snippets(socket) do
-    socket
-    |> update(:snippets_revision, &(&1 + 1))
-    |> assign_snippets_url_state()
-  end
-
-  # EVERYTHING THE STUDIO DRAWS FROM THE TOKEN LIST, not just the table. The revision makes the
-  # table read again, but the Generated output, the Copy button that carries it and the toolbar
+  # EVERYTHING THE STUDIO DRAWS FROM THE TOKEN LIST beside the table, which reads its own rows again
+  # over its `realtime`. The Generated output, the Copy button that carries it and the toolbar
   # badge are drawn from the list the sheet read when it opened — so after an edit they went on
   # showing the old value, and Copy copied it, until the Studio was closed and opened again. One
   # read of the site's tokens answers the chips, the export and the badge; the Inspector's site
@@ -1726,7 +1724,6 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     tokens = Panels.studio_token_list(socket.assigns.editor.site_id)
 
     socket
-    |> update(:tokens_revision, &(&1 + 1))
     |> assign(:token_categories, Panels.token_categories(tokens))
     |> assign_studio_tokens(tokens)
     |> load_tokens_async(socket.assigns.editor)
@@ -2377,7 +2374,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # Kept for a co-editor who joined through `?session=`; the row broadcast below is what reaches
   # everybody else.
   def handle_info({:builder_session, _token, {:review, :changed}}, socket),
-    do: {:noreply, reread_review(socket)}
+    do: {:noreply, recount_review(socket)}
 
   # THE THREAD'S TIMES, a minute on. `@review_clock` rides in the thread's `path_params`, so moving it
   # re-reads and re-draws the open thread, and every "now" there becomes what it is; see
@@ -2391,57 +2388,47 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     end
   end
 
-  # THE THREAD FOLLOWS THE ROWS. `PageComment`'s own `pub_sub` reaches every editor with this
+  # THE BADGE FOLLOWS THE ROWS. `PageComment`'s own `pub_sub` reaches every editor with this
   # document open — including the two people who each opened it from the list and therefore share
-  # no session — which is what makes a note appear at the top of the thread as it is written rather
-  # than when somebody next reloads.
+  # no session. The thread places the note itself (its table's `realtime`, handed on by the
+  # forwarder); the page only counts the open bugs again, once, on the unscoped copy.
   #
   # `notification.data` is the note itself, so the document can be tested without a read: the topic
   # only knows the site. `from` is the pid that ran the action, stamped by `Ash.Notifier.notify/1`,
-  # and skipping our own is what stops the author paying for the write twice — `refresh_review/1`
-  # has already re-read, synchronously, so the badge and the thread are right in the same render as
-  # the flash.
+  # and skipping our own is what stops the author paying for the count twice — `refresh_review/1`
+  # has already counted, synchronously, so the badge is right in the same render as the flash.
   def handle_info(
         %Phoenix.Socket.Broadcast{
+          topic: topic,
           payload: %Ash.Notifier.Notification{resource: PageComment, data: note, from: from}
         },
         socket
       )
-      when from != self() do
+      when topic in @review_topics and from != self() do
     scope = Panels.review_scope(socket.assigns)
 
     case note.section == scope.section and note.document_id == scope.document_id do
-      true -> {:noreply, reread_review(socket)}
+      true -> {:noreply, recount_review(socket)}
       false -> {:noreply, socket}
     end
   end
 
-  # THE ASSETS GALLERY IS A GERVAZ TABLE, and a LiveComponent has no `handle_info` — its
-  # subscription registered THIS process, so the broadcast lands here and has to be handed back
-  # down. `send_update/2` on a sheet that is shut is a no-op, so there is nothing to guard.
-  #
-  # The site test is not belt-and-braces. A master's table shows every site by design, and the
-  # notification path inserts the row without re-applying this mount's `path_params` — so an
-  # unfiltered forward would drop another site's upload into this site's editor.
-  #
-  # The rail is re-read on a MEDIA event too: every upload and every archive moves a folder's count.
+  # THE ASSETS GALLERY IS A GERVAZ TABLE, and the forwarder (`MishkaGervaz.Table.Realtime.attach/2`)
+  # has already handed this broadcast to it; the gallery reads the row through its own read, whose
+  # `path_params` keep another site's upload out. The folder rail is the page's: every upload and
+  # every archive moves a folder's count, so it is read again, once, on the unscoped copy a site
+  # user hears beside the site's own.
   def handle_info(
         %Phoenix.Socket.Broadcast{
-          payload: %Ash.Notifier.Notification{resource: Media, data: media} = notification
+          topic: topic,
+          payload: %Ash.Notifier.Notification{resource: Media, data: media}
         },
         socket
-      ) do
+      )
+      when topic in @media_topics do
     case media_in_scope?(socket, media) do
-      true ->
-        send_update(MishkaGervaz.Table.Web.Live,
-          id: "pb-assets-gallery",
-          pubsub_notification: notification
-        )
-
-        {:noreply, refresh_folders(socket)}
-
-      false ->
-        {:noreply, socket}
+      true -> {:noreply, refresh_folders(socket)}
+      false -> {:noreply, socket}
     end
   end
 
@@ -2457,28 +2444,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     end
   end
 
-  # THE TRANSLATIONS SHEET'S TABLE HEARS ITS WORDS CHANGE, as the admin list does — a save, a
-  # delete, a language the sheet registered on the way in — and never reloads to find out. Only a
-  # word this document asks for is handed down: the sheet's table reads those keys and no others,
-  # and whose rows of them it shows is still the resource's read policy, applied as it redraws.
-  # Our own writes come back too, and they are exactly the ones the table has to show.
-  def handle_info(
-        %Phoenix.Socket.Broadcast{
-          payload: %Ash.Notifier.Notification{resource: Translation, data: row} = notification
-        },
-        socket
-      ) do
-    if row.key in (socket.assigns[:translation_keys] || []),
-      do:
-        send_update(MishkaGervaz.Table.Web.Live,
-          id: "pb-translations",
-          pubsub_notification: notification
-        )
-
-    {:noreply, socket}
-  end
-
-  # Somebody else's document, or our own write coming back to us.
+  # Somebody else's document, our own write coming back to us, or a row the forwarder has already
+  # handed to its table (`MishkaGervaz.Table.Realtime.attach/2` with `halt: false`).
   def handle_info(%Phoenix.Socket.Broadcast{payload: %Ash.Notifier.Notification{}}, socket),
     do: {:noreply, socket}
 
@@ -2641,12 +2608,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   def handle_info({:form_cancelled, Translation}, socket),
     do: {:noreply, TranslationGroup.close(socket)}
 
-  def handle_info({:form_saved, _mode, %MishkaCmsBuilder.Snippet{} = snippet}, socket) do
-    {:noreply,
-     socket
-     |> put_flash(:info, gettext("Saved “%{name}”.", name: snippet.name))
-     |> refresh_snippets()}
-  end
+  # The list places the saved snippet itself, from the snippet's own `pub_sub`.
+  def handle_info({:form_saved, _mode, %MishkaCmsBuilder.Snippet{} = snippet}, socket),
+    do: {:noreply, put_flash(socket, :info, gettext("Saved “%{name}”.", name: snippet.name))}
 
   # The save box has no error slot, so a refused save says so the way it always has.
   def handle_info({:snippet_error, message}, socket),
@@ -2754,7 +2718,6 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       socket
       |> assign(:history_flushing?, false)
       |> assign(:history_recording?, match?({:ok, _}, result))
-      |> bump_history_revision(result)
 
     case socket.assigns[:history_flush_again?] do
       true -> {:noreply, flush_history(socket)}
@@ -2849,17 +2812,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
          note: gettext("This component could not be drawn.")
        })}
 
-  # The sheet is a gervaz table, and it re-reads when the state it was handed stops matching — so a
-  # written row is how the timeline learns there is something new to show.
-  defp bump_history_revision(socket, {:ok, n}) when n > 0,
-    do: bump_history_revision(socket)
-
-  defp bump_history_revision(socket, _nothing_written), do: socket
-
-  # AND HANDED OVER AGAIN, like every other table here refreshes. The number alone sits in an assign
-  # the sheet never sees: `history_url_state` is rebuilt by `assign_editor/2`, so a bump with no edit
-  # behind it reached the timeline whenever the author next happened to change something — which is
-  # how a sheet open across a publish kept offering Restore over payloads that were already gone.
+  # A row written, annotated or cleared reaches the timeline over its table's `realtime`. A publish
+  # drops the payloads of rows it does not write, which nothing announces, so the sheet is read
+  # again for that.
+  #
+  # AND HANDED OVER AGAIN. The number alone sits in an assign the sheet never sees:
+  # `history_url_state` is rebuilt by `assign_editor/2`, so a bump with no edit behind it reached the
+  # timeline whenever the author next happened to change something — which is how a sheet open
+  # across a publish kept offering Restore over payloads that were already gone.
   defp bump_history_revision(socket),
     do: socket |> update(:history_revision, &((&1 || 0) + 1)) |> assign_history_url_state()
 
@@ -3026,7 +2986,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   defp adopt_history(socket, draft) do
     %{token: token, current_user: actor} = socket.assigns
     History.adopt_draft(token, draft.id, actor)
-    bump_history_revision(socket)
+    socket
   end
 
   # A REFUSED WRITE SAYS WHY. It said "Autosave is failing" and logged nothing, so neither the author
@@ -3646,7 +3606,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   def handle_event("delete_snippet", %{"id" => id}, socket) do
     case Snippets.delete(id, snippet_actor(socket)) do
       :ok ->
-        {:noreply, socket |> put_flash(:info, gettext("Snippet deleted.")) |> refresh_snippets()}
+        {:noreply, put_flash(socket, :info, gettext("Snippet deleted."))}
 
       {:error, :shared_with_every_site} ->
         {:noreply,
@@ -4912,9 +4872,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     case History.clear(section, record.id, actor) do
       {:ok, n} ->
         {:noreply,
-         socket
-         |> bump_history_revision()
-         |> put_flash(
+         put_flash(
+           socket,
            :info,
            ngettext(
              "Cleared %{count} recorded change.",
@@ -7330,8 +7289,6 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   defp set_token(socket, editor, key, value) do
     case Tokens.put(socket.assigns.current_user, editor.site_id, "--" <> key, value) do
       {:ok, _token} ->
-        # The table has nothing to subscribe to — a token lives in a stylesheet's CSS text — so the
-        # write bumps the revision and the table reads again.
         {:noreply, refresh_tokens(socket)}
 
       {:error, reason} ->
@@ -9004,12 +8961,6 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   defp master_action(:reopen), do: :master_reopen
   defp master_action(:destroy), do: :master_destroy
 
-  # THE BADGE AND THE THREAD BOTH RE-READ; neither keeps a copy of the other's state.
-  #
-  # Nothing pushes rows into a Gervaz table — it reads again when the state it was handed changes.
-  # So the revision is bumped and rides in the thread's `path_params`, exactly the way the Studio's
-  # snippet list is refreshed after a save. `send_update` is not the tool here: the table's
-  # `update/2` needs the full assign set it was mounted with, and a partial one raises.
   # THE CARET FOLLOWS THE MODE. The composer says "Replying to" from here, so the cursor has to move
   # from here too — a box that announces what it is for and then waits to be clicked is asking for a
   # click it should not need.
@@ -9027,18 +8978,16 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     })
   end
 
-  # ONE CHANNEL FOR A NOTE. The session topic used to carry this as well, which was a second way of
-  # saying what `PageComment`'s own `pub_sub` now says to every editor with the document open —
-  # including, since a broadcast reaches its own sender, this one: the author re-read the thread
-  # twice for every note they wrote.
-  #
-  # The local re-read stays because it is synchronous. The badge and the thread are right in the same
-  # render as the flash, rather than a message later.
-  defp refresh_review(socket), do: reread_review(socket)
-
-  defp reread_review(socket) do
+  # A NOTE WRITTEN HERE. The thread places it from `PageComment`'s own `pub_sub`, as it does a
+  # colleague's, so nothing here reads the thread. The badge is counted here, synchronously, so it
+  # is right in the same render as the flash; and the revision rebuilds the composer, which is what
+  # empties it (`Review.compose_defaults/1`).
+  defp refresh_review(socket) do
     socket
     |> update(:review_revision, &(&1 + 1))
-    |> then(&assign(&1, :open_bugs, Review.open_bugs(Panels.review_scope(&1.assigns))))
+    |> recount_review()
   end
+
+  defp recount_review(socket),
+    do: assign(socket, :open_bugs, Review.open_bugs(Panels.review_scope(socket.assigns)))
 end

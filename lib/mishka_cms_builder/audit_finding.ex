@@ -138,6 +138,9 @@ defmodule MishkaCmsBuilder.AuditFinding do
         end
       end
 
+      # Off: no resource stores or announces a finding. The findings are worked out from the
+      # document the editor holds in memory, unsaved edits included, and reach the table in its
+      # `path_params`, so the table reads again whenever they change.
       realtime do
         enabled false
       end

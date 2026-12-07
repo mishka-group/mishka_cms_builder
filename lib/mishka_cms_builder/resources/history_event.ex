@@ -51,6 +51,7 @@ defmodule MishkaCmsBuilder.HistoryEvent do
     domain: MishkaCmsBuilder,
     data_layer: AshPostgres.DataLayer,
     extensions: [MishkaGervaz.Resource],
+    notifiers: [Ash.Notifier.PubSub],
     authorizers: [Ash.Policy.Authorizer]
 
   alias MishkaCmsBuilder.Resources.Validations.AnchorSiteRequired
@@ -247,16 +248,33 @@ defmodule MishkaCmsBuilder.HistoryEvent do
           query, _unscoped ->
             {:cont, Ash.Query.filter(query, false)}
         end
+
+        on_realtime fn notification, socket -> __MODULE__.heard(notification, socket) end
       end
 
-      # OFF. The sheet is opened on demand; re-reading it on every write to the site, for everyone,
-      # is the noisy behaviour this design exists to avoid. Liveness comes from the editor's own op
-      # broadcast, which the builder LiveView already receives and forwards with `send_update`.
+      # A change recorded, annotated or cleared by any editor of this document comes in over the
+      # resource's own `pub_sub`, handed on by `BuilderLive` (`MishkaGervaz.Table.Realtime.attach/2`).
+      # `heard/2` leaves another document's rows alone, with no read; the rest are read again
+      # through the table's read, which keeps out a row of a branch the timeline does not show.
       realtime do
-        enabled false
+        prefix "history_event"
       end
     end
   end
+
+  @doc """
+  The timeline's `on_realtime` hook: a row of another document is left alone, with no read, and a
+  row of this one goes on to the table.
+  """
+  @spec heard(Ash.Notifier.Notification.t(), Phoenix.LiveView.Socket.t()) ::
+          {:cont | :halt, Phoenix.LiveView.Socket.t()}
+  def heard(
+        %{data: %{source_type: type, source_id: id}},
+        %{assigns: %{table_state: %{path_params: %{source_type: type, source_id: id}}}} = socket
+      ),
+      do: {:cont, socket}
+
+  def heard(_notification, socket), do: {:halt, socket}
 
   actions do
     default_accept [
@@ -460,6 +478,16 @@ defmodule MishkaCmsBuilder.HistoryEvent do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if expr(site_id == ^actor(:site_id))
     end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "history_event"
+
+    publish :create, [[nil, :site_id], "created"]
+    publish :annotate, [[nil, :site_id], "updated"]
+    publish :adopt_draft, [[nil, :site_id], "updated"]
+    publish :destroy, [[nil, :site_id], "destroyed"]
   end
 
   multitenancy do

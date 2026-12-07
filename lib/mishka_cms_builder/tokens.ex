@@ -242,6 +242,20 @@ defmodule MishkaCmsBuilder.Tokens do
 
   def declarations(_source), do: []
 
+  @doc """
+  The keys of the tokens a `Stylesheet` row declares outside its `@theme` mapping, as `list/1`
+  names them (`iris` for `--iris`); none for a row whose kind carries no tokens.
+  """
+  @spec declared(map()) :: [String.t()]
+  def declared(%{kind: kind, content: content}) when kind in @token_kinds do
+    content
+    |> without_theme_block()
+    |> declarations()
+    |> Enum.map(fn {key, _value} -> String.trim_leading(key, "--") end)
+  end
+
+  def declared(_sheet), do: []
+
   @doc "The same CSS with its `@theme` mapping blocks removed."
   @spec without_theme_block(String.t()) :: String.t()
   def without_theme_block(source) when is_binary(source),
