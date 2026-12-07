@@ -653,8 +653,11 @@ defmodule MishkaCmsBuilder.PaletteEntryTest do
     test "the first declaration of a key wins" do
       seed = [%{key: "latest-posts", name: "latest-posts", type: "core-wins", priority: 1}]
 
-      collected = Events.collect(:components, seed)
+      {collected, log} = ExUnit.CaptureLog.with_log(fn -> Events.collect(:components, seed) end)
       entry = Enum.find(collected, &(&1.name == "latest-posts"))
+
+      assert log =~
+               ~s(builder:components contributed "latest-posts", which the core already defines)
 
       assert entry.type == "core-wins"
       assert length(Enum.filter(collected, &(&1.name == "latest-posts"))) == 1

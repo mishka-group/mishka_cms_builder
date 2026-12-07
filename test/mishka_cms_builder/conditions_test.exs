@@ -188,22 +188,32 @@ defmodule MishkaCmsBuilder.ConditionsTest do
     end
 
     test "joins the list the panel draws" do
-      offered = Conditions.rules() |> Enum.map(&elem(&1, 0))
+      {rules, log} = ExUnit.CaptureLog.with_log(&Conditions.rules/0)
+      offered = Enum.map(rules, &elem(&1, 0))
 
+      assert log =~ ~s(builder:conditions contributed "signed_in", which the core already defines)
       assert "acme_member" in offered
       assert "signed_in" in offered, "core's own were replaced rather than added to"
     end
 
     test "writes its expression, and reads back as itself" do
-      written = Conditions.source("acme_member")
+      {{written, read}, log} =
+        ExUnit.CaptureLog.with_log(fn ->
+          written = Conditions.source("acme_member")
+          {written, Conditions.read({:expr, written})}
+        end)
 
       assert written == BuilderConditionPlugin.rule().source
-      assert Conditions.read({:expr, written}) == {:ok, "acme_member"}
+      assert read == {:ok, "acme_member"}
+      assert log =~ ~s(builder:conditions contributed "signed_in", which the core already defines)
     end
 
     test "and cannot take a core rule, however it orders its answer" do
-      assert Conditions.source("signed_in") == "assigns[:current_user]"
-      refute Conditions.source("signed_in") == "false"
+      {source, log} = ExUnit.CaptureLog.with_log(fn -> Conditions.source("signed_in") end)
+
+      assert source == "assigns[:current_user]"
+      refute source == "false"
+      assert log =~ ~s(builder:conditions contributed "signed_in", which the core already defines)
     end
   end
 end

@@ -1707,13 +1707,16 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
         create_page!(
           site_id: site.id,
           template:
-            ~s(<div id="root"><.input type="text" name="plain" phx-click="author_click" /></div>)
+            ~s(<div id="root"><.input type="text" name="plain" value="" phx-click="author_click" /></div>)
         )
 
       {:ok, view, _html} = open_builder(conn, page)
 
       {:ok, _canvas, html} =
         live(conn, "/admin/dashboard/runtime/builder-canvas/#{token(view)}")
+
+      assert html =~ ~s(name="plain"),
+             "the input was drawn, so the refusal below is about the binding"
 
       refute html =~ "author_click"
     end

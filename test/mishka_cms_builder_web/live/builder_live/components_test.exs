@@ -2056,8 +2056,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
         )
 
       {:ok, view, _html} = open_builder(conn, page)
-      {:ok, canvas, html} = live(conn, "/admin/dashboard/runtime/builder-canvas/#{token(view)}")
 
+      {{:ok, canvas, html}, log} =
+        ExUnit.CaptureLog.with_log(fn ->
+          live(conn, "/admin/dashboard/runtime/builder-canvas/#{token(view)}")
+        end)
+
+      assert log =~ "boom raised while rendering:"
       assert has_element?(canvas, ~s([data-render-error="true"]))
       assert html =~ "could not render"
 
@@ -2107,7 +2112,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
     # GenServer which is not running — an `exit`, and the likeliest of the three in a component that
     # talks to anything — went straight past the guard above and killed the canvas, which is the very
     # outcome that guard exists to prevent.
-    for {function, leaving} <- [{"tossed", "throws"}, {"departed", "exits"}] do
+    for {function, leaving, verb} <- [
+          {"tossed", "throws", "threw"},
+          {"departed", "exits", "exited"}
+        ] do
       test "a component that #{leaving} leaves the canvas standing too", %{
         conn: conn,
         site: site
@@ -2122,8 +2130,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
           )
 
         {:ok, view, _html} = open_builder(conn, page)
-        {:ok, canvas, html} = live(conn, "/admin/dashboard/runtime/builder-canvas/#{token(view)}")
 
+        {{:ok, canvas, html}, log} =
+          ExUnit.CaptureLog.with_log(fn ->
+            live(conn, "/admin/dashboard/runtime/builder-canvas/#{token(view)}")
+          end)
+
+        assert log =~ "#{unquote(function)} #{unquote(verb)} while rendering:"
         assert has_element?(canvas, ~s([data-render-error="true"]))
         assert html =~ "after", "the page around it is unharmed"
         assert Process.alive?(canvas.pid)

@@ -129,10 +129,35 @@ defmodule MishkaCmsBuilder.History do
       {:error, reason} ->
         # NEVER SILENT. The caller puts the entry back and retries, but a write that keeps failing
         # for a reason nobody can see is how a history quietly stops being one.
-        Logger.warning("[MishkaCmsBuilder.History] could not record a change: #{inspect(reason)}")
+        Logger.warning(
+          "[MishkaCmsBuilder.History] could not record #{entry.kind} on " <>
+            "#{entry[:target] || "the document"} (#{session.section}): #{reason_line(reason)}"
+        )
+
         :error
     end
   end
+
+  # ONE SHORT LINE, NEVER THE STRUCT. An Ash error carries the changeset, the actor and every policy
+  # fact, so `inspect/1` of one is a screenful that buries the sentence the reader needs. A policy
+  # refusal is named rather than printed: its breakdown is that screenful again, as text.
+  defp reason_line(%Ash.Error.Forbidden.Policy{}), do: "forbidden by the resource's policies"
+
+  defp reason_line(%{errors: [_ | _] = errors}),
+    do: errors |> Enum.map(&reason_line/1) |> Enum.uniq() |> Enum.join("; ")
+
+  defp reason_line(reason) when is_exception(reason) do
+    reason
+    |> Exception.message()
+    |> String.split("\n\n", trim: true)
+    |> Enum.reject(&String.starts_with?(String.trim(&1), "Bread Crumbs"))
+    |> List.first("")
+    |> String.split("\n", trim: true)
+    |> List.first("")
+    |> String.trim()
+  end
+
+  defp reason_line(reason), do: inspect(reason, limit: 5, printable_limit: 120)
 
   defp row_attrs(entry, session) do
     %{
