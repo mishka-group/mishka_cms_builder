@@ -82,6 +82,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   alias MishkaCmsBuilder.Graph.Route
   alias MishkaCmsBuilder.Graph.Scene
   alias MishkaCmsBuilder.Graph.Splice
+  alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsBuilderWeb.Live.KindParts
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsCore.Builder.Kind.Info
@@ -239,9 +240,11 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       only those are lit;
     * `graph_reconnect` — the `end` (`"from"` or `"to"`) of the edge `id` carried to the card
       `to`: one `:set_edge`, through the kind's `check/3` like any change;
-    * `remove` — Delete on what is selected; a node or container with one edge coming in and one
-      going out leaves them joined, the incoming one carried on to where the outgoing one went,
-      as one undo step, when the kind's `check/3` takes the joined edge;
+    * `remove` — Delete on what is selected (`removal/3`); a node or container with one edge
+      coming in and one going out leaves them joined, the incoming one carried on to where the
+      outgoing one went, as one undo step, when the kind's `check/3` takes the joined edge; a
+      node that is the last thing its container holds takes the container with it when the
+      kind's document module says so (`remove_emptied?/3`), and a toast says what went;
     * `graph_insert` (`edge`, `entry`) and `graph_splice` (`edge`, `node`) — a library entry, or
       a node already on the canvas, put on an edge: the kind's `splice/4`, or the builder's rule
       (`MishkaCmsBuilder.Graph.Splice`), one undo step, the new card chosen and brought into view;
@@ -1183,29 +1186,99 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   defp chosen_part(_none), do: :none
 
-  # Delete on one node or container. When exactly one edge comes into it from outside and one
-  # goes out (edges between its own nodes not counted), the two not joining the same cards
-  # already or making a loop, the flow heals: the edge coming in is pointed at where the one going
-  # out went (keeping its id, its branch and the pin of its start), then the item goes, as one undo
-  # step. When the kind refuses the joined edge, the item goes alone, as before.
   defp removed(session, type, id, ctx) when type in [:node, :container] do
-    remove = %{kind: remove(type), id: id}
+    case removal(session, {type, id}, ctx) do
+      %{ops: [op], emptied: nil} ->
+        {:apply, op}
 
-    case bridged(session.document, gone(session.document, type, id)) do
-      nil ->
-        {:apply, remove}
+      %{ops: ops, label: label, emptied: nil} ->
+        {:apply_all, ops, label}
 
-      ops ->
-        healed = ops ++ [remove]
-
-        case dry?(session, healed, ctx) do
-          true -> {:apply_all, healed, Op.label(remove, Op.words(session.kind))}
-          false -> {:apply, remove}
-        end
+      %{ops: ops, label: label} ->
+        said = gettext("%{change}. Press ⌘Z to bring them back.", change: label)
+        {:all, [{:apply_all, ops, label}, {:then, fn -> KindHost.flash(:info, said) end}]}
     end
   end
 
   defp removed(_session, type, id, _ctx), do: {:apply, %{kind: remove(type), id: id}}
+
+  @doc """
+  What Delete on the node or container of `target` (`{:node, id}` or `{:container, id}`) makes,
+  read from the editing `session` and tried through the kind's `check/3` with `ctx`: the `ops`,
+  as one undo step named `label`, and the container that went with its last node (`emptied`,
+  `nil` when none did).
+
+  When exactly one edge comes into what goes from outside and one goes out (edges between its own
+  nodes not counted), the two not joining the same cards already or making a loop, the flow
+  heals: the edge coming in is pointed at where the one going out went (keeping its id, its
+  branch and the pin of its start), then the item goes. When the kind refuses the joined edge,
+  the item goes alone.
+
+  A node that is the only thing its container holds (no other node, no container inside it)
+  takes the container with it, healed the same way, when the kind's document module answers
+  `remove_emptied?(container, document, ctx)` with `true` for that container (a plain map, as
+  `check/3` is handed the document). A container an admin added empty is never removed this way:
+  only a Delete on its last node empties it.
+  """
+  @spec removal(map(), {:node | :container, String.t()}, map()) :: %{
+          ops: [map()],
+          label: String.t(),
+          emptied: Container.t() | nil
+        }
+  def removal(session, {type, id}, ctx) do
+    w = Op.words(session.kind)
+
+    with %Container{} = container <- emptied(session, type, id, ctx),
+         both = [%{kind: :remove_node, id: id}, %{kind: :remove_container, id: container.id}],
+         true <- dry?(session, both, ctx) do
+      label =
+        gettext("Removed the %{node} and its empty %{container} %{name}",
+          node: w.node,
+          container: w.container,
+          name: container.label
+        )
+
+      gone = gone(session.document, :container, container.id)
+      %{ops: healed(session, gone, both, ctx), label: label, emptied: container}
+    else
+      _alone ->
+        remove = %{kind: remove(type), id: id}
+        ops = healed(session, gone(session.document, type, id), [remove], ctx)
+        %{ops: ops, label: Op.label(remove, w), emptied: nil}
+    end
+  end
+
+  # The container a Delete on the node `id` empties, when the kind takes it away too.
+  defp emptied(%{document: graph, kind: kind}, :node, id, ctx) do
+    document = Info.editor_document!(kind)
+
+    with %Graph.Node{container: container} when is_binary(container) <- Graph.get(graph, id),
+         [%Graph.Node{id: ^id}] <- Graph.members(graph, container),
+         true <- function_exported?(document, :remove_emptied?, 3),
+         %Container{} = held <- Graph.get(graph, container),
+         true <- document.remove_emptied?(Map.from_struct(held), Graph.dump(graph), ctx) do
+      held
+    else
+      _kept -> nil
+    end
+  end
+
+  defp emptied(_session, _type, _id, _ctx), do: nil
+
+  # The ops that join the edge coming into `gone` to the one leaving it, then `removes`; just
+  # `removes` when there is no such pair or the kind refuses the joined edge.
+  defp healed(session, gone, removes, ctx) do
+    case bridged(session.document, gone) do
+      nil ->
+        removes
+
+      ops ->
+        case dry?(session, ops ++ removes, ctx) do
+          true -> ops ++ removes
+          false -> removes
+        end
+    end
+  end
 
   defp gone(_graph, :node, id), do: MapSet.new([id])
 
