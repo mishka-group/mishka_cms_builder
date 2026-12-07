@@ -409,6 +409,81 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     """
   end
 
+  attr(:id, :string, required: true)
+
+  attr(:text, :string,
+    default: nil,
+    doc: "the one sentence that says what is empty; by default it names the kind's words"
+  )
+
+  attr(:icon, :atom, default: :frames)
+  attr(:words, :map, default: %{node: "step", container: "group"}, doc: "the kind's `Op.words/1`")
+  attr(:library?, :boolean, default: false, doc: "whether the kind has a Library to add from")
+  attr(:editable?, :boolean, default: true, doc: "`false` for a watcher: no actions")
+  attr(:class, :any, default: nil)
+
+  @doc """
+  The empty card a blank canvas, Outline or Layers tree shows: a dot grid, an icon tile, one
+  sentence and its actions. "Add the first step" opens the Library (`set_left_tab`, and the
+  drawer on a narrow screen); "Add a group" is the right-press menu's own (`ctx`
+  `add_container`). A watcher sees the sentence alone.
+  """
+  def empty_card(assigns) do
+    assigns = assign_new(assigns, :said, fn -> assigns.text || empty_said(assigns) end)
+
+    ~H"""
+    <div
+      id={@id}
+      data-testid="graph-empty"
+      class={[
+        "flex flex-col items-center gap-3 rounded-[16px] border border-dashed border-[#e0ddd5] bg-[#faf9f6] px-6 py-8 text-center [background-image:radial-gradient(#d9d6ce_1px,transparent_1px)] [background-size:18px_18px]",
+        @class
+      ]}
+    >
+      <span class="grid size-11 place-items-center rounded-[12px] border border-[#ecebe6] bg-white text-[#4f4bcc] shadow-[0_1px_2px_rgba(0,0,0,.05)]">
+        <.icon name={@icon} size={20} />
+      </span>
+      <p class="m-0 max-w-[260px] text-[12.5px] font-medium leading-[1.45] text-[#3a382f]">
+        {@said}
+      </p>
+      <div :if={@editable?} class="flex flex-wrap justify-center gap-2">
+        <button
+          :if={@library?}
+          type="button"
+          data-testid="graph-empty-library"
+          phx-click={
+            JS.push("set_left_tab", value: %{tab: "library"})
+            |> JS.set_attribute({"data-open-library", "true"}, to: "#pb-kind-body")
+          }
+          class="inline-flex h-8 items-center gap-1.5 rounded-[9px] bg-[#4f4bcc] px-3 text-[12px] font-semibold text-white hover:bg-[#3f3bb8]"
+        >
+          <.icon name={:plus} size={14} />
+          {gettext("Add the first %{node}", node: @words.node)}
+        </button>
+        <button
+          type="button"
+          data-testid="graph-empty-group"
+          phx-click={JS.push("ctx", value: %{action: "add_container"})}
+          class="inline-flex h-8 items-center gap-1.5 rounded-[9px] border border-[#e6e4de] bg-white px-3 text-[12px] font-semibold text-[#3a382f] hover:border-[#8b87ea] hover:text-[#4f4bcc]"
+        >
+          <.icon name={:frames} size={14} />
+          {gettext("Add a %{container}", container: @words.container)}
+        </button>
+      </div>
+    </div>
+    """
+  end
+
+  defp empty_said(%{words: words, library?: true}),
+    do:
+      gettext("Nothing here yet. Add a %{node} from the Library, or start with a %{container}.",
+        node: words.node,
+        container: words.container
+      )
+
+  defp empty_said(%{words: words}),
+    do: gettext("Nothing here yet. Start with a %{container}.", container: words.container)
+
   # The sizes each resizable region may be dragged between, in pixels — the prototype's measurements,
   # written once.
   # The left floor is 336 rather than the original 230 because the tab strip carries THREE tabs now —

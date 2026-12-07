@@ -230,8 +230,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       one undo step;
     * `graph_remove_many` — Delete on several chosen containers, `ids`: one undo step;
     * `graph_nest` — the container `id` held over the container `container` and let go there:
-      it goes inside it, at `index` among what that one holds when given (last when not); with `container` empty and an `x`, `y`, it comes out onto the stage at
-      that place, as one undo step;
+      it goes inside it, at `index` among what that one holds when given (last when not); with
+      `container` empty and an `x`, `y`, it comes out onto the stage at that place, as one undo
+      step;
     * `graph_nest_targets` — a container dragged and held: answers the hook with the `targets`
       it may go into, each tried through the document and `check/3` without changing anything, so
       only those are lit;
@@ -1493,6 +1494,18 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       >
       </p>
       <div
+        :if={@graph.containers == [] and @graph.nodes == []}
+        class="pointer-events-none absolute inset-0 z-30 grid place-items-center p-6"
+      >
+        <Panels.empty_card
+          id="pb-graph-empty"
+          words={@words}
+          library?={assigns[:library?] == true}
+          editable?={assigns[:editable?] != false}
+          class="pointer-events-auto w-full max-w-[340px] shadow-[0_10px_30px_rgba(20,18,26,.08)]"
+        />
+      </div>
+      <div
         id="pb-graph-viewport"
         data-graph-viewport
         class="relative min-h-0 flex-1 touch-none select-none overflow-auto bg-[#f7f6f2] [container-type:size] data-[space-held]:cursor-grab data-[panning]:cursor-grabbing data-[drop-stage]:outline-dashed data-[drop-stage]:outline-2 data-[drop-stage]:-outline-offset-4 data-[drop-stage]:outline-[#8b87ea] transition-shadow data-[edge=left]:shadow-[inset_36px_0_28px_-20px_rgba(139,135,234,0.8)] data-[edge=right]:shadow-[inset_-36px_0_28px_-20px_rgba(139,135,234,0.8)] data-[edge=top]:shadow-[inset_0_36px_28px_-20px_rgba(139,135,234,0.8)] data-[edge=bottom]:shadow-[inset_0_-36px_28px_-20px_rgba(139,135,234,0.8)] data-[edge=left]:data-[edge-wait]:shadow-[inset_36px_0_28px_-20px_rgba(139,135,234,0.35)] data-[edge=right]:data-[edge-wait]:shadow-[inset_-36px_0_28px_-20px_rgba(139,135,234,0.35)] data-[edge=top]:data-[edge-wait]:shadow-[inset_0_36px_28px_-20px_rgba(139,135,234,0.35)] data-[edge=bottom]:data-[edge-wait]:shadow-[inset_0_-36px_28px_-20px_rgba(139,135,234,0.35)] [background-image:radial-gradient(#d9d6ce_1px,transparent_1px)] [background-size:18px_18px]"
@@ -2113,6 +2126,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     assigns =
       assign(assigns,
         graph: session.document,
+        words: Op.words(kind),
         tree: %{
           graph: session.document,
           selection: session.selection,
@@ -2126,7 +2140,18 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
     ~H"""
     <div id="pb-graph-outline" class="min-h-0 flex-1 overflow-auto bg-[#f7f6f2] p-6">
-      <div class="mx-auto max-w-xl rounded-[14px] border border-[#e6e4de] bg-white p-2 shadow-[0_1px_2px_rgba(0,0,0,.05)]">
+      <Panels.empty_card
+        :if={@graph.containers == []}
+        id="pb-outline-empty"
+        words={@words}
+        library?={assigns[:library?] == true}
+        editable?={assigns[:editable?] != false}
+        class="mx-auto max-w-xl"
+      />
+      <div
+        :if={@graph.containers != []}
+        class="mx-auto max-w-xl rounded-[14px] border border-[#e6e4de] bg-white p-2 shadow-[0_1px_2px_rgba(0,0,0,.05)]"
+      >
         <ul role="tree" aria-label={gettext("Outline")} class="space-y-px">
           <.outline_branch
             :for={container <- Graph.top(@graph)}

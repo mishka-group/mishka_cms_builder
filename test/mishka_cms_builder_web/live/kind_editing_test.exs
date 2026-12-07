@@ -301,6 +301,36 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
     assert graph().edges == before
   end
 
+  describe "an empty graph" do
+    test "the canvas, the Outline and Layers show one empty card whose actions add",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      refute view |> has_element?("[data-testid=graph-empty]")
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_remove", %{"ids" => ~w(start work check done)})
+
+      assert graph().containers == []
+      assert view |> has_element?("#pb-graph-empty", "Nothing here yet.")
+      assert view |> has_element?("#pb-graph-empty [data-testid=graph-empty-library]")
+
+      render_hook(view, "set_rail_tab", %{"tab" => "layers"})
+      assert view |> has_element?("#pb-kind-tree-empty [data-testid=graph-empty-group]")
+
+      view |> element("#pb-graph-empty [data-testid=graph-empty-library]") |> render_click()
+      assert view |> has_element?("#pb-left [data-testid=kind-entry]")
+
+      view |> element("#pb-graph-empty [data-testid=graph-empty-group]") |> render_click()
+      assert [%{label: "New group"}] = graph().containers
+      refute view |> has_element?("[data-testid=graph-empty]")
+
+      render_hook(view, "shortcut", %{"key" => "undo"})
+      {:ok, outline, _html} = live(conn, @path <> "?view=outline")
+      assert outline |> has_element?("#pb-outline-empty [data-testid=graph-empty-group]")
+    end
+  end
+
   describe "groups made and undone from the keyboard and the menu" do
     test "⌘G puts steps side by side in a new group at the first one's place; ⇧⌘G gives them back",
          %{conn: conn} do

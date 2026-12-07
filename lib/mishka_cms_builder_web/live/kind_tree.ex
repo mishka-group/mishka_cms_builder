@@ -39,6 +39,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsBuilder.Graph.Op
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsCore.Builder.Kind.Info
 
@@ -66,6 +67,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
   )
 
   attr(:overlay, :map, default: %{}, doc: "the live state the kind draws over its nodes")
+  attr(:library?, :boolean, default: false, doc: "whether the kind has a Library to add from")
 
   attr(:marks, :map,
     default: %{},
@@ -130,9 +132,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
           </svg>
         </button>
       </form>
-      <p :if={@shown == []} class="px-3.5 py-6 text-center text-[12px] font-medium text-[#6d6a63]">
-        {(@filter in [nil, ""] && gettext("Nothing on the canvas yet.")) ||
-          gettext("Nothing matches.")}
+      <Panels.empty_card
+        :if={@rows == []}
+        id={"#{@id}-empty"}
+        words={Op.words(@kind)}
+        library?={@library?}
+        editable?={@editable?}
+        class="mx-3.5 mt-3"
+      />
+      <p
+        :if={@shown == [] and @rows != []}
+        class="px-3.5 py-6 text-center text-[12px] font-medium text-[#6d6a63]"
+      >
+        {gettext("Nothing matches.")}
       </p>
       <div role="tree" aria-label={gettext("Layers")} class="min-h-0 flex-1 overflow-y-auto px-2 py-2">
         <div

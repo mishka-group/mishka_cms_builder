@@ -263,6 +263,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             scene={@scene}
             kind={@kind_host.kind}
             picked={@picked}
+            library?={@kind_host.palette != []}
             editable?={@hold.mine? and not @read_only?}
             problems={@findings}
             overlay={@overlay}
@@ -611,7 +612,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       actions: kind_host.context_actions,
       editable?: assigns.hold.mine? and not assigns.read_only?,
       fixed: fixed_rows(kind_host.canvas, session, assigns.current_user),
-      marks: assigns.marks
+      marks: assigns.marks,
+      library?: kind_host.palette != []
     }
   end
 
@@ -695,6 +697,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     <div id="pb-kind-layers" class="flex h-full min-h-0 flex-col">
       <KindTree.tree
         rows={@rows}
+        library?={@library?}
         selection={@session.selection}
         filter={@tree[:filter] || ""}
         collapsed={@tree[:collapsed] || []}
