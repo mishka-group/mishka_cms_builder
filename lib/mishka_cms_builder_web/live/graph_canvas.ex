@@ -237,7 +237,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       only those are lit;
     * `graph_reconnect` — the `end` (`"from"` or `"to"`) of the edge `id` carried to the card
       `to`: one `:set_edge`, through the kind's `check/3` like any change;
-    * `remove` — Delete on what is selected;
+    * `remove` — Delete on what is selected; a node or container with one edge coming in and one
+      going out leaves them joined, the incoming one carried on to where the outgoing one went,
+      as one undo step, when the kind's `check/3` takes the joined edge;
     * `graph_insert` (`edge`, `entry`) and `graph_splice` (`edge`, `node`) — a library entry, or
       a node already on the canvas, put on an edge: the kind's `splice/4`, or the builder's rule
       (`MishkaCmsBuilder.Graph.Splice`), one undo step, the new card chosen and brought into view;
@@ -296,8 +298,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       ),
       do: {:apply, %{kind: :move_node, id: id, container: container, index: params["index"]}}
 
-  def event("remove", _params, %{selection: {type, id}}, _scene, _ctx),
-    do: {:apply, %{kind: remove(type), id: id}}
+  def event("remove", _params, %{selection: {type, id}} = session, _scene, ctx),
+    do: removed(session, type, id, ctx)
 
   def event("graph_connect_start", %{"from" => from}, session, _scene, ctx)
       when is_binary(from) do
@@ -608,8 +610,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   defp context("duplicate", {_type, id}, _params, session, ctx),
     do: event("graph_duplicate", %{"ids" => [id]}, session, nil, ctx)
 
-  defp context("remove", {type, id}, _params, _session, _ctx),
-    do: {:apply, %{kind: remove(type), id: id}}
+  defp context("remove", {type, id}, _params, session, ctx),
+    do: removed(session, type, id, ctx)
 
   defp context("reset_route", {_type, id}, _params, session, _ctx) do
     route = session.document.edges |> Enum.find(%{}, &(&1.id == id)) |> Route.route_of()
@@ -997,6 +999,70 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       points: Enum.map(route.points, &Tuple.to_list/1),
       label: Tuple.to_list(route.label)
     }
+
+  # Delete on one node or container. When exactly one edge comes into it from outside and one
+  # goes out (edges between its own nodes not counted), the two not joining the same cards
+  # already or making a loop, the flow heals: the edge coming in is pointed at where the one going
+  # out went (keeping its id, its branch and the pin of its start), then the item goes, as one undo
+  # step. When the kind refuses the joined edge, the item goes alone, as before.
+  defp removed(session, type, id, ctx) when type in [:node, :container] do
+    remove = %{kind: remove(type), id: id}
+
+    case bridged(session.document, gone(session.document, type, id)) do
+      nil ->
+        {:apply, remove}
+
+      ops ->
+        healed = ops ++ [remove]
+
+        case dry?(session, healed, ctx) do
+          true -> {:apply_all, healed, Op.label(remove, Op.words(session.kind))}
+          false -> {:apply, remove}
+        end
+    end
+  end
+
+  defp removed(_session, type, id, _ctx), do: {:apply, %{kind: remove(type), id: id}}
+
+  defp gone(_graph, :node, id), do: MapSet.new([id])
+
+  defp gone(graph, :container, id),
+    do: MapSet.new([id | for(node <- Graph.nodes_of(graph, id), do: node.id)])
+
+  defp bridged(graph, gone) do
+    into = Enum.filter(graph.edges, &(&1.to in gone and &1.from not in gone))
+    out = Enum.filter(graph.edges, &(&1.from in gone and &1.to not in gone))
+
+    case {into, out} do
+      {[%{from: from} = into], [%{to: to} = out]} when from != to ->
+        case Enum.any?(graph.edges, &(&1.from == from and &1.to == to)) do
+          true -> nil
+          false -> [%{kind: :set_edge, id: into.id, item: %{to: to}} | rerouted(into, out)]
+        end
+
+      _other ->
+        nil
+    end
+  end
+
+  # The joined edge keeps the pin of its start and takes the pin the outgoing edge had at its end;
+  # bends drawn for the old way are dropped.
+  defp rerouted(into, out) do
+    before = Route.route_of(into)
+
+    route =
+      before
+      |> Map.take(["from"])
+      |> Map.merge(Map.take(Route.route_of(out), ["to"]))
+
+    case route == before do
+      true -> []
+      false -> [%{kind: :set_data, id: into.id, path: ["route"], value: empty_nil(route)}]
+    end
+  end
+
+  defp empty_nil(map) when map_size(map) == 0, do: nil
+  defp empty_nil(map), do: map
 
   defp remove(:node), do: :remove_node
   defp remove(:container), do: :remove_container

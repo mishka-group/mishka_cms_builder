@@ -273,6 +273,32 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
     assert view |> has_element?("#pb-graph-container-work")
   end
 
+  test "an empty group with one arrow in and one out, deleted from its menu, leaves them joined",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    view |> element("#pb-graph-node-end") |> render_click()
+    render_hook(view, "shortcut", %{"key" => "delete"})
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_connect", %{"from" => "done", "to" => "start"})
+
+    before = graph().edges
+
+    render_hook(view, "ctx", %{"action" => "remove", "type" => "container", "id" => "done"})
+
+    refute view |> has_element?("#pb-graph-container-done")
+
+    assert %{from: "work", to: "start", label: "failed"} =
+             Enum.find(graph().edges, &(&1.id == "p3"))
+
+    assert length(graph().edges) == length(before) - 1
+
+    render_hook(view, "shortcut", %{"key" => "undo"})
+    assert view |> has_element?("#pb-graph-container-done")
+    assert graph().edges == before
+  end
+
   test "an arrow with no label is chosen by pressing its line, and Delete removes it",
        %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
