@@ -379,6 +379,9 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
     error: %{icon: "hero-x-circle", tone: "text-(--pb-code-danger)", after: 8000}
   ]
 
+  # A toast that offers Undo stays as long as a warning, so there is time to press it.
+  @undo_after 8000
+
   @toast_in {"motion-safe:transition-[opacity,transform] motion-safe:duration-[160ms] ease-out",
              "opacity-0 translate-y-1.5", "opacity-100 translate-y-0"}
 
@@ -1422,8 +1425,8 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   The page's notices, one dark strip (`toast`) for each kind said, stacked and centred. A strip
   rises and fades in over 0.16s (at once under reduced motion), names its signal with an icon in
   that signal's colour, and leaves by itself through the host's `FlashAutoDismiss` hook: a
-  confirmation or an info after 5 seconds, a warning or an error after 8, the clock held while the
-  pointer is on it. The stack takes no presses, so nothing under it is blocked; only its buttons
+  confirmation or an info after 5 seconds, a warning, an error or any toast that offers Undo after
+  8, the clock held while the pointer is on it. The stack takes no presses, so nothing under it is blocked; only its buttons
   do: the close, and Undo on the toast `undo` names, which steps back the change it reports
   exactly as ⌘Z does (`pb:step` on `#pb-root`, which `PbShortcuts` pushes) and closes the toast.
 
@@ -1432,7 +1435,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   flash group's (`#mishka-flash`, `#flash-<kind>`).
   """
   def toasts(assigns) do
-    assigns = assign(assigns, kinds: @toasts, toast_in: @toast_in)
+    assigns = assign(assigns, kinds: @toasts, toast_in: @toast_in, undo_after: @undo_after)
 
     ~H"""
     <div
@@ -1446,7 +1449,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         id={"flash-#{kind}"}
         phx-hook="FlashAutoDismiss"
         data-kind={kind}
-        data-dismiss-after={toast.after}
+        data-dismiss-after={(@undo == {kind, message} && @undo_after) || toast.after}
         phx-mounted={JS.transition(@toast_in, time: 160)}
         role={(kind in [:warning, :error] && "alert") || "status"}
         aria-live={(kind in [:warning, :error] && "assertive") || "polite"}

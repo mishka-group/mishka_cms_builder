@@ -308,6 +308,25 @@ defmodule MishkaCmsBuilderWeb.Live.ShellPartsTest do
       assert "motion-safe:duration-[160ms]" in moving
     end
 
+    test "a confirmation that offers Undo stays 8 seconds, as long as a warning; one without stays 5" do
+      html =
+        render_component(&Shell.toasts/1,
+          flash: %{"success" => "Removed the step.", "info" => "Saved."},
+          undo: {:success, "Removed the step."}
+        )
+
+      assert attribute(html, "#flash-success", "data-dismiss-after") == "8000"
+      assert attribute(html, "#flash-info", "data-dismiss-after") == "5000"
+
+      html =
+        render_component(&Shell.toasts/1,
+          flash: %{"success" => "Removed the step."},
+          undo: {:success, "Something else."}
+        )
+
+      assert attribute(html, "#flash-success", "data-dismiss-after") == "5000"
+    end
+
     test "with nothing to say the stack is still drawn, empty" do
       html = render_component(&Shell.toasts/1, flash: %{})
 
