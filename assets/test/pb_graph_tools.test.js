@@ -125,6 +125,24 @@ describe("a piece held over an arrow", () => {
     expect(document.querySelector("[data-graph-pill]")).toBe(null);
   });
 
+  it("draws the pill inside the theme box in the editor's inverse tokens", () => {
+    mount(markup());
+    const theme = document.createElement("div");
+    theme.dataset.role = "pb-theme";
+    document.body.append(theme);
+
+    $("entry").dispatchEvent(pointer("pointerdown", 900, 900));
+    window.dispatchEvent(pointer("pointermove", 400, 150));
+    const pill = document.querySelector("[data-graph-pill]");
+
+    expect(pill.parentElement).toBe(theme);
+    expect(pill.style.background).toContain("var(--pb-inverse");
+    expect(pill.style.color).toContain("var(--pb-on-inverse");
+
+    window.dispatchEvent(pointer("pointerup", 400, 150));
+    theme.remove();
+  });
+
   it("says in the pill where a tile or a step lands: a group, or a new one on the stage", () => {
     const { pushed } = mount(markup());
     const pill = () => document.querySelector("[data-graph-pill]")?.textContent;
@@ -274,6 +292,23 @@ describe("quick add", () => {
     }),
   };
 
+  it("draws its field and its entries in the editor's colour tokens", async () => {
+    mount(markup(), replies);
+
+    $("viewport").dispatchEvent(new MouseEvent("dblclick", { bubbles: true, clientX: 600, clientY: 500 }));
+    await settle();
+    const drawn = [
+      $("quick").querySelector("input"),
+      ...$("quick").querySelectorAll("[data-graph-quick-entry]"),
+      ...$("quick").querySelectorAll("[data-graph-quick-entry] > *"),
+    ].map((el) => el.className);
+
+    expect(drawn.join(" ")).toContain("bg-(--pb-subtle)");
+    expect(drawn.join(" ")).toContain("aria-selected:bg-(--pb-focus-soft)");
+    expect(drawn.join(" ")).toContain("text-(--pb-text-muted-2)");
+    expect(drawn.join(" ")).not.toMatch(/#[0-9a-f]{3,6}|bg-white/i);
+  });
+
   it("opens at a double press on the bare canvas, narrows as it is typed, and Enter adds there", async () => {
     const { pushed } = mount(markup(), replies);
 
@@ -407,6 +442,18 @@ describe("the right-press menu and the clipboard", () => {
     ]);
   });
 
+  it("draws the rename field in the editor's colour tokens", async () => {
+    mount(markup(), replies);
+    await menu($("grip"));
+    $("menu").querySelector("[data-graph-menu-item=rename]").click();
+    const field = $("menu").querySelector("[data-graph-rename]");
+
+    expect(field.className).toContain("bg-(--pb-float)");
+    expect(field.className).toContain("border-(--pb-focus-glow)");
+    expect(field.className).toContain("text-(--pb-text)");
+    expect(field.className).not.toMatch(/#[0-9a-f]{3,6}|bg-white/i);
+  });
+
   it("renames in place: Enter sends the name, Escape keeps the old one", async () => {
     const { pushed } = mount(markup(), replies);
 
@@ -517,8 +564,30 @@ describe("the right-press menu's look", () => {
     expect(item("snap").getAttribute("aria-checked")).toBe("true");
     expect(item("snap").querySelectorAll("svg")).toHaveLength(1);
     expect(item("fit").querySelector("kbd").textContent).toBe("⇧1");
-    expect(item("remove").className).toContain("text-[#c0473d]");
+    expect(item("remove").className).toContain("text-(--pb-danger-5)");
     expect(item("lock").disabled).toBe(true);
+  });
+
+  it("draws its titles, lines, items, hints and keys in the editor's colour tokens", async () => {
+    mount(markup(), replies);
+    await open();
+    const drawn = Array.from($("menu").querySelectorAll("*"))
+      .map((el) => el.getAttribute("class"))
+      .join(" ");
+
+    for (const token of [
+      "bg-(--pb-divider)",
+      "text-(--pb-text-faint)",
+      "text-(--pb-text-2)",
+      "hover:bg-(--pb-focus-soft)",
+      "hover:text-(--pb-focus)",
+      "border-(--pb-border)",
+      "bg-(--pb-subtle)",
+      "text-(--pb-text-muted-3)",
+    ]) {
+      expect(drawn).toContain(token);
+    }
+    expect(drawn).not.toMatch(/#[0-9a-f]{3,6}|bg-white/i);
   });
 
   it("goes through the items it can press with the arrows, Home and End, skipping one that is off", async () => {

@@ -40,7 +40,7 @@ export const Quick = {
     input.placeholder = pop.dataset.placeholder || "";
     input.autocomplete = "off";
     input.className =
-      "h-8 w-full rounded-[9px] border border-[#ecebe6] bg-[#faf9f6] px-2.5 text-[12px] outline-none focus:border-[#8b87ea]";
+      "h-8 w-full rounded-[9px] border border-(--pb-border) bg-(--pb-subtle) px-2.5 text-[12px] text-(--pb-text) outline-none focus:border-(--pb-focus-glow)";
     const list = document.createElement("div");
     list.setAttribute("role", "listbox");
     list.className = "mt-1.5 max-h-[260px] space-y-0.5 overflow-y-auto";
@@ -87,14 +87,14 @@ export const Quick = {
         item.setAttribute("role", "option");
         item.dataset.graphQuickEntry = entry.key;
         item.className =
-          "flex w-full flex-col rounded-[8px] px-2 py-1.5 text-left aria-selected:bg-[#f2f1fc] aria-selected:text-[#4f4bcc] hover:bg-[#f7f6f2]";
+          "flex w-full flex-col rounded-[8px] px-2 py-1.5 text-left aria-selected:bg-(--pb-focus-soft) aria-selected:text-(--pb-focus) hover:bg-(--pb-hover)";
         const label = document.createElement("span");
         label.className = "text-[12px] font-semibold";
         label.textContent = entry.label;
         item.append(label);
         if (entry.line) {
           const line = document.createElement("span");
-          line.className = "text-[10.5px] text-[#7a776f]";
+          line.className = "text-[10.5px] text-(--pb-text-muted-2)";
           line.textContent = entry.line;
           item.append(line);
         }
@@ -104,7 +104,7 @@ export const Quick = {
     );
     if (quick.shown.length === 0) {
       const none = document.createElement("p");
-      none.className = "py-3 text-center text-[11.5px] text-[#7a776f]";
+      none.className = "py-3 text-center text-[11.5px] text-(--pb-text-muted-2)";
       none.textContent = quick.pop.dataset.empty || "";
       quick.list.append(none);
     }

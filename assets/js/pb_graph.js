@@ -731,7 +731,7 @@ const PbGraph = {
         position: "absolute",
         pointerEvents: "none",
         zIndex: "30",
-        background: "#4f4bcc",
+        background: "var(--pb-focus, #4f4bcc)",
         left: `${along ? guide.at : guide.from - GUIDE_REACH}px`,
         top: `${along ? guide.from - GUIDE_REACH : guide.at}px`,
         width: along ? "1px" : `${guide.to - guide.from + 2 * GUIDE_REACH}px`,
@@ -1126,8 +1126,8 @@ const PbGraph = {
     box.dataset.graphMarquee = "";
     Object.assign(box.style, {
       position: "absolute",
-      border: "1px solid #4f4bcc",
-      background: "rgba(79,75,204,.08)",
+      border: "1px solid var(--pb-focus, #4f4bcc)",
+      background: "color-mix(in srgb, var(--pb-focus, #4f4bcc) 8%, transparent)",
       pointerEvents: "none",
       zIndex: "30",
     });
@@ -1209,7 +1209,7 @@ const PbGraph = {
     const back = document.activeElement;
     const text = document.createElement("p");
     text.id = "pb-graph-ask-text";
-    text.className = "m-0 text-[13px] font-semibold text-[#23221e]";
+    text.className = "m-0 text-[13px] font-semibold text-(--pb-text-code)";
     text.textContent = question;
     const row = document.createElement("div");
     row.className = "mt-3 flex justify-end gap-2";
@@ -1224,9 +1224,9 @@ const PbGraph = {
     const keep = button(
       "keep",
       pop.dataset.keep,
-      "border border-[#ecebe6] bg-white text-[#3a382f] hover:bg-[#f6f5f2]",
+      "border border-(--pb-border) bg-(--pb-float) text-(--pb-text-2) hover:bg-(--pb-work)",
     );
-    const remove = button("remove", pop.dataset.remove, "bg-[#c0473d] text-white hover:bg-[#a83c33]");
+    const remove = button("remove", pop.dataset.remove, "bg-(--pb-danger-5) text-(--pb-on-signal) hover:brightness-90");
     row.append(keep, remove);
     pop.replaceChildren(text, row);
     pop.setAttribute("aria-labelledby", text.id);

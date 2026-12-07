@@ -150,7 +150,7 @@ export const Menu = {
       const line = document.createElement("div");
       line.setAttribute("role", "separator");
       line.dataset.graphMenuSeparator = "";
-      line.className = "mx-1.5 my-1 h-px bg-[#f0efe9]";
+      line.className = "mx-1.5 my-1 h-px bg-(--pb-divider)";
       return line;
     }
 
@@ -159,7 +159,7 @@ export const Menu = {
       heading.setAttribute("role", "presentation");
       heading.dataset.graphMenuHeading = "";
       heading.className =
-        "px-2 pb-0.5 pt-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-[#a8a5a0]";
+        "px-2 pb-0.5 pt-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-(--pb-text-faint)";
       heading.textContent = entry.label;
       return heading;
     }
@@ -176,8 +176,8 @@ export const Menu = {
     }
     button.className = `flex w-full items-center gap-2.5 rounded-[8px] px-2 py-[6px] text-left text-[12px] font-semibold outline-none transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
       danger
-        ? "text-[#c0473d] hover:bg-[#fdf3f1] focus-visible:bg-[#fdf3f1]"
-        : "text-[#3a382f] hover:bg-[#f2f1fc] hover:text-[#4f4bcc] focus-visible:bg-[#f2f1fc] focus-visible:text-[#4f4bcc]"
+        ? "text-(--pb-danger-5) hover:bg-(--pb-danger-soft-3) focus-visible:bg-(--pb-danger-soft-3)"
+        : "text-(--pb-text-2) hover:bg-(--pb-focus-soft) hover:text-(--pb-focus) focus-visible:bg-(--pb-focus-soft) focus-visible:text-(--pb-focus)"
     }`;
 
     button.append(glyph(entry.icon, "grid size-4 flex-none place-items-center opacity-70"));
@@ -187,7 +187,7 @@ export const Menu = {
     button.append(label);
     if (entry.meta) {
       const meta = document.createElement("span");
-      meta.className = "max-w-[84px] flex-none truncate text-[11px] font-medium text-[#a8a5a0]";
+      meta.className = "max-w-[84px] flex-none truncate text-[11px] font-medium text-(--pb-text-faint)";
       meta.textContent = entry.meta;
       button.append(meta);
     }
@@ -195,7 +195,7 @@ export const Menu = {
     if (entry.shortcut) {
       const keys = document.createElement("kbd");
       keys.className =
-        "flex-none rounded-[5px] border border-[#ecebe6] bg-[#faf9f6] px-1 py-px font-sans text-[10px] font-medium text-[#8a877f]";
+        "flex-none rounded-[5px] border border-(--pb-border) bg-(--pb-subtle) px-1 py-px font-sans text-[10px] font-medium text-(--pb-text-muted-3)";
       keys.textContent = entry.shortcut;
       button.append(keys);
     }
@@ -289,7 +289,7 @@ export const Menu = {
     input.value = this.nameOf(target);
     input.maxLength = 200;
     input.className =
-      "h-8 w-full rounded-[9px] border border-[#8b87ea] bg-white px-2.5 text-[12px] outline-none";
+      "h-8 w-full rounded-[9px] border border-(--pb-focus-glow) bg-(--pb-float) px-2.5 text-[12px] text-(--pb-text) outline-none";
     pop.replaceChildren(input);
     input.focus();
     input.select();

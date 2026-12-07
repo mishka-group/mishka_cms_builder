@@ -25,7 +25,7 @@ const fill = (template, values) =>
   );
 
 const TONES = {
-  ok: { background: "#17161a", color: "#fff" },
+  ok: { background: "var(--pb-inverse, #17161a)", color: "var(--pb-on-inverse, #fff)" },
   no: { background: "#b42318", color: "#fff" },
 };
 
@@ -68,7 +68,7 @@ export const Pill = {
         zIndex: "2147483001",
         boxShadow: "0 6px 18px rgba(20,18,26,.22)",
       });
-      document.body.appendChild(pill);
+      (document.querySelector("[data-role='pb-theme']") || document.body).appendChild(pill);
       this.pillEl = pill;
     }
     if (pill.textContent !== text) pill.textContent = text;

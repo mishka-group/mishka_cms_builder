@@ -401,6 +401,18 @@ describe("PbGraph snaps a dragged card to guides", () => {
     ]);
   });
 
+  it("draws the guide in the focus token", () => {
+    const el = markup();
+    el.dataset.snapGuides = "6";
+    mount(el);
+
+    $("grip").dispatchEvent(pointer("pointerdown", 0, 0));
+    window.dispatchEvent(pointer("pointermove", 20, 223));
+
+    expect(document.querySelector("[data-graph-guide]").style.background).toContain("var(--pb-focus");
+    window.dispatchEvent(pointer("pointerup", 20, 223));
+  });
+
   it("moves freely with Alt held, and draws no guide", () => {
     const el = markup();
     el.dataset.snapGuides = "6";
@@ -1042,6 +1054,38 @@ describe("PbGraph chooses several containers and moves them as one", () => {
     expect($("done").dataset.chosen).toBe("true");
     expect(document.querySelector("[data-graph-marquee]")).toBe(null);
     expect($("viewport").scrollLeft).toBe(0);
+  });
+
+  it("draws the box in the focus token", () => {
+    mount(markup());
+
+    $("stage").dispatchEvent(pointer("pointerdown", 50, 20, { shiftKey: true }));
+    window.dispatchEvent(pointer("pointermove", 450, 270));
+
+    const box = document.querySelector("[data-graph-marquee]");
+    expect(box.style.border).toContain("var(--pb-focus");
+    expect(box.style.background).toContain("var(--pb-focus");
+    window.dispatchEvent(pointer("pointerup", 450, 270));
+  });
+
+  it("draws the question window in the editor's colour tokens", () => {
+    const el = markup();
+    el.insertAdjacentHTML(
+      "afterbegin",
+      '<div data-graph-ask data-keep="Keep them" data-remove="Remove" hidden></div>',
+    );
+    el.dataset.askRemoveMany = "Remove these {count} groups?";
+    mount(el);
+    click($("grip"), { shiftKey: true });
+    click($("done").querySelector("[data-grip]"), { shiftKey: true });
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+
+    const pop = el.querySelector("[data-graph-ask]");
+    const drawn = Array.from(pop.querySelectorAll("*")).map((node) => node.className).join(" ");
+    expect(pop.querySelector("p").className).toContain("text-(--pb-text-code)");
+    expect(pop.querySelector("[data-graph-ask='keep']").className).toContain("bg-(--pb-float)");
+    expect(pop.querySelector("[data-graph-ask='remove']").className).toContain("bg-(--pb-danger-5)");
+    expect(drawn).not.toMatch(/#[0-9a-f]{3,6}|bg-white/i);
   });
 
   it("asks once in the canvas's own window, then removes all of them with Delete", () => {
