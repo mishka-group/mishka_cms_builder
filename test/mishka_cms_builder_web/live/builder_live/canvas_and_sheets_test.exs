@@ -299,6 +299,38 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       refute html =~ ~s(id="pb-page-starter")
     end
 
+    # In dark mode the stage's padding round the page showed the frame's white ground as a ring
+    # round a page that answers dark mode; the rim now takes the frame's dark ground, and only
+    # under `[data-theme="dark"]`, so a light page is drawn as before.
+    test "in dark mode the stage's rim is the frame's dark ground, never white", %{
+      conn: conn,
+      page: page
+    } do
+      {:ok, view, _html} = open_builder(conn, page)
+
+      {:ok, _canvas, html} =
+        live(conn, "/admin/dashboard/runtime/builder-canvas/#{token(view)}")
+
+      [stage] =
+        html |> LazyHTML.from_document() |> LazyHTML.query("style#pb-canvas-ui") |> Enum.to_list()
+
+      rules = stage |> LazyHTML.text() |> String.split("\n") |> Enum.map(&String.trim/1)
+
+      dark =
+        ~s|[data-theme="dark"] #pb-canvas-root[data-example="false"] { background: linear-gradient(#fff, #fff) content-box, #141414; }|
+
+      assert dark in rules
+
+      refute Enum.any?(
+               rules,
+               &(String.starts_with?(&1, "#pb-canvas-root {") and &1 =~ "background")
+             ),
+             "the light stage paints nothing of its own"
+
+      assert html =~ ~s(id="pb-canvas-root")
+      assert html =~ ~s(data-example="false")
+    end
+
     # THE FORMATTER PUTS A NEWLINE BETWEEN EVERY PAIR OF CHILDREN, so a grid authored tight comes
     # back from its first save with a whitespace run between each card. Those runs are real nodes and
     # cannot be dropped — `<a>one</a> <a>two</a>` would lose its space — but a box around one is a

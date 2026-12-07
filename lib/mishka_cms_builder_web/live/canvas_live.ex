@@ -1496,6 +1496,13 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
           cannot live in a block that disappears. --%>
     <style id="pb-canvas-ui" nonce={assigns[:csp_nonce]}>
       #pb-canvas-root { box-sizing: border-box; min-height: 100vh; margin: 0; padding: 16px; }
+      /* IN DARK MODE THE STAGE'S RIM IS THE FRAME'S OWN GROUND. The stage's padding paints nothing,
+         so the frame's `bg-white` showed through it: unseen round a light page, a white ring round
+         a page that answers dark mode. The rim takes `--pb-float`'s dark value, which the frame's
+         filter and the editor's hand back unchanged, so it meets the frame's own ground with no
+         edge; inside it, what the document leaves unpainted stays the white a browser draws under
+         a published page. An example keeps its white sheet. */
+      [data-theme="dark"] #pb-canvas-root[data-example="false"] { background: linear-gradient(#fff, #fff) content-box, #141414; }
       /* An example is one component on an empty sheet, so it sits in the middle of the stage rather
          than pinned to the top — the prototype centres its mock the same way. */
       #pb-canvas-root[data-example="true"] { display: flex; flex-direction: column; justify-content: center; }

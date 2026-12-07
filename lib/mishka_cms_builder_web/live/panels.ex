@@ -146,7 +146,9 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   # through, and the root's filter turns that stage near-black under black text and black icons. The
   # frames that show a document (the canvas, a component's example and a palette card's preview)
   # carry `bg-white` beside this filter: the white a browser draws under a published page, which the
-  # frame's filter and the root's filter hand back as white.
+  # frame's filter and the root's filter hand back as white. In dark mode the canvas paints the rim
+  # of its stage round the page itself (`#pb-canvas-ui` in `CanvasLive`), so that white shows only
+  # where the page inside leaves it unpainted, never as a ring round the page.
   @document_frame "[[data-theme=dark]_&]:[filter:hue-rotate(180deg)_invert(1)_contrast(1.1905)]"
 
   @doc false
