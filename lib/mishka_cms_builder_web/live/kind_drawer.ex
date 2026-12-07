@@ -19,8 +19,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindDrawer do
   then is `close` sent. LiveView holds the server's answer until the leaving ends, so the page the
   kind draws closed (its line, its own background) arrives after the drawer is gone, never beside
   it: the foot does not grow by the line's height or show the line's light ground while the drawer
-  leaves. The drawer leaves from the height it has, the dragged one kept for the next opening.
-  Under `prefers-reduced-motion: reduce` the editor's box ends the leaving at once
+  leaves. The drawer fades while its height closes from the height it has to its `rest_height`,
+  the height of what the kind draws closed in its place (nothing by default), so the canvas
+  above grows with it and the closed page arrives at the same height; the dragged height is kept
+  for the next opening. Under `prefers-reduced-motion: reduce` the editor's box ends the leaving at once
   (`MishkaCmsBuilderWeb.Live.Shell`).
 
   ## Its height
@@ -41,16 +43,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindDrawer do
 
   @var "--pb-kind-drawer-h"
 
-  # `Panels.drawer_in/0` played backwards: the same 200 ms, its ease-out curve reversed.
-  @leave {"transition-[opacity,transform] ease-in duration-200", "opacity-100 translate-y-0",
-          "opacity-0 translate-y-4"}
+  # The drawer fades while its height closes to its rest (`--pb-kind-drawer-rest`, set on the
+  # drawer only, so the grip closes to nothing), so the canvas above grows with it instead of
+  # jumping by the drawer's height when the leaving ends.
+  @rest "--pb-kind-drawer-rest"
+  @leave {"transition-[height,opacity] ease-in duration-200", "opacity-100",
+          "opacity-0 !h-[var(--pb-kind-drawer-rest,0px)] !border-t-0"}
   @leave_ms 200
 
   @doc "The custom property the drawer's height is dragged on."
   @spec height_var() :: String.t()
   def height_var, do: @var
 
-  @doc "The drawer `id` and its grip leaving, as they arrived, from the height they have now."
+  @doc "The drawer `id` and its grip leaving: they fade while their height closes to the drawer's rest."
   @spec leave(String.t()) :: JS.t()
   def leave(id), do: JS.hide(to: "##{id}-grip, ##{id}", transition: @leave, time: @leave_ms)
 
@@ -71,6 +76,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindDrawer do
 
   attr(:id, :string, required: true, doc: "the drawer's id; its grip is `<id>-grip`")
   attr(:height, :integer, default: 320, doc: "the height it opens at, in pixels")
+
+  attr(:rest_height, :integer,
+    default: 0,
+    doc:
+      "the height it folds to when it leaves, in pixels: what the kind draws closed in its place"
+  )
+
   attr(:close, :any, required: true, doc: "what the close button sends: a `JS` or an event name")
   attr(:target, :any, default: nil, doc: "the component `close` is sent to")
   attr(:close_label, :string, default: nil, doc: "the close button's words; \"Close\" by default")
@@ -83,7 +95,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindDrawer do
   @doc "The open drawer: its grip, its head with the close button, and its body."
   def drawer(assigns) do
     {min, max} = Panels.resize_bounds(:drawer)
-    assigns = assign(assigns, min: min, max: max, var: @var)
+    assigns = assign(assigns, min: min, max: max, var: @var, rest_var: @rest)
 
     ~H"""
     <div
@@ -118,7 +130,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindDrawer do
       aria-label={@label}
       phx-mounted={Panels.drawer_in()}
       phx-remove={leave()}
-      style={"height:var(#{@var}, #{@height}px)"}
+      style={"height:var(#{@var}, #{@height}px);#{@rest_var}:#{@rest_height}px"}
       class={[
         "flex flex-none flex-col overflow-hidden border-t border-(--pb-code-line) bg-(--pb-code) text-(--pb-code-text) [[data-theme=dark]_[data-pb-island]_&]:[filter:invert(1)_hue-rotate(180deg)] [[data-theme=dark]_[data-pb-island]_&]:!bg-(--pb-code-deep) [[data-theme=dark]_[data-pb-island]_&]:!border-(--pb-code-line-2)",
         Shell.code_scroll()

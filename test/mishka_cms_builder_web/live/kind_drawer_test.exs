@@ -5,8 +5,8 @@
 defmodule MishkaCmsBuilderWeb.Live.KindDrawerTest do
   @moduledoc """
   The kind drawer's close (`MishkaCmsBuilderWeb.Live.KindDrawer`): the drawer and its grip leave
-  in the browser before the close is sent, as `Panels.drawer_in/0` brought them in, played
-  backwards, and nothing touches the height they were dragged to.
+  in the browser before the close is sent, fading while their height closes to nothing in the
+  time `Panels.drawer_in/0` takes, and nothing touches the height they were dragged to.
   """
   use ExUnit.Case, async: true
 
@@ -51,10 +51,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindDrawerTest do
              ["push", %{"event" => "toggle"}]
            ] = ops(drawer("toggle"), "#run-drawer-close", "phx-click")
 
-    {time, in_classes, in_from, in_to} = arrival()
-    assert %{"time" => ^time, "transition" => [out_classes, out_from, out_to]} = hide
-    assert {out_from, out_to} == {in_to, in_from}
-    assert Enum.map(out_classes, &if(&1 == "ease-in", do: "ease-out", else: &1)) == in_classes
+    {time, _classes, _from, _to} = arrival()
+    assert %{"time" => ^time, "transition" => leaving} = hide
+    assert_folds(leaving)
+  end
+
+  defp assert_folds([classes, from, to]) do
+    assert "transition-[height,opacity]" in classes
+    assert "opacity-100" in from
+    assert "opacity-0" in to and "!h-[var(--pb-kind-drawer-rest,0px)]" in to
   end
 
   test "the push goes to the component that closes it" do
@@ -77,17 +82,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindDrawerTest do
     assert ops(html, "#run-drawer-close", "phx-click") |> Enum.map(&hd/1) == ["hide", "push"]
 
     assert html |> LazyHTML.query("#run-drawer") |> LazyHTML.attribute("style") ==
-             ["height:var(#{KindDrawer.height_var()}, 340px)"]
+             ["height:var(#{KindDrawer.height_var()}, 340px);--pb-kind-drawer-rest:0px"]
   end
 
   test "a drawer taken away without its button leaves the same way" do
-    {time, _classes, in_from, in_to} = arrival()
+    {time, _classes, _from, _to} = arrival()
     html = drawer("toggle")
 
     for selector <- ["#run-drawer", "#run-drawer-grip"] do
-      assert [["hide", %{"time" => ^time, "transition" => [_classes, ^in_to, ^in_from]} = hide]] =
+      assert [["hide", %{"time" => ^time, "transition" => leaving} = hide]] =
                ops(html, selector, "phx-remove")
 
+      assert_folds(leaving)
       refute Map.has_key?(hide, "to")
     end
   end
