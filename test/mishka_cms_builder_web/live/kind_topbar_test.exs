@@ -7,7 +7,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbarTest do
   An editor kind's top bar (`MishkaCmsBuilderWeb.Live.KindTopbar`): the title block's one crumb
   link, the title that runs the kind's `place: :title` action, the scope chips `load/1` answers,
   the `place: :status` actions as chips tinted by their `tone`, the `place: :bar` actions as bar
-  buttons, the count of what to fix drawn once, the publish button's looks, and every control
+  buttons, the `place: :more` actions as entries of the ••• menu, `shown` hiding and refusing an
+  action, the count of what to fix drawn once, the publish button's looks, and every control
   32px high.
   """
   use MishkaCmsBuilder.LiveCase
@@ -39,6 +40,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbarTest do
 
     on_exit(fn ->
       TopbarKind.Document.level(nil, :set)
+      TopbarKind.Document.may(nil, :set)
       StageKind.Document.state(nil, :set)
       StageKind.Document.may(true, :set)
       StageKind.Document.say(nil, nil, nil)
@@ -121,6 +123,53 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbarTest do
     end
   end
 
+  describe "the kind's More entries and who sees them" do
+    test "a more action is an entry of the ••• menu alone, above Undo, and runs the action", %{
+      conn: conn
+    } do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert has_element?(view, "#pb-kind-more-export", "Export")
+      refute has_element?(view, "#pb-kind-top-export")
+
+      ids =
+        view
+        |> query("#pb-kind-more-menu [id^=pb-kind-more-]")
+        |> Enum.flat_map(&LazyHTML.attribute(&1, "id"))
+
+      assert Enum.find_index(ids, &(&1 == "pb-kind-more-export")) <
+               Enum.find_index(ids, &(&1 == "pb-kind-more-undo"))
+
+      render_hook(view, "shortcut", %{"key" => "command"})
+      assert has_element?(view, "#pb-cmd-action_export")
+
+      view |> element("#pb-kind-more-export") |> render_click()
+      assert has_element?(view, "[data-window]")
+    end
+
+    test "an action whose shown answers false is drawn nowhere and a forged press does nothing",
+         %{conn: conn} do
+      :ok = TopbarKind.Document.may(false, :set)
+      {:ok, view, _html} = live(conn, @path)
+
+      refute has_element?(view, "#pb-kind-more-export")
+      refute has_element?(view, "#pb-kind-top-share")
+      assert has_element?(view, "#pb-kind-top-level")
+
+      for key <- ["export", "share", "no_such_action"] do
+        render_hook(view, "kind_action", %{"key" => key})
+        refute has_element?(view, "[data-window]")
+      end
+
+      render_hook(view, "shortcut", %{"key" => "command"})
+      assert has_element?(view, "#pb-cmd-action_rename")
+      refute has_element?(view, "#pb-cmd-action_export")
+      refute has_element?(view, "#pb-cmd-action_share")
+      render_hook(view, "command_run", %{"value" => "Export"})
+      refute has_element?(view, "[data-window]")
+    end
+  end
+
   describe "the count of what to fix" do
     test "shows once in the bar, and the publish button carries a dot, not a number", %{
       conn: conn
@@ -187,7 +236,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbarTest do
       assert attribute(view, "#pb-kind-stage-main", "title") ==
                "A project publisher publishes it."
 
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
       assert has_element?(view, "#pb-kind-checks-note", "A project publisher publishes it.")
     end
   end

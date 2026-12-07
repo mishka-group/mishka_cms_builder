@@ -6,7 +6,7 @@ defmodule MishkaCmsBuilder.Test.TopbarKind.Document do
   @moduledoc """
   Test document: the graph demo's, loaded with two crumbs and a scope chip, and the words and tint
   of the kind's top bar controls (`MishkaCmsBuilder.Test.TopbarKind`). `level/1` and `tone/1`
-  read what a test set with `level/2`.
+  read what a test set with `level/2`, `may?/1` what it set with `may/2`.
   """
   @behaviour MishkaCmsCore.Builder.Kind.Document
 
@@ -56,6 +56,18 @@ defmodule MishkaCmsBuilder.Test.TopbarKind.Document do
   end
 
   def level(level, :set), do: :persistent_term.put({__MODULE__, :level}, level)
+
+  @doc "Whether this person sees Share and Export: the ctx carries the actor and the session."
+  def may?(%{actor: %{id: _id}, session: %{resource_id: _resource}}),
+    do: :persistent_term.get({__MODULE__, :may}, true)
+
+  @doc "Sets what the next `may?/1` answers; `nil` puts `true` back."
+  def may(nil, :set) do
+    :persistent_term.erase({__MODULE__, :may})
+    :ok
+  end
+
+  def may(may, :set), do: :persistent_term.put({__MODULE__, :may}, may)
 end
 
 defmodule MishkaCmsBuilder.Test.TopbarKind.Window do
@@ -69,7 +81,8 @@ end
 defmodule MishkaCmsBuilder.Test.TopbarKind do
   @moduledoc """
   Test editor kind for the top bar: the title's press renames (`place: :title`), a Level chip on
-  the status line tinted by `tone` (`place: :status`) and a plain button in the bar.
+  the status line tinted by `tone` (`place: :status`), a button in the bar and an Export entry of
+  the More menu (`place: :more`), both shown only when `may?/1` answers `true`.
   """
   use MishkaCmsCore.Builder.Kind
 
@@ -94,7 +107,20 @@ defmodule MishkaCmsBuilder.Test.TopbarKind do
       run: {:window, Window}
     )
 
-    action(:share, label: "Share", icon: "hero-link", run: {:window, Window})
+    action(:share,
+      label: "Share",
+      icon: "hero-link",
+      shown: {Document, :may?},
+      run: {:window, Window}
+    )
+
+    action(:export,
+      label: "Export",
+      icon: "hero-arrow-down-tray",
+      place: :more,
+      shown: {Document, :may?},
+      run: {:window, Window}
+    )
   end
 end
 

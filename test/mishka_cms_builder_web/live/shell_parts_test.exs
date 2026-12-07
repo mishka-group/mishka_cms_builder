@@ -103,6 +103,7 @@ defmodule MishkaCmsBuilderWeb.Live.ShellPartsTest do
       assert attribute(html, "#pb-x-stage-main", "title") == "Fix 4 things first"
       assert html |> doc() |> LazyHTML.query("#pb-x-stage-blocked") |> Enum.count() == 1
       refute html |> doc() |> LazyHTML.query("#pb-x-stage-main") |> LazyHTML.text() =~ "4"
+      refute attribute(html, "#pb-x-stage-main", "class") =~ "linear-gradient"
     end
 
     test "with nothing new is the quiet tint" do

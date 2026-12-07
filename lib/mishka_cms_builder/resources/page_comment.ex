@@ -200,6 +200,15 @@ defmodule MishkaCmsBuilder.PageComment do
 
       hooks do
         on_load fn query, state -> {:cont, __MODULE__.for_editor_arguments(query, state)} end
+        on_realtime fn notification, socket -> __MODULE__.heard(notification, socket) end
+      end
+
+      # The thread follows the notes as they are written, resolved, reopened and deleted anywhere,
+      # under the words `pub_sub` publishes them with. `heard/2` keeps out another document's notes
+      # without a read, and turns a reply into a read of the thread it answers.
+      realtime do
+        prefix "page_comment"
+        events ["created", "resolved", "reopened", "destroyed"]
       end
 
       presentation do
@@ -803,6 +812,33 @@ defmodule MishkaCmsBuilder.PageComment do
     # "Someone" for every note, and `%Ash.NotLoaded{}` is truthy, so a template checking presence
     # would render the struct rather than fall back.
     |> Ash.Query.load(@byline ++ [replies: @byline])
+  end
+
+  @doc """
+  The thread's `on_realtime` hook. A note about another document is left alone, with no read. A
+  reply is drawn inside the note it answers, so the table reads that note again
+  (`MishkaGervaz.Table.Web.Live.touch/2`) instead of placing the reply as a row of its own. Any
+  other note goes on to the table, which reads it through `:for_editor`.
+  """
+  @spec heard(Ash.Notifier.Notification.t(), Phoenix.LiveView.Socket.t()) ::
+          {:cont | :halt, Phoenix.LiveView.Socket.t()}
+  def heard(%{data: note}, %{assigns: %{table_state: %{path_params: params}}} = socket) do
+    case in_thread?(note, params || %{}) do
+      true -> placed(note, socket)
+      false -> {:halt, socket}
+    end
+  end
+
+  defp in_thread?(note, params) do
+    note.section == (Map.get(params, :editor_section) || :page) and
+      note.document_id == Map.get(params, :editor_document_id)
+  end
+
+  defp placed(%{parent_comment_id: nil}, socket), do: {:cont, socket}
+
+  defp placed(%{parent_comment_id: parent_id}, socket) do
+    MishkaGervaz.Table.Web.Live.touch(socket.assigns.id, [parent_id])
+    {:halt, socket}
   end
 
   # A note always belongs to a document. Without one there is nothing to show, and returning every

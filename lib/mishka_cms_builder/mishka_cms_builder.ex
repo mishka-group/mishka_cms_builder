@@ -5,8 +5,8 @@
 defmodule MishkaCmsBuilder do
   @moduledoc """
   The visual editor's Ash domain: the records only the editor writes and reads — its snippets, its
-  change history and the snapshots that history restores from, its review notes — and the two
-  resources with no data layer that back its Studio tables and its SEO form.
+  change history and the snapshots that history restores from, its review notes — and the
+  resources with no data layer that back its Studio tables, its SEO form and its Audit.
 
   None of them is part of the content a site serves, so they do not belong to
   `MishkaCmsCore.Runtime`, and a host that installs no editor lists no such domain: its
@@ -77,5 +77,8 @@ defmodule MishkaCmsBuilder do
     resource MishkaCmsBuilder.SeoSettings
 
     resource MishkaCmsBuilder.KindDraftName
+
+    # Another: the rows of the Audit, folded from the findings the editor works out in memory.
+    resource MishkaCmsBuilder.AuditFinding
   end
 end

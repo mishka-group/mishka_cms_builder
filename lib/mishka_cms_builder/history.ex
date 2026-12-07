@@ -60,6 +60,9 @@ defmodule MishkaCmsBuilder.History do
 
   Runs in a task, not on the LiveView. On failure the entries are put back, so the next flush retries
   them and a flaky connection costs nothing but a delay.
+
+  The rows' notifications go out together once every row is written, so an open timeline reads the
+  whole flush again in one read rather than one read a row.
   """
   @spec flush(String.t(), map() | nil) :: {:ok, non_neg_integer()} | {:error, term()}
   def flush(token, actor) do
@@ -77,7 +80,11 @@ defmodule MishkaCmsBuilder.History do
     {ok, failed} =
       entries
       |> Enum.map(&{&1, write(session, &1, actor)})
-      |> Enum.split_with(fn {_entry, result} -> result == :ok end)
+      |> Enum.split_with(fn {_entry, result} -> match?({:ok, _notifications}, result) end)
+
+    ok
+    |> Enum.flat_map(fn {_entry, {:ok, notifications}} -> notifications end)
+    |> Ash.Notifier.notify()
 
     case failed do
       [] ->
@@ -114,10 +121,10 @@ defmodule MishkaCmsBuilder.History do
       actor: actor,
       private_arguments: %{snapshot_id: snapshot_id}
     )
-    |> Ash.create()
+    |> Ash.create(return_notifications?: true)
     |> case do
-      {:ok, _row} ->
-        :ok
+      {:ok, _row, notifications} ->
+        {:ok, notifications}
 
       {:error, reason} ->
         # NEVER SILENT. The caller puts the entry back and retries, but a write that keeps failing

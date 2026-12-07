@@ -2328,7 +2328,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
         "index" => "0"
       })
 
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
 
       html = render(view)
       assert html =~ "Image missing alt text"
@@ -2340,7 +2340,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
 
     test "every group is shown even when it passes", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
 
       html = render(view)
       # A group that vanishes when it passes reads as a check that never ran.
@@ -2374,7 +2374,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
         )
 
       {:ok, view, _html} = open_builder(conn, page)
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
 
       html = render(view)
       refute html =~ "Meta description missing"
@@ -2393,7 +2393,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
         )
 
       {:ok, view, _html} = open_builder(conn, page)
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
 
       assert render(view) =~ "Title is short"
     end
@@ -2405,7 +2405,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
 
       {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/layout/#{layout.id}")
       _settled = render_async(view)
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
       html = render(view)
 
       assert html =~ "SEO &amp; Meta"
@@ -2433,7 +2433,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
         "index" => "0"
       })
 
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
       view |> element(~s([data-rule="img-alt"])) |> render_click()
 
       html = render(view)
@@ -2446,7 +2446,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
     test "a heading that skips a level is reported", %{conn: conn, site: site} do
       page = create_page!(site_id: site.id, template: ~s(<div><h1>A</h1><h3>B</h3></div>))
       {:ok, view, _html} = open_builder(conn, page)
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
 
       html = render(view)
       assert html =~ "Heading order skips a level"
@@ -2466,7 +2466,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
         )
 
       {:ok, view, _html} = open_builder(conn, page)
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
 
       html = render(view)
       assert html =~ "Forms"
@@ -2480,7 +2480,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
       page: page
     } do
       {:ok, view, _html} = open_builder(conn, page)
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
 
       html = render(view)
       assert html =~ "Accessibility"
@@ -2495,7 +2495,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
         )
 
       {:ok, view, _html} = open_builder(conn, page)
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
       view |> element(~s([data-rule="field-no-form"])) |> render_click()
 
       assert [spec] = declared_forms(view)
@@ -2506,7 +2506,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
       assert spec.submit =~ ~r/^form-[a-z2-7]{5}-submit$/
       assert spec.fields == [%{key: :email, type: :string, rules: []}]
 
-      refute render(view) =~ "This field is not inside a form"
+      refute audit_read(view) =~ "This field is not inside a form"
 
       undo!(view)
 
@@ -2523,7 +2523,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
         )
 
       {:ok, view, _html} = open_builder(conn, page)
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
 
       assert render(view) =~ "This form has no submit button"
 
@@ -2536,7 +2536,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
       assert Node.attr_text(send, "class") =~ "bg-slate-900"
       assert node_parent(view, send.id) == node_with_tag(view, ".form").id
 
-      refute render(view) =~ "This form has no submit button"
+      refute audit_read(view) =~ "This form has no submit button"
     end
 
     # A code author's Fix opens the form's On submit in the Code window; the assistant is not asked.
@@ -2552,7 +2552,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
         )
 
       {:ok, view, _html} = open_builder(conn, page)
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
 
       assert render(view) =~ "Nothing receives this form"
 
@@ -2584,7 +2584,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
         )
 
       {:ok, view, _html} = open_builder(conn, page)
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
 
       ids =
         view
@@ -2614,7 +2614,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
         )
 
       {:ok, view, _html} = open_builder(conn, page)
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
 
       assert render(view) =~ "This submit button is not inside a form"
 
@@ -3252,12 +3252,12 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
 
       {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/layout/#{layout.id}")
 
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
       assert render(view) =~ "The page renders inside this layout"
 
       render_click(view, "op", %{"kind" => "delete", "node_id" => expression_node(view).id})
 
-      html = render(view)
+      html = audit_read(view)
       assert html =~ "This layout renders no page"
       assert html =~ "every page on it loses its content"
     end
@@ -3274,7 +3274,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
         "node_id" => node_with_tag(view, "main").id
       })
 
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
       assert render(view) =~ "@inner_content is inside an element hidden from visitors"
 
       publish!(view)
@@ -3301,7 +3301,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
 
       {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/layout/#{layout.id}")
 
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
 
       html = render(view)
 
@@ -3319,7 +3319,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
 
       {:ok, view, _html} = open_builder(conn, page)
 
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
 
       assert render(view) =~ "Heading order skips a level"
     end
@@ -3329,7 +3329,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
     test "and says nothing of the kind on a page", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
 
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
 
       refute render(view) =~ "Structure"
     end
@@ -3879,7 +3879,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
       {:ok, view, _html} =
         live(conn, "/admin/dashboard/runtime/builder/error-page/#{error_page.id}")
 
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
       html = render(view)
 
       refute html =~ "Meta description missing"
@@ -3895,7 +3895,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
     test "while a page, which has those fields, still gets asked", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
 
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
 
       assert render(view) =~ "Open Graph image not set"
     end

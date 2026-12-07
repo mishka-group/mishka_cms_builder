@@ -68,6 +68,7 @@ defmodule MishkaCmsBuilderWeb.Live.ComponentNotesTest do
     test "the Audit rail lists it under Content, pointing at the block", %{conn: conn, site: site} do
       {:ok, view, _html} = open_builder(conn, page_with!(site, ["gone"]))
       render_click(view, "set_right_tab", %{"tab" => "audit"})
+      audit_read(view)
 
       assert has_element?(view, "#pb-audit-group-content", "The product gone was archived.")
       assert has_element?(view, "#pb-audit-group-content", "Visitors see nothing in this block.")
@@ -105,6 +106,7 @@ defmodule MishkaCmsBuilderWeb.Live.ComponentNotesTest do
     test "a block whose product is fine has no note anywhere", %{conn: conn, site: site} do
       {:ok, view, _html} = open_builder(conn, page_with!(site, ["photo-pack"]))
       render_click(view, "set_right_tab", %{"tab" => "audit"})
+      audit_read(view)
 
       refute has_element?(view, "#pb-audit-group-content")
       refute canvas_html(conn, view) =~ ~s(data-pb-note=")
@@ -133,6 +135,7 @@ defmodule MishkaCmsBuilderWeb.Live.ComponentNotesTest do
   test "with no extension listening nothing is drawn", %{conn: conn, site: site} do
     {:ok, view, _html} = open_builder(conn, page_with!(site, ["gone"]))
     render_click(view, "set_right_tab", %{"tab" => "audit"})
+    audit_read(view)
 
     refute has_element?(view, "#pb-audit-group-content")
     refute has_element?(view, ~s([data-role="pb-insp-note"]))

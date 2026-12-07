@@ -95,6 +95,24 @@ defmodule MishkaCmsBuilder.HistoryTest do
       assert length(rows(context.page)) == 1
     end
 
+    # The open timelines of this document follow the rows over the resource's own `pub_sub`.
+    test "announces every row it writes, on the site's topic", context do
+      topic = "history_event:#{context.site.id}:created"
+      :ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, topic)
+
+      {:ok, _} = text_edit(context.token, heading(context.session), "Talk to us")
+      {:ok, _} = style_edit(context.token, heading(context.session).id, "color", "red")
+
+      assert {:ok, 2} = History.flush(context.token, context.author)
+
+      written = context.page |> rows() |> MapSet.new(& &1.id)
+
+      for _row <- 1..2 do
+        assert_receive %Phoenix.Socket.Broadcast{topic: ^topic, payload: %{data: %{id: id}}}
+        assert MapSet.member?(written, id)
+      end
+    end
+
     test "writes what the session has queued and nothing else", context do
       {:ok, _} = text_edit(context.token, heading(context.session), "Talk to us")
 

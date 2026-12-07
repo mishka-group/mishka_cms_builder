@@ -15070,20 +15070,17 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     """
   end
 
-  # WHAT THE THREAD IS SCOPED BY, and the three things that make it draw again. A change to any of
-  # them re-reads the thread: `revision` when a note was written, `clock` when a minute has passed and
-  # the "now" on a note has to become "1m ago", and `editor_focus` — the note a mention's link opened
-  # the editor at, which the thread marks. None of them names a `PageComment` attribute, so Gervaz
-  # filters by none of them; see `Review.thread_params/1`.
+  # WHAT THE THREAD IS SCOPED BY, and the two things that make it draw again: `clock` when a minute
+  # has passed and the "now" on a note has to become "1m ago", and `editor_focus` — the note a
+  # mention's link opened the editor at, which the thread marks. A note written, resolved or deleted
+  # anywhere reaches the thread over its table's `realtime`, with no read of the whole thread. None
+  # of them names a `PageComment` attribute, so Gervaz filters by none of them; see
+  # `Review.thread_params/1`.
   defp thread_path_params(assigns) do
     assigns
     |> review_scope()
     |> Review.thread_params()
-    |> Map.merge(%{
-      revision: assigns[:review_revision],
-      clock: assigns[:review_clock],
-      editor_focus: assigns[:focused_note]
-    })
+    |> Map.merge(%{clock: assigns[:review_clock], editor_focus: assigns[:focused_note]})
   end
 
   # WHAT THE EDITOR KNOWS, in the shape `Review` asks for. One place, so the composer's defaults, the
@@ -16914,8 +16911,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   #
   # WHICH IS THE WHOLE CONDITION FOR ASKING. `ErrorPage` and `Component` declare no `seo_tags` at
   # all, so the group used to ask a 404 for a meta description, an Open Graph image and a title
-  # between 50 and 60 characters — none of which that record can hold, and the first of them is a
-  # BLOCKER, so a perfectly good error page was the only red score ring in the editor. Asked of the
+  # between 50 and 60 characters — none of which that record can hold, so a perfectly good error
+  # page had the only failing score ring in the editor. Asked of the
   # resource rather than of the section, because the resource is what actually knows.
   defp seo_findings(record) do
     case seo_capable?(record) do
@@ -16943,7 +16940,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     do: [
       document_finding(
         :seo,
-        :blocker,
+        :warning,
         "meta-description",
         gettext("Meta description missing"),
         gettext("No description set for this page.")
@@ -16981,7 +16978,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     do: [
       document_finding(
         :seo,
-        :blocker,
+        :warning,
         "title",
         gettext("Page has no title"),
         gettext("A search result leads with the title; this page has none.")
@@ -17208,7 +17205,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           finding(
             node,
             :accessibility,
-            :blocker,
+            :warning,
             "img-alt",
             gettext("Image missing alt text"),
             gettext(
@@ -17241,7 +17238,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       finding(
         node,
         :accessibility,
-        :blocker,
+        :warning,
         "link-text",
         gettext("Link has no visible text"),
         gettext("A link with nothing inside it is announced as a bare URL.")
@@ -17254,7 +17251,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       finding(
         node,
         :accessibility,
-        :blocker,
+        :warning,
         "button-text",
         gettext("Button has no label"),
         gettext("A control with no text has nothing to announce and nothing to read.")
@@ -17267,7 +17264,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       finding(
         node,
         :performance,
-        :blocker,
+        :warning,
         "nested-html",
         gettext("A template should not contain <html>"),
         gettext("The layout already provides the document shell; a second one is invalid.")

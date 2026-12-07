@@ -2,27 +2,143 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaCmsBuilderWeb.Live.AuditParts do
+defmodule MishkaCmsBuilderWeb.UIAdapters.Audit do
   @moduledoc """
-  The small parts the Audit panel (`MishkaCmsBuilderWeb.Live.KindAudit.panel/1`) is drawn from,
-  in the page editor's look, so both editors' Audit tabs read the same:
+  The UI adapter of the Audit both editors draw (`MishkaCmsBuilder.AuditFinding`): how each
+  piece `MishkaCmsBuilderWeb.Templates.Audit` lays out looks, in the editor's own look.
 
-    * `ring/1`: the passed checks over all checks, with the number left to fix in its middle;
-    * `filter_chip/1`: one of the filter chips over the groups;
-    * `group_head/1`: a group's title and its badge ("2 issues", "healthy");
-    * `row/1`: one finding: how bad it is, the part it is about (icon and name), the message, the
-      reason, the suggestion, and its fix buttons, or "Show me" when it has none;
-    * `passed_row/1`: a check that passed, one quiet green line;
-    * `fix_button/1`: one fix.
+    * `audit_summary/1`: the summary card: a ring of the passed checks over all checks with the
+      number left to fix in its middle, the title, the line on what stops a publish, the note,
+      Re-run (or "Checked as you edit") and, with nothing left to fix, Publish;
+    * `audit_chip/1`: one filter chip;
+    * `audit_group_head/1`: a group's title and its badge ("2 issues", "healthy");
+    * `audit_row/1`: one finding: how bad it is, the part it is about (icon and name), the message,
+      the reason, the suggestion, its fix buttons (its `fixes` slot) and a refusal under them;
+    * `audit_passed_row/1`: a check that passed, one quiet green line;
+    * `audit_fix_button/1`: one fix, or "Show me";
+    * `audit_note/1`: a quiet sentence, such as "Nothing to report.".
 
-  A level is one of `:error`, `:warning`, `:note` and `:ok`.
+  A level is one of `:error`, `:warning`, `:note` and `:ok`. Every other component, such as the
+  `skeleton/1` drawn while the rows are read, is `MishkaCmsCoreWeb.UIAdapters.Admin`'s.
+
+  An editor kind names its own adapter in its `audit` section, and the Audit is mounted with it.
+  That adapter falls back to this one, which passes its `audit_*` pieces on, so it overrides only
+  what it wants to look different:
+
+      defmodule MyKindWeb.AuditAdapter do
+        use MishkaGervaz.Behaviours.UIAdapter, fallback: MishkaCmsBuilderWeb.UIAdapters.Audit
+
+        def audit_chip(assigns), do: ...
+      end
   """
-  use Phoenix.Component
+
+  use MishkaGervaz.Behaviours.UIAdapter,
+    fallback: MishkaCmsCoreWeb.UIAdapters.Admin,
+    pieces: [
+      :audit_summary,
+      :audit_chip,
+      :audit_group_head,
+      :audit_row,
+      :audit_passed_row,
+      :audit_fix_button,
+      :audit_note
+    ]
+
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaCmsBuilderWeb.Live.Panels
 
   @levels [:error, :warning, :note, :ok]
+
+  attr(:id, :string, required: true, doc: "the panel's id; each part's id starts with it")
+  attr(:counts, :map, required: true, doc: "`%{error, warning, note, ok}`, as the rows count")
+  attr(:open, :integer, required: true, doc: "what is left to fix: errors and warnings")
+  attr(:worst, :atom, default: :ok, values: @levels, doc: "the worst level, the ring's colour")
+  attr(:heading, :string, required: true, doc: "the small line over the title")
+  attr(:title, :string, required: true)
+  attr(:summary, :string, required: true, doc: "what stops a publish and how many warnings")
+  attr(:note, :string, default: nil, doc: "a sentence after the summary, such as who publishes")
+  attr(:rerun_event, :string, default: nil, doc: "Re-run; with none, \"Checked as you edit\"")
+  attr(:publish_event, :string, default: nil, doc: "the all-clear Publish; none when `nil`")
+  attr(:may_publish?, :boolean, default: true)
+
+  @doc "The summary card over the findings."
+  def audit_summary(assigns) do
+    ~H"""
+    <section
+      id={"#{@id}-summary-card"}
+      class={[
+        "flex-none rounded-[14px] border p-3.5",
+        (@open == 0 && "border-[#d7eddf] bg-[#f4fbf7]") || "border-[#f0efea] bg-[#faf9f6]"
+      ]}
+    >
+      <div class="flex items-center gap-3">
+        <.audit_ring
+          id={"#{@id}-score"}
+          passed={@counts.ok}
+          checks={@counts.ok + @open}
+          open={@open}
+          level={@worst}
+        />
+        <div class="min-w-0 flex-1">
+          <div class="text-[10px] font-bold uppercase tracking-[0.1em] text-[#8a877f]">
+            {@heading}
+          </div>
+          <div
+            id={"#{@id}-title"}
+            class="mt-0.5 font-['Space_Grotesk'] text-[15px] font-bold leading-tight text-[#1b1a18]"
+          >
+            {@title}
+          </div>
+          <div
+            id={"#{@id}-summary"}
+            class="mt-0.5 text-[11px] font-medium leading-[1.45] text-[#6d6a63]"
+          >
+            {@summary}
+          </div>
+          <div
+            :if={@note}
+            id={"#{@id}-note"}
+            class="mt-0.5 text-[11px] font-medium leading-[1.45] text-[#8a877f]"
+          >
+            {@note}
+          </div>
+        </div>
+      </div>
+      <div class="mt-2.5 flex items-center gap-2 border-t border-[#ecebe6]/70 pt-2 text-[10.5px] font-medium text-[#8a877f]">
+        <span :if={@counts.ok + @open > 0} id={"#{@id}-passed"}>
+          {gettext("%{passed} of %{checks} checks pass",
+            passed: @counts.ok,
+            checks: @counts.ok + @open
+          )}
+        </span>
+        <span class="flex-1" />
+        <button
+          :if={@rerun_event}
+          type="button"
+          id={"#{@id}-rerun"}
+          phx-click={@rerun_event}
+          title={gettext("Check the document again")}
+          class="-my-1 inline-flex h-6 flex-none items-center gap-1 rounded-[7px] border border-[#ecebe6] bg-white px-2 text-[10.5px] font-semibold text-[#5c5a54] hover:bg-[#f2f1fc] hover:text-[#4f4bcc]"
+        >
+          <Panels.icon name={:refresh} size={11} />{gettext("Re-run")}
+        </button>
+        <span :if={!@rerun_event} class="inline-flex items-center gap-1">
+          <span class="size-1.5 rounded-full bg-[#1f9d6b]" />{gettext("Checked as you edit")}
+        </span>
+      </div>
+      <button
+        :if={(@open == 0 and @publish_event) && @may_publish?}
+        type="button"
+        id={"#{@id}-publish"}
+        phx-click={@publish_event}
+        class="mt-3 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-[9px] bg-[linear-gradient(140deg,#6d69e6,#4f4bcc)] text-[12px] font-semibold text-white shadow-[0_1px_2px_rgba(30,28,24,.12)] hover:brightness-105"
+      >
+        <Panels.icon name={:rocket} size={14} />{gettext("Publish")}
+      </button>
+    </section>
+    """
+  end
 
   attr(:id, :string, required: true)
   attr(:passed, :integer, required: true, doc: "the checks that passed")
@@ -34,7 +150,7 @@ defmodule MishkaCmsBuilderWeb.Live.AuditParts do
   The ring: its sweep is `passed` over `checks` in the worst level's colour, and its middle says
   how many things are left to fix, or shows a tick when none is.
   """
-  def ring(assigns) do
+  def audit_ring(assigns) do
     assigns = assign(assigns, :sweep, sweep(assigns.passed, assigns.checks, assigns.open))
 
     ~H"""
@@ -75,14 +191,23 @@ defmodule MishkaCmsBuilderWeb.Live.AuditParts do
   attr(:id, :string, required: true)
   attr(:label, :string, required: true)
   attr(:count, :integer, required: true)
-  attr(:value, :string, required: true, doc: "the filter it turns on, pushed as `filter`")
+
+  attr(:value, :string,
+    required: true,
+    doc: "the chip's name, `all`, `errors`, `warnings` or `passed`"
+  )
+
+  attr(:level, :string,
+    required: true,
+    doc: "the level it shows, pushed as `level`; `\"\"` for all"
+  )
+
   attr(:on, :boolean, default: false)
-  attr(:event, :string, required: true)
-  attr(:target, :any, default: nil, doc: "`phx-target`, for a panel held by a LiveComponent")
+  attr(:target, :any, required: true, doc: "the table, whose own `filter` event the chip pushes")
   attr(:tone, :atom, default: :neutral, values: [:neutral | @levels])
 
   @doc "A filter chip: its words, how many rows it shows, and whether it is on."
-  def filter_chip(assigns) do
+  def audit_chip(assigns) do
     ~H"""
     <button
       type="button"
@@ -90,8 +215,8 @@ defmodule MishkaCmsBuilderWeb.Live.AuditParts do
       data-testid="audit-filter"
       data-filter={@value}
       aria-pressed={to_string(@on)}
-      phx-click={@event}
-      phx-value-filter={@value}
+      phx-click="filter"
+      phx-value-level={@level}
       phx-target={@target}
       class={[
         "inline-flex h-[26px] flex-none items-center gap-1.5 rounded-[8px] border px-2 text-[11px] font-semibold transition-colors",
@@ -113,8 +238,13 @@ defmodule MishkaCmsBuilderWeb.Live.AuditParts do
   attr(:issues, :integer, required: true, doc: "errors and warnings in the group")
   attr(:notes, :integer, default: 0)
 
-  @doc ~s(A group's head: its title and a badge, "2 issues", "1 note" or "healthy".)
-  def group_head(assigns) do
+  attr(:checked?, :boolean,
+    default: true,
+    doc: "whether any check of the group applied; with none it says \"nothing to check\""
+  )
+
+  @doc ~s(A group's head: its title and a badge, "2 issues", "1 note", "healthy" or "nothing to check".)
+  def audit_group_head(assigns) do
     ~H"""
     <div id={@id} class="mb-2 flex items-center gap-2">
       <span class="min-w-0 truncate text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#6d6a63]">
@@ -124,23 +254,25 @@ defmodule MishkaCmsBuilderWeb.Live.AuditParts do
         id={@badge_id}
         class={[
           "flex-none rounded-[20px] px-2 py-0.5 font-['Space_Grotesk'] text-[9.5px] font-bold",
-          badge_tone(@issues, @notes)
+          badge_tone(@issues, @notes, @checked?)
         ]}
       >
-        {badge(@issues, @notes)}
+        {badge(@issues, @notes, @checked?)}
       </span>
       <span class="h-px min-w-0 flex-1 bg-[#f0efea]" />
     </div>
     """
   end
 
-  defp badge(0, 0), do: gettext("healthy")
-  defp badge(0, notes), do: ngettext("%{count} note", "%{count} notes", notes)
-  defp badge(issues, _notes), do: ngettext("%{count} issue", "%{count} issues", issues)
+  defp badge(0, 0, false), do: gettext("nothing to check")
+  defp badge(0, 0, true), do: gettext("healthy")
+  defp badge(0, notes, _checked?), do: ngettext("%{count} note", "%{count} notes", notes)
+  defp badge(issues, _notes, _checked?), do: ngettext("%{count} issue", "%{count} issues", issues)
 
-  defp badge_tone(0, 0), do: "bg-[#e6f6ee] text-[#177a53]"
-  defp badge_tone(0, _notes), do: "bg-[#f2f1fc] text-[#4f4bcc]"
-  defp badge_tone(_issues, _notes), do: "bg-[#fdf3f1] text-[#a3302f]"
+  defp badge_tone(0, 0, false), do: "bg-[#f2f1ec] text-[#6d6a63]"
+  defp badge_tone(0, 0, true), do: "bg-[#e6f6ee] text-[#177a53]"
+  defp badge_tone(0, _notes, _checked?), do: "bg-[#f2f1fc] text-[#4f4bcc]"
+  defp badge_tone(_issues, _notes, _checked?), do: "bg-[#fdf3f1] text-[#a3302f]"
 
   attr(:id, :string, required: true)
   attr(:level, :atom, required: true, values: @levels)
@@ -162,13 +294,13 @@ defmodule MishkaCmsBuilderWeb.Live.AuditParts do
   )
 
   attr(:refused, :string, default: nil, doc: "why the last fix pressed here was not made")
-  slot(:fixes, doc: "the row's `fix_button/1`s")
+  slot(:fixes, doc: "the row's `audit_fix_button/1`s")
 
   @doc """
   One finding. A press on its words pushes `select` (the row's next part, for a row that stands
   for several); the fix buttons sit under the words.
   """
-  def row(assigns) do
+  def audit_row(assigns) do
     ~H"""
     <div
       id={@id}
@@ -299,7 +431,7 @@ defmodule MishkaCmsBuilderWeb.Live.AuditParts do
   attr(:detail, :string, default: nil)
 
   @doc "A check that passed: a green tick and its message, the reason on hover."
-  def passed_row(assigns) do
+  def audit_passed_row(assigns) do
     ~H"""
     <div
       id={@id}
@@ -320,21 +452,21 @@ defmodule MishkaCmsBuilderWeb.Live.AuditParts do
   attr(:label, :string, required: true)
   attr(:event, :any, required: true, doc: "pushed with `values`")
   attr(:values, :map, default: %{}, doc: "`phx-value-*` pairs")
-  attr(:target, :any, default: nil)
   attr(:kind, :atom, default: :fix, values: [:fix, :show], doc: "`:show` is \"Show me\"")
-  attr(:rest, :global)
+  attr(:rule, :string, default: nil, doc: "the finding's rule, on the first fix of a row")
+  attr(:fix, :string, default: nil, doc: "the fix's key")
 
   @doc "One fix: a violet button for a fix, a quiet one for \"Show me\"."
-  def fix_button(assigns) do
-    pairs = Enum.map(assigns.values, &value_pair/1) ++ Map.to_list(assigns.rest)
-    assigns = assign(assigns, :pairs, pairs)
+  def audit_fix_button(assigns) do
+    assigns = assign(assigns, :pairs, Enum.map(assigns.values, &value_pair/1))
 
     ~H"""
     <button
       type="button"
       id={@id}
+      data-rule={@rule}
+      data-fix={@fix}
       phx-click={@event}
-      phx-target={@target}
       class={[
         "inline-flex h-[26px] items-center gap-1 rounded-[8px] px-2.5 text-[11px] font-bold transition-colors",
         (@kind == :fix &&
@@ -351,6 +483,25 @@ defmodule MishkaCmsBuilderWeb.Live.AuditParts do
   end
 
   defp value_pair({key, value}), do: {"phx-value-#{key}", value}
+
+  attr(:id, :string, default: nil)
+  attr(:text, :string, required: true)
+  attr(:wide, :boolean, default: false, doc: "under the whole panel rather than inside a group")
+
+  @doc "A quiet sentence, such as \"Nothing to report.\" in an empty group."
+  def audit_note(assigns) do
+    ~H"""
+    <p
+      id={@id}
+      class={[
+        "m-0 font-medium text-[#8a877f]",
+        (@wide && "px-1 text-[11.5px]") || "px-2 py-1 text-[11px]"
+      ]}
+    >
+      {@text}
+    </p>
+    """
+  end
 
   attr(:level, :atom, required: true)
 
@@ -371,12 +522,10 @@ defmodule MishkaCmsBuilderWeb.Live.AuditParts do
     """
   end
 
-  @doc "The words a screen reader says for a level."
-  @spec level_word(atom()) :: String.t()
-  def level_word(:error), do: gettext("Stops a publish")
-  def level_word(:warning), do: gettext("Warning")
-  def level_word(:note), do: gettext("Note")
-  def level_word(_ok), do: gettext("Passed")
+  defp level_word(:error), do: gettext("Stops a publish")
+  defp level_word(:warning), do: gettext("Warning")
+  defp level_word(:note), do: gettext("Note")
+  defp level_word(_ok), do: gettext("Passed")
 
   defp dot(:error), do: "bg-[#c3373c]"
   defp dot(:warning), do: "bg-[#cf8a24]"

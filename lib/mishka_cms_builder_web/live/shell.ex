@@ -973,7 +973,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   editor's look, in one of four states (`data-state`):
 
     * `changes`: the violet gradient, "Publish v4".
-    * `blocked`: the same, with a red corner dot; on hover it says how many things to fix first
+    * `blocked`: a rose tint with a red corner dot, so it reads as held; on hover it says how many things to fix first
       (`problems`, or the kind's `stage state` answering `:blocked`). No number inside: the title
       block's count chip says it once.
     * `live`: the quiet violet tint the page editor's draft stage wears; nothing new to publish.
@@ -1080,12 +1080,15 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   @gradient "bg-[linear-gradient(140deg,#6d69e6,#4f4bcc)] text-white shadow-[0_4px_12px_rgba(79,75,204,.28)]"
   @quiet "border border-[#dcdbf5] bg-[#f2f1fc] text-[#4f4bcc] hover:bg-[#e9e7fa]"
   @dulled "border border-[#ecebe6] bg-[#f6f5f2] text-[#a8a5a0]"
+  @held "border border-[#f0d5dc] bg-[#fdf4f6] text-[#a23a52] hover:bg-[#fbeaee]"
 
   defp stage_face(:live), do: [@quiet, "border-r-0"]
   defp stage_face(:locked), do: [@dulled, "border-r-0"]
+  defp stage_face(:blocked), do: [@held, "border-r-0"]
   defp stage_face(_publishable), do: ["border-0", @gradient]
 
   defp stage_caret(:live), do: [@quiet, "border-l-[#dcdbf5]"]
+  defp stage_caret(:blocked), do: [@held, "border-l-[#f0d5dc]"]
 
   defp stage_caret(:locked),
     do: "border border-[#ecebe6] bg-white text-[#5c5a54] hover:bg-[#f2f1fc] hover:text-[#4f4bcc]"

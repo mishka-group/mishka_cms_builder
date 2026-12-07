@@ -114,10 +114,14 @@ defmodule MishkaCmsBuilder.DesignToken do
         end
       end
 
-      # The list is read from the site's stylesheets on every load. There is nothing to subscribe to
-      # — a token changes when someone edits it here, and that edit reloads the table itself.
+      # A token is a line of a `Stylesheet` row, so the table follows the stylesheets: a token sheet
+      # changed anywhere, here, in another editor or on the Stylesheets page, reads again the tokens
+      # it declared before and after the change (`touched/1`). A token that is gone leaves the list,
+      # and one that is new slides in.
       realtime do
-        enabled false
+        also MishkaCmsCore.Runtime.Stylesheet,
+          rows: fn notification -> __MODULE__.touched(notification) end,
+          slide_in: true
       end
 
       empty_state message: dgettext_noop("mishka_gervaz", "No design tokens found"),
@@ -218,6 +222,21 @@ defmodule MishkaCmsBuilder.DesignToken do
         custom: token.custom?
       })
     end)
+  end
+
+  @doc """
+  The tokens a `Stylesheet` notification may have changed: the names its row declares now and
+  declared before the change, as the ids of this table's rows.
+  """
+  @spec touched(Ash.Notifier.Notification.t()) :: [String.t()]
+  def touched(%{data: sheet} = notification) do
+    before =
+      case notification do
+        %{changeset: %{data: %{} = previous}} -> Tokens.declared(previous)
+        _no_changeset -> []
+      end
+
+    Enum.uniq(Tokens.declared(sheet) ++ before)
   end
 
   defp site_id(%{path_params: %{site_id: site_id}}) when is_binary(site_id), do: site_id

@@ -263,6 +263,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       {:ok, view, _html} = live(conn, @path)
       edit(view, "work", "Broken")
       render_hook(view, "stage_publish", %{})
+      audit_read(view)
 
       view
       |> element(~s([data-testid=audit-go][phx-value-type="container"][phx-value-id="work"]))

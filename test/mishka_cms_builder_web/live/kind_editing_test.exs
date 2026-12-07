@@ -322,7 +322,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
         "Loose"
       )
 
-    view |> element("#pb-rail-audit") |> render_click()
+    open_audit(view)
     assert render(view) =~ "cannot be drawn"
     refute view |> has_element?("#pb-graph-edge-lost")
   end

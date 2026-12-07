@@ -2391,7 +2391,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeControlsTest do
         )
 
       {:ok, view, _html} = open_builder(conn, page)
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
 
       html = render(view)
       assert html =~ "Interactive elements are labelled"
@@ -2409,7 +2409,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeControlsTest do
         )
 
       {:ok, view, _html} = open_builder(conn, page)
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
 
       html = render(view)
       assert html =~ "Link has no visible text"

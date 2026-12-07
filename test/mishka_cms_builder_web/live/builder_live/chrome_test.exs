@@ -42,7 +42,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
       on_exit(fn -> Application.delete_env(:mishka_cms_builder, :demo_data) end)
 
       {:ok, view, _html} = open_builder(conn, page)
-      view |> element("#pb-rail-audit") |> render_click()
+      open_audit(view)
 
       html = render(view)
       refute html =~ "Low contrast on muted text"
