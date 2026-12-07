@@ -7,7 +7,7 @@ defmodule MishkaCmsBuilder.Test.TokensKind.Tab do
   use Phoenix.LiveComponent
 
   @impl true
-  def render(assigns), do: ~H"<p id={@id} class=\"text-(--pb-text)\">tab</p>"
+  def render(assigns), do: ~H[<p id={@id} class="text-(--pb-text)">tab</p>]
 end
 
 defmodule MishkaCmsBuilder.Test.TokensKind.Window do
@@ -15,7 +15,7 @@ defmodule MishkaCmsBuilder.Test.TokensKind.Window do
   use Phoenix.LiveComponent
 
   @impl true
-  def render(assigns), do: ~H"<p id={@id} data-window class=\"text-(--pb-text)\">A window</p>"
+  def render(assigns), do: ~H[<p id={@id} data-window class="text-(--pb-text)">A window</p>]
 end
 
 defmodule MishkaCmsBuilder.Test.TokensKind do
