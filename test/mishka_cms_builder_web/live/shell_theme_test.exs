@@ -19,7 +19,8 @@ defmodule MishkaCmsBuilderWeb.Live.ShellThemeTest do
   @moduletag :unit
 
   @chrome ~w(shell.ex graph_canvas.ex kind_assistant.ex kind_chrome.ex kind_code.ex kind_drawer.ex
-             kind_preview.ex kind_publish.ex kind_sheet.ex kind_topbar.ex kind_tree.ex)
+             kind_preview.ex kind_publish.ex kind_sheet.ex kind_topbar.ex kind_tree.ex
+             ../ui_adapters/library.ex ../templates/library.ex)
 
   # A person's colour on a disc (`Shell.avatar_tint/1`) and a notice's background are data, the
   # same in both modes, with white words on them.

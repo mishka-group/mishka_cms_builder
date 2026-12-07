@@ -55,8 +55,8 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Library do
       phx-click={JS.push("set_filter", value: %{name: "tab", value: @name}, target: @target)}
       class={[
         "h-[30px] min-w-0 flex-1 truncate rounded-[8px] px-1 text-[10.5px] font-bold",
-        (@on && "bg-white text-[#4f4bcc] shadow-[0_1px_3px_rgba(30,28,24,.12)]") ||
-          "text-[#6d6a63]"
+        (@on && "bg-(--pb-float) text-(--pb-focus) shadow-[0_1px_3px_rgba(30,28,24,.12)]") ||
+          "text-(--pb-text-muted)"
       ]}
     >
       {@label}
@@ -85,7 +85,7 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Library do
         aria-label={gettext("Search the library")}
         placeholder={gettext("Search…")}
         autocomplete="off"
-        class="h-8 w-full rounded-[9px] border border-[#ecebe6] bg-[#faf9f6] px-2.5 text-[12px] outline-none focus:border-[#8b87ea]"
+        class="h-8 w-full rounded-[9px] border border-(--pb-border) bg-(--pb-subtle) px-2.5 text-[12px] outline-none focus:border-(--pb-focus-glow)"
       />
     </form>
     """
@@ -96,7 +96,7 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Library do
   @doc "A section's heading over its entries."
   def library_section(assigns) do
     ~H"""
-    <h3 class="mb-1.5 mt-1 text-[10.5px] font-bold uppercase tracking-[0.06em] text-[#7a776f]">
+    <h3 class="mb-1.5 mt-1 text-[10.5px] font-bold uppercase tracking-[0.06em] text-(--pb-text-muted-2)">
       {translate(@title)}
     </h3>
     """
@@ -131,14 +131,14 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Library do
         (@entry.config[:tile] &&
            "min-h-[44px] rounded-[11px] px-2 py-1.5 text-[11.5px] leading-[1.25]") ||
           "rounded-[10px] px-2.5 py-2 text-[12px]",
-        (@entry.key == @picked && "border-[#8b87ea] bg-[#f2f1fc] text-[#4f4bcc]") ||
-          "border-[#ecebe6] bg-white text-[#23221e] hover:border-[#c9c6bd]"
+        (@entry.key == @picked && "border-(--pb-focus-glow) bg-(--pb-focus-soft) text-(--pb-focus)") ||
+          "border-(--pb-border) bg-(--pb-float) text-(--pb-text-code) hover:border-(--pb-border-hover)"
       ]}
     >
       <span
         :if={@entry.config[:svg]}
         class="grid size-[26px] flex-none place-items-center rounded-[8px]"
-        style={"background:#{@entry.config[:tile] || "#f2f1ec"};color:#{@entry.config[:ink] || "#5c5a54"}"}
+        style={"background:#{@entry.config[:tile] || "var(--pb-fill)"};color:#{@entry.config[:ink] || "var(--pb-text-3)"}"}
       >
         <svg
           width="13"
@@ -158,7 +158,7 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Library do
         :if={@entry.icon && !@entry.config[:svg]}
         name={Panels.icon_name(@entry.icon)}
         size={13}
-        class="flex-none text-[#6d6a63]"
+        class="flex-none text-(--pb-text-muted)"
       />
       <span class={[
         "min-w-0",
@@ -175,7 +175,7 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Library do
   @doc "A quiet sentence in place of the entries."
   def library_note(assigns) do
     ~H"""
-    <p class="py-6 text-center text-[12px] font-medium text-[#6d6a63]">{@text}</p>
+    <p class="py-6 text-center text-[12px] font-medium text-(--pb-text-muted)">{@text}</p>
     """
   end
 
@@ -189,7 +189,7 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Library do
       id="pb-kind-library-picked"
       phx-window-keydown="unpick_entry"
       phx-key="Escape"
-      class="absolute inset-x-3.5 bottom-3 z-10 rounded-[9px] bg-[#f2f1fc] px-2.5 py-1.5 text-[11px] font-semibold text-[#4f4bcc] shadow-[0_4px_14px_rgba(30,28,24,.12)]"
+      class="absolute inset-x-3.5 bottom-3 z-10 rounded-[9px] bg-(--pb-focus-soft) px-2.5 py-1.5 text-[11px] font-semibold text-(--pb-focus) shadow-[0_4px_14px_rgba(30,28,24,.12)]"
     >
       {gettext("Press a group to put it there, or Escape to put it back.")}
     </p>

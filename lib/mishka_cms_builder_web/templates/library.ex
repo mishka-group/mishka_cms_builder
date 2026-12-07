@@ -99,7 +99,7 @@ defmodule MishkaCmsBuilderWeb.Templates.Library do
     ~H"""
     <div id={@id} class={["relative flex min-h-0 flex-1 flex-col", @class]}>
       <div :if={length(@palette) > 1} class="flex flex-none gap-0.5 px-3.5 pt-3">
-        <div class="flex min-w-0 flex-1 gap-0.5 rounded-[10px] bg-[#f2f1ec] p-[3px]">
+        <div class="flex min-w-0 flex-1 gap-0.5 rounded-[10px] bg-(--pb-fill) p-[3px]">
           <.dynamic_component
             :for={{name, label, _entries} <- @palette}
             module={@ui}

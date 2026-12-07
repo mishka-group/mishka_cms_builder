@@ -278,7 +278,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
   defp tones(nil), do: %{}
   defp tones(kind), do: Info.edge_tones(kind)
 
-  defp edge_ink(tones, tone), do: (tones[tone] || tones[:plain] || %{ink: "#6d6a63"}).ink
+  defp edge_ink(tones, tone),
+    do: (tones[tone] || tones[:plain] || %{ink: "var(--pb-text-muted)"}).ink
 
   defp edge_text("→ " <> text), do: text
   defp edge_text(text), do: text

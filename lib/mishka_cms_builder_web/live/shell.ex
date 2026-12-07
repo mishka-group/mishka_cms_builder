@@ -19,6 +19,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   alias MishkaCmsBuilder.Presence
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsCore.Builder.Descriptor
+  alias MishkaCmsCore.Builder.Kind.Info
   alias MishkaCmsCore.CoreComponents
   alias MishkaCmsCore.Sidebar
   alias Phoenix.LiveView.JS
@@ -119,6 +120,26 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   [--pb-danger-line:light-dark(#f0d5dc,#442d33)]
   [--pb-danger-line-2:light-dark(#f0dcd8,#3c2b28)]
   [--pb-danger-line-3:light-dark(#f6d8d2,#442b26)]
+  [--pb-subtle-2:light-dark(#fbfaf7,#191916)]
+  [--pb-focus-from-2:light-dark(#625ee0,#8e8af8)]
+  [--pb-focus-ink-2:light-dark(#4a46b8,#a4a1ff)]
+  [--pb-focus-line-5:light-dark(#dcdaf7,#312f48)]
+  [--pb-focus-soft-4:light-dark(#faf9ff,#19181d)]
+  [--pb-focus-soft-5:light-dark(#efeefc,#21212c)]
+  [--pb-focus-soft-6:light-dark(#efeefb,#22212c)]
+  [--pb-focus-cool:light-dark(#3d55b8,#8ca0f3)]
+  [--pb-focus-cool-soft:light-dark(#eef1fb,#1e2028)]
+  [--pb-success-soft-3:light-dark(#edf7f1,#171f1a)]
+  [--pb-success-soft-4:light-dark(#e9f6ef,#17211c)]
+  [--pb-success-soft-5:light-dark(#f3f8f4,#181d19)]
+  [--pb-success-line-3:light-dark(#bfe0cd,#213d2d)]
+  [--pb-warning-6:light-dark(#8a5a00,#c1994d)]
+  [--pb-warning-solid-3:light-dark(#e0a23a,#8d5902)]
+  [--pb-warning-soft-5:light-dark(#fdf3dc,#261e0a)]
+  [--pb-warning-soft-6:light-dark(#fbf0e3,#281f14)]
+  [--pb-danger-6:light-dark(#7a3a48,#d7a1ad)]
+  [--pb-danger-solid-2:light-dark(#c8546d,#d9788d)]
+  [--pb-danger-soft-6:light-dark(#fbeef1,#291e20)]
   [--pb-code:#17161a]
   [--pb-code-2:#1b1a1f]
   [--pb-code-deep:#141317]
@@ -141,6 +162,22 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   [--pb-code-danger-soft:#2a1f1f]
   [--pb-code-danger-line:#3a2a2a]
   [--pb-code-danger:#e2938a]
+  [--pb-code-idle:#6f6d68]
+  [--pb-code-white:#ffffff]
+  [--pb-code-text-dim:#8b8995]
+  [--pb-code-text-bright:#e8e6f0]
+  [--pb-code-text-log:#e9e7f5]
+  [--pb-code-hover-2:#2a2830]
+  [--pb-code-hover-3:#1f1d24]
+  [--pb-code-chosen:#262430]
+  [--pb-code-tabs:#221f27]
+  [--pb-code-tab-on:#312d3d]
+  [--pb-code-success-chip:#1f3a2d]
+  [--pb-code-danger-chip:#3a2228]
+  [--pb-code-warning-chip:#3a3020]
+  [--pb-code-focus-chip:#27264a]
+  [--pb-code-danger-text:#f0a3b4]
+  [--pb-code-warning-text:#f0cb84]
   """
 
   @forced_colours ~w"""
@@ -237,6 +274,26 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   forced-colors:[--pb-danger-line:GrayText]
   forced-colors:[--pb-danger-line-2:GrayText]
   forced-colors:[--pb-danger-line-3:GrayText]
+  forced-colors:[--pb-subtle-2:Canvas]
+  forced-colors:[--pb-focus-from-2:Highlight]
+  forced-colors:[--pb-focus-ink-2:Highlight]
+  forced-colors:[--pb-focus-line-5:GrayText]
+  forced-colors:[--pb-focus-soft-4:Canvas]
+  forced-colors:[--pb-focus-soft-5:Canvas]
+  forced-colors:[--pb-focus-soft-6:Canvas]
+  forced-colors:[--pb-focus-cool:Highlight]
+  forced-colors:[--pb-focus-cool-soft:Canvas]
+  forced-colors:[--pb-success-soft-3:Canvas]
+  forced-colors:[--pb-success-soft-4:Canvas]
+  forced-colors:[--pb-success-soft-5:Canvas]
+  forced-colors:[--pb-success-line-3:GrayText]
+  forced-colors:[--pb-warning-6:CanvasText]
+  forced-colors:[--pb-warning-solid-3:CanvasText]
+  forced-colors:[--pb-warning-soft-5:Canvas]
+  forced-colors:[--pb-warning-soft-6:Canvas]
+  forced-colors:[--pb-danger-6:CanvasText]
+  forced-colors:[--pb-danger-solid-2:CanvasText]
+  forced-colors:[--pb-danger-soft-6:Canvas]
   forced-colors:[--pb-code:Canvas]
   forced-colors:[--pb-code-2:Canvas]
   forced-colors:[--pb-code-deep:Canvas]
@@ -259,6 +316,22 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   forced-colors:[--pb-code-danger-soft:Canvas]
   forced-colors:[--pb-code-danger-line:GrayText]
   forced-colors:[--pb-code-danger:CanvasText]
+  forced-colors:[--pb-code-idle:GrayText]
+  forced-colors:[--pb-code-white:CanvasText]
+  forced-colors:[--pb-code-text-dim:CanvasText]
+  forced-colors:[--pb-code-text-bright:CanvasText]
+  forced-colors:[--pb-code-text-log:CanvasText]
+  forced-colors:[--pb-code-hover-2:Canvas]
+  forced-colors:[--pb-code-hover-3:Canvas]
+  forced-colors:[--pb-code-chosen:Canvas]
+  forced-colors:[--pb-code-tabs:Canvas]
+  forced-colors:[--pb-code-tab-on:Canvas]
+  forced-colors:[--pb-code-success-chip:Canvas]
+  forced-colors:[--pb-code-danger-chip:Canvas]
+  forced-colors:[--pb-code-warning-chip:Canvas]
+  forced-colors:[--pb-code-focus-chip:Canvas]
+  forced-colors:[--pb-code-danger-text:CanvasText]
+  forced-colors:[--pb-code-warning-text:CanvasText]
   """
 
   @access ~w"""
@@ -357,6 +430,19 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   """
   @spec island() :: String.t()
   def island, do: @island
+
+  @doc """
+  `island/0` for a part of the editor kind `kind` draws: its classes, or `nil` when the kind's
+  `chrome` says `dark :tokens` (`MishkaCmsCore.Builder.Kind.Info.chrome_dark!/1`) and the part is
+  its own, whose colours are all tokens and so follow dark mode with no filter. A part another
+  extension adds to the kind keeps the island by passing `false` for `own?`.
+  """
+  @spec island(module(), boolean()) :: String.t() | nil
+  def island(kind, own? \\ true), do: (island?(kind, own?) && @island) || nil
+
+  @doc "Whether a region `island/2` answers for is an island: the value of its `data-pb-island`."
+  @spec island?(module(), boolean()) :: boolean()
+  def island?(kind, own? \\ true), do: not (own? and Info.chrome_dark!(kind) == :tokens)
 
   attr(:id, :string, default: "pb-topbar")
   slot(:inner_block, required: true)

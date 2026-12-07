@@ -68,7 +68,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
         descriptor(key, :rail_tab, tab.name, tab.label, 100 + index * 10,
           icon: tab.icon,
           render: tab.render,
-          config: %{selection: tab.selection, empty: tab.name == empty}
+          config: %{selection: tab.selection, empty: tab.name == empty, own: true}
         )
       end)
 

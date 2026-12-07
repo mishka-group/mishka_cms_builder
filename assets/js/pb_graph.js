@@ -1433,7 +1433,7 @@ const PbGraph = {
     const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
     line.setAttribute("data-connect-line", "");
     line.setAttribute("fill", "none");
-    line.setAttribute("stroke", "#4f4bcc");
+    line.setAttribute("stroke", "var(--pb-focus, #4f4bcc)");
     line.setAttribute("stroke-width", "2");
     line.setAttribute("stroke-dasharray", "6 4");
     svg.appendChild(line);

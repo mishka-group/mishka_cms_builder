@@ -195,7 +195,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             tab={@palette_tab}
             query={@palette_query}
             picked={@picked}
-            class={[Shell.island(), @read_only? && "pointer-events-none opacity-50"]}
+            class={[Shell.island(@kind_host.kind), @read_only? && "pointer-events-none opacity-50"]}
             current_user={@current_user}
           />
           <.inspector
@@ -299,8 +299,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           <div
             :if={@footer && @session.view in [:canvas, :outline]}
             id="pb-kind-footer"
-            data-pb-island
-            class={["flex-none", Shell.island()]}
+            data-pb-island={Shell.island?(@kind_host.kind)}
+            class={["flex-none", Shell.island(@kind_host.kind)]}
           >
             <.drawn
               part={@footer}
@@ -753,7 +753,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   defp rail_body(%{tab: %{render: module}} = assigns)
        when is_atom(module) and not is_nil(module) do
     ~H"""
-    <.island>
+    <.island kind={@kind} own?={@tab.config[:own] == true}>
       <.live_component
         module={@tab.render}
         id={"pb-kind-rail-#{@tab.key}"}
@@ -769,16 +769,26 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
   defp rail_body(assigns) do
     ~H"""
-    <.island>{Descriptor.render(@tab, assigns)}</.island>
+    <.island kind={@kind} own?={@tab.config[:own] == true}>
+      {Descriptor.render(@tab, assigns)}
+    </.island>
     """
   end
 
+  attr(:kind, :atom, default: nil)
+  attr(:own?, :boolean, default: false, doc: "whether the kind itself brings the tab")
   slot(:inner_block, required: true)
 
   # A plugin's or a library's tab body, which draws with colours of its own: `Shell.island/0`.
+  # The kind's own tab is one only when its `chrome` keeps the filter (`Shell.island/2`).
   defp island(assigns) do
+    assigns =
+      assign(assigns, :island?, is_nil(assigns.kind) or Shell.island?(assigns.kind, assigns.own?))
+
     ~H"""
-    <div data-pb-island class={["h-full", Shell.island()]}>{render_slot(@inner_block)}</div>
+    <div data-pb-island={@island?} class={["h-full", @island? && Shell.island()]}>
+      {render_slot(@inner_block)}
+    </div>
     """
   end
 
@@ -840,14 +850,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     >
       <div
         id="pb-kind-window-box"
-        data-pb-island
+        data-pb-island={Shell.island?(@kind)}
         phx-click-away="close_window"
         style={
           @window.as != :drawer && "max-width:#{@box[:width]}px; border-radius:#{@box[:radius]}px"
         }
         class={[
           "overflow-y-auto bg-(--pb-float)",
-          Shell.island(),
+          Shell.island(@kind),
           (@window.as == :drawer &&
              "h-full w-full max-w-[480px] shadow-[0_30px_80px_rgba(20,18,26,.42)] max-[680px]:max-w-none") ||
             [

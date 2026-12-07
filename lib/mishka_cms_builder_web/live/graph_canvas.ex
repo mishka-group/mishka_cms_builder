@@ -1621,8 +1621,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             data-max={@range[:max]}
             data-step={@range[:step]}
             phx-click="select"
-            data-pb-island
-            class={["relative", Shell.island(), @picked && "[&_[data-card]]:cursor-copy"]}
+            data-pb-island={Shell.island?(@kind)}
+            class={["relative", Shell.island(@kind), @picked && "[&_[data-card]]:cursor-copy"]}
             style={"--pb-graph-zoom:#{@zoom / 100}; zoom:var(--pb-graph-zoom); width:#{@bounds.w + 160}px; height:#{@bounds.h + 160}px"}
           >
             <svg

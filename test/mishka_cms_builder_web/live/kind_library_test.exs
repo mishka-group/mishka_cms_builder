@@ -54,7 +54,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindLibraryTest do
     do: view |> element("#pb-kind-library-search") |> render_change(%{"search" => words})
 
   defp tab_on?(view, name),
-    do: has_element?(view, "#pb-kind-library-tab-#{name}.bg-white")
+    do: has_element?(view, ~s|#pb-kind-library-tab-#{name}[class~="bg-(--pb-float)"]|)
 
   test "the entries are drawn in the first render, before and after the socket connects", %{
     conn: conn
