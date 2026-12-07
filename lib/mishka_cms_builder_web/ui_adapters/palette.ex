@@ -181,9 +181,10 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Palette do
   attr(:target, :any, required: true, doc: "the table, whose `set_filter` event a chip pushes")
 
   @doc """
-  What the G and T badges on the cards mean, as two toggles that filter the cards by scope, and the
-  note of what is being placed. Both on shows every card; turning one off leaves the other's cards
-  alone. The last chip on stays on: its press pushes nothing (`aria-disabled`).
+  What the G and T badges on the cards mean, as two chips that filter the cards by scope, and the
+  note of what is being placed. Both on shows every card; a press on one isolates its cards, and a
+  press on the other brings both back. The chip that is on alone stays on: its press pushes
+  nothing (`aria-disabled`).
   """
   def palette_legend(assigns) do
     assigns = assign(assigns, :chips, scope_chips(assigns.scope))

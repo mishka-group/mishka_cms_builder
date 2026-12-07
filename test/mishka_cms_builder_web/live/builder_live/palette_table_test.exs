@@ -175,33 +175,40 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.PaletteTableTest do
       assert live_assigns(view).palette_scope == "all"
     end
 
-    test "turning one off leaves the other's components, and turning it on shows both", %{
+    test "a press isolates a chip, and the other chip brings both back", %{
       conn: conn,
       page: page
     } do
       {:ok, view, _html} = open_builder(conn, page)
 
-      scope_chip(view, "tenant")
+      scope_chip(view, "global")
       assert scope_on?(view, "global")
       refute scope_on?(view, "tenant")
       assert cards(view) == ["kit-global"]
       assert live_assigns(view).palette_scope == "global"
 
       scope_chip(view, "tenant")
+      assert scope_on?(view, "global")
       assert scope_on?(view, "tenant")
       assert ~w(hero-card kit-field kit-global kit-photo) -- cards(view) == []
+      assert live_assigns(view).palette_scope == "all"
 
-      scope_chip(view, "global")
-      refute scope_on?(view, "global")
+      scope_chip(view, "tenant")
       assert scope_on?(view, "tenant")
+      refute scope_on?(view, "global")
       assert Enum.sort(cards(view)) == ~w(hero-card kit-field kit-photo)
       assert live_assigns(view).palette_scope == "tenant"
+
+      scope_chip(view, "global")
+      assert scope_on?(view, "global")
+      assert scope_on?(view, "tenant")
+      assert live_assigns(view).palette_scope == "all"
     end
 
     test "the last chip that is on cannot be turned off", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
 
-      scope_chip(view, "tenant")
+      scope_chip(view, "global")
       assert has_element?(view, ~s(#pb-palette-scope-global[aria-disabled="true"]))
       refute has_element?(view, ~s(#pb-palette-scope-global[phx-click]))
       refute has_element?(view, ~s(#pb-palette-scope-tenant[aria-disabled]))
@@ -220,7 +227,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.PaletteTableTest do
       search(view, "kit")
       assert Enum.sort(cards(view)) == ~w(kit-field kit-global kit-photo)
 
-      scope_chip(view, "global")
+      scope_chip(view, "tenant")
       assert Enum.sort(cards(view)) == ~w(kit-field kit-photo)
 
       chip(view, "media")
@@ -244,7 +251,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.PaletteTableTest do
       render_async(view)
       ref = :telemetry_test.attach_event_handlers(self(), [@query])
 
-      scope_chip(view, "tenant")
+      scope_chip(view, "global")
       scope_chip(view, "tenant")
 
       assert ~w(hero-card kit-field kit-global kit-photo) -- cards(view) == []
@@ -252,8 +259,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.PaletteTableTest do
     end
 
     test "the chip after a press is the one the scope rules say" do
-      assert PaletteCard.toggle_scope("all", :global) == "tenant"
-      assert PaletteCard.toggle_scope("all", :tenant) == "global"
+      assert PaletteCard.toggle_scope("all", :global) == "global"
+      assert PaletteCard.toggle_scope("all", :tenant) == "tenant"
       assert PaletteCard.toggle_scope("global", :tenant) == "all"
       assert PaletteCard.toggle_scope("tenant", :global) == "all"
       assert PaletteCard.toggle_scope("global", :global) == "global"

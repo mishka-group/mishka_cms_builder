@@ -41,8 +41,8 @@ defmodule MishkaCmsBuilder.PaletteCard do
   Recent stay the browser's (`PbPalettePrefs`), over the cards the table draws.
 
   The G and T chips of the legend are the table's `:scope` filter (`scope/1`, `toggle_scope/2`),
-  also `visible false`: both on is no filter, and one left on shows that scope's cards alone, with
-  the category and the search kept.
+  also `visible false`: both on is no filter, and one chip alone shows that scope's cards, with the
+  category and the search kept.
 
   The table's `on_filter` hook sends the page `{MishkaCmsBuilder.PaletteCard, :filtered, values}`,
   and the page keeps them, so a panel drawn again opens with the reader's words and chip (the
@@ -251,13 +251,13 @@ defmodule MishkaCmsBuilder.PaletteCard do
 
   @doc """
   The scope filter after the reader presses the G or the T chip (`which`, `:global` or `:tenant`),
-  from the one it holds now (`"all"`, `"global"` or `"tenant"`). Each chip is a toggle: pressing one
-  that is on turns it off, so the other one is the only one left on; pressing one that is off turns
-  it on, which shows both. The last chip that is on stays on: pressing it changes nothing.
+  from the one it holds now (`"all"`, `"global"` or `"tenant"`). With both on, a press isolates
+  that chip: G shows the global cards alone, T the tenant ones. With one on, pressing the other
+  turns both on again, and pressing the one that is on changes nothing, so a chip is always on.
   """
   @spec toggle_scope(String.t(), :global | :tenant) :: String.t()
-  def toggle_scope("all", :global), do: "tenant"
-  def toggle_scope("all", :tenant), do: "global"
+  def toggle_scope("all", :global), do: "global"
+  def toggle_scope("all", :tenant), do: "tenant"
   def toggle_scope("tenant", :global), do: "all"
   def toggle_scope("global", :tenant), do: "all"
   def toggle_scope(scope, _which), do: scope
