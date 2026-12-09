@@ -54,6 +54,28 @@ defmodule MishkaCmsBuilder.GraphTest do
       assert Graph.builder(Graph.dump(graph)) == {:ok, graph}
     end
 
+    test "keeps an edge tone a plugin names as its string, and refuses one that is no name" do
+      {:ok, graph} =
+        Graph.builder(%{
+          containers: [%{id: "a", label: "A"}, %{id: "b", label: "B"}],
+          edges: [%{id: "late", from: "a", to: "b", tone: "on_timeout"}]
+        })
+
+      assert Graph.get(graph, "late").tone == "on_timeout"
+      assert Graph.builder(Graph.dump(graph)) == {:ok, graph}
+
+      moved = run(graph, %{"kind" => "set_edge", "id" => "late", "item" => %{"tone" => "loop"}})
+      assert Graph.get(moved, "late").tone == :loop
+
+      for wrong <- ["Not a name", "", :violet, 3] do
+        assert {:error, _errors} =
+                 Graph.builder(%{
+                   containers: [%{id: "a", label: "A"}, %{id: "b", label: "B"}],
+                   edges: [%{id: "late", from: "a", to: "b", tone: wrong}]
+                 })
+      end
+    end
+
     test "refuses a node in a container that is not there" do
       assert {:error, [%{field: :nodes}]} =
                Graph.builder(%{nodes: [%{id: "lost", container: "nowhere"}]})

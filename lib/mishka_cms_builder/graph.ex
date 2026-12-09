@@ -61,13 +61,15 @@ defmodule MishkaCmsBuilder.Graph.Edge do
   @moduledoc """
   A connection from one container (or node) to another: a workflow's pipe. `from` and `to` are ids.
   `on` is the kind's name for when it is taken (a condition's answer), `label` is drawn on it,
-  `tone` colours it (`:plain`, `:ok`, `:no` or `:loop`), and `max_visits` caps a loop. `data` is the
-  kind's own map.
+  `tone` colours it (`:plain`, `:ok`, `:no` or `:loop`, or a tone the kind's document adds with
+  `edge_colours/0`, kept as its string name, such as `"on_timeout"`), and `max_visits` caps a loop.
+  `data` is the kind's own map.
   """
   use GuardedStruct
   use Gettext, backend: MishkaCmsCore.Gettext
 
   @tones [:plain, :ok, :no, :loop]
+  @tone_name ~r/^[a-z][a-z0-9_]{0,39}$/
 
   guardedstruct do
     field(:id, String.t(),
@@ -87,23 +89,24 @@ defmodule MishkaCmsBuilder.Graph.Edge do
 
     field(:on, String.t(), derives: "validate(string, max_len=80)")
     field(:label, String.t(), derives: "validate(string, max_len=200)")
-    field(:tone, atom(), default: :plain, validator: {__MODULE__, :tone})
+    field(:tone, atom() | String.t(), default: :plain, validator: {__MODULE__, :tone})
     field(:max_visits, integer(), derives: "validate(integer, min_len=1)")
     dynamic_field(:data)
   end
 
-  @doc "The tones an edge is drawn in."
+  @doc "The builder's own tones an edge is drawn in; a kind's document may add more by name."
   @spec tones() :: [atom()]
   def tones, do: @tones
 
   @doc false
-  @spec tone(atom(), term()) :: {:ok, atom(), atom()} | {:error, atom(), String.t()}
+  @spec tone(atom(), term()) :: {:ok, atom(), atom() | String.t()} | {:error, atom(), String.t()}
   def tone(field, tone) when tone in @tones, do: {:ok, field, tone}
 
   def tone(field, tone) when is_binary(tone) do
-    case Enum.find(@tones, &(Atom.to_string(&1) == tone)) do
-      nil -> {:error, field, gettext("unknown tone")}
-      known -> {:ok, field, known}
+    case {Enum.find(@tones, &(Atom.to_string(&1) == tone)), Regex.match?(@tone_name, tone)} do
+      {nil, true} -> {:ok, field, tone}
+      {nil, false} -> {:error, field, gettext("unknown tone")}
+      {known, _name} -> {:ok, field, known}
     end
   end
 
