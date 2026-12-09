@@ -432,10 +432,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
   defp watching_line(%{holder: %{actor_id: id}}, _editors, %{id: id}),
     do: gettext("You are editing it in another page of yours.")
 
-  defp watching_line(%{holder: %{actor_id: id}}, editors, _user) do
-    case Enum.find(editors, &(&1.id == id)) do
-      %{name: name} -> gettext("%{name} is editing. You are watching.", name: name)
+  defp watching_line(hold, editors, _user) do
+    case KindHost.holder_name(hold, editors) do
       nil -> gettext("Someone else is editing. You are watching.")
+      name -> gettext("%{name} is editing. You are watching.", name: name)
     end
   end
 

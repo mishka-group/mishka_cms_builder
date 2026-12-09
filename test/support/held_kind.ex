@@ -19,6 +19,12 @@ defmodule MishkaCmsBuilder.Test.HeldKind.Document do
   @impl true
   defdelegate load(ctx), to: GraphDemo.Document
 
+  @doc "The graph demo's library of steps, so a test can drop one on the canvas."
+  defdelegate entries(ctx), to: GraphDemo.Document
+
+  @impl true
+  defdelegate new_node(entry, graph, ctx), to: GraphDemo.Document
+
   @impl true
   def save(document, _ctx) do
     if pid = Process.whereis(waiter()), do: send(pid, {:saved, document})
@@ -56,6 +62,10 @@ defmodule MishkaCmsBuilder.Test.HeldKind do
     editing(:single)
     hold_idle(60_000)
     document(MishkaCmsBuilder.Test.HeldKind.Document)
+  end
+
+  palette do
+    tab(:steps, label: "Steps", entries: {MishkaCmsBuilder.Test.HeldKind.Document, :entries})
   end
 end
 

@@ -269,7 +269,8 @@ const PbGraph = {
     this.onPieceKey = (event) => event.key === "Escape" && this.endPiece();
     this.onDocDown = (event) => {
       const entry = event.target.closest && event.target.closest("[data-graph-entry]");
-      if (entry && entry.getAttribute("draggable") !== "false")
+      if (entry && this.el.dataset.editable !== "true") this.watchDown(event);
+      else if (entry && entry.getAttribute("draggable") !== "false")
         this.pieceDown(event, entry, "entry");
       else if (entry) this.pressOnlyDown(event, entry);
       else this.treeDown(event);
@@ -431,6 +432,7 @@ const PbGraph = {
     const port = event.target.closest && event.target.closest("[data-port]");
     const under = port && this.gripUnder(event, port);
     if (port && !under && this.el.dataset.editable === "true") return this.connectDown(event, port);
+    if (port && !under && event.button === 0) return this.note(this.el.dataset.noteWatching);
     if (this.panAnywhere(event)) return this.panDown(event);
     const node = event.target.closest && event.target.closest("[data-graph-node]");
     if (node) return this.pieceDown(event, node, "node");

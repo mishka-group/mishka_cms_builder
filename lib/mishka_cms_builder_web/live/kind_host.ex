@@ -1088,6 +1088,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     {:halt, next}
   end
 
+  def handle_event(event, _params, %{assigns: %{hold: %{mine?: false}}} = socket)
+      when event in ~w(pick_entry add_entry),
+      do: {:halt, watching(socket)}
+
   # PICK AND DROP: a press on a library entry picks it, a press on a container puts it there, and
   # a second press on the entry puts it down again. Dragging it onto a container does both at once.
   # With no container on the canvas yet there is none to press, so the entry is added at once,
@@ -1615,12 +1619,55 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp funnelled(socket, result), do: {match?({:ok, _session}, result), applied(socket, result)}
 
-  defp watching(socket), do: put_flash(socket, :error, watching_said(socket))
+  defp watching(socket), do: put_flash(socket, :error, watching_said(socket.assigns))
 
-  defp watching_said(%{assigns: %{hold: %{holder: %{actor_id: id}}, current_user: %{id: id}}}),
+  @doc """
+  The sentence said to a person whose page only watches when they try to change something: who
+  holds the draft, and that they ask them to finish. It is the toast of a refused change and the
+  canvas's own note over a drag it will not start. `assigns` are the host's: its `hold`,
+  `editors` and `current_user`.
+  """
+  @spec watching_said(map()) :: String.t()
+  def watching_said(%{hold: %{holder: %{actor_id: id}}, current_user: %{id: id}}),
     do: gettext("You are editing this in another tab. Press Edit here to edit it in this one.")
 
-  defp watching_said(_socket), do: gettext("Someone else is editing this. You are watching.")
+  def watching_said(%{hold: %{holder: nil}}),
+    do: gettext("Nobody is editing this now. Press Edit it, at the top, to edit it.")
+
+  def watching_said(%{hold: hold} = assigns) do
+    case holder_name(hold, Map.get(assigns, :editors, [])) do
+      nil ->
+        gettext(
+          "Someone else is editing this. You are watching: ask them to finish before you change anything."
+        )
+
+      name ->
+        gettext(
+          "%{name} is editing this. You are watching: ask them to finish before you change anything.",
+          name: name
+        )
+    end
+  end
+
+  def watching_said(_assigns),
+    do:
+      gettext(
+        "Someone else is editing this. You are watching: ask them to finish before you change anything."
+      )
+
+  @doc """
+  The name of whoever holds the draft among the `editors` on this page (`Presence.others/2`), or
+  `nil` when the holder is nobody or not among them.
+  """
+  @spec holder_name(map(), [map()]) :: String.t() | nil
+  def holder_name(%{holder: %{actor_id: id}}, editors) do
+    case Enum.find(editors, &(&1.id == id)) do
+      %{name: name} -> name
+      nil -> nil
+    end
+  end
+
+  def holder_name(_hold, _editors), do: nil
 
   # WHAT THIS PAGE MAY NOT CHANGE IS THE FUNNEL'S RULE TOO. The page keeps its reason in
   # `DocumentSession.lock/2` after each render and as soon as a snapshot or a preview starts or
@@ -1632,7 +1679,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   end
 
   defp lock_said(%{assigns: %{frozen: why}}) when is_binary(why), do: why
-  defp lock_said(%{assigns: %{hold: %{mine?: false}}} = socket), do: watching_said(socket)
+  defp lock_said(%{assigns: %{hold: %{mine?: false}}} = socket), do: watching_said(socket.assigns)
   defp lock_said(_socket), do: nil
 
   @doc false

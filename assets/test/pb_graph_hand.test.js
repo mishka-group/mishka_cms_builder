@@ -1316,6 +1316,32 @@ describe("PbGraph says why a move did nothing", () => {
     expect(pushed).toEqual([]);
   });
 
+  it("says the page only watches when a step or a library entry is dragged there", () => {
+    const el = withNote(withPieces());
+    el.dataset.editable = "false";
+    const { pushed } = mount(el);
+    const said = () => {
+      const text = $("note").textContent;
+      $("note").textContent = "";
+      delete $("note").dataset.shown;
+      return text;
+    };
+
+    $("lone").dispatchEvent(pointer("pointerdown", 450, 100));
+    expect(said()).toBe("");
+    window.dispatchEvent(pointer("pointermove", 480, 200));
+    expect(said()).toBe("You are only watching.");
+    window.dispatchEvent(pointer("pointerup", 480, 200));
+
+    $("tile").dispatchEvent(pointer("pointerdown", 450, 100));
+    window.dispatchEvent(pointer("pointermove", 500, 200));
+    expect(said()).toBe("You are only watching.");
+    window.dispatchEvent(pointer("pointerup", 500, 200));
+
+    expect(document.querySelector("[data-graph-ghost]")).toBe(null);
+    expect(pushed).toEqual([]);
+  });
+
   it("says the move was not saved when the server never answers the release", async () => {
     const pushed = [];
     const el = withNote(markup());

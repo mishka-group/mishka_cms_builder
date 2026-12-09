@@ -1479,6 +1479,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   attr(:kind, :atom, required: true, doc: "the `MishkaCmsCore.Builder.Kind` module")
   attr(:editable?, :boolean, default: true, doc: "whether this viewer may change the graph")
   attr(:picked, :any, default: nil, doc: "the library entry picked to be placed with a press")
+
+  attr(:watching, :string,
+    default: nil,
+    doc: "what to say over a drag or a press that would change a graph this page only watches"
+  )
+
   attr(:problems, :list, default: [], doc: "what is wrong, each pinned to its `node` or `edge`")
   attr(:overlay, :map, default: %{}, doc: "the live state the kind draws over its nodes")
 
@@ -1537,7 +1543,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       data-sides={Enum.join(@sides, " ")}
       data-port-y={@port_y}
       data-snap-grid={@snap[:grid]}
-      data-note-watching={gettext("You are only watching: nothing here can be moved.")}
+      data-note-watching={@watching || gettext("You are only watching: nothing here can be moved.")}
       data-note-offline={
         gettext("The move was not saved: the page lost its connection. The card went back.")
       }

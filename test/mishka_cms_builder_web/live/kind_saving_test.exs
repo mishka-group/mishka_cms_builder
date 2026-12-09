@@ -129,7 +129,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
     assert second |> has_element?("#pb-graph[data-editable=false]")
 
     place(second, "done", 900, 900)
-    assert flashes(second) =~ "You are watching."
+    assert flashes(second) =~ "You are watching: ask them to finish"
     refute_receive {:saved, _document}
 
     place(first, "done", 700, 640)

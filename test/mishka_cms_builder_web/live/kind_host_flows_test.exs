@@ -1063,11 +1063,63 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       assert has_element?(second, "#pb-kind-watching")
 
       render_hook(second, "history_go", %{"index" => "0"})
-      assert flashes(second) =~ "You are watching."
+      assert flashes(second) =~ "You are watching: ask them to finish"
       assert label(first, "fetch") == "Held"
 
       render_hook(second, "open_sheet", %{"tab" => "history"})
       refute has_element?(second, "#pb-kind-sheet-go-0")
+    end
+
+    test "a library press or drop is refused with who is editing, and the editor's drop still lands",
+         %{conn: conn, site: site} do
+      path = "/admin/dashboard/runtime/builder/test.held/demo"
+      {:ok, first, _html} = live(conn, path)
+      assert_receive {:builder_hold, %{reason: :claimed}}
+      nodes = length(stored(first).document.nodes)
+
+      other = narrow_conn(site, ["admin:dashboard:runtime:page"])
+      {:ok, second, _html} = live(other, path)
+      render_async(second)
+      assert has_element?(second, "#pb-kind-watching")
+
+      second |> element("#pb-kind-entry-steps-log") |> render_click()
+      assert flashes(second) =~ "is editing this. You are watching: ask them to finish"
+      assert held(second, :picked) == nil
+
+      second
+      |> element("#pb-graph")
+      |> render_hook("graph_drop", %{"entry" => "steps:log", "container" => "start"})
+
+      assert flashes(second) =~ "is editing this. You are watching: ask them to finish"
+      assert length(stored(first).document.nodes) == nodes
+      assert length(stored(second).document.nodes) == nodes
+
+      first
+      |> element("#pb-graph")
+      |> render_hook("graph_drop", %{"entry" => "steps:log", "container" => "start"})
+
+      assert length(stored(first).document.nodes) == nodes + 1
+      refute flashes(first) =~ "You are watching"
+    end
+
+    test "the watching page tells the canvas what to say, and mutes the library",
+         %{conn: conn, site: site} do
+      path = "/admin/dashboard/runtime/builder/test.held/demo"
+      {:ok, first, _html} = live(conn, path)
+      assert_receive {:builder_hold, %{reason: :claimed}}
+
+      other = narrow_conn(site, ["admin:dashboard:runtime:page"])
+      {:ok, second, _html} = live(other, path)
+      render_async(second)
+
+      assert has_element?(
+               second,
+               "#pb-graph[data-editable=false][data-note-watching*='ask them']"
+             )
+
+      assert has_element?(second, ".opacity-60 #pb-kind-entry-steps-log")
+      refute has_element?(first, "#pb-graph[data-note-watching*='ask them']")
+      refute has_element?(first, ".opacity-60 #pb-kind-entry-steps-log")
     end
 
     test "a form's change on the watching page is refused and changes neither session",
@@ -1081,13 +1133,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       {:ok, second, _html} = live(other, path)
       watching = session(second)
 
-      assert {:error, "Someone else is editing this. You are watching."} =
+      assert {:error, refusal} =
                DocumentSession.apply_op(
                  watching.token,
                  %{"kind" => "rename", "id" => "fetch", "label" => "From the watcher"},
                  page: second.pid
                )
 
+      assert refusal =~ "is editing this. You are watching: ask them to finish"
       assert label(first, "fetch") == "Held"
       assert label(second, "fetch") == "Held"
     end
