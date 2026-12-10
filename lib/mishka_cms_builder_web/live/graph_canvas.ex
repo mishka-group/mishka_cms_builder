@@ -33,9 +33,13 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   `edge_label_component`; each is called with the item and `selected?`, and a node with the
   kind's `overlay` too (`MishkaCmsBuilderWeb.Live.KindHost`), so it can draw a live state on it.
   A container is also handed `inside`, the label of the container it sits in (`nil` on the
-  stage), so its body can say whose step it is. A node and a container are also handed their `marks`, the words the kind's `marks/2` answers
-  for them (`[]` for none); the builder's own chrome draws each as a small pill beside the name
-  (`data-testid="node-mark"`, `"container-mark"`), on the card and in the outline.
+  stage), so its body can say whose step it is. The words the kind's `marks/2` answers for a node or a
+  container are drawn by the builder alone, never by the kind's components, so they keep one look
+  and one place: one chip half over the top edge of the node's card (of the container's card, for
+  a container), in the padding round its text, so it never covers a name, the header or the drop
+  box and the layout's heights stay true. Several marks on one part are one chip, the first words
+  and "+N", whose list opens on hover, on focus or pinned by a press (`data-testid="node-mark"`,
+  `"container-mark"`); in the outline the chip ends the row, the list in its title.
   An edge is drawn as the kind's `graph edge` says: its `width` (one more when chosen), and its
   `ends` — `:arrow`, an arrowhead where it enters, or `:dots`, no arrowhead and an 11 px ringed
   port at each end, always shown, above the cards. Its line, ends and badge take its tone's
@@ -90,8 +94,14 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsBuilderWeb.Live.Shell
   alias MishkaCmsCore.Builder.Kind.Info
+  alias Phoenix.LiveView.JS
 
   @node_keys ~w(id type label line tone icon data)
+
+  # A marks chip (14 px high) sits this far in from its card's left side and this far over its
+  # top edge, so it rests in the padding round the card's text (`marks/1`).
+  @mark_in 10
+  @mark_up 11
 
   @impl MishkaCmsBuilderWeb.Canvas
   def document_module, do: Document.Graph
@@ -1879,16 +1889,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   container={container}
                   inside={inside(@graph, container)}
                   selected?={selected?(@selection, :container, container.id)}
-                  marks={Map.get(@marks, container.id, [])}
                 >
                   <span class="min-w-0 flex-1 truncate text-[13px] font-bold text-(--pb-text-code)">
                     {container.label}
                   </span>
-                  <.mark
-                    :for={mark <- Map.get(@marks, container.id, [])}
-                    testid="container-mark"
-                    words={mark}
-                  />
                   <span
                     :if={container.badge}
                     class="flex-none rounded-full bg-(--pb-fill) px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-(--pb-text-muted)"
@@ -1897,6 +1901,13 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   </span>
                 </.part>
               </button>
+              <.marks
+                :if={Map.get(@marks, container.id, []) != []}
+                id={"pb-graph-marks-#{container.id}"}
+                testid="container-mark"
+                marks={@marks[container.id]}
+                style={card_marks_style(@boxes[container.id])}
+              />
 
               <%= for member <- Graph.members(@graph, container.id) do %>
                 <div
@@ -1945,21 +1956,20 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                     node={member}
                     selected?={selected?(@selection, :node, member.id)}
                     overlay={@overlay}
-                    marks={Map.get(@marks, member.id, [])}
                   >
-                    <span class="flex min-w-0 items-center gap-1.5">
-                      <span class="truncate text-[12.5px] font-semibold text-(--pb-text-code)">
-                        {member.label}
-                      </span>
-                      <.mark
-                        :for={mark <- Map.get(@marks, member.id, [])}
-                        testid="node-mark"
-                        words={mark}
-                      />
+                    <span class="truncate text-[12.5px] font-semibold text-(--pb-text-code)">
+                      {member.label}
                     </span>
                     <span :if={member.line} class="truncate text-[11px] text-(--pb-text-muted-2)">{member.line}</span>
                   </.part>
                 </button>
+                <.marks
+                  :if={match?(%Graph.Node{}, member) and Map.get(@marks, member.id, []) != []}
+                  id={"pb-graph-marks-#{member.id}"}
+                  testid="node-mark"
+                  marks={@marks[member.id]}
+                  style={node_marks_style(@boxes[member.id], @boxes[container.id])}
+                />
               <% end %>
               <div
                 id={"pb-graph-drop-#{container.id}"}
@@ -2226,20 +2236,140 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   defp part(assigns), do: ~H"{render_slot(@inner_block)}"
 
-  attr(:words, :string, required: true)
+  attr(:id, :string, required: true)
+  attr(:marks, :list, required: true, doc: "the words of the part's marks, one or more")
   attr(:testid, :string, required: true)
+  attr(:style, :string, required: true, doc: "where the chip sits on its card")
 
-  # One of the kind's marks, a small pill beside the name in the builder's own chrome.
-  defp mark(assigns) do
+  # The kind's marks on one part, as one chip on the top edge of its card or row: it sits half
+  # over the edge, in the padding above the part's own text, so it never covers a name, a header
+  # or the drop box and never moves them, and the layout's fixed heights stay the boxes on screen.
+  # One mark is its words; several are one chip (the first words and "+N") whose list opens under
+  # it on hover, on focus, or pinned by a press (`data-open`, Escape or a press away closes it).
+  defp marks(%{marks: [_one]} = assigns) do
     ~H"""
     <span
+      id={@id}
       data-testid={@testid}
-      class="flex-none whitespace-nowrap rounded-full bg-(--pb-focus-soft-2) px-1.5 py-px text-[10px] font-semibold text-(--pb-focus)"
+      data-marks="1"
+      title={hd(@marks)}
+      class={[mark_chip(), "pointer-events-none absolute z-[13]"]}
+      style={@style}
     >
-      {@words}
+      <span class="truncate">{hd(@marks)}</span>
     </span>
     """
   end
+
+  defp marks(assigns) do
+    assigns = assign(assigns, count: length(assigns.marks), close: close_marks(assigns.id))
+
+    ~H"""
+    <div
+      id={@id}
+      data-testid={@testid}
+      data-marks={@count}
+      class="group/marks absolute z-[13] flex flex-col items-start"
+      style={@style}
+      phx-click-away={@close}
+      phx-window-keydown={@close}
+      phx-key="Escape"
+    >
+      <button
+        type="button"
+        data-marks-chip
+        aria-expanded="false"
+        aria-controls={"#{@id}-list"}
+        aria-label={
+          gettext("%{count} marks: %{words}", count: @count, words: Enum.join(@marks, "; "))
+        }
+        phx-click={
+          JS.toggle_attribute({"data-open", "true"}, to: "##{@id}")
+          |> JS.toggle_attribute({"aria-expanded", "true", "false"})
+        }
+        class={[
+          mark_chip(),
+          "max-w-full cursor-pointer outline-none hover:border-(--pb-focus) focus-visible:ring-2 focus-visible:ring-(--pb-focus-glow) group-data-[open]/marks:border-(--pb-focus)"
+        ]}
+      >
+        <span class="truncate">{hd(@marks)}</span>
+        <span
+          aria-hidden="true"
+          class="flex-none rounded-full bg-(--pb-focus) px-1 text-[9px] leading-[11px] text-(--pb-float)"
+        >
+          +{@count - 1}
+        </span>
+      </button>
+      <div class="hidden pt-1 group-hover/marks:block group-focus-within/marks:block group-data-[open]/marks:block">
+        <ul
+          id={"#{@id}-list"}
+          data-marks-list
+          class="w-max min-w-[160px] max-w-[260px] rounded-[10px] border border-(--pb-border) bg-(--pb-float) p-1.5 shadow-[0_6px_18px_rgba(30,28,24,0.12)]"
+        >
+          <li
+            :for={mark <- @marks}
+            data-mark
+            class="flex items-center gap-1.5 rounded-[6px] px-1.5 py-1 text-[11px] font-semibold text-(--pb-text-2)"
+          >
+            <span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--pb-focus)" />
+            <span class="min-w-0 break-words">{mark}</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+    """
+  end
+
+  # The pinned list closes on Escape and on a press anywhere else.
+  defp close_marks(id) do
+    "##{id}"
+    |> then(&JS.remove_attribute("data-open", to: &1))
+    |> JS.set_attribute({"aria-expanded", "false"}, to: "##{id} [data-marks-chip]")
+  end
+
+  # The chip's look, one for the card and the outline: tinted, ringed and solid, so it reads over a
+  # card's border in both themes.
+  defp mark_chip,
+    do:
+      "inline-flex h-[14px] items-center gap-1 whitespace-nowrap rounded-full border border-(--pb-focus-line) bg-(--pb-focus-soft-2) px-1.5 text-[10px] font-semibold leading-[12px] text-(--pb-focus)"
+
+  attr(:marks, :list, required: true)
+  attr(:testid, :string, required: true)
+
+  # The kind's marks in an outline row, after the part: one chip, the list in its title and in its
+  # accessible words, since a row is itself the button that chooses the part.
+  defp row_marks(%{marks: []} = assigns), do: ~H""
+
+  defp row_marks(assigns) do
+    ~H"""
+    <span
+      data-testid={@testid}
+      data-marks={length(@marks)}
+      title={Enum.join(@marks, "\n")}
+      class={[mark_chip(), "max-w-[45%] flex-none"]}
+    >
+      <span class="truncate">{hd(@marks)}</span>
+      <span
+        :if={length(@marks) > 1}
+        aria-hidden="true"
+        class="flex-none rounded-full bg-(--pb-focus) px-1 text-[9px] leading-[11px] text-(--pb-float)"
+      >
+        +{length(@marks) - 1}
+      </span>
+      <span :if={length(@marks) > 1} class="sr-only">{Enum.join(tl(@marks), "; ")}</span>
+    </span>
+    """
+  end
+
+  # A node's chip: on the top edge of the node's card, a row's width in from its left side, half
+  # over the gap above it (the header's foot, for the first node) and half in its own top padding.
+  defp node_marks_style(node, card),
+    do:
+      "left:#{node.x - card.x + @mark_in}px; top:#{node.y - card.y - @mark_up}px; max-width:#{node.w - 2 * @mark_in}px"
+
+  # A container's chip: on the top edge of its card, outside its header.
+  defp card_marks_style(card),
+    do: "left:#{@mark_in + 2}px; top:#{-@mark_up}px; max-width:#{card.w - 2 * (@mark_in + 2)}px"
 
   # A `graph` option the kind may leave out, read as its value or `nil`.
   defp set({:ok, value}), do: value
@@ -2346,14 +2476,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
           container={@container}
           inside={inside(@tree.graph, @container)}
           selected?={@chosen?}
-          marks={Map.get(@tree.marks, @container.id, [])}
         >
           <span class="min-w-0 flex-1 truncate">{@container.label}</span>
-          <.mark
-            :for={mark <- Map.get(@tree.marks, @container.id, [])}
-            testid="container-mark"
-            words={mark}
-          />
           <span
             :if={@container.badge}
             class="flex-none rounded-full bg-(--pb-fill) px-1.5 py-px text-[9.5px] font-semibold uppercase tracking-[0.06em] text-(--pb-text-muted)"
@@ -2361,6 +2485,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             {@container.badge}
           </span>
         </.part>
+        <.row_marks marks={Map.get(@tree.marks, @container.id, [])} testid="container-mark" />
       </button>
       <ul
         :if={@members != [] or @edges != []}
@@ -2396,15 +2521,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 node={member}
                 selected?={selected?(@tree.selection, :node, member.id)}
                 overlay={@tree.overlay}
-                marks={Map.get(@tree.marks, member.id, [])}
               >
                 <span class="min-w-0 flex-1 truncate">{member.label}</span>
-                <.mark
-                  :for={mark <- Map.get(@tree.marks, member.id, [])}
-                  testid="node-mark"
-                  words={mark}
-                />
               </.part>
+              <.row_marks marks={Map.get(@tree.marks, member.id, [])} testid="node-mark" />
             </button>
           </li>
         <% end %>

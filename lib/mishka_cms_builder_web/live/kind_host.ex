@@ -53,8 +53,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   on the step where two lines join. They are asked again each time the document changes (a change,
   a delete, undo, redo, another page's change, a snapshot drawn in its place), never on a press
   that only chooses a part, pans or zooms, and kept in `@marks` (`%{part_id => [words]}`, `%{}`
-  for a kind without them). The canvas draws a part's marks as pills in its own node and container
-  chrome, and hands them to the kind's `node_component` and `container_component` as `marks`.
+  for a kind without them). The canvas draws them itself, never through the kind's
+  `node_component` and `container_component`: one chip on the top edge of the part's card, and
+  several marks on one part as one chip whose list opens from it
+  (`MishkaCmsBuilderWeb.Live.GraphCanvas`).
 
   ## The sheet, the tree, the code drawer and the right-press menu
 
