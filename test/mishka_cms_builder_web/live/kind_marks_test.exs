@@ -149,6 +149,41 @@ defmodule MishkaCmsBuilderWeb.Live.KindMarksTest do
     refute has_element?(view, "#pb-graph-node-fetch", "joins here")
   end
 
+  test "Escape shuts a chip's shown list over hover and focus and gives the focus back to the chip",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    chip = "#pb-graph-marks-fetch"
+    shown = "#pb-graph-marks-fetch:is([data-open], :hover, :focus-within)"
+
+    escape = ops(view, chip, "phx-window-keydown")
+
+    assert ["set_attr", %{"to" => ^shown, "attr" => ["data-shut", "true"]}] = hd(escape),
+           "the list is shut before the pin goes, so hover and focus no longer show it"
+
+    assert ["focus", %{"to" => "#pb-graph-marks-fetch[data-open] [data-marks-chip]"}] in escape
+    assert ["remove_attr", %{"to" => chip, "attr" => "data-open"}] in escape
+
+    assert view |> attribute("#pb-graph-marks-fetch-list", "class") =~
+             "group-data-[shut]/marks:hidden"
+
+    reopen = ["remove_attr", %{"to" => chip, "attr" => "data-shut"}]
+    assert reopen in ops(view, chip <> " [data-marks-chip]", "phx-click")
+    assert reopen in ops(view, chip <> " [data-marks-chip]", "phx-blur")
+    assert reopen in ops(view, chip, "phx-click-away")
+  end
+
+  defp attribute(view, selector, name),
+    do:
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query(selector)
+      |> LazyHTML.attribute(name)
+      |> List.first()
+
+  defp ops(view, selector, name), do: view |> attribute(selector, name) |> JSON.decode!()
+
   test "marks are asked again only when the document changed", %{conn: conn} do
     Process.register(self(), MarkKind.Document.waiter())
     {:ok, view, _html} = live(conn, @path)

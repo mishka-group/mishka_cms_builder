@@ -2251,7 +2251,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   # over the edge, in the padding above the part's own text, so it never covers a name, a header
   # or the drop box and never moves them, and the layout's fixed heights stay the boxes on screen.
   # One mark is its words; several are one chip (the first words and "+N") whose list opens under
-  # it on hover, on focus, or pinned by a press (`data-open`, Escape or a press away closes it).
+  # it on hover, on focus, or pinned by a press (`data-open`). A press away closes it. Escape
+  # closes it too, even with the pointer still on the chip: `data-shut` keeps the list hidden over
+  # hover and focus until the chip is pressed again, the focus leaves it or a press lands away,
+  # and a pinned list gives the focus back to its chip.
   defp marks(%{marks: [_one]} = assigns) do
     ~H"""
     <span
@@ -2268,7 +2271,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   end
 
   defp marks(assigns) do
-    assigns = assign(assigns, count: length(assigns.marks), close: close_marks(assigns.id))
+    assigns =
+      assign(assigns,
+        count: length(assigns.marks),
+        close: close_marks(assigns.id),
+        escape: escape_marks(assigns.id)
+      )
 
     ~H"""
     <div
@@ -2278,7 +2286,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       class="group/marks absolute z-[13] flex flex-col items-start"
       style={@style}
       phx-click-away={@close}
-      phx-window-keydown={@close}
+      phx-window-keydown={@escape}
       phx-key="Escape"
     >
       <button
@@ -2291,8 +2299,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         }
         phx-click={
           JS.toggle_attribute({"data-open", "true"}, to: "##{@id}")
+          |> JS.remove_attribute("data-shut", to: "##{@id}")
           |> JS.toggle_attribute({"aria-expanded", "true", "false"})
         }
+        phx-blur={JS.remove_attribute("data-shut", to: "##{@id}")}
         class={[
           mark_chip(),
           "max-w-full cursor-pointer outline-none hover:border-(--pb-focus) focus-visible:ring-2 focus-visible:ring-(--pb-focus-glow) group-data-[open]/marks:border-(--pb-focus)"
@@ -2310,7 +2320,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         <ul
           id={"#{@id}-list"}
           data-marks-list
-          class="w-max min-w-[160px] max-w-[260px] rounded-[10px] border border-(--pb-border) bg-(--pb-float) p-1.5 shadow-[0_6px_18px_rgba(30,28,24,0.12)]"
+          class="group-data-[shut]/marks:hidden w-max min-w-[160px] max-w-[260px] rounded-[10px] border border-(--pb-border) bg-(--pb-float) p-1.5 shadow-[0_6px_18px_rgba(30,28,24,0.12)]"
         >
           <li
             :for={mark <- @marks}
@@ -2326,10 +2336,22 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     """
   end
 
-  # The pinned list closes on Escape and on a press anywhere else.
+  # A press anywhere else closes the pinned list and lets hover and focus open it again.
   defp close_marks(id) do
     "##{id}"
     |> then(&JS.remove_attribute("data-open", to: &1))
+    |> JS.remove_attribute("data-shut", to: "##{id}")
+    |> JS.set_attribute({"aria-expanded", "false"}, to: "##{id} [data-marks-chip]")
+  end
+
+  # Escape reaches every chip on the canvas, so each step picks only a chip whose list is shown:
+  # pinned, hovered or holding the focus. That list is shut, and a pinned one hands the focus back
+  # to its chip, before the pin itself goes.
+  defp escape_marks(id) do
+    "##{id}:is([data-open], :hover, :focus-within)"
+    |> then(&JS.set_attribute({"data-shut", "true"}, to: &1))
+    |> JS.focus(to: "##{id}[data-open] [data-marks-chip]")
+    |> JS.remove_attribute("data-open", to: "##{id}")
     |> JS.set_attribute({"aria-expanded", "false"}, to: "##{id} [data-marks-chip]")
   end
 
