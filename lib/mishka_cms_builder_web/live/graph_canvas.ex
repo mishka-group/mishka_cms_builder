@@ -1381,7 +1381,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   in the graph's order, then what it holds as the canvas draws it (its nodes, and each container
   inside it at its place among them, `MishkaCmsBuilder.Graph.members/2`), then a "→ target" row
   for each edge that leaves it or one of its nodes. A node's row carries the node as `item`, so the
-  tree can draw it with the kind's node component, as its card is drawn.
+  tree can draw it with the kind's node component, as its card is drawn; an edge's row carries the
+  edge, so the tree can ask the kind for its rule.
   """
   @impl MishkaCmsBuilderWeb.Canvas
   def tree(%Scene{graph: %Graph{} = graph}) do
@@ -1466,6 +1467,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             type: :edge,
             label: edge_line(known.graph, edge),
             icon: nil,
+            item: edge,
             tone: edge.tone,
             depth: depth + 1,
             parent: container.id,

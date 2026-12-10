@@ -18,7 +18,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
   type, matches, with the groups it sits in, and a matching row is marked on its left edge. The
   two buttons beside the box fold and unfold every group (`tree_fold_all` `{fold}`). A pipe's row
   shows an arrow and the pipe's target in the colour of the pipe's tone, lined up with the steps'
-  names. The focused row answers the arrow keys (Up and Down move, Left folds, Right unfolds), Enter
+  names. When the module of the kind's `edge_label_component` answers `rule_text/1` (the edge, the
+  rule its words leave out, or `nil`), the rule shows under them, cut to the row, so a named pipe
+  still says when a run takes it. The focused row answers the arrow keys (Up and Down move, Left folds, Right unfolds), Enter
   (choose), F2 (rename) and Delete (remove). A row shows a dot for what is wrong with its part
   (`findings`, the kind's problems) and for its run state (the row's `dots`). A node's row that
   carries its node (`item`) is drawn with the kind's `graph` `node_component`, handed the node,
@@ -87,6 +89,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
         shown: shown(assigns.rows, assigns.filter, assigns.collapsed),
         flagged: flagged(assigns.findings),
         node_component: node_component(assigns.kind),
+        rule_text: rule_text(assigns.kind),
         hits: hits(assigns.rows, assigns.filter),
         tones: tones(assigns.kind),
         focus: focus_id(assigns.rows, assigns.selection)
@@ -213,7 +216,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
             ]}
           >
             <.node_face
-              :if={@node_component && row[:item]}
+              :if={@node_component && row.type == :node && row[:item]}
               component={@node_component}
               node={row.item}
               selected?={false}
@@ -230,7 +233,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
               <span class="grid size-7 flex-none place-items-center">
                 <Panels.icon name={:arrow_right} size={13} />
               </span>
-              <span class="truncate text-[11.5px] font-semibold">{edge_text(row.label)}</span>
+              <span class="flex min-w-0 flex-col">
+                <span class="truncate text-[11.5px] font-semibold">{edge_text(row.label)}</span>
+                <span
+                  :for={rule <- List.wrap(edge_rule(@rule_text, row))}
+                  data-tree-rule
+                  class="truncate font-['JetBrains_Mono',monospace] text-[10.5px] font-medium text-(--pb-text-muted)"
+                >
+                  {rule}
+                </span>
+              </span>
             </span>
             <span :if={!(@node_component && row[:item]) && row.type != :edge}>{row.label}</span>
           </button>
@@ -283,6 +295,22 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
 
   defp edge_text("→ " <> text), do: text
   defp edge_text(text), do: text
+
+  # The kind's own words for a pipe's rule, when the module of its edge label says them.
+  defp rule_text(nil), do: nil
+
+  defp rule_text(kind) do
+    with {:ok, {module, _function}} <- Info.graph_edge_label_component(kind),
+         true <- Code.ensure_loaded?(module) and function_exported?(module, :rule_text, 1) do
+      &module.rule_text/1
+    else
+      _none -> nil
+    end
+  end
+
+  defp edge_rule(nil, _row), do: nil
+  defp edge_rule(rule_text, %{item: edge}), do: rule_text.(edge)
+  defp edge_rule(_rule_text, _row), do: nil
 
   defp node_component(nil), do: nil
 

@@ -112,6 +112,16 @@ defmodule MishkaCmsBuilderWeb.Live.GraphPipesTest do
       refute class =~ "bg-(--pb-focus-glow) opacity-100"
       refute class =~ "group-data-[selected]/card:opacity-100"
     end
+
+    test "a pipe's Layers row shows the rule its words leave out, in the kind's words",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @pipes <> "?left=layers")
+
+      assert has_element?(view, "[data-tree-row=p2] [data-tree-pipe]", "saved")
+      assert has_element?(view, "[data-tree-row=p2] [data-tree-rule]", "when: saved")
+      refute has_element?(view, "[data-tree-row=p1] [data-tree-rule]")
+      refute has_element?(view, "[data-tree-row=p3] [data-tree-rule]")
+    end
   end
 
   describe "an edge from a group to itself" do
