@@ -499,6 +499,30 @@ defmodule MishkaCmsBuilder.DocumentSessionTest do
       assert label(token, "mail") == "Three"
     end
 
+    test "going across several rows is one write, one broadcast and one revision", %{
+      token: token
+    } do
+      %{revision: revision} = three_edits(token)
+      :ok = DocumentSession.subscribe(token)
+
+      assert {:ok, back} = DocumentSession.go_to(token, 0)
+      assert_received {:builder_session, ^token, {:history, :undo}}
+      refute_received {:builder_session, ^token, _second}
+      assert back.revision == revision + 1
+      assert {back.past, length(back.future)} == {[], 3}
+
+      assert {:ok, again} = DocumentSession.go_to(token, 3)
+      assert_received {:builder_session, ^token, {:history, :redo}}
+      refute_received {:builder_session, ^token, _second}
+      assert again.revision == revision + 2
+      assert label(token, "mail") == "Three"
+
+      assert {:ok, undone} = DocumentSession.undo(token)
+      assert label(token, "save") == "Two"
+      refute label(token, "mail") == "Three"
+      assert {length(undone.past), length(undone.future)} == {2, 1}
+    end
+
     test "a new change after going back drops the undone rows", %{token: token} do
       three_edits(token)
       {:ok, _session} = DocumentSession.go_to(token, 1)
@@ -515,6 +539,35 @@ defmodule MishkaCmsBuilder.DocumentSessionTest do
       assert {:ok, %{past: []}} = DocumentSession.go_to(token, 0)
       assert {:ok, %{future: []} = session} = DocumentSession.go_to(token, 99)
       assert length(session.past) == 3
+    end
+  end
+
+  describe "the draft stamp" do
+    test "a save keeps the stamp it answers, and one without a stamp keeps the session's", %{
+      token: token
+    } do
+      {:ok, _session} = DocumentSession.apply_op(token, %{kind: :remove_node, id: "end"})
+
+      assert {:ok, %{stamp: 4, dirty?: false}} =
+               DocumentSession.mark_saved(token, saved: %{saved_at: DateTime.utc_now(), stamp: 4})
+
+      assert {:ok, %{stamp: 4}} =
+               DocumentSession.mark_saved(token, saved: %{saved_at: DateTime.utc_now()})
+    end
+
+    test "adopting a document takes its stamp; the same document takes only the stamp", %{
+      token: token
+    } do
+      {:ok, %{document: document}} = DocumentSession.fetch(token)
+      {:ok, edited} = DocumentSession.apply_op(token, %{kind: :remove_node, id: "end"})
+
+      assert {:ok, %{stamp: 7, past: [_step], dirty?: true}} =
+               DocumentSession.adopt(token, edited.document, stamp: 7)
+
+      assert {:ok, %{stamp: 8, past: [], dirty?: false, document: ^document}} =
+               DocumentSession.adopt(token, document, stamp: 8)
+
+      assert {:ok, %{stamp: 8}} = DocumentSession.adopt(token, document, stamp: nil)
     end
   end
 

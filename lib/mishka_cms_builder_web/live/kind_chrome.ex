@@ -102,6 +102,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         marks: Map.get(assigns, :marks, %{}),
         hold_editable?: Map.get(assigns, :holds?, assigns.hold.mine?),
         editable?: assigns.hold.mine? and not read_only?(assigns),
+        watching: watching(assigns),
         refusal: refusal(assigns),
         footer: footer(assigns.kind_host.kind),
         left_tabs: left_tabs(assigns.kind_host),
@@ -195,7 +196,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             tab={@palette_tab}
             query={@palette_query}
             picked={@picked}
-            class={[Shell.island(@kind_host.kind), @read_only? && "pointer-events-none opacity-50"]}
+            class={[
+              Shell.island(@kind_host.kind),
+              @read_only? && "pointer-events-none opacity-50",
+              @watching && "opacity-60 [&_[data-graph-entry]]:cursor-not-allowed"
+            ]}
             current_user={@current_user}
           />
           <.inspector
@@ -292,6 +297,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             picked={@picked}
             library?={@kind_host.palette != []}
             editable?={@hold.mine? and not @read_only?}
+            watching={@watching}
             problems={@findings}
             overlay={@overlay}
             marks={@marks}
@@ -446,6 +452,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   end
 
   defp read_only?(assigns), do: assigns[:preview] != nil or assigns[:looking] != nil
+
+  # What a page that only watches says to a person who tries to change something (`nil` while the
+  # page holds the draft): the Library is muted by it and the canvas answers a drag with it.
+  defp watching(%{hold: %{mine?: true}}), do: nil
+  defp watching(assigns), do: KindHost.watching_said(assigns)
 
   # Why this page may not publish now, said by the top bar's Publish and the Audit alike: nil while
   # it holds the draft; the host's frozen sentence while a preview runs or a version is looked at;

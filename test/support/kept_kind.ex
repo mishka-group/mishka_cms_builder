@@ -5,8 +5,9 @@
 defmodule MishkaCmsBuilder.Test.KeptKind.Document do
   @moduledoc """
   Test document: the graph demo's, kept per record in `:persistent_term` like a real record. Its
-  `load/1` answers the document last saved and when (`saved_at`); `save/2` writes both and tells
-  the waiting test process (`waiter/0`). `forget/1` drops a record.
+  `load/1` answers the document last saved, when (`saved_at`) and its draft stamp (`stamp`, a
+  count of the saves); `save/2` refuses a stamp other than the record's, writes the rest with the
+  next stamp, and tells the waiting test process (`waiter/0`) either way. `forget/1` drops a record.
   """
   @behaviour MishkaCmsCore.Builder.Kind.Document
 
@@ -26,23 +27,80 @@ defmodule MishkaCmsBuilder.Test.KeptKind.Document do
 
     case :persistent_term.get({__MODULE__, id}, nil) do
       nil ->
-        {:ok, Map.put(loaded, :saved_at, ~U[2026-01-01 00:00:00.000000Z])}
+        {:ok, Map.merge(loaded, %{saved_at: ~U[2026-01-01 00:00:00.000000Z], stamp: 0})}
 
-      {document, saved_at} ->
-        {:ok, %{loaded | document: document} |> Map.put(:saved_at, saved_at)}
+      {document, saved_at, stamp} ->
+        {:ok, Map.merge(loaded, %{document: document, saved_at: saved_at, stamp: stamp})}
     end
   end
 
   @impl true
-  def save(document, %{id: id}) do
-    saved_at = DateTime.utc_now()
-    :persistent_term.put({__MODULE__, id}, {document, saved_at})
-    if pid = Process.whereis(waiter()), do: send(pid, {:saved, id, document})
-    {:ok, %{saved_at: saved_at, problems: []}}
+  def save(document, %{id: id, stamp: stamp}) do
+    case :persistent_term.get({__MODULE__, id}, {nil, nil, 0}) do
+      {_document, _saved_at, ^stamp} ->
+        saved_at = DateTime.utc_now()
+        :persistent_term.put({__MODULE__, id}, {document, saved_at, stamp + 1})
+        if pid = Process.whereis(waiter()), do: send(pid, {:saved, id, document})
+        {:ok, %{saved_at: saved_at, stamp: stamp + 1, problems: []}}
+
+      _newer ->
+        if pid = Process.whereis(waiter()), do: send(pid, {:refused, id, document})
+        {:error, "Someone saved a newer draft; reload to see it."}
+    end
   end
 
+  @doc """
+  The demo's rules, and two of a record's own: a node label that begins with `Lua` and is new to
+  the document is written only by an actor holding `admin:dashboard:runtime:script`, or by a
+  catch-up (`ctx.catch_up`), which puts in place what the record already holds; and no node is
+  ever named `Never`. A `:replace` is told to the waiting test process with its `ctx`.
+  """
   @impl true
-  defdelegate check(op, document, ctx), to: GraphDemo.Document
+  def check(op, document, ctx) do
+    told(op, ctx)
+
+    cond do
+      "Never" in labels(op) ->
+        {:error, "No step is ever named Never."}
+
+      lua_written?(op, document) and not (ctx[:catch_up] or writer?(ctx[:actor])) ->
+        {:error, "Writing Lua needs the script permission."}
+
+      true ->
+        GraphDemo.Document.check(op, document, ctx)
+    end
+  end
+
+  defp told(%{kind: :replace}, ctx) do
+    if pid = Process.whereis(waiter()), do: send(pid, {:checked, :replace, ctx})
+  end
+
+  defp told(_op, _ctx), do: nil
+
+  defp lua_written?(op, document) do
+    held = labels(%{kind: :replace, graph: document})
+    Enum.any?(labels(op), &(String.starts_with?(&1, "Lua") and &1 not in held))
+  end
+
+  defp labels(%{kind: :rename, label: label}) when is_binary(label), do: [label]
+
+  defp labels(%{kind: :replace, graph: graph}) do
+    for node <- List.wrap(field(graph, :nodes)),
+        label = field(node, :label),
+        is_binary(label),
+        do: label
+  end
+
+  defp labels(_op), do: []
+
+  defp field(%{} = map, key), do: Map.get(map, key) || Map.get(map, Atom.to_string(key))
+  defp field(_other, _key), do: nil
+
+  defp writer?(actor),
+    do:
+      MishkaCmsCore.Accounts.Checks.AccessPermissions.match?(actor, %{context: %{}},
+        permissions: ["admin:dashboard:runtime:script"]
+      )
 
   @impl true
   defdelegate problems(document, ctx), to: GraphDemo.Document

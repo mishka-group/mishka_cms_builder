@@ -24,7 +24,7 @@ export const Quick = {
   // Opens the search at the screen point `x`, `y`, for `target`: `{x, y}` on the stage, `{edge}`
   // or `{after}`.
   async openQuick(x, y, target) {
-    if (this.el.dataset.editable !== "true") return;
+    if (this.el.dataset.editable !== "true") return this.note(this.el.dataset.noteWatching);
     this.closeQuick();
     const pop = this.el.querySelector("[data-graph-quick]");
     if (!pop) return;

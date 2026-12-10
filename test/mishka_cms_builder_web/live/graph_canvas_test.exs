@@ -79,6 +79,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
 
   defp graph, do: session().document
 
+  defp address_query(to), do: to |> URI.parse() |> Map.get(:query) |> URI.decode_query()
+
   defp hook(view, event, params), do: view |> element("#pb-graph") |> render_hook(event, params)
 
   defp undo(view), do: render_hook(view, "shortcut", %{"key" => "undo"})
@@ -103,6 +105,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       assert [%{type: "delay"}] = Graph.nodes_of(after_insert, new.id)
       assert Enum.any?(after_insert.edges, &(&1.from == new.id and &1.to == "check"))
       assert chosen(view) == {:container, new.id}
+      assert %{"container" => container} = view |> assert_patch() |> address_query()
+      assert container == new.id
 
       undo(view)
       assert graph().edges == before.edges

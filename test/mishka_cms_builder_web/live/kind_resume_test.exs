@@ -40,7 +40,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindResumeTest do
 
   defp renamed(view, token, label) do
     {:ok, _session} =
-      DocumentSession.apply_op(token, %{"kind" => "rename", "id" => "fetch", "label" => label})
+      DocumentSession.apply_op(token, %{"kind" => "rename", "id" => "fetch", "label" => label},
+        actor: live_assigns(view).current_user
+      )
 
     render_async(view)
     assert_receive {:saved, "aba", _document}
@@ -112,6 +114,144 @@ defmodule MishkaCmsBuilderWeb.Live.KindResumeTest do
     render_hook(back, "undo", %{})
     assert shows?(back, "Unsaved A")
   end
+
+  test "an older session's save is refused, keeps its edits, and the record keeps the newer draft",
+       %{conn: conn, site: site} do
+    {:ok, a, _html} = live(conn, @kept)
+    [token] = kept_tokens()
+
+    other = narrow_conn(site, ["admin:dashboard:runtime:page"])
+    {:ok, b, _html} = live(other, @kept)
+    [b_token] = kept_tokens() -- [token]
+    renamed(b, b_token, "From B")
+
+    {:ok, _session} =
+      DocumentSession.apply_op(token, %{"kind" => "rename", "id" => "fetch", "label" => "From A"})
+
+    render_async(a)
+    assert_receive {:refused, "aba", _document}
+
+    assert a
+           |> has_element?(
+             "#pb-kind-saved",
+             "Not saved: Someone saved a newer draft; reload to see it."
+           )
+
+    assert stored(token).dirty?
+    assert shows?(a, "From A")
+    assert label(KeptKind.Document.load(%{id: "aba"})) == "From B"
+
+    leave(a)
+    {:ok, back, _html} = live(conn, @kept)
+    assert shows?(back, "From B")
+    renamed(back, token, "From A again")
+    assert label(KeptKind.Document.load(%{id: "aba"})) == "From A again"
+
+    render_hook(back, "undo", %{})
+    render_hook(back, "undo", %{})
+    assert shows?(back, "From A")
+  end
+
+  defp dirty(token, label) do
+    {:ok, _session} =
+      DocumentSession.apply_op(token, %{"kind" => "rename", "id" => "fetch", "label" => label})
+  end
+
+  test "a writer's unsaved session takes another writer's saved script with its own actor, and saves after",
+       %{conn: conn, site: site} do
+    {:ok, a, _html} = live(conn, @kept)
+    [token] = kept_tokens()
+    boss_id = live_assigns(a).current_user.id
+    leave(a)
+    dirty(token, "Unsaved A")
+
+    writer = narrow_conn(site, ["admin:dashboard:runtime:page", "admin:dashboard:runtime:script"])
+    {:ok, b, _html} = live(writer, @kept)
+    [b_token] = kept_tokens() -- [token]
+    renamed(b, b_token, "Lua from B")
+    leave(b)
+
+    {:ok, back, _html} = live(conn, @kept)
+    assert_receive {:checked, :replace, %{actor: %{id: ^boss_id}, catch_up: true}}
+    assert shows?(back, "Lua from B")
+
+    renamed(back, token, "Saved A")
+    assert label(KeptKind.Document.load(%{id: "aba"})) == "Saved A"
+  end
+
+  test "an unsaved session of someone who may not write scripts still takes a saved script, and saves after",
+       %{conn: conn, site: site} do
+    reader = narrow_conn(site, ["admin:dashboard:runtime:page"])
+    {:ok, a, _html} = live(reader, @kept)
+    [token] = kept_tokens()
+    leave(a)
+    dirty(token, "Unsaved A")
+
+    {:ok, b, _html} = live(conn, @kept)
+    [b_token] = kept_tokens() -- [token]
+    renamed(b, b_token, "Lua from B")
+    leave(b)
+
+    {:ok, back, _html} = live(reader, @kept)
+    assert shows?(back, "Lua from B")
+    assert flashes(back) == ""
+
+    renamed(back, token, "Saved A")
+    assert label(KeptKind.Document.load(%{id: "aba"})) == "Saved A"
+
+    render_hook(back, "undo", %{})
+    render_hook(back, "undo", %{})
+    assert shows?(back, "Unsaved A")
+  end
+
+  test "a catch-up the kind refuses says why on the page and leaves the unsaved edits", %{
+    conn: conn
+  } do
+    {:ok, a, _html} = live(conn, @kept)
+    [token] = kept_tokens()
+    leave(a)
+    dirty(token, "Unsaved A")
+
+    {:ok, %{document: document}} = KeptKind.Document.load(%{id: "aba"})
+    never = %{document | nodes: Enum.map(document.nodes, &rename(&1, "fetch", "Never"))}
+    :persistent_term.put({KeptKind.Document, "aba"}, {never, DateTime.utc_now(), 7})
+
+    {:ok, back, _html} = live(conn, @kept)
+    assert shows?(back, "Unsaved A")
+    assert flashes(back) =~ "could not be brought in beside your unsaved changes"
+    assert flashes(back) =~ "No step is ever named Never."
+    assert stored(token).dirty?
+  end
+
+  defp rename(%{id: id} = node, id, label), do: %{node | label: label}
+  defp rename(node, _id, _label), do: node
+
+  test "a record written by something other than a draft save leaves the session's edits alone",
+       %{conn: conn} do
+    {:ok, a, _html} = live(conn, @kept)
+    [token] = kept_tokens()
+    renamed(a, token, "From A")
+    leave(a)
+
+    {:ok, _session} =
+      DocumentSession.apply_op(token, %{
+        "kind" => "rename",
+        "id" => "fetch",
+        "label" => "Unsaved A"
+      })
+
+    {document, _saved_at, stamp} = :persistent_term.get({KeptKind.Document, "aba"})
+    later = DateTime.add(DateTime.utc_now(), 60)
+    :persistent_term.put({KeptKind.Document, "aba"}, {document, later, stamp})
+
+    {:ok, back, _html} = live(conn, @kept)
+    assert shows?(back, "Unsaved A")
+    renamed(back, token, "Saved A")
+    assert label(KeptKind.Document.load(%{id: "aba"})) == "Saved A"
+  end
+
+  defp label({:ok, %{document: document}}),
+    do: Enum.find_value(document.nodes, &(&1.id == "fetch" && &1.label))
 
   test "a session no one wrote after goes on with its history", %{conn: conn} do
     {:ok, a, _html} = live(conn, @kept)

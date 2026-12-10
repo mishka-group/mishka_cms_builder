@@ -101,7 +101,7 @@ export const Menu = {
     const target = targetOf(event.target, this.el);
     if (!target) return;
     event.preventDefault();
-    if (this.el.dataset.editable !== "true") return;
+    if (this.el.dataset.editable !== "true") return this.note(this.el.dataset.noteWatching);
     this.closeMenu();
     this.closeQuick?.();
     const at = this.stagePoint(event.clientX, event.clientY);

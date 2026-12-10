@@ -6,7 +6,9 @@ defmodule MishkaCmsBuilder.Test.HeldKind.Document do
   @moduledoc """
   Test document: the graph demo's, whose `save/2`, `check/3` and `problems/2` tell the waiting test
   process what they were handed, and whose save refuses a graph with a group placed at `x` 990 or
-  past it.
+  past it. Each record keeps a draft stamp (a count of its saves, in `:persistent_term`): `load/1`
+  answers it, and `save/2` refuses another one, so a page that takes over must save from the
+  holder's. `forget/1` drops a record's.
   """
   @behaviour MishkaCmsCore.Builder.Kind.Document
 
@@ -16,16 +18,36 @@ defmodule MishkaCmsBuilder.Test.HeldKind.Document do
   @spec waiter() :: atom()
   def waiter, do: __MODULE__
 
-  @impl true
-  defdelegate load(ctx), to: GraphDemo.Document
+  @doc "Drops the stamp of the record `id`."
+  @spec forget(String.t()) :: boolean()
+  def forget(id), do: :persistent_term.erase({__MODULE__, id})
 
   @impl true
-  def save(document, _ctx) do
+  def load(%{id: id} = ctx) do
+    {:ok, loaded} = GraphDemo.Document.load(ctx)
+    {:ok, Map.put(loaded, :stamp, :persistent_term.get({__MODULE__, id}, 0))}
+  end
+
+  @doc "The graph demo's library of steps, so a test can drop one on the canvas."
+  defdelegate entries(ctx), to: GraphDemo.Document
+
+  @impl true
+  defdelegate new_node(entry, graph, ctx), to: GraphDemo.Document
+
+  @impl true
+  def save(document, %{id: id, stamp: stamp}) do
     if pid = Process.whereis(waiter()), do: send(pid, {:saved, document})
 
-    case Enum.any?(document.containers, &(&1.x >= 990)) do
-      true -> {:error, "The disk is full."}
-      false -> {:ok, %{saved_at: DateTime.utc_now(), problems: []}}
+    cond do
+      :persistent_term.get({__MODULE__, id}, 0) != stamp ->
+        {:error, "Someone saved a newer draft; reload to see it."}
+
+      Enum.any?(document.containers, &(&1.x >= 990)) ->
+        {:error, "The disk is full."}
+
+      true ->
+        :persistent_term.put({__MODULE__, id}, stamp + 1)
+        {:ok, %{saved_at: DateTime.utc_now(), stamp: stamp + 1, problems: []}}
     end
   end
 
@@ -56,6 +78,10 @@ defmodule MishkaCmsBuilder.Test.HeldKind do
     editing(:single)
     hold_idle(60_000)
     document(MishkaCmsBuilder.Test.HeldKind.Document)
+  end
+
+  palette do
+    tab(:steps, label: "Steps", entries: {MishkaCmsBuilder.Test.HeldKind.Document, :entries})
   end
 end
 

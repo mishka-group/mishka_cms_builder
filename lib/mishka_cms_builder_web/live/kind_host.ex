@@ -150,6 +150,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   Each save of a kind's document runs `builder:save:before` (a plugin refuses with a sentence,
   which the saved state shows) and, once the kind's `save/2` wrote it, `builder:save:after`.
 
+  `save/2`'s ctx carries `stamp`, the draft stamp of the document the session descends from
+  (`MishkaCmsCore.Builder.Kind.Document`'s "The draft stamp"), and the session keeps the one the
+  answer gives. A page taking over a `:single` kind's record takes the holder's stamp with its
+  document, after the holder's last write. A kind that refuses a stale stamp leaves the session's
+  edits unsaved, and the top bar says the kind's sentence.
+
   ## Toasts
 
   A kind's rail tab, window or form runs in the builder page's process but cannot reach its flash:
@@ -309,8 +315,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
          :ok <- allowed(kind, actor),
          {:ok, canvas} <- canvas(kind),
          {:ok, loaded} <- load(kind, actor, params),
-         {:ok, session} <- session(socket, kind, canvas, actor, params, loaded) do
-      {:ok, mounted(socket, kind, canvas, actor, loaded, session), layout: false}
+         {:ok, session, behind} <- session(socket, kind, canvas, actor, params, loaded) do
+      new_socket =
+        socket
+        |> mounted(kind, canvas, actor, loaded, session)
+        |> behind(behind)
+
+      {:ok, new_socket, layout: false}
     else
       {:error, reason} -> {:ok, refuse(socket, reason)}
     end
@@ -396,58 +407,97 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       view: params["view"],
       views: kind |> KindParts.views(actor) |> Enum.map(& &1.key),
       meta: Map.get(loaded, :meta, %{}),
-      saved_at: loaded[:saved_at]
+      saved_at: loaded[:saved_at],
+      stamp: loaded[:stamp]
     }
 
     case connected?(socket) do
-      false -> DocumentSession.build(attrs)
-      true -> resumed(Info.editor_key!(kind), attrs)
+      false -> opened(DocumentSession.build(attrs))
+      true -> resumed(Info.editor_key!(kind), attrs, catch_up(actor, params))
     end
   end
 
-  defp resumed(section, attrs) do
+  defp opened({:ok, session}), do: {:ok, session, nil}
+  defp opened({:error, reason}), do: {:error, reason}
+
+  defp resumed(section, attrs, opts) do
     case DocumentSession.resume(section, attrs.resource_id, attrs.actor_id) do
-      {:ok, session} -> caught_up(session, attrs)
-      :error -> DocumentSession.open(attrs)
+      {:ok, session} -> caught_up(session, attrs, opts)
+      :error -> opened(DocumentSession.open(attrs))
     end
   end
+
+  # What the catch-up's replace is checked with: the admin whose session it is, and `catch_up`,
+  # which tells the kind's `check/3` that the document is one the record already holds, so a
+  # rule of who may write a part (a script only its writers) does not refuse what is already saved.
+  defp catch_up(actor, params),
+    do: [actor: actor, params: %{"id" => params["id"]}, catch_up: true]
 
   # A SESSION LEFT OPEN CATCHES UP WITH THE RECORD. An admin's session outlives their page, so
   # whoever saved the record after this session's last save (another admin, once this one left)
   # wrote a newer draft than the one the session holds. A session with nothing unsaved takes the
   # record's document; one with unsaved changes takes it as one undo step, so Undo brings the
-  # admin's own back and nothing is lost either way. The kind says when the record was written
-  # with `load/1`'s `saved_at`; without it the session goes on as it was.
+  # admin's own back and nothing is lost either way. The kind says which draft the record holds
+  # with `load/1`'s `stamp` (another one than the session's is newer), or when it was written with
+  # `saved_at`; without either the session goes on as it was. A catch-up refused anyway leaves the
+  # session as it was and answers why, so the page says it instead of refusing every save after.
+  defp caught_up(%{stamp: kept} = session, %{stamp: written} = attrs, opts) when written != nil do
+    case written do
+      ^kept -> {:ok, session, nil}
+      _newer -> newer(session, attrs, opts)
+    end
+  end
+
   defp caught_up(
          %{saved_at: %DateTime{} = kept} = session,
-         %{saved_at: %DateTime{} = written} = attrs
+         %{saved_at: %DateTime{} = written} = attrs,
+         opts
        ) do
     case DateTime.compare(written, kept) do
-      :gt -> newer(session, attrs)
-      _same_or_older -> {:ok, session}
+      :gt -> newer(session, attrs, opts)
+      _same_or_older -> {:ok, session, nil}
     end
   end
 
-  defp caught_up(session, _attrs), do: {:ok, session}
+  defp caught_up(session, _attrs, _opts), do: {:ok, session, nil}
 
-  defp newer(%{dirty?: false} = session, attrs) do
+  defp newer(%{dirty?: false} = session, attrs, _opts) do
     with {:ok, document} <- session.document_module.cast(attrs.document) do
-      DocumentSession.adopt(session.token, document, saved_at: attrs.saved_at)
+      opened(DocumentSession.adopt(session.token, document, written(attrs)))
     end
   end
 
-  defp newer(%{document: %Graph{}} = session, attrs) do
-    case DocumentSession.apply_ops(
-           session.token,
-           [%{"kind" => "replace", "graph" => attrs.document}],
-           gettext("Took the newer saved draft")
-         ) do
-      {:ok, replaced} -> {:ok, replaced}
-      {:error, _refused} -> {:ok, session}
+  # The record's stamp is taken only once its document is in place, so no save between the two
+  # writes the older document under the newer stamp.
+  defp newer(%{document: %Graph{}} = session, attrs, opts) do
+    with {:ok, replaced} <-
+           DocumentSession.apply_ops(
+             session.token,
+             [%{"kind" => "replace", "graph" => attrs.document}],
+             gettext("Took the newer saved draft"),
+             opts
+           ),
+         {:ok, stamped} <-
+           DocumentSession.adopt(replaced.token, replaced.document, written(attrs)) do
+      {:ok, stamped, nil}
+    else
+      {:error, reason} -> {:ok, session, behind_said(reason)}
     end
   end
 
-  defp newer(session, _attrs), do: {:ok, session}
+  defp newer(session, _attrs, _opts), do: {:ok, session, nil}
+
+  defp behind_said(reason),
+    do:
+      gettext(
+        "Someone saved a newer draft, and it could not be brought in beside your unsaved changes: %{reason} Saving stays refused until it is.",
+        reason: refused(reason)
+      )
+
+  defp behind(socket, nil), do: socket
+  defp behind(socket, said), do: put_flash(socket, :error, said)
+
+  defp written(written), do: [saved_at: written.saved_at, stamp: written.stamp]
 
   defp mounted(socket, kind, canvas, actor, loaded, session) do
     if connected?(socket) do
@@ -526,10 +576,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       chosen_at: nil
     })
     |> put_session(session)
-    |> attach_hook(:kind_host, :handle_params, &handle_params/3)
-    |> attach_hook(:kind_host, :handle_event, &handle_event/3)
-    |> attach_hook(:kind_host, :handle_info, &handle_info/2)
-    |> attach_hook(:kind_host, :handle_async, &handle_async/3)
+    |> assign(:readdress?, false)
+    |> attach_hook(:kind_host, :handle_params, &readdressed(handle_params(&1, &2, &3)))
+    |> attach_hook(:kind_host, :handle_event, &readdressed(handle_event(&1, &2, &3)))
+    |> attach_hook(:kind_host, :handle_info, &readdressed(handle_info(&1, &2)))
+    |> attach_hook(:kind_host, :handle_async, &readdressed(handle_async(&1, &2, &3)))
     |> attach_hook(:kind_host, :after_render, &relocked/1)
     |> held()
     |> relocked()
@@ -577,7 +628,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
          ) do
       :ok ->
         socket
-        |> adopt_from(socket.assigns.hold.holder)
+        |> adopt_from(socket.assigns.hold.holder, :settled)
         |> update(:hold, &%{&1 | holder: nil, mine?: true, yielded?: false})
         |> reselected()
         |> idle_soon()
@@ -619,17 +670,26 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp take_back(_pid, _holder, _actor, _hold), do: :ok
 
-  # TAKING OVER STARTS FROM WHAT THE HOLDER LEFT: its session's document becomes this one's.
-  defp adopt_from(socket, %{token: token}) do
-    with {:ok, %{document: document}} <- DocumentSession.fetch(token),
-         {:ok, session} <- DocumentSession.adopt(socket.assigns.session.token, document) do
+  # TAKING OVER STARTS FROM WHAT THE HOLDER LEFT: its session's document becomes this one's, with
+  # its draft stamp, so the first save here descends from the holder's last. A watcher follows the
+  # holder as it is now; the page taking over (`:settled`) first waits for the holder's write still
+  # running, so it takes the stamp that write settled.
+  defp adopt_from(socket, holder, read \\ :now)
+
+  defp adopt_from(socket, %{token: token}, read) do
+    with {:ok, held} <- held_session(token, read),
+         {:ok, session} <-
+           DocumentSession.adopt(socket.assigns.session.token, held.document, written(held)) do
       put_session(socket, session)
     else
       _gone -> socket
     end
   end
 
-  defp adopt_from(socket, nil), do: socket
+  defp adopt_from(socket, nil, _read), do: socket
+
+  defp held_session(token, :now), do: DocumentSession.fetch(token)
+  defp held_session(token, :settled), do: Keeper.fetch(token, DocumentSession)
 
   # THE HOLDER GOES IDLE AFTER THE KIND'S `hold_idle`: each change starts the clock again.
   defp idle_soon(%{assigns: %{hold: %{single?: true, mine?: true}, session: session}} = socket) do
@@ -1087,6 +1147,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
     {:halt, next}
   end
+
+  def handle_event(event, _params, %{assigns: %{hold: %{mine?: false}}} = socket)
+      when event in ~w(pick_entry add_entry),
+      do: {:halt, watching(socket)}
 
   # PICK AND DROP: a press on a library entry picks it, a press on a container puts it there, and
   # a second press on the entry puts it down again. Dragging it onto a container does both at once.
@@ -1615,12 +1679,55 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp funnelled(socket, result), do: {match?({:ok, _session}, result), applied(socket, result)}
 
-  defp watching(socket), do: put_flash(socket, :error, watching_said(socket))
+  defp watching(socket), do: put_flash(socket, :error, watching_said(socket.assigns))
 
-  defp watching_said(%{assigns: %{hold: %{holder: %{actor_id: id}}, current_user: %{id: id}}}),
+  @doc """
+  The sentence said to a person whose page only watches when they try to change something: who
+  holds the draft, and that they ask them to finish. It is the toast of a refused change and the
+  canvas's own note over a drag it will not start. `assigns` are the host's: its `hold`,
+  `editors` and `current_user`.
+  """
+  @spec watching_said(map()) :: String.t()
+  def watching_said(%{hold: %{holder: %{actor_id: id}}, current_user: %{id: id}}),
     do: gettext("You are editing this in another tab. Press Edit here to edit it in this one.")
 
-  defp watching_said(_socket), do: gettext("Someone else is editing this. You are watching.")
+  def watching_said(%{hold: %{holder: nil}}),
+    do: gettext("Nobody is editing this now. Press Edit it, at the top, to edit it.")
+
+  def watching_said(%{hold: hold} = assigns) do
+    case holder_name(hold, Map.get(assigns, :editors, [])) do
+      nil ->
+        gettext(
+          "Someone else is editing this. You are watching: ask them to finish before you change anything."
+        )
+
+      name ->
+        gettext(
+          "%{name} is editing this. You are watching: ask them to finish before you change anything.",
+          name: name
+        )
+    end
+  end
+
+  def watching_said(_assigns),
+    do:
+      gettext(
+        "Someone else is editing this. You are watching: ask them to finish before you change anything."
+      )
+
+  @doc """
+  The name of whoever holds the draft among the `editors` on this page (`Presence.others/2`), or
+  `nil` when the holder is nobody or not among them.
+  """
+  @spec holder_name(map(), [map()]) :: String.t() | nil
+  def holder_name(%{holder: %{actor_id: id}}, editors) do
+    case Enum.find(editors, &(&1.id == id)) do
+      %{name: name} -> name
+      nil -> nil
+    end
+  end
+
+  def holder_name(_hold, _editors), do: nil
 
   # WHAT THIS PAGE MAY NOT CHANGE IS THE FUNNEL'S RULE TOO. The page keeps its reason in
   # `DocumentSession.lock/2` after each render and as soon as a snapshot or a preview starts or
@@ -1632,7 +1739,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   end
 
   defp lock_said(%{assigns: %{frozen: why}}) when is_binary(why), do: why
-  defp lock_said(%{assigns: %{hold: %{mine?: false}}} = socket), do: watching_said(socket)
+  defp lock_said(%{assigns: %{hold: %{mine?: false}}} = socket), do: watching_said(socket.assigns)
   defp lock_said(_socket), do: nil
 
   @doc false
@@ -1768,23 +1875,31 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp stored(socket, {:ok, session}), do: put_session(socket, session)
   defp stored(socket, _gone), do: socket
 
-  # The address follows the session: the view, and what is selected.
-  defp patched(%{assigns: %{session: session, kind_host: %{path: path}}} = socket) do
+  # The address follows the session: the view, and what is selected. One event may name the
+  # address twice (a change chose one part, then the outcome chose another, as after a splice), so
+  # a change only marks it, and `readdressed/1` patches once when the event is over, to the
+  # address the session names then.
+  defp patched(socket), do: assign(socket, :readdress?, true)
+
+  defp readdressed({verdict, %{assigns: %{readdress?: true}} = socket}),
+    do: {verdict, readdress(socket)}
+
+  defp readdressed({:halt, reply, %{assigns: %{readdress?: true}} = socket}),
+    do: {:halt, reply, readdress(socket)}
+
+  defp readdressed(answer), do: answer
+
+  defp readdress(%{assigns: %{session: session, kind_host: %{path: path}}} = socket) do
     query =
       %{"view" => to_string(session.view)}
       |> Map.merge(selection_query(session.kind, session.selection))
       |> Map.merge(left_query(socket))
 
     socket
+    |> assign(:readdress?, false)
     |> kept_notices()
-    |> repatched()
     |> push_patch(to: path <> "?" <> URI.encode_query(query), replace: true)
   end
-
-  # One event may name the address twice (a change chose one part, then the outcome chose
-  # another, as after a splice): the last address is the one the page goes to.
-  defp repatched(%{redirected: {:live, :patch, _to}} = socket), do: %{socket | redirected: nil}
-  defp repatched(socket), do: socket
 
   # A toast, and whether it offers Undo: only the one said with `undo: true`, and only while it is
   # the toast on screen.
@@ -2020,7 +2135,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       data = plain(stored)
 
       with :ok <- Events.before_save(Map.put(meta(stored), :document, data)),
-           {:ok, _saved} = saved <- document.save(data, %{ctx | token: stored.token}) do
+           {:ok, _saved} = saved <-
+             document.save(data, Map.merge(ctx, %{token: stored.token, stamp: stored.stamp})) do
         Events.after_save(%{
           record_id: stored.resource_id,
           section: stored.section,

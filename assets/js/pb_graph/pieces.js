@@ -32,9 +32,35 @@ const carried = (row, piece) =>
     : piece.kind === "container" && row.dataset.graphSlot === piece.id;
 
 export const Pieces = {
+  // A press that would start carrying a part or an entry on a page that only watches: moved past
+  // TRAVEL it says so once (`data-note-watching`, who holds the draft), so the drag is not
+  // swallowed without a word. A press that stays put is a choosing and is the server's.
+  watchDown(event) {
+    if (event.button !== 0) return;
+    const [startX, startY] = [event.clientX, event.clientY];
+
+    const move = (moved) => {
+      if (Math.hypot(moved.clientX - startX, moved.clientY - startY) < TRAVEL) return;
+      stop();
+      this.note(this.el.dataset.noteWatching);
+    };
+    const stop = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
+  },
+
   // Whether this press starts carrying a node or an entry.
   pieceDown(event, el, kind) {
-    if (event.button !== 0 || this.el.dataset.editable !== "true") return false;
+    if (this.el.dataset.editable !== "true") {
+      this.watchDown(event);
+      return false;
+    }
+    if (event.button !== 0) return false;
     this.endPiece();
 
     this.piece = {

@@ -346,6 +346,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
 
       assert [%{count: 1}, %{count: 1}] = AuditFinding.rows(findings, parts)
     end
+
+    test "two messages of one rule on one part are two rows, numbered in their order" do
+      findings =
+        for message <- ["No limits.", "Calls os.execute."],
+            do: %{rule: "script", level: :warning, message: message, node: "lua"}
+
+      assert [
+               %{message: "No limits.", occurrence: 1},
+               %{message: "Calls os.execute.", occurrence: 2}
+             ] = AuditFinding.rows(findings, %{})
+    end
   end
 
   describe "the panel" do
@@ -577,6 +588,45 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
 
       refute has_element?(fixed, "#pb-kind-checks", "Show me")
       assert has_element?(fixed, "#pb-kind-checks-fix-r-n1", "Do it")
+    end
+
+    test "two messages of one rule on one part get their own row ids; the first keeps its own",
+         %{conn: conn} do
+      view =
+        panel(conn, %{
+          findings:
+            for(
+              message <- ["No limits of its own.", "Calls os.execute on line 4."],
+              do: %{rule: "script", level: :warning, message: message, node: "lua"}
+            )
+        })
+
+      assert has_element?(view, "#pb-kind-checks-row-script-lua", "No limits of its own.")
+      assert has_element?(view, "#pb-kind-checks-row-script-lua-2", "Calls os.execute on line 4.")
+
+      for id <- ~w(row-script-lua row-script-lua-2) do
+        for suffix <- ["", "-go", "-show"] do
+          assert count(view, "#pb-kind-checks-#{id}#{suffix}") == 1
+        end
+      end
+
+      fixed =
+        panel(conn, %{
+          findings:
+            for(
+              message <- ["One.", "Two."],
+              do: %{
+                rule: "script",
+                level: :warning,
+                message: message,
+                node: "lua",
+                fixes: [%{fix: "f", label: "Do it"}]
+              }
+            )
+        })
+
+      assert count(fixed, "#pb-kind-checks-fix-script-lua") == 1
+      assert count(fixed, "#pb-kind-checks-fix-script-lua-2") == 1
     end
 
     test "with no insight there is no card and no empty box where one would be", %{conn: conn} do

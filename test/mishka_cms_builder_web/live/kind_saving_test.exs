@@ -32,6 +32,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
 
     :ok = EventHandler.do_compile("builder:kinds", :start, false)
     on_exit(fn -> Event.unregister(:name, plugin, false) end)
+    on_exit(fn -> HeldKind.Document.forget("demo") end)
 
     on_exit(fn ->
       for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
@@ -129,7 +130,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
     assert second |> has_element?("#pb-graph[data-editable=false]")
 
     place(second, "done", 900, 900)
-    assert flashes(second) =~ "You are watching."
+    assert flashes(second) =~ "You are watching: ask them to finish"
     refute_receive {:saved, _document}
 
     place(first, "done", 700, 640)
@@ -145,6 +146,32 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
     refute second |> has_element?("#pb-kind-watching")
     assert second |> has_element?("#pb-graph[data-editable=true]")
     assert second |> has_element?("#pb-graph-container-done[data-x='700']")
+  end
+
+  test "the admin who takes over saves on from the holder's last save", %{conn: conn, site: site} do
+    {:ok, first, _html} = live(conn, @path)
+    assert_receive {:builder_hold, %{reason: :claimed}}
+
+    other = narrow_conn(site, ["admin:dashboard:runtime:page"])
+    {:ok, second, _html} = live(other, @path)
+
+    place(first, "done", 700, 640)
+    render_async(first)
+    assert_receive {:saved, _document}
+    place(first, "done", 720, 640)
+
+    ref = Process.monitor(first.pid)
+    GenServer.stop(first.pid)
+    assert_receive {:DOWN, ^ref, :process, _pid, _reason}
+    assert_receive {:saved, _document}
+    assert_receive {:builder_hold, %{reason: :claimed}}
+
+    place(second, "done", 640, 520)
+    render_async(second)
+
+    assert_receive {:saved, %{containers: containers}}
+    assert Enum.any?(containers, &(&1.id == "done" and &1.x == 640))
+    assert second |> has_element?("#pb-kind-saved", "Saved ·")
   end
 
   test "a reload takes the admin's own hold back without a word, and the old tab watches", %{

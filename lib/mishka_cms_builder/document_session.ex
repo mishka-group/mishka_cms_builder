@@ -68,13 +68,13 @@ defmodule MishkaCmsBuilder.DocumentSession do
     * `[:mishka_cms, :document_session, :apply, :start | :stop | :exception]` — a span around
       `apply_op/3` and `apply_ops/4`. Metadata `%{section, op}` (`op` the op's kind, `:run` for a
       run); `:stop` adds `outcome: :applied | :refused` and `reason` when refused.
-    * `[:mishka_cms, :document_session, :stepped]` — an undo or redo that moved the document. Measurement
-      `%{count: 1}`, metadata `%{section, direction}`.
+    * `[:mishka_cms, :document_session, :stepped]` — an `undo/1` or `redo/1` that moved the
+      document. Measurement `%{count: 1}`, metadata `%{section, direction}`.
     * `[:mishka_cms, :document_session, :noted]` — `note/3` added a row. Measurement
       `%{count: 1}`, metadata `%{section}`.
     * `[:mishka_cms, :builder, :history, :go]` — `go_to/2` moved the document to another step of
-      the history. Measurement `%{steps: n}` (how many undo or redo steps it took), metadata
-      `%{section, from, to}` (the two indexes).
+      the history, in one change. Measurement `%{steps: n}` (how many undo or redo steps it
+      crossed), metadata `%{section, from, to}` (the two indexes).
 
   ## The history list
 
@@ -128,6 +128,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
     field(:pending, any(), default: %{})
     field(:dirty?, boolean(), default: false)
     field(:saved_at, any())
+    field(:stamp, any())
     field(:problems, list(), default: [])
     field(:opened_at, any())
     field(:meta, map(), default: %{})
@@ -147,7 +148,9 @@ defmodule MishkaCmsBuilder.DocumentSession do
 
   `attrs` carries `:kind` (the kind module), `:document_module` (a `MishkaCmsBuilder.Document`),
   `:resource_id`, `:site_id`, `:site_name`, `:actor_id`, and optionally `:token`, `:view`,
-  `:meta` and `:saved_at` (when the record was last written, as the kind's `load/1` said). The view is the kind's first one unless `:view` names another of its views.
+  `:meta`, `:saved_at` (when the record was last written, as the kind's `load/1` said) and
+  `:stamp` (the record's draft stamp, `MishkaCmsCore.Builder.Kind.Document`'s "The draft stamp").
+  The view is the kind's first one unless `:view` names another of its views.
   """
   @spec build(map()) :: {:ok, t()} | {:error, term()}
   def build(%{kind: kind, document_module: module} = attrs) when is_atom(kind) do
@@ -166,6 +169,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
         zoom: 100,
         meta: attrs[:meta] || %{},
         saved_at: attrs[:saved_at],
+        stamp: attrs[:stamp],
         opened_at: DateTime.utc_now()
       })
     end
@@ -229,6 +233,11 @@ defmodule MishkaCmsBuilder.DocumentSession do
   `opts` may give `:actor` and `:params` for the kind's `check/3` context, `:page`, the editor
   page the change is made for when it is not the calling process (see `lock/2`), and `:now`, the
   monotonic milliseconds the two-second typing window reads instead of the clock.
+
+  `catch_up: true` says the change puts in place a document the record already holds (a session
+  taking the newer draft another admin saved). The kind's `check/3` finds it as `ctx.catch_up`, so
+  a rule of who may write a part does not refuse content that is already saved; every other rule
+  still applies. It is `false` for every other change.
 
   Returns `{:ok, session}` with the change stored, or `{:error, reason}` with nothing stored:
   what the document module's `op/1` refused, or a sentence from a plugin, the kind or the document.
@@ -407,7 +416,8 @@ defmodule MishkaCmsBuilder.DocumentSession do
       site_id: session.site_id,
       id: session.resource_id,
       params: opts[:params] || %{},
-      token: session.token
+      token: session.token,
+      catch_up: Keyword.get(opts, :catch_up, false)
     }
   end
 
@@ -588,47 +598,55 @@ defmodule MishkaCmsBuilder.DocumentSession do
     commit(
       token,
       fn session ->
-        {from, to} = stacks(session, direction)
-
-        case {from, from != [] && entry_document(session, hd(from))} do
-          {[], _none} ->
-            {:ok, session}
-
-          {[_entry | rest], :error} ->
-            {:store, Map.put(session, stack(direction, :from), rest), {:history, direction}}
-
-          {[entry | rest], {:ok, document}} ->
-            moved = %{
-              entry
-              | ref:
-                  EditorHistoryState.put(
-                    token,
-                    kept,
-                    session.document,
-                    document,
-                    session.document_module
-                  )
-            }
-
-            next =
-              session
-              |> Map.merge(%{
-                stack(direction, :from) => rest,
-                stack(direction, :to) => [moved | to]
-              })
-              |> Map.merge(%{
-                document: document,
-                revision: session.revision + 1,
-                selection: valid(session, document, session.selection),
-                last_entry: nil,
-                dirty?: true
-              })
-
-            {:store, next, {:history, direction}, &stepped(&1, direction)}
+        case moved(session, direction, kept) do
+          :none -> {:ok, session}
+          {:dropped, next} -> {:store, next, {:history, direction}}
+          {:moved, next} -> {:store, next, {:history, direction}, &stepped(&1, direction)}
         end
       end,
       steps: [kept]
     )
+  end
+
+  # ONE UNDO OR REDO STEP worked out on `session` in memory: the step's document is put in place and
+  # the step moves to the other stack under `kept`, the reference its patch is remembered by. A step
+  # whose document is gone is dropped without moving the document; `:none` when the stack is empty.
+  defp moved(session, direction, kept) do
+    {from, to} = stacks(session, direction)
+
+    case {from, from != [] && entry_document(session, hd(from))} do
+      {[], _none} ->
+        :none
+
+      {[_entry | rest], :error} ->
+        {:dropped, Map.put(session, stack(direction, :from), rest)}
+
+      {[entry | rest], {:ok, document}} ->
+        remembered =
+          EditorHistoryState.put(
+            session.token,
+            kept,
+            session.document,
+            document,
+            session.document_module
+          )
+
+        next =
+          session
+          |> Map.merge(%{
+            stack(direction, :from) => rest,
+            stack(direction, :to) => [%{entry | ref: remembered} | to]
+          })
+          |> Map.merge(%{
+            document: document,
+            revision: session.revision + 1,
+            selection: valid(session, document, session.selection),
+            last_entry: nil,
+            dirty?: true
+          })
+
+        {:moved, next}
+    end
   end
 
   @doc """
@@ -733,42 +751,72 @@ defmodule MishkaCmsBuilder.DocumentSession do
   Moves the document to the step `index` names in `entries/1`, as undo or redo steps: `0` undoes
   every step, an index above the current one redoes up to it. An index past either end stops at
   that end. Answers the session as it was when it is already there.
+
+  The steps are worked out together and land as one change: one write, one broadcast (as the
+  undo or redo it is) and one new revision, so the page and the autosave hear it once however many
+  rows it crosses. A later undo or redo goes on from there step by step.
   """
   @spec go_to(String.t(), non_neg_integer()) :: {:ok, t()} | {:error, term()}
   def go_to(token, index) when is_integer(index) and index >= 0 do
     with :ok <- unlocked(token, []),
          {:ok, session} <- fetch_or_gone(token) do
-      done = length(session.past)
-      target = min(index, done + length(session.future))
-      steps = abs(target - done)
-      direction = if target < done, do: :undo, else: :redo
-
-      token
-      |> walk(direction, steps, {:ok, session})
-      |> went(session, steps, target)
+      went(token, index, refs(length(session.past) + length(session.future)))
     end
   end
 
-  defp walk(_token, _direction, 0, result), do: result
-
-  defp walk(token, direction, steps, _result) do
-    case step(token, direction) do
-      {:ok, _moved} = moved -> walk(token, direction, steps - 1, moved)
-      refused -> refused
+  # The steps are counted again on the session as stored; when another page added steps since it
+  # was read, there are too few references and the move is worked out again with enough.
+  defp went(token, index, kept) do
+    token
+    |> commit(&walked(&1, index, kept), steps: kept)
+    |> case do
+      {:more, steps} -> went(token, index, refs(steps))
+      result -> result
     end
   end
 
-  defp went({:ok, _moved} = result, session, steps, target) when steps > 0 do
+  defp walked(session, index, kept) do
+    done = length(session.past)
+    target = min(index, done + length(session.future))
+    steps = abs(target - done)
+    direction = if target < done, do: :undo, else: :redo
+
+    case {steps, steps <= length(kept)} do
+      {0, _enough} ->
+        {:ok, session}
+
+      {_steps, true} ->
+        next =
+          kept
+          |> Enum.take(steps)
+          |> Enum.reduce(session, &walked_once(&2, direction, &1))
+          |> Map.put(:revision, session.revision + 1)
+
+        {:store, next, {:history, direction}, &gone(&1, steps, done, target)}
+
+      {_steps, false} ->
+        {:more, steps}
+    end
+  end
+
+  defp walked_once(session, direction, kept) do
+    case moved(session, direction, kept) do
+      :none -> session
+      {_moved, next} -> next
+    end
+  end
+
+  defp refs(count), do: Enum.map(1..count//1, fn _n -> make_ref() end)
+
+  defp gone(session, steps, from, to) do
     :telemetry.execute([:mishka_cms, :builder, :history, :go], %{steps: steps}, %{
       section: session.section,
-      from: length(session.past),
-      to: target
+      from: from,
+      to: to
     })
 
-    result
+    {:ok, session}
   end
-
-  defp went(result, _session, _steps, _target), do: result
 
   defp fetch_or_gone(token) do
     case fetch(token) do
@@ -837,8 +885,9 @@ defmodule MishkaCmsBuilder.DocumentSession do
   end
 
   @doc """
-  Records a save: when it was saved and the problems the saved document has, as the kind's
-  `save/2` answered them (`opts[:saved]`). The session stays dirty when it changed after the
+  Records a save: when it was saved, the problems the saved document has and the record's new
+  draft stamp (the session's own when the answer has none), as the kind's `save/2` answered them
+  (`opts[:saved]`). The session stays dirty when it changed after the
   revision the save carried (`opts[:as_of]`), so a change made while the save ran is saved next.
   Announced as `{:saved, :each_change}`. `MishkaCmsBuilder.EditorSession.Keeper` calls it.
   """
@@ -851,6 +900,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
         session
         | dirty?: session.revision != Keyword.get(opts, :as_of, session.revision),
           saved_at: Map.get(saved, :saved_at, DateTime.utc_now()),
+          stamp: Map.get(saved, :stamp, session.stamp),
           problems: Map.get(saved, :problems, [])
       }
 
@@ -862,31 +912,42 @@ defmodule MishkaCmsBuilder.DocumentSession do
   Puts `document` in place as it is, with no step to undo: a watcher of a `:single` kind follows
   the holder's document this way, and takes over from it. The history starts again from here, and
   the selection is kept when it still names something. Announced as `{:adopted, :document}`.
-  `opts[:saved_at]` records when the document was written, for a session that takes the record's
-  newer document on its admin's return.
+  `opts[:saved_at]` and `opts[:stamp]` record when the document was written and its draft stamp,
+  for a session that takes the record's newer document on its admin's return or takes over
+  another session's document, so its next save descends from what it took. Either one given
+  alone, over the same document, is recorded without touching the history.
   """
   @spec adopt(String.t(), term(), keyword()) :: {:ok, t()} | {:error, term()}
   def adopt(token, document, opts \\ []) do
+    written =
+      for {key, value} <- Keyword.take(opts, [:saved_at, :stamp]),
+          value != nil,
+          into: %{},
+          do: {key, value}
+
     commit(token, fn
       %{document: ^document} = session ->
-        case Keyword.get(opts, :saved_at) do
-          nil -> {:ok, session}
-          at -> {:store, %{session | saved_at: at}, {:adopted, :document}}
+        case Map.take(session, Map.keys(written)) do
+          ^written -> {:ok, session}
+          _older -> {:store, Map.merge(session, written), {:adopted, :document}}
         end
 
       session ->
-        next = %{
-          session
-          | document: document,
-            revision: session.revision + 1,
-            past: [],
-            future: [],
-            notes: [],
-            last_entry: nil,
-            dirty?: false,
-            saved_at: Keyword.get(opts, :saved_at, session.saved_at),
-            selection: valid(session, document, session.selection)
-        }
+        next =
+          Map.merge(
+            %{
+              session
+              | document: document,
+                revision: session.revision + 1,
+                past: [],
+                future: [],
+                notes: [],
+                last_entry: nil,
+                dirty?: false,
+                selection: valid(session, document, session.selection)
+            },
+            written
+          )
 
         {:store, next, {:adopted, :document}}
     end)
