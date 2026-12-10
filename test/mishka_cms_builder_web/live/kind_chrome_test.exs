@@ -153,6 +153,63 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       assert has_element?(view, "#pb-lefttab-inspector-mark")
     end
 
+    test "a press anywhere in a group's card, its drop area included, opens that group's Inspector",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      render_click(view, "select", %{"type" => "node", "id" => "fetch"})
+      assert attribute(view, "#pb-kind-inspector", "data-tab") == "step"
+
+      assert has_element?(
+               view,
+               "#pb-graph-container-work[phx-click=select][phx-value-type=container][phx-value-id=work] > #pb-graph-drop-work:not([phx-click])"
+             )
+
+      view |> element("#pb-graph-container-work") |> render_click()
+
+      assert_patch(view, @path <> "?container=work&left=inspector&view=canvas")
+      assert attribute(view, "#pb-kind-inspector", "data-tab") == "group"
+      assert has_element?(view, "#pb-graph-container-work[data-selected]")
+      refute has_element?(view, "#pb-kind-library-body")
+    end
+
+    test "a press on the bare canvas chooses nothing and opens the Library; the Inspector's tab then shows the workflow",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      for bare <- ["#pb-graph-stage", "#pb-graph-air"] do
+        render_click(view, "select", %{"type" => "container", "id" => "work"})
+        assert attribute(view, "#pb-kind-inspector", "data-tab") == "group"
+
+        view |> element(bare) |> render_click()
+
+        assert_patch(view, @path <> "?view=canvas")
+        assert has_element?(view, "#pb-kind-library-body")
+        refute has_element?(view, "#pb-kind-inspector")
+        refute has_element?(view, "[data-testid=graph-container][data-selected]")
+      end
+
+      view |> element("#pb-lefttab-inspector") |> render_click()
+      assert attribute(view, "#pb-kind-inspector", "data-tab") == "record"
+      assert has_element?(view, "#pb-kind-inspector-head", "Workflow")
+    end
+
+    test "with an entry picked, a press on a group's card puts the entry there and keeps the Library",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      before = Enum.count(query(view, "#pb-graph-container-work [data-testid=graph-node]"))
+
+      view |> element("#pb-kind-entry-steps-log") |> render_click()
+      assert has_element?(view, "#pb-graph-container-work[phx-click=graph_place_picked]")
+
+      view |> element("#pb-graph-container-work") |> render_click()
+
+      assert Enum.count(query(view, "#pb-graph-container-work [data-testid=graph-node]")) ==
+               before + 1
+
+      assert has_element?(view, "#pb-kind-library-body")
+      refute has_element?(view, "#pb-kind-library-picked")
+    end
+
     test "an undo that takes away the chosen part takes it out of the address", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
 

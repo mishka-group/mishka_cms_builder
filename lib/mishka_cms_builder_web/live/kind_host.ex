@@ -82,9 +82,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   (`MishkaCmsBuilderWeb.Live.KindChrome`). `set_left_tab` `{tab}` opens a left tab and keeps it in
   the address (`?left=inspector`); `set_rail_tab` `{tab}` opens a right one. Choosing a part on
   the canvas, in Layers or in Audit opens the Inspector and leaves the right rail as it is; a
-  change that chooses what it made (a library entry dropped or added) keeps the Library open and
-  puts a dot on the Inspector's tab (`@inspector_dot?`) until it is opened. A refused publish opens
-  Audit; ⌘F opens Layers.
+  press anywhere in a container's card chooses that container. A press on the bare canvas
+  (`select` with `on: "canvas"`) chooses nothing and opens the Library; the Inspector's tab then
+  shows the whole document. A change that chooses what it made (a library entry dropped or added)
+  keeps the Library open and puts a dot on the Inspector's tab (`@inspector_dot?`) until it is
+  opened. A refused publish opens Audit; ⌘F opens Layers.
 
   `resize` `{panel, value}` sets the left panel's width (`panel` `"left"`) or the right rail's,
   kept between 260 and 560 pixels; `toggle_left` and `toggle_rail` fold them. A kind drawer's
@@ -1006,6 +1008,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     {:halt, focused(next, params["field"])}
   end
 
+  def handle_event("select", %{"on" => "canvas"}, socket) do
+    {:halt, next} = select(socket, nil)
+    {:halt, library_opened(next)}
+  end
+
   def handle_event("select", _params, socket), do: select(socket, nil)
 
   def handle_event("set_view", %{"view" => view}, socket) do
@@ -1844,6 +1851,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   end
 
   defp inspected(socket, nil), do: socket
+
+  # A press on the bare canvas opens the Library, when the left panel has one; a folded panel stays
+  # folded.
+  defp library_opened(socket) do
+    case "library" in KindParts.left_keys(
+           socket.assigns.kind_host.palette,
+           socket.assigns.kind_host.rails
+         ) do
+      true -> assign(socket, :left_tab, "library")
+      false -> socket
+    end
+  end
 
   # A press on a group while a library entry is picked puts the entry there: it is an add, so the
   # Library stays open.

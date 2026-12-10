@@ -20,8 +20,11 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   card is dragged. The stage is scaled with CSS `zoom` through `--pb-graph-zoom`, so the scroll
   area shrinks and grows with it.
 
-  Pressing a container's header or a node pushes `select` with its `type` and `id`; pressing the
-  bare stage pushes `select` with nothing. Every edge has a wide, unseen line over its drawn one,
+  Pressing a node pushes `select` with its `type` and `id`, and so does a press anywhere else in a
+  container's card (its header, its padding, its "Drop a node here" area): the card itself carries
+  the container's `select`. While a library entry is picked the card pushes `graph_place_picked`
+  instead. Pressing the bare stage, or the air around it, pushes `select` with `on: "canvas"` and
+  nothing chosen. Every edge has a wide, unseen line over its drawn one,
   so pressing anywhere along it chooses it, with a label or without; Delete then removes it. Dragging the bare stage pans it, and Ctrl or ⌘ with the
   wheel, a trackpad's pinch or two fingers zoom about the pointer; `PbGraph` draws the zoom at once
   and pushes `graph_zoom` when it rests. A dragged container snaps to guides against the other cards, and to
@@ -1645,6 +1648,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
           id="pb-graph-air"
           data-graph-air
           phx-click="select"
+          phx-value-on="canvas"
           class="w-max [padding:100cqh_100cqw]"
         >
           <div
@@ -1659,6 +1663,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             data-max={@range[:max]}
             data-step={@range[:step]}
             phx-click="select"
+            phx-value-on="canvas"
             data-pb-island={Shell.island?(@kind)}
             class={["relative", Shell.island(@kind), @picked && "[&_[data-card]]:cursor-copy"]}
             style={"--pb-graph-zoom:#{@zoom / 100}; zoom:var(--pb-graph-zoom); width:#{@bounds.w + 160}px; height:#{@bounds.h + 160}px"}
@@ -1845,8 +1850,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               data-y={@boxes[container.id].y}
               data-label={container.label}
               data-end={@join == :containers && container.id}
-              phx-click={@picked && "graph_place_picked"}
+              phx-click={(@picked && "graph_place_picked") || "select"}
               phx-value-container={container.id}
+              phx-value-type="container"
+              phx-value-id={container.id}
               class={[
                 "group/card absolute flex flex-col rounded-[14px] border bg-(--pb-float) shadow-[0_1px_2px_rgba(0,0,0,.05)] transition-opacity data-[dragging]:z-10 data-[dragging]:shadow-[0_14px_34px_rgba(30,28,24,.18)] data-[drop-target]:ring-2 data-[drop-target]:ring-(--pb-focus-glow) data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-(--pb-focus-glow) data-[connect-over]:ring-4 data-[connect-over]:ring-(--pb-focus) data-[nest-target]:bg-(--pb-focus-soft) data-[nest-target]:ring-4 data-[nest-target]:ring-(--pb-focus) data-[chosen]:ring-2 data-[chosen]:ring-(--pb-focus)/60",
                 (selected?(@selection, :container, container.id) &&
@@ -1955,6 +1962,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 </button>
               <% end %>
               <div
+                id={"pb-graph-drop-#{container.id}"}
+                data-testid="graph-drop"
                 class="mx-[10px] mb-[10px] grid flex-1 place-items-center rounded-[10px] border border-dashed border-(--pb-border-dashed) text-[11px] text-(--pb-text-faint-2)"
                 title={container.note}
               >
