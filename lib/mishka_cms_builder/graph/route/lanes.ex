@@ -14,6 +14,10 @@ defmodule MishkaCmsBuilder.Graph.Route.Lanes do
   loop back that turn at nearly the same height), are spread the kind's `edge lane` (8 px) apart,
   centred on where they were, in the order they lay across the channel (then of where their lines
   start), so two lines near one port never read as one.
+
+  Lines that enter the same port (the same end point) are one bundle, not rivals: their legs in one
+  channel share one lane, so lines coming to one group from several sides run along one track
+  toward it and meet there, while lines to different ports are kept apart.
   """
   alias MishkaCmsBuilder.Graph.Route.Search
   alias MishkaCmsBuilder.Graph.Route.Sides
@@ -57,7 +61,8 @@ defmodule MishkaCmsBuilder.Graph.Route.Lanes do
             at: x,
             from: min(y1, y2),
             to: max(y1, y2),
-            key: hd(points)
+            key: hd(points),
+            stop: List.last(points)
           }
         ]
 
@@ -70,7 +75,8 @@ defmodule MishkaCmsBuilder.Graph.Route.Lanes do
             at: y,
             from: min(x1, x2),
             to: max(x1, x2),
-            key: hd(points)
+            key: hd(points),
+            stop: List.last(points)
           }
         ]
 
@@ -105,14 +111,16 @@ defmodule MishkaCmsBuilder.Graph.Route.Lanes do
 
   defp join(roots, i, j), do: Map.put(roots, root(roots, j), root(roots, i))
 
+  # One lane for each end point the legs of a cluster run to, in the order the first of its legs
+  # lies across the channel: every leg of a bundle moves to its lane.
   defp shifts(cluster, lane, rects) do
     sorted = Enum.sort_by(cluster, &{&1.at, elem(&1.key, 1), elem(&1.key, 0), &1.id})
-    count = length(sorted)
-    centre = Enum.sum_by(sorted, & &1.at) / count
+    bundles = sorted |> Enum.map(& &1.stop) |> Enum.uniq()
+    count = length(bundles)
+    centre = Enum.sum_by(sorted, & &1.at) / length(sorted)
 
-    sorted
-    |> Enum.with_index()
-    |> Enum.map(fn {leg, i} ->
+    Enum.map(sorted, fn leg ->
+      i = Enum.find_index(bundles, &(&1 == leg.stop))
       offset = (i - (count - 1) / 2) * lane
       by = round(centre + offset - leg.at)
       mirrored = round(centre - offset - leg.at)

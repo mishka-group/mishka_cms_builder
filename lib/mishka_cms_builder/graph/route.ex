@@ -144,9 +144,10 @@ defmodule MishkaCmsBuilder.Graph.Route do
 
     labels =
       plans
-      |> Enum.map(
-        &{&1.id, branch(Map.fetch!(spread, &1.id), Map.fetch!(trunks, &1.id)), &1.label}
-      )
+      |> Enum.map(fn plan ->
+        own = branch(Map.fetch!(spread, plan.id), Map.fetch!(trunks, plan.id))
+        {plan.id, unshared(own, spread, plan.id), plan.label}
+      end)
       |> Label.place(outer, Enum.map(arcs, fn {id, arc} -> {arc.label, texts[id]} end))
 
     drawn
@@ -222,6 +223,40 @@ defmodule MishkaCmsBuilder.Graph.Route do
         if List.last(line) == stop, do: List.replace_at(line, -1, start), else: line
     end)
   end
+
+  # `points` without the legs at its end that another line runs along too (the track lines to one
+  # group share), so its label sits on the stretch that is its own; at least one leg stays.
+  defp unshared(points, lines, id) do
+    others = for {other, points} <- lines, other != id, do: points
+
+    case Enum.dedup(points) do
+      [_a, _b | _rest] = line -> unshared(line, Enum.flat_map(others, &legs/1))
+      _a_point -> points
+    end
+  end
+
+  defp unshared([_a, _b] = points, _others), do: points
+
+  defp unshared(points, others) do
+    [last, previous | _rest] = Enum.reverse(points)
+
+    case Enum.any?(others, &along?(&1, {previous, last})) do
+      true -> points |> Enum.drop(-1) |> unshared(others)
+      false -> points
+    end
+  end
+
+  defp legs(points),
+    do: points |> Enum.chunk_every(2, 1, :discard) |> Enum.map(fn [a, b] -> {a, b} end)
+
+  # Whether two legs lie on one line and overlap along it.
+  defp along?({{x, y1}, {x, y2}}, {{x, y3}, {x, y4}}),
+    do: min(y1, y2) < max(y3, y4) and min(y3, y4) < max(y1, y2)
+
+  defp along?({{x1, y}, {x2, y}}, {{x3, y}, {x4, y}}),
+    do: min(x1, x2) < max(x3, x4) and min(x3, x4) < max(x1, x2)
+
+  defp along?(_leg, _other), do: false
 
   # The boxes a line keeps clear of: the ones `input` names as `obstacles`, else every box no
   # other box holds.

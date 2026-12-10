@@ -625,6 +625,46 @@ defmodule MishkaCmsBuilder.Graph.RouteTest do
       assert p.trunks == [{{281, 520}, head}] and b.trunks == [{{281, 520}, head}]
     end
 
+    # Four starts side by side over two groups: the first three meet "main", the last meets "side".
+    @starts for n <- 0..3, into: %{}, do: {"s#{n}", %{x: n * 320, y: 0, w: 262, h: 140}}
+    @main %{x: 320, y: 300, w: 262, h: 140}
+    @side %{x: 960, y: 300, w: 262, h: 140}
+    @meets %{"main" => @main, "side" => @side} |> Map.merge(@starts)
+
+    defp meet_routes(pairs) do
+      edges = for {id, to} <- pairs, do: pipe("to_" <> id, id, to, %{"kind" => "meet"})
+      Route.routes(%{boxes: @meets, edges: edges}, @down)
+    end
+
+    defp track(route) do
+      route.points |> Enum.chunk_every(2, 1, :discard) |> Enum.find_value(&flat_leg/1)
+    end
+
+    defp flat_leg([{x1, y}, {x2, y}]) when x1 != x2, do: y
+    defp flat_leg(_leg), do: nil
+
+    test "lines that meet one group run along one track toward it, each label on its own drop" do
+      routes = meet_routes([{"s0", "main"}, {"s2", "main"}, {"s3", "main"}])
+      [s0, s2, s3] = Enum.map(~w(to_s0 to_s2 to_s3), &Map.fetch!(routes, &1))
+
+      assert track(s0) == track(s2) and track(s2) == track(s3)
+      assert [s0, s2, s3] |> Enum.map(&List.last(&1.points)) |> Enum.uniq() |> length() == 1
+
+      for route <- [s2, s3] do
+        {lx, ly} = route.label
+        {sx, sy} = hd(route.points)
+        assert lx == sx and ly > sy and ly < track(route), "the label is on its own drop"
+      end
+    end
+
+    test "lines that meet different groups never share a track" do
+      routes = meet_routes([{"s0", "side"}, {"s2", "main"}, {"s3", "main"}])
+      [far, near, nearer] = Enum.map(~w(to_s0 to_s2 to_s3), &track(Map.fetch!(routes, &1)))
+
+      assert near == nearer, "the lines to one group still share theirs"
+      assert far != near, "the line to the other group runs on its own"
+    end
+
     test "a graph that flows right shares no trunk" do
       routes =
         Route.routes(%{
