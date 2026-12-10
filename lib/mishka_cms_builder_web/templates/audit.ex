@@ -329,16 +329,21 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
         [] -> "-#{row.at}"
       end
 
-    "#{id}-row-#{AuditFinding.slug(row.rule || "finding")}#{tail}"
+    "#{id}-row-#{AuditFinding.slug(row.rule || "finding")}#{tail}#{occurrence(row)}"
   end
 
   defp fix_id(id, row, _fix, 0), do: base_fix_id(id, row)
   defp fix_id(id, row, fix, _index), do: base_fix_id(id, row) <> "-#{fix[:fix]}"
 
-  defp base_fix_id(id, %{rule: rule, targets: [{_type, part} | _rest]}),
-    do: "#{id}-fix-#{rule}-#{part}"
+  defp base_fix_id(id, %{rule: rule, targets: [{_type, part} | _rest]} = row),
+    do: "#{id}-fix-#{rule}-#{part}#{occurrence(row)}"
 
-  defp base_fix_id(id, %{rule: rule}), do: "#{id}-fix-#{rule}"
+  defp base_fix_id(id, %{rule: rule} = row), do: "#{id}-fix-#{rule}#{occurrence(row)}"
+
+  defp occurrence(%{occurrence: occurrence}) when is_integer(occurrence) and occurrence > 1,
+    do: "-#{occurrence}"
+
+  defp occurrence(_first), do: ""
 
   defp fixes?(%{rule: rule, fixes: [_ | _]}) when is_binary(rule), do: true
   defp fixes?(_row), do: false

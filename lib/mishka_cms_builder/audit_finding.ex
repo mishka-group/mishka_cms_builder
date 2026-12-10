@@ -39,7 +39,10 @@ defmodule MishkaCmsBuilder.AuditFinding do
 
   `rows/2` folds them: findings with the same group, level, rule, message and part name are one
   row with every part in `targets` and their number in `count`, worst first (errors, warnings,
-  notes, then what passed), each level in the order its findings came. `summary/2` counts them for
+  notes, then what passed), each level in the order its findings came. Two rows can still share a
+  rule and a first part (their messages differ), so each row carries its `occurrence`: 1 for the
+  first row of its rule on its first part, 2 for the next, and so on. The Audit's template adds it
+  to a row's DOM ids from the second on, so every row's ids differ and the first keeps its own. `summary/2` counts them for
   the summary card, the chips and the group heads.
   """
 
@@ -196,6 +199,7 @@ defmodule MishkaCmsBuilder.AuditFinding do
     attribute :field, :string, public?: true
     attribute :targets, {:array, :term}, default: [], public?: true
     attribute :count, :integer, default: 1, public?: true
+    attribute :occurrence, :integer, default: 1, public?: true
     attribute :fixes, {:array, :map}, default: [], public?: true
     attribute :part, :map, public?: true
   end
@@ -262,16 +266,21 @@ defmodule MishkaCmsBuilder.AuditFinding do
   @doc """
   The rows of `findings` (either editor's), folded and worst first; see the moduledoc. `parts`
   names the parts (`%{{type, id} => %{label, icon, svg}}`): two findings on parts of the same
-  name fold, and each row carries its first part's name and icon in `part`.
+  name fold, and each row carries its first part's name and icon in `part` and its `occurrence`
+  among the rows of its rule on that part.
   """
   @spec rows([map()], map()) :: [Ash.Resource.Record.t()]
   def rows(findings, parts) do
-    findings
-    |> Enum.with_index()
-    |> Enum.map(fn {finding, at} -> {normalize(finding), at} end)
-    |> Enum.group_by(fn {row, _at} -> fold_key(row, parts) end)
-    |> Enum.map(fn {_key, same} -> row(same, parts) end)
-    |> Enum.sort_by(&{&1.rank, &1.at})
+    sorted =
+      findings
+      |> Enum.with_index()
+      |> Enum.map(fn {finding, at} -> {normalize(finding), at} end)
+      |> Enum.group_by(fn {row, _at} -> fold_key(row, parts) end)
+      |> Enum.map(fn {_key, same} -> row(same, parts) end)
+      |> Enum.sort_by(&{&1.rank, &1.at})
+
+    {numbered, _seen} = Enum.map_reduce(sorted, %{}, &occurrence/2)
+    numbered
   end
 
   defp fold_key(%{target: nil} = row, _parts),
@@ -306,6 +315,12 @@ defmodule MishkaCmsBuilder.AuditFinding do
 
   defp first_part([target | _rest], parts), do: parts[target]
   defp first_part([], _parts), do: nil
+
+  defp occurrence(row, seen) do
+    key = {row.rule, List.first(row.targets)}
+    occurrence = Map.get(seen, key, 0) + 1
+    {%{row | occurrence: occurrence}, Map.put(seen, key, occurrence)}
+  end
 
   @doc """
   What the Audit counts over every row, whatever chip is on: `counts` of each level (a folded row
