@@ -234,6 +234,11 @@ defmodule MishkaCmsBuilder.DocumentSession do
   page the change is made for when it is not the calling process (see `lock/2`), and `:now`, the
   monotonic milliseconds the two-second typing window reads instead of the clock.
 
+  `catch_up: true` says the change puts in place a document the record already holds (a session
+  taking the newer draft another admin saved). The kind's `check/3` finds it as `ctx.catch_up`, so
+  a rule of who may write a part does not refuse content that is already saved; every other rule
+  still applies. It is `false` for every other change.
+
   Returns `{:ok, session}` with the change stored, or `{:error, reason}` with nothing stored:
   what the document module's `op/1` refused, or a sentence from a plugin, the kind or the document.
   """
@@ -411,7 +416,8 @@ defmodule MishkaCmsBuilder.DocumentSession do
       site_id: session.site_id,
       id: session.resource_id,
       params: opts[:params] || %{},
-      token: session.token
+      token: session.token,
+      catch_up: Keyword.get(opts, :catch_up, false)
     }
   end
 

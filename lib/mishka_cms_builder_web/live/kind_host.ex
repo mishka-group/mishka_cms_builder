@@ -315,8 +315,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
          :ok <- allowed(kind, actor),
          {:ok, canvas} <- canvas(kind),
          {:ok, loaded} <- load(kind, actor, params),
-         {:ok, session} <- session(socket, kind, canvas, actor, params, loaded) do
-      {:ok, mounted(socket, kind, canvas, actor, loaded, session), layout: false}
+         {:ok, session, behind} <- session(socket, kind, canvas, actor, params, loaded) do
+      new_socket =
+        socket
+        |> mounted(kind, canvas, actor, loaded, session)
+        |> behind(behind)
+
+      {:ok, new_socket, layout: false}
     else
       {:error, reason} -> {:ok, refuse(socket, reason)}
     end
@@ -407,17 +412,26 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     }
 
     case connected?(socket) do
-      false -> DocumentSession.build(attrs)
-      true -> resumed(Info.editor_key!(kind), attrs)
+      false -> opened(DocumentSession.build(attrs))
+      true -> resumed(Info.editor_key!(kind), attrs, catch_up(actor, params))
     end
   end
 
-  defp resumed(section, attrs) do
+  defp opened({:ok, session}), do: {:ok, session, nil}
+  defp opened({:error, reason}), do: {:error, reason}
+
+  defp resumed(section, attrs, opts) do
     case DocumentSession.resume(section, attrs.resource_id, attrs.actor_id) do
-      {:ok, session} -> caught_up(session, attrs)
-      :error -> DocumentSession.open(attrs)
+      {:ok, session} -> caught_up(session, attrs, opts)
+      :error -> opened(DocumentSession.open(attrs))
     end
   end
+
+  # What the catch-up's replace is checked with: the admin whose session it is, and `catch_up`,
+  # which tells the kind's `check/3` that the document is one the record already holds, so a
+  # rule of who may write a part (a script only its writers) does not refuse what is already saved.
+  defp catch_up(actor, params),
+    do: [actor: actor, params: %{"id" => params["id"]}, catch_up: true]
 
   # A SESSION LEFT OPEN CATCHES UP WITH THE RECORD. An admin's session outlives their page, so
   # whoever saved the record after this session's last save (another admin, once this one left)
@@ -425,50 +439,63 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   # record's document; one with unsaved changes takes it as one undo step, so Undo brings the
   # admin's own back and nothing is lost either way. The kind says which draft the record holds
   # with `load/1`'s `stamp` (another one than the session's is newer), or when it was written with
-  # `saved_at`; without either the session goes on as it was.
-  defp caught_up(%{stamp: kept} = session, %{stamp: written} = attrs) when written != nil do
+  # `saved_at`; without either the session goes on as it was. A catch-up refused anyway leaves the
+  # session as it was and answers why, so the page says it instead of refusing every save after.
+  defp caught_up(%{stamp: kept} = session, %{stamp: written} = attrs, opts) when written != nil do
     case written do
-      ^kept -> {:ok, session}
-      _newer -> newer(session, attrs)
+      ^kept -> {:ok, session, nil}
+      _newer -> newer(session, attrs, opts)
     end
   end
 
   defp caught_up(
          %{saved_at: %DateTime{} = kept} = session,
-         %{saved_at: %DateTime{} = written} = attrs
+         %{saved_at: %DateTime{} = written} = attrs,
+         opts
        ) do
     case DateTime.compare(written, kept) do
-      :gt -> newer(session, attrs)
-      _same_or_older -> {:ok, session}
+      :gt -> newer(session, attrs, opts)
+      _same_or_older -> {:ok, session, nil}
     end
   end
 
-  defp caught_up(session, _attrs), do: {:ok, session}
+  defp caught_up(session, _attrs, _opts), do: {:ok, session, nil}
 
-  defp newer(%{dirty?: false} = session, attrs) do
+  defp newer(%{dirty?: false} = session, attrs, _opts) do
     with {:ok, document} <- session.document_module.cast(attrs.document) do
-      DocumentSession.adopt(session.token, document, written(attrs))
+      opened(DocumentSession.adopt(session.token, document, written(attrs)))
     end
   end
 
   # The record's stamp is taken only once its document is in place, so no save between the two
   # writes the older document under the newer stamp.
-  defp newer(%{document: %Graph{}} = session, attrs) do
+  defp newer(%{document: %Graph{}} = session, attrs, opts) do
     with {:ok, replaced} <-
            DocumentSession.apply_ops(
              session.token,
              [%{"kind" => "replace", "graph" => attrs.document}],
-             gettext("Took the newer saved draft")
+             gettext("Took the newer saved draft"),
+             opts
            ),
          {:ok, stamped} <-
            DocumentSession.adopt(replaced.token, replaced.document, written(attrs)) do
-      {:ok, stamped}
+      {:ok, stamped, nil}
     else
-      {:error, _refused} -> {:ok, session}
+      {:error, reason} -> {:ok, session, behind_said(reason)}
     end
   end
 
-  defp newer(session, _attrs), do: {:ok, session}
+  defp newer(session, _attrs, _opts), do: {:ok, session, nil}
+
+  defp behind_said(reason),
+    do:
+      gettext(
+        "Someone saved a newer draft, and it could not be brought in beside your unsaved changes: %{reason} Saving stays refused until it is.",
+        reason: refused(reason)
+      )
+
+  defp behind(socket, nil), do: socket
+  defp behind(socket, said), do: put_flash(socket, :error, said)
 
   defp written(written), do: [saved_at: written.saved_at, stamp: written.stamp]
 
