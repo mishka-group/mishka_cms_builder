@@ -1756,7 +1756,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   stroke="transparent"
                   stroke-width="12"
                   pointer-events="stroke"
-                  class="cursor-pointer outline-none focus-visible:[stroke:rgba(139,135,234,.35)]"
+                  class={[
+                    "cursor-pointer outline-none hover:[stroke:rgba(139,135,234,.38)] focus-visible:[stroke:rgba(139,135,234,.38)]",
+                    selected?(@selection, :edge, edge.id) && "[stroke:rgba(139,135,234,.38)]"
+                  ]}
                   phx-click="select"
                   phx-value-type="edge"
                   phx-value-id={edge.id}

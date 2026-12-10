@@ -162,6 +162,24 @@ defmodule MishkaCmsBuilderWeb.Live.KindMarksTest do
     end
   end
 
+  test "a line is lit end to end, trunk and branches, while it is hovered or chosen", %{
+    conn: conn
+  } do
+    {:ok, view, _html} = live(conn, @path)
+
+    glow = "[stroke:rgba(139,135,234,.38)]"
+    hit = "#pb-graph-edge-hit-p4"
+
+    assert attribute(view, hit, "class") =~ "hover:" <> glow
+    refute attribute(view, hit, "class") =~ ~r/(^|\s)\[stroke:/
+
+    view |> element(hit) |> render_click()
+    assert attribute(view, hit, "class") =~ ~r/(^|\s)\[stroke:/
+
+    other = attribute(view, "#pb-graph-edge-hit-p1", "class")
+    refute other =~ ~r/(^|\s)\[stroke:/, "only the chosen line stays lit"
+  end
+
   test "Escape shuts a chip's shown list over hover and focus and gives the focus back to the chip",
        %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
