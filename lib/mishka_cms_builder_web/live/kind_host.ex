@@ -526,10 +526,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       chosen_at: nil
     })
     |> put_session(session)
-    |> attach_hook(:kind_host, :handle_params, &handle_params/3)
-    |> attach_hook(:kind_host, :handle_event, &handle_event/3)
-    |> attach_hook(:kind_host, :handle_info, &handle_info/2)
-    |> attach_hook(:kind_host, :handle_async, &handle_async/3)
+    |> assign(:readdress?, false)
+    |> attach_hook(:kind_host, :handle_params, &readdressed(handle_params(&1, &2, &3)))
+    |> attach_hook(:kind_host, :handle_event, &readdressed(handle_event(&1, &2, &3)))
+    |> attach_hook(:kind_host, :handle_info, &readdressed(handle_info(&1, &2)))
+    |> attach_hook(:kind_host, :handle_async, &readdressed(handle_async(&1, &2, &3)))
     |> attach_hook(:kind_host, :after_render, &relocked/1)
     |> held()
     |> relocked()
@@ -1815,23 +1816,31 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp stored(socket, {:ok, session}), do: put_session(socket, session)
   defp stored(socket, _gone), do: socket
 
-  # The address follows the session: the view, and what is selected.
-  defp patched(%{assigns: %{session: session, kind_host: %{path: path}}} = socket) do
+  # The address follows the session: the view, and what is selected. One event may name the
+  # address twice (a change chose one part, then the outcome chose another, as after a splice), so
+  # a change only marks it, and `readdressed/1` patches once when the event is over, to the
+  # address the session names then.
+  defp patched(socket), do: assign(socket, :readdress?, true)
+
+  defp readdressed({verdict, %{assigns: %{readdress?: true}} = socket}),
+    do: {verdict, readdress(socket)}
+
+  defp readdressed({:halt, reply, %{assigns: %{readdress?: true}} = socket}),
+    do: {:halt, reply, readdress(socket)}
+
+  defp readdressed(answer), do: answer
+
+  defp readdress(%{assigns: %{session: session, kind_host: %{path: path}}} = socket) do
     query =
       %{"view" => to_string(session.view)}
       |> Map.merge(selection_query(session.kind, session.selection))
       |> Map.merge(left_query(socket))
 
     socket
+    |> assign(:readdress?, false)
     |> kept_notices()
-    |> repatched()
     |> push_patch(to: path <> "?" <> URI.encode_query(query), replace: true)
   end
-
-  # One event may name the address twice (a change chose one part, then the outcome chose
-  # another, as after a splice): the last address is the one the page goes to.
-  defp repatched(%{redirected: {:live, :patch, _to}} = socket), do: %{socket | redirected: nil}
-  defp repatched(socket), do: socket
 
   # A toast, and whether it offers Undo: only the one said with `undo: true`, and only while it is
   # the toast on screen.
