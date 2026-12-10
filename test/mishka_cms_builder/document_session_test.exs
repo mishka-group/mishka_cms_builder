@@ -499,6 +499,30 @@ defmodule MishkaCmsBuilder.DocumentSessionTest do
       assert label(token, "mail") == "Three"
     end
 
+    test "going across several rows is one write, one broadcast and one revision", %{
+      token: token
+    } do
+      %{revision: revision} = three_edits(token)
+      :ok = DocumentSession.subscribe(token)
+
+      assert {:ok, back} = DocumentSession.go_to(token, 0)
+      assert_received {:builder_session, ^token, {:history, :undo}}
+      refute_received {:builder_session, ^token, _second}
+      assert back.revision == revision + 1
+      assert {back.past, length(back.future)} == {[], 3}
+
+      assert {:ok, again} = DocumentSession.go_to(token, 3)
+      assert_received {:builder_session, ^token, {:history, :redo}}
+      refute_received {:builder_session, ^token, _second}
+      assert again.revision == revision + 2
+      assert label(token, "mail") == "Three"
+
+      assert {:ok, undone} = DocumentSession.undo(token)
+      assert label(token, "save") == "Two"
+      refute label(token, "mail") == "Three"
+      assert {length(undone.past), length(undone.future)} == {2, 1}
+    end
+
     test "a new change after going back drops the undone rows", %{token: token} do
       three_edits(token)
       {:ok, _session} = DocumentSession.go_to(token, 1)

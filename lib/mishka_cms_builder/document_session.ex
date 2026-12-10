@@ -68,13 +68,13 @@ defmodule MishkaCmsBuilder.DocumentSession do
     * `[:mishka_cms, :document_session, :apply, :start | :stop | :exception]` — a span around
       `apply_op/3` and `apply_ops/4`. Metadata `%{section, op}` (`op` the op's kind, `:run` for a
       run); `:stop` adds `outcome: :applied | :refused` and `reason` when refused.
-    * `[:mishka_cms, :document_session, :stepped]` — an undo or redo that moved the document. Measurement
-      `%{count: 1}`, metadata `%{section, direction}`.
+    * `[:mishka_cms, :document_session, :stepped]` — an `undo/1` or `redo/1` that moved the
+      document. Measurement `%{count: 1}`, metadata `%{section, direction}`.
     * `[:mishka_cms, :document_session, :noted]` — `note/3` added a row. Measurement
       `%{count: 1}`, metadata `%{section}`.
     * `[:mishka_cms, :builder, :history, :go]` — `go_to/2` moved the document to another step of
-      the history. Measurement `%{steps: n}` (how many undo or redo steps it took), metadata
-      `%{section, from, to}` (the two indexes).
+      the history, in one change. Measurement `%{steps: n}` (how many undo or redo steps it
+      crossed), metadata `%{section, from, to}` (the two indexes).
 
   ## The history list
 
@@ -588,47 +588,55 @@ defmodule MishkaCmsBuilder.DocumentSession do
     commit(
       token,
       fn session ->
-        {from, to} = stacks(session, direction)
-
-        case {from, from != [] && entry_document(session, hd(from))} do
-          {[], _none} ->
-            {:ok, session}
-
-          {[_entry | rest], :error} ->
-            {:store, Map.put(session, stack(direction, :from), rest), {:history, direction}}
-
-          {[entry | rest], {:ok, document}} ->
-            moved = %{
-              entry
-              | ref:
-                  EditorHistoryState.put(
-                    token,
-                    kept,
-                    session.document,
-                    document,
-                    session.document_module
-                  )
-            }
-
-            next =
-              session
-              |> Map.merge(%{
-                stack(direction, :from) => rest,
-                stack(direction, :to) => [moved | to]
-              })
-              |> Map.merge(%{
-                document: document,
-                revision: session.revision + 1,
-                selection: valid(session, document, session.selection),
-                last_entry: nil,
-                dirty?: true
-              })
-
-            {:store, next, {:history, direction}, &stepped(&1, direction)}
+        case moved(session, direction, kept) do
+          :none -> {:ok, session}
+          {:dropped, next} -> {:store, next, {:history, direction}}
+          {:moved, next} -> {:store, next, {:history, direction}, &stepped(&1, direction)}
         end
       end,
       steps: [kept]
     )
+  end
+
+  # ONE UNDO OR REDO STEP worked out on `session` in memory: the step's document is put in place and
+  # the step moves to the other stack under `kept`, the reference its patch is remembered by. A step
+  # whose document is gone is dropped without moving the document; `:none` when the stack is empty.
+  defp moved(session, direction, kept) do
+    {from, to} = stacks(session, direction)
+
+    case {from, from != [] && entry_document(session, hd(from))} do
+      {[], _none} ->
+        :none
+
+      {[_entry | rest], :error} ->
+        {:dropped, Map.put(session, stack(direction, :from), rest)}
+
+      {[entry | rest], {:ok, document}} ->
+        remembered =
+          EditorHistoryState.put(
+            session.token,
+            kept,
+            session.document,
+            document,
+            session.document_module
+          )
+
+        next =
+          session
+          |> Map.merge(%{
+            stack(direction, :from) => rest,
+            stack(direction, :to) => [%{entry | ref: remembered} | to]
+          })
+          |> Map.merge(%{
+            document: document,
+            revision: session.revision + 1,
+            selection: valid(session, document, session.selection),
+            last_entry: nil,
+            dirty?: true
+          })
+
+        {:moved, next}
+    end
   end
 
   @doc """
@@ -733,42 +741,72 @@ defmodule MishkaCmsBuilder.DocumentSession do
   Moves the document to the step `index` names in `entries/1`, as undo or redo steps: `0` undoes
   every step, an index above the current one redoes up to it. An index past either end stops at
   that end. Answers the session as it was when it is already there.
+
+  The steps are worked out together and land as one change: one write, one broadcast (as the
+  undo or redo it is) and one new revision, so the page and the autosave hear it once however many
+  rows it crosses. A later undo or redo goes on from there step by step.
   """
   @spec go_to(String.t(), non_neg_integer()) :: {:ok, t()} | {:error, term()}
   def go_to(token, index) when is_integer(index) and index >= 0 do
     with :ok <- unlocked(token, []),
          {:ok, session} <- fetch_or_gone(token) do
-      done = length(session.past)
-      target = min(index, done + length(session.future))
-      steps = abs(target - done)
-      direction = if target < done, do: :undo, else: :redo
-
-      token
-      |> walk(direction, steps, {:ok, session})
-      |> went(session, steps, target)
+      went(token, index, refs(length(session.past) + length(session.future)))
     end
   end
 
-  defp walk(_token, _direction, 0, result), do: result
-
-  defp walk(token, direction, steps, _result) do
-    case step(token, direction) do
-      {:ok, _moved} = moved -> walk(token, direction, steps - 1, moved)
-      refused -> refused
+  # The steps are counted again on the session as stored; when another page added steps since it
+  # was read, there are too few references and the move is worked out again with enough.
+  defp went(token, index, kept) do
+    token
+    |> commit(&walked(&1, index, kept), steps: kept)
+    |> case do
+      {:more, steps} -> went(token, index, refs(steps))
+      result -> result
     end
   end
 
-  defp went({:ok, _moved} = result, session, steps, target) when steps > 0 do
+  defp walked(session, index, kept) do
+    done = length(session.past)
+    target = min(index, done + length(session.future))
+    steps = abs(target - done)
+    direction = if target < done, do: :undo, else: :redo
+
+    case {steps, steps <= length(kept)} do
+      {0, _enough} ->
+        {:ok, session}
+
+      {_steps, true} ->
+        next =
+          kept
+          |> Enum.take(steps)
+          |> Enum.reduce(session, &walked_once(&2, direction, &1))
+          |> Map.put(:revision, session.revision + 1)
+
+        {:store, next, {:history, direction}, &gone(&1, steps, done, target)}
+
+      {_steps, false} ->
+        {:more, steps}
+    end
+  end
+
+  defp walked_once(session, direction, kept) do
+    case moved(session, direction, kept) do
+      :none -> session
+      {_moved, next} -> next
+    end
+  end
+
+  defp refs(count), do: Enum.map(1..count//1, fn _n -> make_ref() end)
+
+  defp gone(session, steps, from, to) do
     :telemetry.execute([:mishka_cms, :builder, :history, :go], %{steps: steps}, %{
       section: session.section,
-      from: length(session.past),
-      to: target
+      from: from,
+      to: to
     })
 
-    result
+    {:ok, session}
   end
-
-  defp went(result, _session, _steps, _target), do: result
 
   defp fetch_or_gone(token) do
     case fetch(token) do
