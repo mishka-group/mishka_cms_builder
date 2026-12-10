@@ -112,6 +112,99 @@ defmodule MishkaCmsBuilderWeb.Live.GraphPipesTest do
       refute class =~ "bg-(--pb-focus-glow) opacity-100"
       refute class =~ "group-data-[selected]/card:opacity-100"
     end
+
+    test "a pipe's Layers row shows the rule its words leave out, in the kind's words",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @pipes <> "?left=layers")
+
+      assert has_element?(view, "[data-tree-row=p2] [data-tree-pipe]", "saved")
+      assert has_element?(view, "[data-tree-row=p2] [data-tree-rule]", "when: saved")
+      refute has_element?(view, "[data-tree-row=p1] [data-tree-rule]")
+      refute has_element?(view, "[data-tree-row=p3] [data-tree-rule]")
+    end
+  end
+
+  describe "an edge from a group to itself" do
+    defp px(style, key) do
+      [_, value] = Regex.run(~r/(?:^|[;\s])#{key}:\s*(-?\d+)px/, style)
+      String.to_integer(value)
+    end
+
+    defp style_of(view, selector) do
+      [style] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query(selector)
+        |> LazyHTML.attribute("style")
+
+      style
+    end
+
+    test "is an arc round its box's corner, its label outside the box, and a press on either chooses it",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @pipes)
+      token = live_assigns(view).session.token
+      words = "Still pending, max 2"
+
+      {:ok, _session} =
+        DocumentSession.apply_op(token, %{
+          "kind" => "place",
+          "id" => "work",
+          "x" => 374,
+          "y" => 240
+        })
+
+      {:ok, _session} =
+        DocumentSession.apply_op(token, %{
+          "kind" => "add_edge",
+          "item" => %{"id" => "again", "from" => "work", "to" => "work", "label" => words}
+        })
+
+      assert has_element?(
+               view,
+               "#pb-graph-edge-again[data-shape=self][data-from-side=right][data-to-side=top]"
+             )
+
+      card = style_of(view, "#pb-graph-container-work")
+      {x, y, w, h} = {px(card, "left"), px(card, "top"), px(card, "width"), px(card, "height")}
+
+      [points] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("#pb-graph-edge-again")
+        |> LazyHTML.attribute("data-points")
+
+      points =
+        for pair <- String.split(points),
+            [a, b] = String.split(pair, ","),
+            do: {String.to_integer(a), String.to_integer(b)}
+
+      inside? = fn {px, py} -> px > x and px < x + w and py > y and py < y + h end
+      assert length(points) == 5
+      refute points |> Enum.slice(1..3) |> Enum.any?(inside?), "the arc runs outside the box"
+
+      label = style_of(view, "#pb-graph-edge-label-again")
+      {lx, ly} = {px(label, "left"), px(label, "top")}
+      half = div(String.length(words) * 7 + 38, 2)
+
+      refute lx + half > x and lx - half < x + w and ly + 12 > y and ly - 12 < y + h,
+             "the label's pill sits off the box, its header, badge, handles and \"+\""
+
+      view |> element("#pb-graph-edge-hit-again") |> render_click()
+      assert live_assigns(view).session.selection == {:edge, "again"}
+      assert has_element?(view, "#pb-graph-edge-hit-again[aria-pressed=true]")
+      assert has_element?(view, "#pb-graph-edge-end-again-from[cx='#{x + w}']")
+      assert has_element?(view, "#pb-graph-edge-end-again-to[cy='#{y}']")
+      refute has_element?(view, "[data-edge-bend]"), "an arc keeps its shape: it has no bend"
+
+      view |> element("#pb-graph-node-fetch") |> render_click()
+      refute has_element?(view, "#pb-graph-edge-hit-again[aria-pressed=true]")
+
+      view |> element("#pb-graph-edge-label-again") |> render_click()
+      assert live_assigns(view).session.selection == {:edge, "again"}
+    end
   end
 
   describe "the builder's own look" do

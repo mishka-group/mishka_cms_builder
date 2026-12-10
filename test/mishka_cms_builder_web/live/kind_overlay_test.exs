@@ -112,6 +112,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
     refute view |> has_element?("#pb-kind-window")
   end
 
+  test "Escape closes a kind's window, even with the focus in one of its fields", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    view |> element("#pb-kind-top-open") |> render_click()
+
+    assert view |> has_element?("#pb-kind-window[data-pb-modal]"),
+           "the window owns Escape, so the editor's keys stand back while it is open"
+
+    view |> element("#pb-kind-window") |> render_keydown(%{"key" => "Escape"})
+
+    refute view |> has_element?("#pb-kind-window")
+  end
+
   test "close_window/0 asks the calling page to close its window" do
     assert MishkaCmsBuilderWeb.Live.KindHost.close_window() == :ok
     assert_received :kind_close_window

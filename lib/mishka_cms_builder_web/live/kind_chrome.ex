@@ -846,13 +846,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
   # A kind's `{:window, module}` or `{:drawer, module}` button: its LiveComponent, over the page. A
   # window is the kind's `chrome` `window` box (its width and corners), in the middle of the page
-  # and never taller than the screen; below 680px it takes the whole screen.
+  # and never taller than the screen; below 680px it takes the whole screen. A press outside it
+  # or Escape closes it. Escape is its own (`data-pb-modal`), as the sheet's is: the editor's keys
+  # stand back in a field, and a window's form puts the focus in its first one.
   defp window(assigns) do
     assigns = assign(assigns, :box, Info.chrome_window!(assigns.kind))
 
     ~H"""
     <div
       id="pb-kind-window"
+      data-pb-modal
+      phx-window-keydown="close_window"
+      phx-key="Escape"
       class={[
         "fixed inset-0 z-[90] flex bg-(--pb-scrim)/[.42]",
         (@window.as == :drawer && "justify-end") ||

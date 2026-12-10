@@ -14,6 +14,7 @@ defmodule MishkaCmsBuilder.Graph.LayoutTest do
   alias MishkaCmsBuilder.Graph.Layout.Order
   alias MishkaCmsBuilder.Graph.Layout.Place
   alias MishkaCmsBuilder.Graph.Op
+  alias MishkaCmsBuilder.Graph.Route.SelfLoop
 
   @moduletag :unit
 
@@ -31,6 +32,29 @@ defmodule MishkaCmsBuilder.Graph.LayoutTest do
   defp at(graph, id), do: Graph.get(graph, id) |> Map.take([:x, :y])
 
   describe "tidy/2" do
+    test "leaves room above a container for its arcs to itself, and more for several" do
+      {:ok, graph} =
+        Graph.builder(%{
+          containers: Enum.map(~w(a b c), &%{id: &1, x: -400, y: -90}),
+          edges: [
+            %{id: "a-b", from: "a", to: "b"},
+            %{id: "b-c", from: "b", to: "c"},
+            %{id: "a-a", from: "a", to: "a"},
+            %{id: "b-b1", from: "b", to: "b"},
+            %{id: "b-b2", from: "b", to: "b"}
+          ]
+        })
+
+      plain = Layout.tidy(graph(~w(a b c), [{"a", "b"}, {"b", "c"}]))
+      tidy = Layout.tidy(graph)
+
+      assert at(tidy, "a").y >= 8 + SelfLoop.room(1).top
+      assert at(tidy, "b").y >= 8 + SelfLoop.room(2).top
+
+      assert at(tidy, "c").x - at(tidy, "b").x > at(plain, "c").x - at(plain, "b").x,
+             "the container after the one with two arcs moves out for their room"
+    end
+
     test "puts a chain in columns, left to right, on one row" do
       tidy = Layout.tidy(graph(~w(c b a), [{"a", "b"}, {"b", "c"}]))
 

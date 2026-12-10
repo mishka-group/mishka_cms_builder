@@ -44,8 +44,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindMarksTest do
   end
 
   defp marked?(view) do
-    has_element?(view, "#pb-graph-node-fetch [data-testid=node-mark]", "Lines meet") and
-      has_element?(view, "#pb-graph-container-work [data-testid=container-mark]", "Lines meet")
+    has_element?(view, "#pb-graph-marks-fetch[data-testid=node-mark]", "start joins here") and
+      has_element?(view, "#pb-graph-marks-work[data-testid=container-mark]", "Lines meet")
   end
 
   # Each `marks/2` call the page made so far: the page sends its message before it answers the
@@ -64,8 +64,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindMarksTest do
        %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
     assert marked?(view)
-    refute has_element?(view, "#pb-graph-node-save [data-testid=node-mark]")
-    refute has_element?(view, "#pb-graph-container-check [data-testid=container-mark]")
+    refute has_element?(view, "#pb-graph-marks-save")
+    refute has_element?(view, "#pb-graph-marks-check")
 
     view |> element("#pb-graph-edge-hit-p4") |> render_click()
     render_hook(view, "shortcut", %{"key" => "delete"})
@@ -99,10 +99,121 @@ defmodule MishkaCmsBuilderWeb.Live.KindMarksTest do
         "item" => %{"id" => "p6", "from" => "check", "to" => "done"}
       })
 
-    assert has_element?(view, "#pb-graph-container-done [data-testid=container-mark]")
-    assert has_element?(view, "#pb-graph-node-end [data-testid=node-mark]")
-    refute has_element?(view, "#pb-graph-container-work [data-testid=container-mark]")
+    assert has_element?(view, "#pb-graph-container-done #pb-graph-marks-done")
+    assert has_element?(view, "#pb-graph-container-done #pb-graph-marks-end[data-marks=\"3\"]")
+    refute has_element?(view, "#pb-graph-marks-work")
   end
+
+  test "one mark is one chip on the card's edge, outside the header and its text", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    chip = "#pb-graph-container-work > #pb-graph-marks-work[data-marks=\"1\"]"
+    assert has_element?(view, chip, "Lines meet")
+    refute has_element?(view, chip <> " button"), "one mark has nothing to open"
+    refute has_element?(view, "#pb-graph-container-head-work [data-testid=container-mark]")
+    assert has_element?(view, "#pb-graph-container-head-work", "Do the work")
+  end
+
+  test "several marks on one step are one chip whose list names each", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    chip = "#pb-graph-container-work > #pb-graph-marks-fetch[data-marks=\"2\"]"
+
+    chips =
+      view |> render() |> LazyHTML.from_fragment() |> LazyHTML.query("[data-testid=node-mark]")
+
+    assert Enum.count(chips) == 1
+
+    assert has_element?(
+             view,
+             chip <>
+               " button[aria-expanded=false][aria-label=\"2 marks: start joins here; check joins here\"]",
+             "+1"
+           )
+
+    assert has_element?(
+             view,
+             chip <> " #pb-graph-marks-fetch-list [data-mark]",
+             "start joins here"
+           )
+
+    assert has_element?(
+             view,
+             chip <> " #pb-graph-marks-fetch-list [data-mark]",
+             "check joins here"
+           )
+
+    # The step's own text stays in the node, which holds no mark and is not moved by one.
+    assert has_element?(view, "#pb-graph-node-fetch", "Fetch the order")
+    refute has_element?(view, "#pb-graph-node-fetch [data-testid=node-mark]")
+    refute has_element?(view, "#pb-graph-node-fetch", "joins here")
+  end
+
+  test "a chip is raised above the pipes, ports and buttons while its list is shown", %{
+    conn: conn
+  } do
+    {:ok, view, _html} = live(conn, @path)
+
+    classes = attribute(view, "#pb-graph-marks-fetch", "class")
+    assert classes =~ "z-[13]"
+
+    for shown <- ["hover:z-30", "focus-within:z-30", "data-[open]:z-30"] do
+      assert classes =~ shown, "a shown list sits above the stage's layers (#{shown})"
+    end
+  end
+
+  test "a line is lit end to end, trunk and branches, while it is hovered or chosen", %{
+    conn: conn
+  } do
+    {:ok, view, _html} = live(conn, @path)
+
+    glow = "[stroke:rgba(139,135,234,.38)]"
+    hit = "#pb-graph-edge-hit-p4"
+
+    assert attribute(view, hit, "class") =~ "hover:" <> glow
+    refute attribute(view, hit, "class") =~ ~r/(^|\s)\[stroke:/
+
+    view |> element(hit) |> render_click()
+    assert attribute(view, hit, "class") =~ ~r/(^|\s)\[stroke:/
+
+    other = attribute(view, "#pb-graph-edge-hit-p1", "class")
+    refute other =~ ~r/(^|\s)\[stroke:/, "only the chosen line stays lit"
+  end
+
+  test "Escape shuts a chip's shown list over hover and focus and gives the focus back to the chip",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    chip = "#pb-graph-marks-fetch"
+    shown = "#pb-graph-marks-fetch:is([data-open], :hover, :focus-within)"
+
+    escape = ops(view, chip, "phx-window-keydown")
+
+    assert ["set_attr", %{"to" => ^shown, "attr" => ["data-shut", "true"]}] = hd(escape),
+           "the list is shut before the pin goes, so hover and focus no longer show it"
+
+    assert ["focus", %{"to" => "#pb-graph-marks-fetch[data-open] [data-marks-chip]"}] in escape
+    assert ["remove_attr", %{"to" => chip, "attr" => "data-open"}] in escape
+
+    assert view |> attribute("#pb-graph-marks-fetch-list", "class") =~
+             "group-data-[shut]/marks:hidden"
+
+    reopen = ["remove_attr", %{"to" => chip, "attr" => "data-shut"}]
+    assert reopen in ops(view, chip <> " [data-marks-chip]", "phx-click")
+    assert reopen in ops(view, chip <> " [data-marks-chip]", "phx-blur")
+    assert reopen in ops(view, chip, "phx-click-away")
+  end
+
+  defp attribute(view, selector, name),
+    do:
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query(selector)
+      |> LazyHTML.attribute(name)
+      |> List.first()
+
+  defp ops(view, selector, name), do: view |> attribute(selector, name) |> JSON.decode!()
 
   test "marks are asked again only when the document changed", %{conn: conn} do
     Process.register(self(), MarkKind.Document.waiter())
@@ -124,8 +235,20 @@ defmodule MishkaCmsBuilderWeb.Live.KindMarksTest do
   test "the outline marks the same rows", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path <> "?view=outline")
 
-    assert has_element?(view, "#pb-outline-node-fetch [data-testid=node-mark]", "Lines meet")
-    assert has_element?(view, "#pb-outline-container-work [data-testid=container-mark]")
+    assert has_element?(
+             view,
+             "#pb-outline-node-fetch [data-testid=node-mark][data-marks=\"2\"]",
+             "start joins here"
+           )
+
+    assert has_element?(view, "#pb-outline-node-fetch [data-testid=node-mark] .sr-only", "check")
+
+    assert has_element?(
+             view,
+             "#pb-outline-container-work [data-testid=container-mark]",
+             "Lines meet"
+           )
+
     refute has_element?(view, "#pb-outline-node-save [data-testid=node-mark]")
   end
 

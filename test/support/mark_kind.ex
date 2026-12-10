@@ -5,9 +5,10 @@
 defmodule MishkaCmsBuilder.Test.MarkKind.Document do
   @moduledoc """
   Test document: the graph demo's, with `marks/2`. A container that two or more lines enter is
-  marked "Lines meet", and so is its first node. In the demo that is "Do the work" (entered from
-  Start and, looping back, from Check) and its first step, "Fetch the order". Each time it is
-  asked it tells the waiting test process (`waiter/0`) `:marks_asked`.
+  marked "Lines meet" (one mark), and its first node gets one mark for each line, "<from> joins
+  here" (several marks on one part). In the demo that is "Do the work" (entered from Start and,
+  looping back, from Check) and its first step, "Fetch the order". Each time it is asked it tells
+  the waiting test process (`waiter/0`) `:marks_asked`.
   """
   @behaviour MishkaCmsCore.Builder.Kind.Document
 
@@ -33,11 +34,18 @@ defmodule MishkaCmsBuilder.Test.MarkKind.Document do
   def marks(%{edges: edges, nodes: nodes}, _ctx) do
     if pid = Process.whereis(waiter()), do: send(pid, :marks_asked)
 
-    for {to, count} <- Enum.frequencies_by(edges, & &1.to),
-        count > 1,
-        id <- [to | first_node(nodes, to)],
+    for {to, entering} <- Enum.group_by(edges, & &1.to),
+        length(entering) > 1,
+        mark <- [{to, ["Lines meet"]} | joins(nodes, to, entering)],
         into: %{},
-        do: {id, ["Lines meet"]}
+        do: mark
+  end
+
+  defp joins(nodes, container, entering) do
+    case first_node(nodes, container) do
+      [id] -> [{id, Enum.map(entering, &"#{&1.from} joins here")}]
+      [] -> []
+    end
   end
 
   defp first_node(nodes, container) do

@@ -6,7 +6,7 @@ defmodule MishkaCmsBuilder.Test.PipeKind do
   @moduledoc """
   Test editor kind: the graph demo drawn the way a workflow's pipes are, 3 px lines with ringed
   ends (`edge(width: 3, ends: :dots)`), tinted badges per tone, and its own edge label, which
-  words an unnamed chosen pipe "Always".
+  words an unnamed chosen pipe "Always", with the rule its Layers row shows (`rule_text/1`).
   """
   use MishkaCmsCore.Builder.Kind
   import Phoenix.Component, only: [sigil_H: 2]
@@ -28,6 +28,10 @@ defmodule MishkaCmsBuilder.Test.PipeKind do
       no: [line: "#c8546d", fill: "#fdf4f6", border: "#f0d5dc", ink: "#a23a52"]
     )
   end
+
+  @doc "The rule a pipe's badge leaves out: a pipe in the `ok` tone goes on when it is saved."
+  def rule_text(%{tone: :ok}), do: "when: saved"
+  def rule_text(_edge), do: nil
 
   @doc "A pipe's badge: its label, or \"Always\" for an unnamed one."
   def badge(assigns) do

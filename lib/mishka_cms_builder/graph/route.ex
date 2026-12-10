@@ -29,9 +29,12 @@ defmodule MishkaCmsBuilder.Graph.Route do
   bottom. A port on a left or right side sits on the box's header line, so a card that grows
   moves none of its side ports. Edges that share a side each get their own slot on it, in the
   order of their other ends (`MishkaCmsBuilder.Graph.Route.Slots`). A line turns halfway between
-  the two ports. Two boxes too close to turn between, and an edge from a box to itself, take the
-  outer lane: out of one side, along the outside of both boxes, and back into the same side
-  (`shape: :loop`). Two edges each way between the same two boxes never share a pair of sides,
+  the two ports. Two boxes too close to turn between take the outer lane: out of one side, along
+  the outside of both boxes, and back into the same side (`shape: :loop`). An edge from a box to
+  itself is an arc round the box's top right corner, out of its right side under the header and
+  into its top, its label on the arc above the box (`shape: :self`,
+  `MishkaCmsBuilder.Graph.Route.SelfLoop`); it is routed after the other lines, its far leg moved
+  clear of theirs, and the other labels keep off its label. Two edges each way between the same two boxes never share a pair of sides,
   and a loop (an edge with `tone: :loop` or a `max_visits` cap) never runs back along the row:
   the one that runs against the row (or column) takes the outer lane under (or beside) both
   boxes (`MishkaCmsBuilder.Graph.Route.Sides.separate/2`), so a loop back and the pipe it
@@ -77,6 +80,7 @@ defmodule MishkaCmsBuilder.Graph.Route do
   alias MishkaCmsBuilder.Graph.Route.Label
   alias MishkaCmsBuilder.Graph.Route.Lanes
   alias MishkaCmsBuilder.Graph.Route.Search
+  alias MishkaCmsBuilder.Graph.Route.SelfLoop
   alias MishkaCmsBuilder.Graph.Route.Sides
   alias MishkaCmsBuilder.Graph.Route.Slots
 
@@ -116,6 +120,7 @@ defmodule MishkaCmsBuilder.Graph.Route do
   """
   @spec routes(input(), keyword()) :: %{String.t() => t()}
   def routes(%{edges: edges, boxes: boxes} = input, opts \\ []) do
+    {loops, edges} = Enum.split_with(edges, &SelfLoop.self?/1)
     plans = edges |> Enum.flat_map(&plan(&1, boxes, opts)) |> Sides.separate(opts)
     ports = Slots.assign(plans, opts)
     outer = outermost(input)
@@ -134,18 +139,27 @@ defmodule MishkaCmsBuilder.Graph.Route do
       end)
 
     trunks = Map.new(plans, &{&1.id, trunks(&1, Map.fetch!(spread, &1.id))})
+    texts = Map.new(loops, &{&1.id, Layout.label_text(&1, opts)})
+    arcs = SelfLoop.arcs(loops, boxes, texts, Map.values(spread))
 
     labels =
       plans
-      |> Enum.map(
-        &{&1.id, branch(Map.fetch!(spread, &1.id), Map.fetch!(trunks, &1.id)), &1.label}
-      )
-      |> Label.place(outer)
+      |> Enum.map(fn plan ->
+        own = branch(Map.fetch!(spread, plan.id), Map.fetch!(trunks, plan.id))
+        {plan.id, unshared(own, spread, plan.id), plan.label}
+      end)
+      |> Label.place(outer, Enum.map(arcs, fn {id, arc} -> {arc.label, texts[id]} end))
 
-    Map.new(drawn, fn {id, line} ->
+    drawn
+    |> Map.new(fn {id, line} ->
       line = finish(%{line | points: Map.fetch!(spread, id)}, Map.fetch!(labels, id), opts)
       {id, %{line | trunks: Map.fetch!(trunks, id)}}
     end)
+    |> Map.merge(
+      Map.new(arcs, fn {id, arc} ->
+        {id, line(arc.points, :right, arc.side, :self, arc.label, opts)}
+      end)
+    )
   end
 
   @trunk 40
@@ -209,6 +223,40 @@ defmodule MishkaCmsBuilder.Graph.Route do
         if List.last(line) == stop, do: List.replace_at(line, -1, start), else: line
     end)
   end
+
+  # `points` without the legs at its end that another line runs along too (the track lines to one
+  # group share), so its label sits on the stretch that is its own; at least one leg stays.
+  defp unshared(points, lines, id) do
+    others = for {other, points} <- lines, other != id, do: points
+
+    case Enum.dedup(points) do
+      [_a, _b | _rest] = line -> unshared(line, Enum.flat_map(others, &legs/1))
+      _a_point -> points
+    end
+  end
+
+  defp unshared([_a, _b] = points, _others), do: points
+
+  defp unshared(points, others) do
+    [last, previous | _rest] = Enum.reverse(points)
+
+    case Enum.any?(others, &along?(&1, {previous, last})) do
+      true -> points |> Enum.drop(-1) |> unshared(others)
+      false -> points
+    end
+  end
+
+  defp legs(points),
+    do: points |> Enum.chunk_every(2, 1, :discard) |> Enum.map(fn [a, b] -> {a, b} end)
+
+  # Whether two legs lie on one line and overlap along it.
+  defp along?({{x, y1}, {x, y2}}, {{x, y3}, {x, y4}}),
+    do: min(y1, y2) < max(y3, y4) and min(y3, y4) < max(y1, y2)
+
+  defp along?({{x1, y}, {x2, y}}, {{x3, y}, {x4, y}}),
+    do: min(x1, x2) < max(x3, x4) and min(x3, x4) < max(x1, x2)
+
+  defp along?(_leg, _other), do: false
 
   # The boxes a line keeps clear of: the ones `input` names as `obstacles`, else every box no
   # other box holds.

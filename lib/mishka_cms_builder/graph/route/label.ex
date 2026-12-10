@@ -24,17 +24,26 @@ defmodule MishkaCmsBuilder.Graph.Route.Label do
 
   @doc """
   The label point of every line by its id. `lines` are `{id, points, label_text}`; `boxes` are
-  the cards a label keeps off (the outermost ones are enough: the others sit inside them).
+  the cards a label keeps off (the outermost ones are enough: the others sit inside them); `fixed`
+  are labels already placed elsewhere, `{point, label_text}`, which the others keep off too.
   """
-  @spec place([{String.t(), [{integer(), integer()}], String.t() | nil}], [map()]) ::
-          %{String.t() => {integer(), integer()}}
-  def place(lines, boxes) do
+  @spec place(
+          [{String.t(), [{integer(), integer()}], String.t() | nil}],
+          [map()],
+          [{{integer(), integer()}, String.t() | nil}]
+        ) :: %{String.t() => {integer(), integer()}}
+  def place(lines, boxes, fixed \\ []) do
     cards = Enum.map(boxes, &Search.rect/1)
+
+    held =
+      for {point, text} <- fixed,
+          is_binary(text) and text != "",
+          do: pill(point, String.length(text) * @char + @pad + 2 * @gap)
 
     {placed, _taken} =
       lines
       |> Enum.sort_by(fn {id, _points, text} -> {-String.length(text || ""), id} end)
-      |> Enum.map_reduce([], fn {id, points, text}, taken ->
+      |> Enum.map_reduce(held, fn {id, points, text}, taken ->
         spot(id, points, text, cards, taken)
       end)
 

@@ -83,6 +83,95 @@ defmodule MishkaCmsBuilder.Graph.RouteTest do
     end
   end
 
+  describe "an edge from a box to itself" do
+    defp loop(id, box_id, label),
+      do: %{id: id, from: box_id, to: box_id, label: label, tone: :loop}
+
+    # A label's pill as `Route.Label` sizes it, centred on its point.
+    defp label_pill({x, y}, text) do
+      half = div(String.length(text) * 7 + 38, 2)
+      {x - half, y - 12, x + half, y + 12}
+    end
+
+    defp inside?({x, y}, box),
+      do: x > box.x and x < box.x + box.w and y > box.y and y < box.y + box.h
+
+    defp meets?({l1, t1, r1, b1}, {l2, t2, r2, b2}),
+      do: l1 < r2 and l2 < r1 and t1 < b2 and t2 < b1
+
+    defp rect(box), do: {box.x, box.y, box.x + box.w, box.y + box.h}
+
+    test "is an arc round the top right corner, out of the right side under the header and into the top" do
+      routes =
+        Route.routes(%{boxes: %{"a" => @box}, edges: [loop("l", "a", "Still pending, max 2")]})
+
+      route = routes["l"]
+      right = @box.x + @box.w
+      assert %{shape: :self, from_side: :right, to_side: :top} = route
+      assert straight?(route.points)
+      assert [{^right, start} | _] = route.points
+      assert start >= @box.y + 44, "it leaves under the header, clear of its port and the \"+\""
+      assert {into, top} = List.last(route.points)
+      assert top == @box.y and into > @box.x and into < right
+
+      middle = route.points |> Enum.drop(1) |> Enum.drop(-1)
+      refute Enum.any?(middle, &inside?(&1, @box))
+      assert Enum.all?(middle, fn {x, _y} -> x >= right + 40 or x < right end)
+
+      label = label_pill(route.label, "Still pending, max 2")
+      refute meets?(label, rect(@box)), "the label sits outside the box"
+      assert elem(label, 3) < @box.y, "above it, off the header and the ends"
+    end
+
+    test "several on one box nest outward, neither their arcs nor their labels meeting" do
+      edges = for n <- 1..3, do: loop("l#{n}", "a", "round #{n}, max 2")
+      routes = Route.routes(%{boxes: %{"a" => @box}, edges: edges})
+
+      points = Enum.flat_map(routes, fn {_id, route} -> route.points end)
+      assert length(points) == length(Enum.uniq(points))
+
+      pills =
+        Enum.map(routes, fn {id, route} ->
+          label_pill(route.label, "round #{String.last(id)}, max 2")
+        end)
+
+      for {a, i} <- Enum.with_index(pills), {b, j} <- Enum.with_index(pills), i < j do
+        refute meets?(a, b)
+      end
+
+      tops = Enum.map(~w(l1 l2 l3), &(routes[&1].points |> Enum.at(2) |> elem(1)))
+      assert tops == Enum.sort(tops, :desc), "each next arc runs higher"
+    end
+
+    test "a box with no stage above it for its arc takes it round the bottom right corner" do
+      box = %{@box | y: 8}
+      route = Route.routes(%{boxes: %{"a" => box}, edges: [loop("l", "a", "again")]})["l"]
+
+      assert %{shape: :self, to_side: :bottom} = route
+      assert Enum.all?(route.points, fn {_x, y} -> y >= 0 end)
+      assert route.points |> List.last() |> elem(1) == box.y + box.h
+      refute meets?(label_pill(route.label, "again"), rect(box))
+    end
+
+    test "another edge's label keeps off the arc's label" do
+      other = %{@box | x: @box.x + 262 + 96}
+
+      routes =
+        Route.routes(%{
+          boxes: %{"a" => @box, "b" => other},
+          edges: [
+            loop("l", "a", "Still pending, max 2"),
+            %{id: "e", from: "a", to: "b", label: "next"}
+          ]
+        })
+
+      refute meets?(
+               label_pill(routes["l"].label, "Still pending, max 2"),
+               label_pill(routes["e"].label, "next")
+             )
+    end
+  end
+
   describe "ports" do
     test "a side port sits on the header line, or at the middle with anchor :middle" do
       to = %{@box | x: 900}
@@ -534,6 +623,46 @@ defmodule MishkaCmsBuilder.Graph.RouteTest do
 
       assert List.last(p.points) == head and List.last(b.points) == head
       assert p.trunks == [{{281, 520}, head}] and b.trunks == [{{281, 520}, head}]
+    end
+
+    # Four starts side by side over two groups: the first three meet "main", the last meets "side".
+    @starts for n <- 0..3, into: %{}, do: {"s#{n}", %{x: n * 320, y: 0, w: 262, h: 140}}
+    @main %{x: 320, y: 300, w: 262, h: 140}
+    @side %{x: 960, y: 300, w: 262, h: 140}
+    @meets %{"main" => @main, "side" => @side} |> Map.merge(@starts)
+
+    defp meet_routes(pairs) do
+      edges = for {id, to} <- pairs, do: pipe("to_" <> id, id, to, %{"kind" => "meet"})
+      Route.routes(%{boxes: @meets, edges: edges}, @down)
+    end
+
+    defp track(route) do
+      route.points |> Enum.chunk_every(2, 1, :discard) |> Enum.find_value(&flat_leg/1)
+    end
+
+    defp flat_leg([{x1, y}, {x2, y}]) when x1 != x2, do: y
+    defp flat_leg(_leg), do: nil
+
+    test "lines that meet one group run along one track toward it, each label on its own drop" do
+      routes = meet_routes([{"s0", "main"}, {"s2", "main"}, {"s3", "main"}])
+      [s0, s2, s3] = Enum.map(~w(to_s0 to_s2 to_s3), &Map.fetch!(routes, &1))
+
+      assert track(s0) == track(s2) and track(s2) == track(s3)
+      assert [s0, s2, s3] |> Enum.map(&List.last(&1.points)) |> Enum.uniq() |> length() == 1
+
+      for route <- [s2, s3] do
+        {lx, ly} = route.label
+        {sx, sy} = hd(route.points)
+        assert lx == sx and ly > sy and ly < track(route), "the label is on its own drop"
+      end
+    end
+
+    test "lines that meet different groups never share a track" do
+      routes = meet_routes([{"s0", "side"}, {"s2", "main"}, {"s3", "main"}])
+      [far, near, nearer] = Enum.map(~w(to_s0 to_s2 to_s3), &track(Map.fetch!(routes, &1)))
+
+      assert near == nearer, "the lines to one group still share theirs"
+      assert far != near, "the line to the other group runs on its own"
     end
 
     test "a graph that flows right shares no trunk" do
