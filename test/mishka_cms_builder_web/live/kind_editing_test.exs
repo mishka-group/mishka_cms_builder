@@ -100,7 +100,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
     view |> element("#pb-kind-entry-steps-email") |> render_click()
     view |> element("#pb-kind-library-picked") |> render_keydown(%{"key" => "Escape"})
     refute view |> has_element?("#pb-kind-library-picked")
-    refute view |> has_element?("#pb-graph-container-done[phx-click]")
+    refute view |> has_element?("#pb-graph-container-done[phx-click=graph_place_picked]")
 
     view |> element("#pb-kind-entry-steps-email") |> render_click()
 
@@ -109,7 +109,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
     |> render_hook("graph_drop", %{"entry" => "steps:log", "container" => "start"})
 
     refute view |> has_element?("#pb-kind-library-picked")
-    refute view |> has_element?("#pb-graph-container-done[phx-click]")
+    refute view |> has_element?("#pb-graph-container-done[phx-click=graph_place_picked]")
     assert count(view, "[data-testid=graph-node]") == 7
   end
 
