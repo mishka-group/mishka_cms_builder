@@ -72,7 +72,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   have added by hand. A node put on an edge goes through the kind's `splice/4`, or the builder's
   rule (`MishkaCmsBuilder.Graph.Splice`), as one undo step. An edge's "+" sits at its label's
   place, or halfway between the start of the label's leg and the label when the edge shows one,
-  so the two never cover each other. On a canvas narrower than 720 px (a container query on
+  so the two never cover each other. An edge from a container to itself is an arc round its top
+  right corner (`MishkaCmsBuilder.Graph.Route.SelfLoop`): its label sits on the arc above the
+  box, its "+" on the arc's outer leg, its ends' handles where the arc meets the box, and it has
+  no bend handle. On a canvas narrower than 720 px (a container query on
   `#pb-graph`) the minimap hides and only the zoom row stays, so the map never covers the cards.
   """
   use Phoenix.Component
@@ -102,6 +105,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   # top edge, so it rests in the padding round the card's text (`marks/1`).
   @mark_in 10
   @mark_up 11
+
+  # How far from an arc's far leg (its label's line) the arc's "+" sits, along its outer leg.
+  @plus_under 24
 
   @impl MishkaCmsBuilderWeb.Canvas
   def document_module, do: Document.Graph
@@ -2614,6 +2620,13 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   defp walked(_overlay, _id), do: nil
 
+  # An arc from a box to itself carries its "+" on its outer leg, just under its label on the far
+  # leg and level with the box's corner, clear of the lines that leave the box's side lower down.
+  defp plus_at(%{shape: :self, points: [_start, {x, start}, {x, far} | _rest]}, _badge) do
+    toward = if start > far, do: 1, else: -1
+    "translate(#{x} #{far + toward * @plus_under})"
+  end
+
   defp plus_at(%{label: {lx, ly}} = route, badge) when badge in [:label, :ghost] do
     {x, y} =
       route.points
@@ -2646,7 +2659,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   # the leg's middle, or beside the line's badge when the badge is there, so it never hides the
   # badge's words: along the leg when the leg has room, else just past the badge.
   defp edge_bend(true, {:edge, id}, scene, opts) do
-    with %{points: [_, _, _, _ | _] = points} = route <- scene.routes[id],
+    with %{points: [_, _, _, _ | _] = points, shape: shape} = route when shape != :self <-
+           scene.routes[id],
          index = div(length(points) - 1, 2) |> max(1) |> min(length(points) - 3),
          {{x1, y1}, {x2, y2}} <- {Enum.at(points, index), Enum.at(points, index + 1)} do
       axis = if y1 == y2, do: :y, else: :x

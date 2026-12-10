@@ -48,6 +48,7 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   alias MishkaCmsBuilder.Graph.Layout.Place
   alias MishkaCmsBuilder.Graph.Node
   alias MishkaCmsBuilder.Graph.Op
+  alias MishkaCmsBuilder.Graph.Route.SelfLoop
 
   @edge 8
   @width 262
@@ -470,10 +471,16 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   On `:down` the first container on the stage, in the graph's order, is where the graph starts (a
   workflow's Start): with no edge it still goes first, centred over the first rank, never in the
   row under the rest.
+
+  An edge from a container to itself is an arc round its top right corner
+  (`MishkaCmsBuilder.Graph.Route.SelfLoop`). The gaps hold one arc and its label; a container with
+  more is placed with their room round it, and when a container's arcs would run past the stage's
+  top, everything moves down until they fit.
   """
   @spec tidy(Graph.t(), keyword()) :: Graph.t()
   def tidy(%Graph{containers: containers} = graph, opts \\ []) do
-    boxes = boxes(graph, opts)
+    loops = loops(graph)
+    boxes = graph |> boxes(opts) |> roomy(loops)
     links = Order.links(graph)
     linked = links |> Enum.flat_map(&Tuple.to_list/1) |> MapSet.new()
     tops = graph |> Graph.top() |> Enum.map(& &1.id)
@@ -490,7 +497,7 @@ defmodule MishkaCmsBuilder.Graph.Layout do
       columns |> level(boxes, Order.forward(joined, links), gaps, axis, first) |> inside(axis)
 
     places = Map.merge(places, led(lead, boxes, columns, places, axis))
-    places = Map.merge(places, row(alone, boxes, places))
+    places = places |> Map.merge(row(alone, boxes, places)) |> looped(loops)
 
     %{
       graph
@@ -502,6 +509,59 @@ defmodule MishkaCmsBuilder.Graph.Layout do
             end
           end)
     }
+  end
+
+  # How many edges run from each container on the stage to itself, for those that have one.
+  defp loops(graph) do
+    tops = graph |> Graph.top() |> MapSet.new(& &1.id)
+
+    graph.edges
+    |> Enum.filter(&(SelfLoop.self?(&1) and MapSet.member?(tops, &1.from)))
+    |> Enum.frequencies_by(& &1.from)
+  end
+
+  # The room a container's arcs to itself take beyond the gaps every container already keeps,
+  # which hold one arc and its label (`MishkaCmsBuilder.Graph.Route.SelfLoop.room/1`).
+  defp extra(count) do
+    room = SelfLoop.room(count)
+    one = SelfLoop.room(1)
+    %{top: room.top - one.top, right: room.right - one.right}
+  end
+
+  # The boxes Tidy up places: a container with more than one arc to itself is placed as a box
+  # taller above it and wider on both sides (so its middle stays where it is), by their room.
+  defp roomy(boxes, loops) do
+    Enum.reduce(loops, boxes, fn {id, count}, acc ->
+      %{top: top, right: right} = extra(count)
+      Map.update!(acc, id, &%{&1 | h: &1.h + top, w: &1.w + 2 * right})
+    end)
+  end
+
+  # The places of the containers back inside the room `roomy/2` gave them, and every place moved
+  # down as far as a container's arcs need above it, when one sits too near the stage's top.
+  defp looped(places, loops) do
+    places =
+      Map.new(places, fn {id, {x, y}} ->
+        case Map.fetch(loops, id) do
+          {:ok, count} -> {id, {x + extra(count).right, y + extra(count).top}}
+          :error -> {id, {x, y}}
+        end
+      end)
+
+    short =
+      loops
+      |> Enum.flat_map(fn {id, count} ->
+        case Map.fetch(places, id) do
+          {:ok, {_x, y}} -> [SelfLoop.room(count).top + @edge - y]
+          :error -> []
+        end
+      end)
+      |> Enum.max(fn -> 0 end)
+
+    case short > 0 do
+      true -> Map.new(places, fn {id, {x, y}} -> {id, {x, y + short}} end)
+      false -> places
+    end
   end
 
   # On `:down`, the first container on the stage, when no edge joins it and others are joined: it

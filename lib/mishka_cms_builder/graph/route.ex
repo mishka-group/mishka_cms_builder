@@ -29,9 +29,12 @@ defmodule MishkaCmsBuilder.Graph.Route do
   bottom. A port on a left or right side sits on the box's header line, so a card that grows
   moves none of its side ports. Edges that share a side each get their own slot on it, in the
   order of their other ends (`MishkaCmsBuilder.Graph.Route.Slots`). A line turns halfway between
-  the two ports. Two boxes too close to turn between, and an edge from a box to itself, take the
-  outer lane: out of one side, along the outside of both boxes, and back into the same side
-  (`shape: :loop`). Two edges each way between the same two boxes never share a pair of sides,
+  the two ports. Two boxes too close to turn between take the outer lane: out of one side, along
+  the outside of both boxes, and back into the same side (`shape: :loop`). An edge from a box to
+  itself is an arc round the box's top right corner, out of its right side under the header and
+  into its top, its label on the arc above the box (`shape: :self`,
+  `MishkaCmsBuilder.Graph.Route.SelfLoop`); it is routed after the other lines, its far leg moved
+  clear of theirs, and the other labels keep off its label. Two edges each way between the same two boxes never share a pair of sides,
   and a loop (an edge with `tone: :loop` or a `max_visits` cap) never runs back along the row:
   the one that runs against the row (or column) takes the outer lane under (or beside) both
   boxes (`MishkaCmsBuilder.Graph.Route.Sides.separate/2`), so a loop back and the pipe it
@@ -77,6 +80,7 @@ defmodule MishkaCmsBuilder.Graph.Route do
   alias MishkaCmsBuilder.Graph.Route.Label
   alias MishkaCmsBuilder.Graph.Route.Lanes
   alias MishkaCmsBuilder.Graph.Route.Search
+  alias MishkaCmsBuilder.Graph.Route.SelfLoop
   alias MishkaCmsBuilder.Graph.Route.Sides
   alias MishkaCmsBuilder.Graph.Route.Slots
 
@@ -116,6 +120,7 @@ defmodule MishkaCmsBuilder.Graph.Route do
   """
   @spec routes(input(), keyword()) :: %{String.t() => t()}
   def routes(%{edges: edges, boxes: boxes} = input, opts \\ []) do
+    {loops, edges} = Enum.split_with(edges, &SelfLoop.self?/1)
     plans = edges |> Enum.flat_map(&plan(&1, boxes, opts)) |> Sides.separate(opts)
     ports = Slots.assign(plans, opts)
     outer = outermost(input)
@@ -134,18 +139,26 @@ defmodule MishkaCmsBuilder.Graph.Route do
       end)
 
     trunks = Map.new(plans, &{&1.id, trunks(&1, Map.fetch!(spread, &1.id))})
+    texts = Map.new(loops, &{&1.id, Layout.label_text(&1, opts)})
+    arcs = SelfLoop.arcs(loops, boxes, texts, Map.values(spread))
 
     labels =
       plans
       |> Enum.map(
         &{&1.id, branch(Map.fetch!(spread, &1.id), Map.fetch!(trunks, &1.id)), &1.label}
       )
-      |> Label.place(outer)
+      |> Label.place(outer, Enum.map(arcs, fn {id, arc} -> {arc.label, texts[id]} end))
 
-    Map.new(drawn, fn {id, line} ->
+    drawn
+    |> Map.new(fn {id, line} ->
       line = finish(%{line | points: Map.fetch!(spread, id)}, Map.fetch!(labels, id), opts)
       {id, %{line | trunks: Map.fetch!(trunks, id)}}
     end)
+    |> Map.merge(
+      Map.new(arcs, fn {id, arc} ->
+        {id, line(arc.points, :right, arc.side, :self, arc.label, opts)}
+      end)
+    )
   end
 
   @trunk 40
