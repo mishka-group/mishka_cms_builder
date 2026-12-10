@@ -5,8 +5,9 @@
 defmodule MishkaCmsBuilder.Test.KeptKind.Document do
   @moduledoc """
   Test document: the graph demo's, kept per record in `:persistent_term` like a real record. Its
-  `load/1` answers the document last saved and when (`saved_at`); `save/2` writes both and tells
-  the waiting test process (`waiter/0`). `forget/1` drops a record.
+  `load/1` answers the document last saved, when (`saved_at`) and its draft stamp (`stamp`, a
+  count of the saves); `save/2` refuses a stamp other than the record's, writes the rest with the
+  next stamp, and tells the waiting test process (`waiter/0`) either way. `forget/1` drops a record.
   """
   @behaviour MishkaCmsCore.Builder.Kind.Document
 
@@ -26,19 +27,26 @@ defmodule MishkaCmsBuilder.Test.KeptKind.Document do
 
     case :persistent_term.get({__MODULE__, id}, nil) do
       nil ->
-        {:ok, Map.put(loaded, :saved_at, ~U[2026-01-01 00:00:00.000000Z])}
+        {:ok, Map.merge(loaded, %{saved_at: ~U[2026-01-01 00:00:00.000000Z], stamp: 0})}
 
-      {document, saved_at} ->
-        {:ok, %{loaded | document: document} |> Map.put(:saved_at, saved_at)}
+      {document, saved_at, stamp} ->
+        {:ok, Map.merge(loaded, %{document: document, saved_at: saved_at, stamp: stamp})}
     end
   end
 
   @impl true
-  def save(document, %{id: id}) do
-    saved_at = DateTime.utc_now()
-    :persistent_term.put({__MODULE__, id}, {document, saved_at})
-    if pid = Process.whereis(waiter()), do: send(pid, {:saved, id, document})
-    {:ok, %{saved_at: saved_at, problems: []}}
+  def save(document, %{id: id, stamp: stamp}) do
+    case :persistent_term.get({__MODULE__, id}, {nil, nil, 0}) do
+      {_document, _saved_at, ^stamp} ->
+        saved_at = DateTime.utc_now()
+        :persistent_term.put({__MODULE__, id}, {document, saved_at, stamp + 1})
+        if pid = Process.whereis(waiter()), do: send(pid, {:saved, id, document})
+        {:ok, %{saved_at: saved_at, stamp: stamp + 1, problems: []}}
+
+      _newer ->
+        if pid = Process.whereis(waiter()), do: send(pid, {:refused, id, document})
+        {:error, "Someone saved a newer draft; reload to see it."}
+    end
   end
 
   @impl true

@@ -128,6 +128,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
     field(:pending, any(), default: %{})
     field(:dirty?, boolean(), default: false)
     field(:saved_at, any())
+    field(:stamp, any())
     field(:problems, list(), default: [])
     field(:opened_at, any())
     field(:meta, map(), default: %{})
@@ -147,7 +148,9 @@ defmodule MishkaCmsBuilder.DocumentSession do
 
   `attrs` carries `:kind` (the kind module), `:document_module` (a `MishkaCmsBuilder.Document`),
   `:resource_id`, `:site_id`, `:site_name`, `:actor_id`, and optionally `:token`, `:view`,
-  `:meta` and `:saved_at` (when the record was last written, as the kind's `load/1` said). The view is the kind's first one unless `:view` names another of its views.
+  `:meta`, `:saved_at` (when the record was last written, as the kind's `load/1` said) and
+  `:stamp` (the record's draft stamp, `MishkaCmsCore.Builder.Kind.Document`'s "The draft stamp").
+  The view is the kind's first one unless `:view` names another of its views.
   """
   @spec build(map()) :: {:ok, t()} | {:error, term()}
   def build(%{kind: kind, document_module: module} = attrs) when is_atom(kind) do
@@ -166,6 +169,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
         zoom: 100,
         meta: attrs[:meta] || %{},
         saved_at: attrs[:saved_at],
+        stamp: attrs[:stamp],
         opened_at: DateTime.utc_now()
       })
     end
@@ -875,8 +879,9 @@ defmodule MishkaCmsBuilder.DocumentSession do
   end
 
   @doc """
-  Records a save: when it was saved and the problems the saved document has, as the kind's
-  `save/2` answered them (`opts[:saved]`). The session stays dirty when it changed after the
+  Records a save: when it was saved, the problems the saved document has and the record's new
+  draft stamp (the session's own when the answer has none), as the kind's `save/2` answered them
+  (`opts[:saved]`). The session stays dirty when it changed after the
   revision the save carried (`opts[:as_of]`), so a change made while the save ran is saved next.
   Announced as `{:saved, :each_change}`. `MishkaCmsBuilder.EditorSession.Keeper` calls it.
   """
@@ -889,6 +894,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
         session
         | dirty?: session.revision != Keyword.get(opts, :as_of, session.revision),
           saved_at: Map.get(saved, :saved_at, DateTime.utc_now()),
+          stamp: Map.get(saved, :stamp, session.stamp),
           problems: Map.get(saved, :problems, [])
       }
 
@@ -900,31 +906,42 @@ defmodule MishkaCmsBuilder.DocumentSession do
   Puts `document` in place as it is, with no step to undo: a watcher of a `:single` kind follows
   the holder's document this way, and takes over from it. The history starts again from here, and
   the selection is kept when it still names something. Announced as `{:adopted, :document}`.
-  `opts[:saved_at]` records when the document was written, for a session that takes the record's
-  newer document on its admin's return.
+  `opts[:saved_at]` and `opts[:stamp]` record when the document was written and its draft stamp,
+  for a session that takes the record's newer document on its admin's return or takes over
+  another session's document, so its next save descends from what it took. Either one given
+  alone, over the same document, is recorded without touching the history.
   """
   @spec adopt(String.t(), term(), keyword()) :: {:ok, t()} | {:error, term()}
   def adopt(token, document, opts \\ []) do
+    written =
+      for {key, value} <- Keyword.take(opts, [:saved_at, :stamp]),
+          value != nil,
+          into: %{},
+          do: {key, value}
+
     commit(token, fn
       %{document: ^document} = session ->
-        case Keyword.get(opts, :saved_at) do
-          nil -> {:ok, session}
-          at -> {:store, %{session | saved_at: at}, {:adopted, :document}}
+        case Map.take(session, Map.keys(written)) do
+          ^written -> {:ok, session}
+          _older -> {:store, Map.merge(session, written), {:adopted, :document}}
         end
 
       session ->
-        next = %{
-          session
-          | document: document,
-            revision: session.revision + 1,
-            past: [],
-            future: [],
-            notes: [],
-            last_entry: nil,
-            dirty?: false,
-            saved_at: Keyword.get(opts, :saved_at, session.saved_at),
-            selection: valid(session, document, session.selection)
-        }
+        next =
+          Map.merge(
+            %{
+              session
+              | document: document,
+                revision: session.revision + 1,
+                past: [],
+                future: [],
+                notes: [],
+                last_entry: nil,
+                dirty?: false,
+                selection: valid(session, document, session.selection)
+            },
+            written
+          )
 
         {:store, next, {:adopted, :document}}
     end)

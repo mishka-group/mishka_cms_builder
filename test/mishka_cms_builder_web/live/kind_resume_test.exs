@@ -113,6 +113,70 @@ defmodule MishkaCmsBuilderWeb.Live.KindResumeTest do
     assert shows?(back, "Unsaved A")
   end
 
+  test "an older session's save is refused, keeps its edits, and the record keeps the newer draft",
+       %{conn: conn, site: site} do
+    {:ok, a, _html} = live(conn, @kept)
+    [token] = kept_tokens()
+
+    other = narrow_conn(site, ["admin:dashboard:runtime:page"])
+    {:ok, b, _html} = live(other, @kept)
+    [b_token] = kept_tokens() -- [token]
+    renamed(b, b_token, "From B")
+
+    {:ok, _session} =
+      DocumentSession.apply_op(token, %{"kind" => "rename", "id" => "fetch", "label" => "From A"})
+
+    render_async(a)
+    assert_receive {:refused, "aba", _document}
+
+    assert a
+           |> has_element?(
+             "#pb-kind-saved",
+             "Not saved: Someone saved a newer draft; reload to see it."
+           )
+
+    assert stored(token).dirty?
+    assert shows?(a, "From A")
+    assert label(KeptKind.Document.load(%{id: "aba"})) == "From B"
+
+    leave(a)
+    {:ok, back, _html} = live(conn, @kept)
+    assert shows?(back, "From B")
+    renamed(back, token, "From A again")
+    assert label(KeptKind.Document.load(%{id: "aba"})) == "From A again"
+
+    render_hook(back, "undo", %{})
+    render_hook(back, "undo", %{})
+    assert shows?(back, "From A")
+  end
+
+  test "a record written by something other than a draft save leaves the session's edits alone",
+       %{conn: conn} do
+    {:ok, a, _html} = live(conn, @kept)
+    [token] = kept_tokens()
+    renamed(a, token, "From A")
+    leave(a)
+
+    {:ok, _session} =
+      DocumentSession.apply_op(token, %{
+        "kind" => "rename",
+        "id" => "fetch",
+        "label" => "Unsaved A"
+      })
+
+    {document, _saved_at, stamp} = :persistent_term.get({KeptKind.Document, "aba"})
+    later = DateTime.add(DateTime.utc_now(), 60)
+    :persistent_term.put({KeptKind.Document, "aba"}, {document, later, stamp})
+
+    {:ok, back, _html} = live(conn, @kept)
+    assert shows?(back, "Unsaved A")
+    renamed(back, token, "Saved A")
+    assert label(KeptKind.Document.load(%{id: "aba"})) == "Saved A"
+  end
+
+  defp label({:ok, %{document: document}}),
+    do: Enum.find_value(document.nodes, &(&1.id == "fetch" && &1.label))
+
   test "a session no one wrote after goes on with its history", %{conn: conn} do
     {:ok, a, _html} = live(conn, @kept)
     [token] = kept_tokens()

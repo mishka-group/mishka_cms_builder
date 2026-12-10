@@ -542,6 +542,35 @@ defmodule MishkaCmsBuilder.DocumentSessionTest do
     end
   end
 
+  describe "the draft stamp" do
+    test "a save keeps the stamp it answers, and one without a stamp keeps the session's", %{
+      token: token
+    } do
+      {:ok, _session} = DocumentSession.apply_op(token, %{kind: :remove_node, id: "end"})
+
+      assert {:ok, %{stamp: 4, dirty?: false}} =
+               DocumentSession.mark_saved(token, saved: %{saved_at: DateTime.utc_now(), stamp: 4})
+
+      assert {:ok, %{stamp: 4}} =
+               DocumentSession.mark_saved(token, saved: %{saved_at: DateTime.utc_now()})
+    end
+
+    test "adopting a document takes its stamp; the same document takes only the stamp", %{
+      token: token
+    } do
+      {:ok, %{document: document}} = DocumentSession.fetch(token)
+      {:ok, edited} = DocumentSession.apply_op(token, %{kind: :remove_node, id: "end"})
+
+      assert {:ok, %{stamp: 7, past: [_step], dirty?: true}} =
+               DocumentSession.adopt(token, edited.document, stamp: 7)
+
+      assert {:ok, %{stamp: 8, past: [], dirty?: false, document: ^document}} =
+               DocumentSession.adopt(token, document, stamp: 8)
+
+      assert {:ok, %{stamp: 8}} = DocumentSession.adopt(token, document, stamp: nil)
+    end
+  end
+
   describe "select/3, set_view/2 and set_zoom/2" do
     test "select only what is there, as what it is", %{token: token} do
       assert {:ok, %{selection: {:container, "work"}}} =

@@ -150,6 +150,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   Each save of a kind's document runs `builder:save:before` (a plugin refuses with a sentence,
   which the saved state shows) and, once the kind's `save/2` wrote it, `builder:save:after`.
 
+  `save/2`'s ctx carries `stamp`, the draft stamp of the document the session descends from
+  (`MishkaCmsCore.Builder.Kind.Document`'s "The draft stamp"), and the session keeps the one the
+  answer gives. A page taking over a `:single` kind's record takes the holder's stamp with its
+  document, after the holder's last write. A kind that refuses a stale stamp leaves the session's
+  edits unsaved, and the top bar says the kind's sentence.
+
   ## Toasts
 
   A kind's rail tab, window or form runs in the builder page's process but cannot reach its flash:
@@ -396,7 +402,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       view: params["view"],
       views: kind |> KindParts.views(actor) |> Enum.map(& &1.key),
       meta: Map.get(loaded, :meta, %{}),
-      saved_at: loaded[:saved_at]
+      saved_at: loaded[:saved_at],
+      stamp: loaded[:stamp]
     }
 
     case connected?(socket) do
@@ -416,8 +423,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   # whoever saved the record after this session's last save (another admin, once this one left)
   # wrote a newer draft than the one the session holds. A session with nothing unsaved takes the
   # record's document; one with unsaved changes takes it as one undo step, so Undo brings the
-  # admin's own back and nothing is lost either way. The kind says when the record was written
-  # with `load/1`'s `saved_at`; without it the session goes on as it was.
+  # admin's own back and nothing is lost either way. The kind says which draft the record holds
+  # with `load/1`'s `stamp` (another one than the session's is newer), or when it was written with
+  # `saved_at`; without either the session goes on as it was.
+  defp caught_up(%{stamp: kept} = session, %{stamp: written} = attrs) when written != nil do
+    case written do
+      ^kept -> {:ok, session}
+      _newer -> newer(session, attrs)
+    end
+  end
+
   defp caught_up(
          %{saved_at: %DateTime{} = kept} = session,
          %{saved_at: %DateTime{} = written} = attrs
@@ -432,22 +447,30 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp newer(%{dirty?: false} = session, attrs) do
     with {:ok, document} <- session.document_module.cast(attrs.document) do
-      DocumentSession.adopt(session.token, document, saved_at: attrs.saved_at)
+      DocumentSession.adopt(session.token, document, written(attrs))
     end
   end
 
+  # The record's stamp is taken only once its document is in place, so no save between the two
+  # writes the older document under the newer stamp.
   defp newer(%{document: %Graph{}} = session, attrs) do
-    case DocumentSession.apply_ops(
-           session.token,
-           [%{"kind" => "replace", "graph" => attrs.document}],
-           gettext("Took the newer saved draft")
-         ) do
-      {:ok, replaced} -> {:ok, replaced}
+    with {:ok, replaced} <-
+           DocumentSession.apply_ops(
+             session.token,
+             [%{"kind" => "replace", "graph" => attrs.document}],
+             gettext("Took the newer saved draft")
+           ),
+         {:ok, stamped} <-
+           DocumentSession.adopt(replaced.token, replaced.document, written(attrs)) do
+      {:ok, stamped}
+    else
       {:error, _refused} -> {:ok, session}
     end
   end
 
   defp newer(session, _attrs), do: {:ok, session}
+
+  defp written(written), do: [saved_at: written.saved_at, stamp: written.stamp]
 
   defp mounted(socket, kind, canvas, actor, loaded, session) do
     if connected?(socket) do
@@ -578,7 +601,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
          ) do
       :ok ->
         socket
-        |> adopt_from(socket.assigns.hold.holder)
+        |> adopt_from(socket.assigns.hold.holder, :settled)
         |> update(:hold, &%{&1 | holder: nil, mine?: true, yielded?: false})
         |> reselected()
         |> idle_soon()
@@ -620,17 +643,26 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp take_back(_pid, _holder, _actor, _hold), do: :ok
 
-  # TAKING OVER STARTS FROM WHAT THE HOLDER LEFT: its session's document becomes this one's.
-  defp adopt_from(socket, %{token: token}) do
-    with {:ok, %{document: document}} <- DocumentSession.fetch(token),
-         {:ok, session} <- DocumentSession.adopt(socket.assigns.session.token, document) do
+  # TAKING OVER STARTS FROM WHAT THE HOLDER LEFT: its session's document becomes this one's, with
+  # its draft stamp, so the first save here descends from the holder's last. A watcher follows the
+  # holder as it is now; the page taking over (`:settled`) first waits for the holder's write still
+  # running, so it takes the stamp that write settled.
+  defp adopt_from(socket, holder, read \\ :now)
+
+  defp adopt_from(socket, %{token: token}, read) do
+    with {:ok, held} <- held_session(token, read),
+         {:ok, session} <-
+           DocumentSession.adopt(socket.assigns.session.token, held.document, written(held)) do
       put_session(socket, session)
     else
       _gone -> socket
     end
   end
 
-  defp adopt_from(socket, nil), do: socket
+  defp adopt_from(socket, nil, _read), do: socket
+
+  defp held_session(token, :now), do: DocumentSession.fetch(token)
+  defp held_session(token, :settled), do: Keeper.fetch(token, DocumentSession)
 
   # THE HOLDER GOES IDLE AFTER THE KIND'S `hold_idle`: each change starts the clock again.
   defp idle_soon(%{assigns: %{hold: %{single?: true, mine?: true}, session: session}} = socket) do
@@ -2076,7 +2108,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       data = plain(stored)
 
       with :ok <- Events.before_save(Map.put(meta(stored), :document, data)),
-           {:ok, _saved} = saved <- document.save(data, %{ctx | token: stored.token}) do
+           {:ok, _saved} = saved <-
+             document.save(data, Map.merge(ctx, %{token: stored.token, stamp: stored.stamp})) do
         Events.after_save(%{
           record_id: stored.resource_id,
           section: stored.section,

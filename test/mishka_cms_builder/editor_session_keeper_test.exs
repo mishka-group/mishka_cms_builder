@@ -152,6 +152,26 @@ defmodule MishkaCmsBuilder.EditorSessionKeeperTest do
     end
   end
 
+  describe "fetch/2" do
+    test "reads the session once the write running for it is over", %{token: token} do
+      edit(token)
+      test = self()
+      keeping = Task.async(fn -> Keeper.keep(token, held(test)) end)
+      assert_receive {:holding, writer, _revision}
+
+      spawn_link(fn -> send(test, {:fetched, Keeper.fetch(token)}) end)
+      refute_receive {:fetched, _session}, 300, "the read did not wait for the write"
+
+      send(writer, :go)
+      assert {:ok, _draft, _kept} = Task.await(keeping)
+      assert_receive {:fetched, {:ok, %{dirty?: false, draft_id: "held"}}}
+    end
+
+    test "answers :error for a session that is not there" do
+      assert Keeper.fetch(EditorSession.generate_token()) == :error
+    end
+  end
+
   describe "nothing to write" do
     test "a session with no unwritten edits is left alone", %{token: token} do
       assert {:clean, %{dirty?: false}} = Keeper.keep(token, writing(self()))

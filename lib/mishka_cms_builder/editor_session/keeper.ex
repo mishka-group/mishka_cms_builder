@@ -35,8 +35,14 @@ defmodule MishkaCmsBuilder.EditorSession.Keeper do
 
   The page editor's session is the default. An editor kind's `MishkaCmsBuilder.DocumentSession`
   is kept the same way, passed as `session`: its `write` answers what the kind's `save/2` answered
-  (`{:ok, %{saved_at:, problems:}}`), and `DocumentSession.mark_saved/2` records it with the
-  revision it carried.
+  (`{:ok, %{saved_at:, problems:}}`, with the record's new `stamp` when the kind keeps one), and
+  `DocumentSession.mark_saved/2` records it with the revision it carried.
+
+  ## Taking over
+
+  A page that takes over another session's document reads it with `fetch/2`, which waits for the
+  write running for that session, so it starts from what the write settled (its stamp included),
+  not from the moment before.
   """
 
   alias MishkaCmsBuilder.EditorSession
@@ -75,6 +81,14 @@ defmodule MishkaCmsBuilder.EditorSession.Keeper do
       nil -> running(task)
     end
   end
+
+  @doc """
+  Reads `token`'s session once the write running for it, if any, is over: the next turn of the
+  session's lock, the one `keep/4` writes in.
+  """
+  @spec fetch(String.t(), module()) :: {:ok, struct()} | :error
+  def fetch(token, session \\ EditorSession) when is_binary(token),
+    do: :global.trans({{__MODULE__, token}, self()}, fn -> session.fetch(token) end, [node()])
 
   # LEFT TO FINISH, not stopped. The caller is usually a LiveView on its way out and cannot wait any
   # longer; the write it asked for is the one thing that must still happen.

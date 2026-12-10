@@ -1043,6 +1043,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
   describe "a watcher" do
     setup do
       register!(MishkaCmsBuilder.Test.HeldKind.Plugin, "builder:kinds")
+      on_exit(fn -> MishkaCmsBuilder.Test.HeldKind.Document.forget("demo") end)
 
       Phoenix.PubSub.subscribe(
         MishkaCmsCore.PubSub,
