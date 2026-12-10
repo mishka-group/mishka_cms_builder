@@ -2256,7 +2256,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   # it on hover, on focus, or pinned by a press (`data-open`). A press away closes it. Escape
   # closes it too, even with the pointer still on the chip: `data-shut` keeps the list hidden over
   # hover and focus until the chip is pressed again, the focus leaves it or a press lands away,
-  # and a pinned list gives the focus back to its chip.
+  # and a pinned list gives the focus back to its chip. The boxes are not stacking contexts, so a
+  # chip's layer competes with every layer of the stage (pipe labels 12, the ends layer 15, ports
+  # and "+" buttons 20): while its list is shown the chip is raised to 30, above them all, and
+  # sits at 13 again when it is shut.
   defp marks(%{marks: [_one]} = assigns) do
     ~H"""
     <span
@@ -2285,7 +2288,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       id={@id}
       data-testid={@testid}
       data-marks={@count}
-      class="group/marks absolute z-[13] flex flex-col items-start"
+      class="group/marks absolute z-[13] flex flex-col items-start hover:z-30 focus-within:z-30 data-[open]:z-30"
       style={@style}
       phx-click-away={@close}
       phx-window-keydown={@escape}

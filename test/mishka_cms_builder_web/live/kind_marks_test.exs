@@ -149,6 +149,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindMarksTest do
     refute has_element?(view, "#pb-graph-node-fetch", "joins here")
   end
 
+  test "a chip is raised above the pipes, ports and buttons while its list is shown", %{
+    conn: conn
+  } do
+    {:ok, view, _html} = live(conn, @path)
+
+    classes = attribute(view, "#pb-graph-marks-fetch", "class")
+    assert classes =~ "z-[13]"
+
+    for shown <- ["hover:z-30", "focus-within:z-30", "data-[open]:z-30"] do
+      assert classes =~ shown, "a shown list sits above the stage's layers (#{shown})"
+    end
+  end
+
   test "Escape shuts a chip's shown list over hover and focus and gives the focus back to the chip",
        %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
