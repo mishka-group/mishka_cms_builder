@@ -52,11 +52,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   badges on its nodes and containers that only the whole document can tell, such as "Lines meet"
   on the step where two lines join. They are asked again each time the document changes (a change,
   a delete, undo, redo, another page's change, a snapshot drawn in its place), never on a press
-  that only chooses a part, pans or zooms, and kept in `@marks` (`%{part_id => [words]}`, `%{}`
-  for a kind without them). The canvas draws them itself, never through the kind's
-  `node_component` and `container_component`: one chip on the top edge of the part's card, and
-  several marks on one part as one chip whose list opens from it
-  (`MishkaCmsBuilderWeb.Live.GraphCanvas`).
+  that only chooses a part, pans or zooms, and kept in `@marks` (`%{part_id => [mark]}`, `%{}`
+  for a kind without them). A mark is its words, or `%{text: words, target: part_id}` (atom or
+  string keys) when it is about another part, such as the start a line comes from:
+  `%{"step_3" => [%{text: "Start joins here", target: "trigger_1"}]}`. The canvas draws them
+  itself, never through the kind's `node_component` and `container_component`: one chip on the
+  top edge of the part's card, and several marks on one part as one chip whose list opens from it
+  (`MishkaCmsBuilderWeb.Live.GraphCanvas`); a mark with a target is a button there (the chip, or
+  its row in the list) that chooses that part and scrolls it into view (`graph_goto`).
 
   ## The sheet, the tree, the code drawer and the right-press menu
 
