@@ -7,7 +7,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindMarksTest do
   A kind's marks (`marks/2`), on `MishkaCmsBuilder.Test.MarkKind`: drawn on the node and the
   container they name, following every change of the document (a delete, undo, redo, another
   page's change), asked again only when the document changed, and never drawn for a kind without
-  them.
+  them. A mark about another part takes the reader there: its chip, or its row in a chip's list,
+  chooses that part and scrolls it into view.
   """
   use MishkaCmsBuilder.LiveCase
 
@@ -120,7 +121,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindMarksTest do
     chip = "#pb-graph-container-work > #pb-graph-marks-fetch[data-marks=\"2\"]"
 
     chips =
-      view |> render() |> LazyHTML.from_fragment() |> LazyHTML.query("[data-testid=node-mark]")
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#pb-graph-container-work [data-testid=node-mark]")
 
     assert Enum.count(chips) == 1
 
@@ -147,6 +151,66 @@ defmodule MishkaCmsBuilderWeb.Live.KindMarksTest do
     assert has_element?(view, "#pb-graph-node-fetch", "Fetch the order")
     refute has_element?(view, "#pb-graph-node-fetch [data-testid=node-mark]")
     refute has_element?(view, "#pb-graph-node-fetch", "joins here")
+  end
+
+  test "a mark about another part is a chip that chooses that part and scrolls it into view",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    chip = "#pb-graph-marks-mail[data-testid=node-mark][data-marks=\"1\"]"
+    assert has_element?(view, chip <> "[data-mark-target=fetch]", "Loops back to fetch")
+    assert attribute(view, chip, "aria-label") == "Loops back to fetch: go to it"
+    refute attribute(view, chip, "class") =~ "pointer-events-none"
+    refute has_element?(view, "#pb-graph-node-fetch[data-selected]")
+
+    assert [["push", %{"event" => "graph_goto", "value" => %{"id" => "fetch"}}]] =
+             ops(view, chip, "phx-click")
+
+    view |> element(chip) |> render_click()
+
+    assert has_element?(view, "#pb-graph-node-fetch[data-selected]")
+    assert_push_event(view, "pb:graph-reveal", %{selected: true})
+  end
+
+  test "a row of a chip's list that names a part takes the reader there and shuts the list",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    row = "#pb-graph-marks-fetch-list [data-mark] button[data-mark-target=start]"
+    assert has_element?(view, row, "start joins here")
+    assert attribute(view, row, "aria-label") == "start joins here: go to it"
+
+    assert [["push", %{"event" => "graph_goto"}], ["exec", %{"attr" => "data-close"}]] =
+             ops(view, row, "phx-click")
+
+    assert ["remove_attr", %{"to" => "#pb-graph-marks-fetch", "attr" => "data-open"}] in ops(
+             view,
+             row,
+             "data-close"
+           )
+
+    view |> element(row) |> render_click()
+    assert has_element?(view, "#pb-graph-container-start[data-selected]")
+    assert_push_event(view, "pb:graph-reveal", %{selected: true})
+
+    view
+    |> element("#pb-graph-marks-fetch-list [data-mark] button[data-mark-target=check]")
+    |> render_click()
+
+    assert has_element?(view, "#pb-graph-container-check[data-selected]")
+    refute has_element?(view, "#pb-graph-container-start[data-selected]")
+  end
+
+  test "a mark with no target stays words, and a target that names no part does nothing",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    assert attribute(view, "#pb-graph-marks-work", "class") =~ "pointer-events-none"
+    refute has_element?(view, "#pb-graph-marks-work[data-mark-target]")
+
+    view |> element("#pb-graph-node-save") |> render_click()
+    view |> element("#pb-graph") |> render_hook("graph_goto", %{"id" => "nowhere"})
+    assert has_element?(view, "#pb-graph-node-save[data-selected]")
   end
 
   test "a chip is raised above the pipes, ports and buttons while its list is shown", %{

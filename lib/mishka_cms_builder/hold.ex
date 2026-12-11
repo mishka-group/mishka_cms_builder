@@ -42,8 +42,15 @@ defmodule MishkaCmsBuilder.Hold do
   @spec topic(String.t(), String.t() | nil) :: String.t()
   def topic(section, resource_id), do: "builder:hold:#{section}:#{resource_id}"
 
-  @typedoc "Who holds a record, and the session they edit it in."
-  @type holder :: %{actor_id: String.t() | nil, token: String.t()}
+  @typedoc """
+  Who holds a record, the session they edit it in and, when the page says so, since when (Unix
+  seconds), which "Who has this draft open" shows.
+  """
+  @type holder :: %{
+          required(:actor_id) => String.t() | nil,
+          required(:token) => String.t(),
+          optional(:since) => integer()
+        }
 
   @doc "Who holds the record: `{pid, holder}`, or `nil`."
   @spec holder(String.t(), String.t() | nil) :: {pid(), holder()} | nil
@@ -100,6 +107,21 @@ defmodule MishkaCmsBuilder.Hold do
       _other ->
         :ok
     end
+  end
+
+  @doc """
+  The calling process, which holds the record, offers it to the person `to` (an actor id): every
+  page with the record open hears `{:builder_hold_offer, %{to:, from:, from_id:}}` on its topic,
+  and a page of `to` that only watches asks its person whether to take it. Taking it is a message
+  back to `from`, which hands the record over as it does to its own admin's newer page.
+  """
+  @spec offer(String.t(), String.t() | nil, String.t(), String.t() | nil) :: :ok
+  def offer(section, resource_id, to, from_id) do
+    Phoenix.PubSub.broadcast(
+      MishkaCmsCore.PubSub,
+      topic(section, resource_id),
+      {:builder_hold_offer, %{to: to, from: self(), from_id: from_id}}
+    )
   end
 
   defp changed(section, resource_id, site_id, holder_id, previous_id, reason) do

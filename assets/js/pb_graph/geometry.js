@@ -7,11 +7,13 @@
 
 // The zoom, in percent, at which a `w` by `h` stage fits a `vw` by `vh` viewport with `pad` screen
 // px to spare on every side, stepped down to a multiple of `step` and kept inside `min`..`max`.
-export function fitZoom({ w, h, vw, vh, min, max, step, pad = 0 }) {
+// It never goes below `least` (when given, and inside the range): a stage too big for the view at
+// a size its cards can still be read at is shown at that size, and the view scrolls over the rest.
+export function fitZoom({ w, h, vw, vh, min, max, step, pad = 0, least = min }) {
   if (!(w > 0 && h > 0 && vw > 2 * pad && vh > 2 * pad)) return null;
   const raw = Math.floor(Math.min((vw - 2 * pad) / w, (vh - 2 * pad) / h) * 100);
   const stepped = Math.floor(raw / step) * step;
-  return Math.min(max, Math.max(min, stepped));
+  return Math.min(max, Math.max(min, least, stepped));
 }
 
 // Where a card lands: its start plus the pointer's travel in stage pixels, never past the 8 px edge.
@@ -120,11 +122,13 @@ export function boxOf(boxes) {
 }
 
 // The scroll that puts the middle of the stage `box` at the middle of a `vw` by `vh` viewport at
-// `zoom`, the stage sitting `air` (`[x, y]`) screen px in: `[left, top]`.
-export function centreOn({ box, zoom, air, vw, vh }) {
+// `zoom`, the stage sitting `air` (`[x, y]`) screen px in: `[left, top]`. On a side the box is too
+// long for, its start sits `pad` screen px in instead, so the view opens on its first cards.
+export function centreOn({ box, zoom, air, vw, vh, pad = 0 }) {
+  const along = (start, size, view) => Math.max(0, start - Math.max(pad, (view - size * zoom) / 2));
   return [
-    Math.max(0, air[0] + (box.x + box.w / 2) * zoom - vw / 2),
-    Math.max(0, air[1] + (box.y + box.h / 2) * zoom - vh / 2),
+    along(air[0] + box.x * zoom, box.w, vw),
+    along(air[1] + box.y * zoom, box.h, vh),
   ];
 }
 

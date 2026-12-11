@@ -124,6 +124,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
     refute view |> has_element?("#pb-kind-window")
   end
 
+  test "reveal/1 asks the calling page to bring a part into view on the canvas", %{conn: conn} do
+    assert MishkaCmsBuilderWeb.Live.KindHost.reveal("fetch") == :ok
+    assert_received {:kind_reveal, "fetch"}
+
+    {:ok, view, _html} = live(conn, @path)
+    send(view.pid, {:kind_reveal, "fetch"})
+
+    assert_push_event(view, "pb:graph-reveal", %{id: "fetch"})
+  end
+
   test "close_window/0 asks the calling page to close its window" do
     assert MishkaCmsBuilderWeb.Live.KindHost.close_window() == :ok
     assert_received :kind_close_window

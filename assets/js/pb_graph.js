@@ -75,7 +75,9 @@
 //     are mixed in.
 //   * "Fit" asks for the zoom at which the whole stage fits the viewport: only the browser knows the
 //     viewport's size, so the server sends `pb:graph-fit` and the hook answers `graph_zoom` with
-//     the percent, inside the stage's `data-min`..`data-max`.
+//     the percent, inside the stage's `data-min`..`data-max` and never below `FIT_LEAST`, where
+//     the cards can still be read; a stage that does not fit then opens on its first cards and
+//     the view scrolls over the rest.
 //   * A press or a drag in the minimap scrolls the viewport there, live, and the minimap's frame
 //     shows what is in view as the view pans and zooms.
 //   * The stage sits in one view of air on every side (`data-graph-air`, padded by the viewport's
@@ -186,6 +188,9 @@ const ENTRY_EDGE_WAIT = 2000;
 const ROOM = 160;
 // The screen px kept round the cards a fit shows.
 const FIT_PAD = 32;
+// The smallest zoom a fit goes to, in percent, the core's default smallest zoom: below it a card's
+// words cannot be read, so a stage bigger than the view is shown at it and the view scrolls.
+const FIT_LEAST = 60;
 
 // How far past the size the server drew a drag may grow the stage, in stage px: the viewport's
 // own scrolling stops there, so a card held at the edge does not run off for ever.
@@ -1990,7 +1995,8 @@ const PbGraph = {
   },
 
   // The containers `ids` (every card on the stage when none are named) fill the view: the zoom
-  // that fits them is drawn at once and told to the server, and the view is centred on them.
+  // that fits them, never below `FIT_LEAST`, is drawn at once and told to the server, and the view
+  // is centred on them, or opens on their first cards when they are bigger than it.
   fit(ids, { most } = {}) {
     const viewport = this.viewport();
     const stage = this.stage();
@@ -2011,6 +2017,7 @@ const PbGraph = {
       max: Math.min(Number(stage.dataset.max), most ?? Infinity),
       step: Number(stage.dataset.step) || 10,
       pad: FIT_PAD,
+      least: FIT_LEAST,
     });
 
     if (zoom !== null && zoom !== Math.round(this.zoom() * 100)) {
@@ -2027,6 +2034,7 @@ const PbGraph = {
       air: this.air(),
       vw: viewport.clientWidth,
       vh: viewport.clientHeight,
+      pad: FIT_PAD,
     });
     viewport.scrollLeft = left;
     viewport.scrollTop = top;

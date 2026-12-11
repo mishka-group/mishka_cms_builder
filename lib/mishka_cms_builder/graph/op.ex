@@ -33,6 +33,10 @@ defmodule MishkaCmsBuilder.Graph.Op do
   lands under it. A node with no `index` goes after the container's last node, and the inner
   containers keep their places; a container with none goes last.
 
+  A `:set_data` `value` goes into `data` as it was given: a map or a list keeps its string keys at
+  every depth, as `item` and `graph` do (all three are guarded_struct `dynamic_field`s), so a
+  plugin that writes `%{"max_attempts" => 2}` reads `"max_attempts"` back, never `:max_attempts`.
+
   `apply_to/2` gives back a graph `MishkaCmsBuilder.Graph.builder/1` would accept, or a sentence
   an admin can read. Whether the KIND allows the change (a node only in a container, a loop with a
   cap) is not asked here: the session asks the kind's `check/3` first.
@@ -104,7 +108,7 @@ defmodule MishkaCmsBuilder.Graph.Op do
     field(:y, integer(), derives: "validate(integer)")
     field(:label, String.t(), derives: "sanitize(trim) validate(string, max_len=200)")
     field(:path, list(), default: [], derives: "validate(list, max_len=16, each=[string])")
-    field(:value, any())
+    dynamic_field(:value, type: any(), default: nil, derives: "")
     dynamic_field(:item)
     dynamic_field(:graph)
   end

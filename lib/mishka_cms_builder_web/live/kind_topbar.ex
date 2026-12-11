@@ -13,7 +13,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
       site); line 2 is the saved dot and words, the version pill (a press opens Drafts and
       versions), the kind's `place: :status` actions as chips tinted by their `tone`, the one
       count of what to fix (a press opens the rail's Audit) and, for a `:single` kind, the
-      watching line.
+      watching line and the avatar of whoever else has the draft open
+      (`MishkaCmsBuilderWeb.Live.KindHold.who/1`).
     * the ••• menu, which opens with the kind's `place: :more` actions | the views
       (`Shell.segment/1`) | the preview (`Info.preview?/1`), History and the kind's `place: :bar`
       actions (`Shell.bar_button/1`) | the publish button and its menu (`Info.stage?/1`,
@@ -32,6 +33,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsBuilderWeb.Live.KindHold
   alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsBuilderWeb.Live.KindPublish
   alias MishkaCmsBuilderWeb.Live.Panels
@@ -180,6 +182,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
               {(own_hold?(@hold, @current_user) && gettext("Edit here")) || gettext("Edit it")}
             </button>
           </span>
+          <KindHold.who hold={@hold} editors={@editors} />
         </:status>
       </Shell.title_block>
       <Shell.more_menu id="pb-kind-more" items={more_items(assigns)} overflow={overflow(assigns)} />

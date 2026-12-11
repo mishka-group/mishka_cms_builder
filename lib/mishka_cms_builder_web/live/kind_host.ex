@@ -52,11 +52,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   badges on its nodes and containers that only the whole document can tell, such as "Lines meet"
   on the step where two lines join. They are asked again each time the document changes (a change,
   a delete, undo, redo, another page's change, a snapshot drawn in its place), never on a press
-  that only chooses a part, pans or zooms, and kept in `@marks` (`%{part_id => [words]}`, `%{}`
-  for a kind without them). The canvas draws them itself, never through the kind's
-  `node_component` and `container_component`: one chip on the top edge of the part's card, and
-  several marks on one part as one chip whose list opens from it
-  (`MishkaCmsBuilderWeb.Live.GraphCanvas`).
+  that only chooses a part, pans or zooms, and kept in `@marks` (`%{part_id => [mark]}`, `%{}`
+  for a kind without them). A mark is its words, or `%{text: words, target: part_id}` (atom or
+  string keys) when it is about another part, such as the start a line comes from:
+  `%{"step_3" => [%{text: "Start joins here", target: "trigger_1"}]}`. The canvas draws them
+  itself, never through the kind's `node_component` and `container_component`: one chip on the
+  top edge of the part's card, and several marks on one part as one chip whose list opens from it
+  (`MishkaCmsBuilderWeb.Live.GraphCanvas`); a mark with a target is a button there (the chip, or
+  its row in the list) that chooses that part and scrolls it into view (`graph_goto`).
 
   ## The sheet, the tree, the code drawer and the right-press menu
 
@@ -160,6 +163,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   document, after the holder's last write. A kind that refuses a stale stamp leaves the session's
   edits unsaved, and the top bar says the kind's sentence.
 
+  ## One person edits at a time
+
+  A `:single` kind's record is held by one page (`MishkaCmsBuilder.Hold`); the others watch. The
+  avatar by the saved words opens "Who has this draft open" (`MishkaCmsBuilderWeb.Live.KindHold`),
+  where the person editing hands the draft to another and a person watching asks to take it over;
+  the person editing has `KindHold.answer_ms/0` to keep it. Either way the holder's page writes its
+  last change, lets the hold go without a word and tells the page taking it
+  (`:kind_hold_yielded`), which claims it, as an admin's own newer page does.
+
   ## Toasts
 
   A kind's rail tab, window or form runs in the builder page's process but cannot reach its flash:
@@ -202,6 +214,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   alias MishkaCmsBuilderWeb.Live.KindAudit
   alias MishkaCmsBuilderWeb.Live.KindChrome
   alias MishkaCmsBuilderWeb.Live.KindCode
+  alias MishkaCmsBuilderWeb.Live.KindHold
   alias MishkaCmsBuilderWeb.Live.KindParts
   alias MishkaCmsBuilderWeb.Live.KindPreview
   alias MishkaCmsBuilderWeb.Live.KindPublish
@@ -268,6 +281,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   @spec close_window() :: :ok
   def close_window do
     send(self(), :kind_close_window)
+    :ok
+  end
+
+  @doc """
+  Brings the part `id` into view on the canvas of the builder page this process draws, the least
+  scroll it takes (`pb:graph-reveal`). Asked after a change, it reaches the browser after the change
+  is drawn, so a part the change moved is shown where it went.
+  """
+  @spec reveal(String.t()) :: :ok
+  def reveal(id) when is_binary(id) do
+    send(self(), {:kind_reveal, id})
     :ok
   end
 
@@ -545,13 +569,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> assign(:toast_undo, nil)
     |> assign(:keeping?, false)
     |> assign(:save_error, nil)
-    |> assign(:hold, %{
-      single?: single?,
-      holder: nil,
-      mine?: not single? or not connected?(socket),
-      idle: nil,
-      yielded?: false
-    })
+    |> assign(
+      :hold,
+      Map.merge(KindHold.fresh(), %{
+        single?: single?,
+        holder: nil,
+        mine?: not single? or not connected?(socket),
+        idle: nil,
+        yielded?: false
+      })
+    )
+    |> assign(:who_open?, false)
     |> assign(:picked, nil)
     |> assign(:clip, nil)
     |> assign(:overlay, %{shown?: true})
@@ -627,13 +655,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     case Hold.claim(
            session.section,
            session.resource_id,
-           %{actor_id: actor.id, token: session.token},
+           %{actor_id: actor.id, token: session.token, since: System.system_time(:second)},
            session.site_id
          ) do
       :ok ->
         socket
         |> adopt_from(socket.assigns.hold.holder, :settled)
-        |> update(:hold, &%{&1 | holder: nil, mine?: true, yielded?: false})
+        |> update(
+          :hold,
+          &%{&1 | holder: nil, mine?: true, yielded?: false, asking: nil, offer: nil}
+        )
+        |> hold_since()
         |> reselected()
         |> idle_soon()
 
@@ -643,8 +675,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         take_back(pid, holder, actor, socket.assigns.hold)
 
         socket
-        |> update(:hold, &%{&1 | holder: holder, mine?: false})
+        |> update(:hold, &%{&1 | holder: holder, mine?: false, asked: nil})
         |> adopt_from(holder)
+    end
+  end
+
+  # The page that holds the draft has held it since it claimed it; a claim it already held keeps
+  # the time the registry has.
+  defp hold_since(%{assigns: %{session: session}} = socket) do
+    case Hold.holder(session.section, session.resource_id) do
+      {_pid, %{since: since}} -> update(socket, :hold, &%{&1 | since: since})
+      _other -> socket
     end
   end
 
@@ -1144,6 +1185,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   end
 
   def handle_event("close_window", _params, socket), do: {:halt, assign(socket, :window, nil)}
+
+  def handle_event("hold_who", _params, socket), do: {:halt, assign(socket, :who_open?, true)}
+
+  def handle_event("hold_who_close", _params, socket),
+    do: {:halt, assign(socket, :who_open?, false)}
+
+  def handle_event("hold_hand", %{"id" => id}, socket), do: {:halt, KindHold.hand(socket, id)}
+  def handle_event("hold_ask", _params, socket), do: {:halt, KindHold.ask(socket)}
+  def handle_event("hold_keep", _params, socket), do: {:halt, KindHold.keep(socket)}
+  def handle_event("hold_take", _params, socket), do: {:halt, KindHold.take(socket)}
+  def handle_event("hold_refuse", _params, socket), do: {:halt, KindHold.refuse(socket)}
 
   def handle_event("claim_hold", _params, socket) do
     before = socket.assigns.session.selection
@@ -1949,6 +2001,21 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     end
   end
 
+  # THE HOLDER LETS THE DRAFT GO TO ANOTHER PAGE: its last change is written, the hold let go without
+  # a word to the others, and the page `to` told (`:kind_hold_yielded`), which claims it and says
+  # so to everyone. This page watches on and does not take it back by itself.
+  defp hand_over(socket, to) do
+    %{session: session} = socket.assigns
+
+    if session.dirty?,
+      do: Keeper.keep(session.token, writer(socket), @keep_patience, DocumentSession)
+
+    Hold.yield(session.section, session.resource_id)
+    send(to, :kind_hold_yielded)
+
+    update(socket, :hold, &%{&1 | mine?: false, idle: nil, yielded?: true, asked: nil})
+  end
+
   @doc false
   def handle_info(
         {:builder_session, token, _message},
@@ -1985,19 +2052,42 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   # This admin's newer page asks for the hold: the last change is written, the hold let go without
   # a word to the others, and the newer page told, which claims it and says so to everyone.
-  def handle_info({:kind_hold_yield, to}, %{assigns: %{hold: %{mine?: true}}} = socket) do
-    %{session: session} = socket.assigns
-
-    if session.dirty?,
-      do: Keeper.keep(session.token, writer(socket), @keep_patience, DocumentSession)
-
-    Hold.yield(session.section, session.resource_id)
-    send(to, :kind_hold_yielded)
-
-    {:halt, update(socket, :hold, &%{&1 | mine?: false, idle: nil, yielded?: true})}
-  end
+  def handle_info({:kind_hold_yield, to}, %{assigns: %{hold: %{mine?: true}}} = socket),
+    do: {:halt, hand_over(socket, to)}
 
   def handle_info({:kind_hold_yield, _to}, socket), do: {:halt, socket}
+
+  # ANOTHER PERSON TAKES THE DRAFT (`MishkaCmsBuilderWeb.Live.KindHold`): the person offered it took
+  # it, or the one who asked was not told no in time. It is handed over as to the admin's own
+  # newer page, to a page that is still there.
+  def handle_info({:kind_hold_take, to, actor_id}, %{assigns: %{hold: %{mine?: true}}} = socket),
+    do: {:halt, socket |> KindHold.moved(actor_id) |> hand_over(to)}
+
+  def handle_info({:kind_hold_take, _to, _actor_id}, socket), do: {:halt, socket}
+
+  def handle_info({:kind_hold_asked, from, actor_id}, socket),
+    do: {:halt, KindHold.asked(socket, from, actor_id)}
+
+  def handle_info(
+        {:kind_hold_answer_due, ref},
+        %{assigns: %{hold: %{mine?: true, asked: %{ref: ref} = asked}}} = socket
+      ) do
+    case Process.alive?(asked.from) do
+      true -> {:halt, socket |> KindHold.moved(asked.actor_id) |> hand_over(asked.from)}
+      false -> {:halt, update(socket, :hold, &%{&1 | asked: nil})}
+    end
+  end
+
+  def handle_info({:kind_hold_answer_due, _ref}, socket), do: {:halt, socket}
+
+  def handle_info({:kind_hold_kept, actor_id}, socket),
+    do: {:halt, KindHold.kept(socket, actor_id)}
+
+  def handle_info({:builder_hold_offer, offer}, socket),
+    do: {:halt, KindHold.offered(socket, offer)}
+
+  def handle_info({:kind_hold_refused, actor_id}, socket),
+    do: {:halt, KindHold.refused(socket, actor_id)}
 
   def handle_info(:kind_hold_yielded, %{assigns: %{hold: %{mine?: false}}} = socket),
     do: {:halt, claim(socket)}
@@ -2040,6 +2130,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     do: {:halt, toasted(socket, kind, message, {kind, message})}
 
   def handle_info(:kind_close_window, socket), do: {:halt, assign(socket, :window, nil)}
+
+  def handle_info({:kind_reveal, id}, socket),
+    do: {:halt, push_event(socket, "pb:graph-reveal", %{id: id})}
+
   def handle_info(:kind_restage, socket), do: {:halt, restaged(socket)}
 
   def handle_info({:kind_retitle, title}, socket) do
@@ -2246,6 +2340,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         }
       />
       <KindCode.ask to={@code_state.leave} />
+      <KindHold.question hold={@hold} editors={@editors} />
+      <KindHold.drawer
+        open?={@who_open?}
+        hold={@hold}
+        editors={@editors}
+        current_user={@current_user}
+        title={@kind_host.loaded.title}
+        idle_minutes={div(Info.editor_hold_idle!(@kind_host.kind), 60_000)}
+      />
     </Shell.theme>
     """
   end

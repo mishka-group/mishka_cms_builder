@@ -108,6 +108,25 @@ describe("the view's arithmetic", () => {
     expect(centreOn({ box, zoom: 1, air: [0, 0], vw: 600, vh: 400 })).toEqual([0, 0]);
   });
 
+  it("puts the start of a box too long for the view near the view's start, not its middle", () => {
+    const box = { x: 100, y: 40, w: 200, h: 3000 };
+    expect(centreOn({ box, zoom: 1, air: [600, 600], vw: 600, vh: 400, pad: 32 })).toEqual([
+      500, 608,
+    ]);
+  });
+
+  it("never fits below the least readable zoom, so a long stage scrolls instead", () => {
+    expect(
+      fitZoom({ w: 600, h: 3000, vw: 600, vh: 400, min: 10, max: 150, step: 10, least: 60 }),
+    ).toBe(60);
+    expect(
+      fitZoom({ w: 600, h: 300, vw: 600, vh: 400, min: 10, max: 150, step: 10, least: 60 }),
+    ).toBe(100);
+    expect(
+      fitZoom({ w: 600, h: 3000, vw: 600, vh: 400, min: 10, max: 40, step: 10, least: 60 }),
+    ).toBe(40);
+  });
+
   it("fits a box with room to spare round it", () => {
     expect(fitZoom({ w: 600, h: 100, vw: 600, vh: 400, min: 30, max: 150, step: 10 })).toBe(100);
     expect(
@@ -250,14 +269,14 @@ describe("PbGraph's view", () => {
 });
 
 describe("PbGraph opening on a graph larger than the view", () => {
-  function large() {
+  function large(x = 600, y = 300) {
     const el = markup();
     const far = document.createElement("section");
     far.dataset.card = "";
     far.dataset.id = "far";
-    far.dataset.x = "1200";
-    far.dataset.y = "600";
-    far.style.cssText = "left:1200px; top:600px; width:262px; height:120px";
+    far.dataset.x = String(x);
+    far.dataset.y = String(y);
+    far.style.cssText = `left:${x}px; top:${y}px; width:262px; height:120px`;
     $("stage").appendChild(far);
     return el;
   }
@@ -269,12 +288,22 @@ describe("PbGraph opening on a graph larger than the view", () => {
 
     expect(zoom).toBeLessThan(1);
     expect(pushed).toEqual([["graph_zoom", { zoom: zoom * 100 }]]);
-    for (const [x, y, w, h] of [[100, 40, 262, 120], [1200, 600, 262, 120]]) {
+    for (const [x, y, w, h] of [[100, 40, 262, 120], [600, 300, 262, 120]]) {
       expect(AIR + x * zoom).toBeGreaterThanOrEqual(viewport.scrollLeft);
       expect(AIR + y * zoom).toBeGreaterThanOrEqual(viewport.scrollTop);
       expect(AIR + (x + w) * zoom).toBeLessThanOrEqual(viewport.scrollLeft + 600);
       expect(AIR + (y + h) * zoom).toBeLessThanOrEqual(viewport.scrollTop + 400);
     }
+  });
+
+  it("stops at a zoom the cards can be read at, and opens on the first card", () => {
+    const { pushed } = mount(large(1200, 3000));
+    const viewport = $("viewport");
+
+    expect($("stage").dataset.zoom).toBe("60");
+    expect(pushed).toEqual([["graph_zoom", { zoom: 60 }]]);
+    expect(AIR + 40 * 0.6).toBeGreaterThanOrEqual(viewport.scrollTop);
+    expect(AIR + (40 + 120) * 0.6).toBeLessThanOrEqual(viewport.scrollTop + 400);
   });
 
   it("keeps the zoom it had when every card already fits", () => {

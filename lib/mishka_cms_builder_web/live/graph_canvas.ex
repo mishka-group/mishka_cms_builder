@@ -39,7 +39,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   a container), in the padding round its text, so it never covers a name, the header or the drop
   box and the layout's heights stay true. Several marks on one part are one chip, the first words
   and "+N", whose list opens on hover, on focus or pinned by a press (`data-testid="node-mark"`,
-  `"container-mark"`); in the outline the chip ends the row, the list in its title.
+  `"container-mark"`); in the outline the chip ends the row, the list in its title. A mark is its
+  words, or `%{text:, target:}` when it is about another part: then the chip (one mark) or its row
+  in the list (several) is a button that chooses that part and scrolls it into view
+  (`graph_goto`), by keyboard too; a mark with no target is only words.
   An edge is drawn as the kind's `graph edge` says: its `width` (one more when chosen), and its
   `ends` — `:arrow`, an arrowhead where it enters, or `:dots`, no arrowhead and an 11 px ringed
   port at each end, always shown, above the cards. Its line, ends and badge take its tone's
@@ -305,7 +308,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       its own place and in its order, and goes, as one undo step; a group on the stage that holds
       only groups lets them out onto the stage where it stood;
     * `graph_step` (`id`, `to`) — Enter (`"in"`) chooses the first of what a group holds,
-      Shift+Enter (`"out"`) the group a step or group sits in.
+      Shift+Enter (`"out"`) the group a step or group sits in;
+    * `graph_goto` (`id`) — a mark's target: chooses that node or group and scrolls it into view
+      (`pb:graph-reveal`); an id that names no part does nothing.
   """
   @impl MishkaCmsBuilderWeb.Canvas
   def event("graph_drag", %{"ids" => ids, "dx" => dx, "dy" => dy} = params, session, scene, _ctx)
@@ -610,6 +615,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   def event("graph_step", %{"id" => id, "to" => to}, session, _scene, _ctx)
       when is_binary(id) and to in ~w(in out),
       do: stepped(session.document, id, to)
+
+  def event("graph_goto", %{"id" => id}, session, _scene, _ctx) when is_binary(id),
+    do: chosen_part(Graph.get(session.document, id))
 
   def event("tree_rename", %{"id" => id, "value" => value}, session, _scene, _ctx)
       when is_binary(id) and is_binary(value) do
@@ -2178,10 +2186,23 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   # THE MINIMAP AND THE ZOOM ROW, over the canvas's bottom right corner. Every container is a block
   # at its place, scaled into the map; `PbGraph` draws the frame of what is in view and scrolls the
-  # canvas where the map is pressed.
+  # canvas where the map is pressed. The map keeps the stage's shape inside 134 by
+  # `@minimap_tallest` px, so a long top-to-bottom stage makes a narrow map, not one that covers
+  # the canvas.
+  @minimap_widest 134
+  @minimap_tallest 120
+
   defp minimap(assigns) do
-    scale = 134 / max(assigns.bounds.w + 160, 1)
-    assigns = assign(assigns, :scale, scale)
+    stage_w = max(assigns.bounds.w + 160, 1)
+    stage_h = max(assigns.bounds.h + 160, 1)
+    scale = min(@minimap_widest / stage_w, @minimap_tallest / stage_h)
+
+    assigns =
+      assign(assigns,
+        scale: scale,
+        map_w: max(round(stage_w * scale), 24),
+        map_h: max(round(stage_h * scale), 24)
+      )
 
     ~H"""
     <div
@@ -2190,8 +2211,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     >
       <div
         data-minimap
-        class="relative cursor-pointer overflow-hidden rounded-[8px] bg-(--pb-work) @max-[720px]/graph:hidden"
-        style={"height:#{max(round((@bounds.h + 160) * @scale), 40)}px"}
+        class="relative mx-auto cursor-pointer overflow-hidden rounded-[8px] bg-(--pb-work) @max-[720px]/graph:hidden"
+        style={"width:#{@map_w}px; height:#{@map_h}px"}
       >
         <span
           :for={container <- Graph.top(@graph)}
@@ -2248,7 +2269,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   defp part(assigns), do: ~H"{render_slot(@inner_block)}"
 
   attr(:id, :string, required: true)
-  attr(:marks, :list, required: true, doc: "the words of the part's marks, one or more")
+
+  attr(:marks, :list,
+    required: true,
+    doc: "the part's marks, one or more: words, or `%{text:, target:}`"
+  )
+
   attr(:testid, :string, required: true)
   attr(:style, :string, required: true, doc: "where the chip sits on its card")
 
@@ -2262,26 +2288,58 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   # and a pinned list gives the focus back to its chip. The boxes are not stacking contexts, so a
   # chip's layer competes with every layer of the stage (pipe labels 12, the ends layer 15, ports
   # and "+" buttons 20): while its list is shown the chip is raised to 30, above them all, and
-  # sits at 13 again when it is shut.
-  defp marks(%{marks: [_one]} = assigns) do
+  # sits at 13 again when it is shut. A mark about another part (`target`) is a button that
+  # chooses it and scrolls it into view (`graph_goto`): the chip itself for one mark, its row in
+  # the list for several, the list then shut.
+  defp marks(assigns),
+    do: assigns |> update(:marks, &Enum.map(&1, fn m -> mark(m) end)) |> marks_of()
+
+  defp marks_of(%{marks: [%{target: target} = mark]} = assigns) when is_binary(target) do
+    assigns = assign(assigns, mark: mark)
+
+    ~H"""
+    <button
+      type="button"
+      id={@id}
+      data-testid={@testid}
+      data-marks="1"
+      data-mark-target={@mark.target}
+      title={@mark.text}
+      aria-label={gettext("%{words}: go to it", words: @mark.text)}
+      phx-click={JS.push("graph_goto", value: %{id: @mark.target})}
+      class={[
+        mark_chip(),
+        "absolute z-[13] cursor-pointer outline-none hover:border-(--pb-focus) focus-visible:z-30 focus-visible:ring-2 focus-visible:ring-(--pb-focus-glow)"
+      ]}
+      style={@style}
+    >
+      <span class="truncate">{@mark.text}</span>
+    </button>
+    """
+  end
+
+  defp marks_of(%{marks: [mark]} = assigns) do
+    assigns = assign(assigns, mark: mark)
+
     ~H"""
     <span
       id={@id}
       data-testid={@testid}
       data-marks="1"
-      title={hd(@marks)}
+      title={@mark.text}
       class={[mark_chip(), "pointer-events-none absolute z-[13]"]}
       style={@style}
     >
-      <span class="truncate">{hd(@marks)}</span>
+      <span class="truncate">{@mark.text}</span>
     </span>
     """
   end
 
-  defp marks(assigns) do
+  defp marks_of(assigns) do
     assigns =
       assign(assigns,
         count: length(assigns.marks),
+        words: Enum.map(assigns.marks, & &1.text),
         close: close_marks(assigns.id),
         escape: escape_marks(assigns.id)
       )
@@ -2303,7 +2361,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         aria-expanded="false"
         aria-controls={"#{@id}-list"}
         aria-label={
-          gettext("%{count} marks: %{words}", count: @count, words: Enum.join(@marks, "; "))
+          gettext("%{count} marks: %{words}", count: @count, words: Enum.join(@words, "; "))
         }
         phx-click={
           JS.toggle_attribute({"data-open", "true"}, to: "##{@id}")
@@ -2316,7 +2374,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
           "max-w-full cursor-pointer outline-none hover:border-(--pb-focus) focus-visible:ring-2 focus-visible:ring-(--pb-focus-glow) group-data-[open]/marks:border-(--pb-focus)"
         ]}
       >
-        <span class="truncate">{hd(@marks)}</span>
+        <span class="truncate">{hd(@words)}</span>
         <span
           aria-hidden="true"
           class="flex-none rounded-full bg-(--pb-focus) px-1 text-[9px] leading-[11px] text-(--pb-float)"
@@ -2330,13 +2388,27 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
           data-marks-list
           class="group-data-[shut]/marks:hidden w-max min-w-[160px] max-w-[260px] rounded-[10px] border border-(--pb-border) bg-(--pb-float) p-1.5 shadow-[0_6px_18px_rgba(30,28,24,0.12)]"
         >
-          <li
-            :for={mark <- @marks}
-            data-mark
-            class="flex items-center gap-1.5 rounded-[6px] px-1.5 py-1 text-[11px] font-semibold text-(--pb-text-2)"
-          >
-            <span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--pb-focus)" />
-            <span class="min-w-0 break-words">{mark}</span>
+          <li :for={mark <- @marks} data-mark>
+            <button
+              :if={mark.target}
+              type="button"
+              data-mark-target={mark.target}
+              aria-label={gettext("%{words}: go to it", words: mark.text)}
+              phx-click={JS.push("graph_goto", value: %{id: mark.target}) |> JS.exec("data-close")}
+              data-close={@close}
+              class="flex w-full cursor-pointer items-center gap-1.5 rounded-[6px] border-0 bg-transparent px-1.5 py-1 text-left text-[11px] font-semibold text-(--pb-text-2) outline-none hover:bg-(--pb-focus-soft) hover:text-(--pb-focus) focus-visible:ring-2 focus-visible:ring-(--pb-focus-glow)"
+            >
+              <span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--pb-focus)" />
+              <span class="min-w-0 break-words">{mark.text}</span>
+              <span aria-hidden="true" class="ms-auto flex-none ps-1">→</span>
+            </button>
+            <span
+              :if={!mark.target}
+              class="flex items-center gap-1.5 rounded-[6px] px-1.5 py-1 text-[11px] font-semibold text-(--pb-text-2)"
+            >
+              <span aria-hidden="true" class="size-1.5 flex-none rounded-full bg-(--pb-focus)" />
+              <span class="min-w-0 break-words">{mark.text}</span>
+            </span>
           </li>
         </ul>
       </div>
@@ -2363,6 +2435,21 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     |> JS.set_attribute({"aria-expanded", "false"}, to: "##{id} [data-marks-chip]")
   end
 
+  # One mark as the canvas draws it: `%{text:, target:}`, from words or from a map with atom or
+  # string keys; a target that is not a non-empty string is none.
+  defp mark(%{} = mark) do
+    target = Map.get(mark, :target, Map.get(mark, "target"))
+
+    %{
+      text: to_string(Map.get(mark, :text, Map.get(mark, "text", ""))),
+      target: if(is_binary(target) and target != "", do: target)
+    }
+  end
+
+  defp mark(words), do: %{text: to_string(words), target: nil}
+
+  defp mark_text(mark), do: mark(mark).text
+
   # The chip's look, one for the card and the outline: tinted, ringed and solid, so it reads over a
   # card's border in both themes.
   defp mark_chip,
@@ -2377,6 +2464,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   defp row_marks(%{marks: []} = assigns), do: ~H""
 
   defp row_marks(assigns) do
+    assigns = assign(assigns, :marks, Enum.map(assigns.marks, &mark_text/1))
+
     ~H"""
     <span
       data-testid={@testid}
