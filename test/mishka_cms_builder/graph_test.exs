@@ -117,6 +117,20 @@ defmodule MishkaCmsBuilder.GraphTest do
       assert {:ok, %Op{path: ["settings", "url"]}} =
                Op.build(%{"kind" => "set_data", "id" => "a", "path" => "settings.url"})
     end
+
+    test "keeps a set_data value as given, its keys never turned into atoms" do
+      for value <- [
+            %{"label" => "Retry", "max_attempts" => 2, "inner" => %{"id" => "x"}},
+            [%{"key" => "email", "label" => "Email", "type" => "string"}],
+            %{label: "atom keys stay atoms"},
+            "text",
+            7,
+            false
+          ] do
+        params = %{"kind" => "set_data", "id" => "a", "path" => ["retry"], "value" => value}
+        assert {:ok, %Op{value: ^value}} = Op.build(params)
+      end
+    end
   end
 
   @ops [
@@ -170,6 +184,12 @@ defmodule MishkaCmsBuilder.GraphTest do
 
       graph = run(graph, %{kind: :set_data, id: "fetch", path: ["url"], value: nil})
       assert Graph.get(graph, "fetch").data == %{"settings" => %{"url" => "u"}}
+    end
+
+    test "set_data puts a whole map in data with the string keys it was given" do
+      value = %{"max_attempts" => 2, "label" => "Retry"}
+      graph = run(graph(), %{kind: :set_data, id: "fetch", path: ["retry"], value: value})
+      assert Graph.get(graph, "fetch").data["retry"] == value
     end
 
     test "a change that would break the graph is refused with a sentence" do
