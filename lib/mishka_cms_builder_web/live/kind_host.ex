@@ -285,6 +285,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   end
 
   @doc """
+  Brings the part `id` into view on the canvas of the builder page this process draws, the least
+  scroll it takes (`pb:graph-reveal`). Asked after a change, it reaches the browser after the change
+  is drawn, so a part the change moved is shown where it went.
+  """
+  @spec reveal(String.t()) :: :ok
+  def reveal(id) when is_binary(id) do
+    send(self(), {:kind_reveal, id})
+    :ok
+  end
+
+  @doc """
   Publishes the document with what the kind's `stage publish` window asked (`params`, such as the
   note of what changed), on the builder page this process draws. The window is closed once it is
   published; a refusal is said as a toast and the window stays.
@@ -2119,6 +2130,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     do: {:halt, toasted(socket, kind, message, {kind, message})}
 
   def handle_info(:kind_close_window, socket), do: {:halt, assign(socket, :window, nil)}
+
+  def handle_info({:kind_reveal, id}, socket),
+    do: {:halt, push_event(socket, "pb:graph-reveal", %{id: id})}
+
   def handle_info(:kind_restage, socket), do: {:halt, restaged(socket)}
 
   def handle_info({:kind_retitle, title}, socket) do
