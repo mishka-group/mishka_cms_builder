@@ -2186,10 +2186,23 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   # THE MINIMAP AND THE ZOOM ROW, over the canvas's bottom right corner. Every container is a block
   # at its place, scaled into the map; `PbGraph` draws the frame of what is in view and scrolls the
-  # canvas where the map is pressed.
+  # canvas where the map is pressed. The map keeps the stage's shape inside 134 by
+  # `@minimap_tallest` px, so a long top-to-bottom stage makes a narrow map, not one that covers
+  # the canvas.
+  @minimap_widest 134
+  @minimap_tallest 120
+
   defp minimap(assigns) do
-    scale = 134 / max(assigns.bounds.w + 160, 1)
-    assigns = assign(assigns, :scale, scale)
+    stage_w = max(assigns.bounds.w + 160, 1)
+    stage_h = max(assigns.bounds.h + 160, 1)
+    scale = min(@minimap_widest / stage_w, @minimap_tallest / stage_h)
+
+    assigns =
+      assign(assigns,
+        scale: scale,
+        map_w: max(round(stage_w * scale), 24),
+        map_h: max(round(stage_h * scale), 24)
+      )
 
     ~H"""
     <div
@@ -2198,8 +2211,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     >
       <div
         data-minimap
-        class="relative cursor-pointer overflow-hidden rounded-[8px] bg-(--pb-work) @max-[720px]/graph:hidden"
-        style={"height:#{max(round((@bounds.h + 160) * @scale), 40)}px"}
+        class="relative mx-auto cursor-pointer overflow-hidden rounded-[8px] bg-(--pb-work) @max-[720px]/graph:hidden"
+        style={"width:#{@map_w}px; height:#{@map_h}px"}
       >
         <span
           :for={container <- Graph.top(@graph)}

@@ -244,6 +244,27 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
     assert has_element?(view, "#pb-graph-minimap #pb-graph-zoom-in")
   end
 
+  test "a long top-to-bottom stage makes a narrow minimap, never a tall one", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_place", %{"id" => "done", "x" => 40, "y" => 4000})
+
+    assert_reply(view, %{ok: true})
+
+    [style] =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#pb-graph-minimap [data-minimap]")
+      |> LazyHTML.attribute("style")
+
+    [_, width, height] = Regex.run(~r/width:(\d+)px; height:(\d+)px/, style)
+    assert String.to_integer(height) <= 120
+    assert String.to_integer(width) < 134
+  end
+
   describe "quick add" do
     test "the entries are the library's, as the editor may see them", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
