@@ -333,16 +333,19 @@ defmodule MishkaCmsBuilder.History do
   The snapshot is self-sufficient, which is why this works for a row written by a colleague, by the
   assistant, or last week — there is no in-memory ref to consult, and that is the whole reason
   snapshots were chosen over replaying a log of inverse operations.
+
+  `opts` say who reverts when it is not the session's own person (`author_type:`, `backend:`, as
+  `MishkaCmsBuilder.EditorSession.put_tree/3` takes them), such as an outside agent's undo.
   """
-  @spec revert(String.t(), String.t(), map() | nil) ::
+  @spec revert(String.t(), String.t(), map() | nil, keyword()) ::
           {:ok, term()} | {:error, :gone | :unreadable | term()}
-  def revert(token, row_id, actor) do
+  def revert(token, row_id, actor, opts \\ []) do
     with {:ok, session} <- open_session(token),
          {:ok, row} <- fetch_row(session, row_id, actor),
          {:ok, snapshot} <- fetch_snapshot(row, actor),
          {:ok, heex} <- HistorySnapshot.decompress(snapshot.payload),
          {:ok, tree} <- Tree.parse(heex) do
-      EditorSession.put_tree(token, tree, reason: :revert)
+      EditorSession.put_tree(token, tree, [reason: :revert] ++ opts)
     end
   end
 

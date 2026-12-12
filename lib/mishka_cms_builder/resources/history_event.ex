@@ -33,8 +33,9 @@ defmodule MishkaCmsBuilder.HistoryEvent do
   ## Attribution
 
   `author_id` is never accepted from input: it is set from the actor, and it is ALWAYS the human —
-  including on an `:ai` row, where the human is whoever's editor ran the prompt. `author_type` says
-  who performed the change. Rendering the pair is `MishkaCmsBuilderWeb.Templates.HistoryTimeline`'s job,
+  including on an `:ai` row, where the human is whoever's editor ran the prompt, and on an `:agent`
+  row, where the human is the person an outside agent signed in as (`MishkaCmsBuilder.AgentDocument`)
+  and `backend` is the agent's name. `author_type` says who performed the change. Rendering the pair is `MishkaCmsBuilderWeb.Templates.HistoryTimeline`'s job,
   and it must branch on `author_type` BEFORE the email-masking ladder, or an assistant's row prints
   the operator's address.
 
@@ -75,7 +76,7 @@ defmodule MishkaCmsBuilder.HistoryEvent do
     error_page: MishkaCmsCore.Runtime.ErrorPageDraft
   }
   @buckets [:content, :style, :publish]
-  @author_types [:human, :ai, :system]
+  @author_types [:human, :ai, :agent, :system]
 
   @doc "The four editable kinds a change can be anchored to."
   @spec sources() :: [atom()]

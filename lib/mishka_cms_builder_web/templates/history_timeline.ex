@@ -33,7 +33,8 @@ defmodule MishkaCmsBuilderWeb.Templates.HistoryTimeline do
   **Author branches on `author_type` BEFORE the masking ladder.** Every row carries a human
   `author_id`, including an assistant's — it is whoever's editor ran the prompt — so a ladder that
   matches an email-bearing author first would print the operator's address under the assistant's
-  work. See `MishkaCmsBuilder.HistoryEvent`.
+  work. See `MishkaCmsBuilder.HistoryEvent`. An outside agent's row (`:agent`) names both: the agent
+  by its name, and the person it signed in as through the same ladder.
   """
   use MishkaGervaz.Table.Behaviours.Template
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -371,6 +372,13 @@ defmodule MishkaCmsBuilderWeb.Templates.HistoryTimeline do
   # Branch on `author_type` first: an assistant's row carries the human who ran the prompt.
   defp author(%{author_type: :ai} = record, reader), do: assistant_label(record, reader)
   defp author(%{author_type: :system}, _reader), do: dgettext("mishka_gervaz", "System")
+
+  defp author(%{author_type: :agent} = record, reader) do
+    dgettext("mishka_gervaz", "%{agent} for %{who}",
+      agent: record.backend || dgettext("mishka_gervaz", "Agent"),
+      who: author(%{record | author_type: :human}, reader)
+    )
+  end
 
   # A person's row whose account was deleted: `on_delete: :nilify` released the author, and
   # `author_type` is what says it was not the system's.

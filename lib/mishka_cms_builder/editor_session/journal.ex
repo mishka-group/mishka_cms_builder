@@ -310,12 +310,19 @@ defmodule MishkaCmsBuilder.EditorSession.Journal do
     end
   end
 
-  @doc "The entry for a wholesale replacement of the document — a save, a draft, a revert."
-  @spec replacement_entry(map(), Tree.t(), atom(), reference()) :: map()
-  def replacement_entry(session, tree, reason, ref) do
+  @doc """
+  The entry for a wholesale replacement of the document — a save, a draft, a revert.
+
+  `by` says who made it when it was not the person whose session it is: `author_type:` and
+  `backend:`, as `record_run/5` takes them, such as an outside agent's revert.
+  """
+  @spec replacement_entry(map(), Tree.t(), atom(), reference(), keyword()) :: map()
+  def replacement_entry(session, tree, reason, ref, by \\ []) do
     {label, kind, detail} = replacement_words(reason)
 
-    %{
+    by
+    |> Map.new()
+    |> Map.merge(%{
       id: Ecto.UUID.generate(),
       label: label,
       kind: kind,
@@ -327,7 +334,7 @@ defmodule MishkaCmsBuilder.EditorSession.Journal do
       ref: EditorHistoryState.put(session.token, ref, session.tree, tree, Document.Tree),
       at: DateTime.utc_now(),
       monotonic: System.monotonic_time(:millisecond)
-    }
+    })
   end
 
   # Each replacement says what it actually was. They all used to read "Restored", so a hand-edited

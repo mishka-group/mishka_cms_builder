@@ -163,6 +163,38 @@ defmodule MishkaCmsBuilder.HistoryTimelineTest do
       refute html =~ "asker@example.com"
     end
 
+    test "an outside agent's row names the agent and the person it signed in as", _context do
+      html =
+        render_row(
+          row(%{
+            author_type: :agent,
+            author: person(@site, "colleague@example.com"),
+            author_id: "a",
+            backend: "Claude Code"
+          }),
+          tenant()
+        )
+
+      assert author_of(html) =~ "Claude Code"
+      assert author_of(html) =~ "colleague@example.com"
+    end
+
+    test "an outside agent's row keeps the masking ladder for the person", _context do
+      html =
+        render_row(
+          row(%{
+            author_type: :agent,
+            author: person(@other_site, "rival@example.com"),
+            author_id: "a",
+            backend: "Claude Code"
+          }),
+          tenant()
+        )
+
+      refute html =~ "rival@example.com"
+      assert author_of(html) =~ "Unknown"
+    end
+
     test "an annotated assistant row names who annotated it", _context do
       html =
         render_row(

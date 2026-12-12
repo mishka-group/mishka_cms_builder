@@ -2641,6 +2641,10 @@ defmodule MishkaCmsBuilder.EditorSession do
   Whatever arrives is renumbered first. A document typed into the code drawer, imported, or restored
   from a draft written before this rule existed can hold two forms answering to one name, and the
   page that comes out of it routes both forms' submissions to one handler.
+
+  `opts`: `:reason` (`:restore` by default) names what it was in the undo list, `dirty?: false`
+  keeps the session saved, and `:author_type` and `:backend` name who made it when it was not the
+  session's own person, as `apply_ops/4` takes them.
   """
   @spec put_tree(String.t(), Tree.t(), keyword()) :: {:ok, t()} | {:error, term()}
   def put_tree(token, %Tree{} = tree, opts \\ []),
@@ -2669,16 +2673,19 @@ defmodule MishkaCmsBuilder.EditorSession do
       token,
       fn session ->
         case change.(session.tree) do
-          {:ok, %Tree{} = tree} -> replaced(session, Naming.dedupe(tree), reason, dirty?, step)
-          refused -> refused
+          {:ok, %Tree{} = tree} ->
+            replaced(session, Naming.dedupe(tree), reason, dirty?, step, by(opts))
+
+          refused ->
+            refused
         end
       end,
       [steps: [step]] ++ opts
     )
   end
 
-  defp replaced(session, tree, reason, dirty?, step) do
-    entry = Journal.replacement_entry(session, tree, reason, step)
+  defp replaced(session, tree, reason, dirty?, step, by) do
+    entry = Journal.replacement_entry(session, tree, reason, step, by)
 
     next = %{
       session
@@ -2700,6 +2707,8 @@ defmodule MishkaCmsBuilder.EditorSession do
 
     {:store, next, {:tree_replaced, reason}}
   end
+
+  defp by(opts), do: Keyword.take(opts, [:author_type, :backend])
 
   # EVERY ID THE SESSION HOLDS IS STALE after a whole-document replacement. A snapshot is HEEx, and
   # parsing it back mints fresh node ids, so the element that was selected is still on screen under a
