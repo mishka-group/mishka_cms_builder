@@ -821,7 +821,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   @keep_patience :timer.seconds(5)
 
   defp written(token, section, record, actor) do
-    write = &write_draft(&1, section, record, actor, nil, actor && actor.id)
+    write = &Keeper.write_draft(&1, section, record, actor, nil, actor && actor.id)
 
     case Keeper.keep(token, write, @keep_patience) do
       {:ok, _draft, _session} -> :ok
@@ -2925,23 +2925,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     |> assign(:autosaving?, true)
     |> assign(:draft_again?, false)
     |> MishkaGervaz.Messages.start_async(:autosave, fn ->
-      Keeper.keep(editor.token, &write_draft(&1, section, record, actor, label, who))
+      Keeper.keep(editor.token, &Keeper.write_draft(&1, section, record, actor, label, who))
     end)
-  end
-
-  # THE SESSION AS STORED, handed in by `Keeper` when this write's turn comes: its tree, the draft it
-  # writes to and the name that draft has, which a write that ran before this one may have just
-  # given it. `label` names the sitting's first row and nothing after.
-  # Written as a save writes it (`Tree.saved/2`), so a draft's preview draws a per-visitor block for
-  # the person who looks, as the published page will.
-  defp write_draft(editor, section, record, actor, label, who) do
-    case editor.tree |> Tree.saved(editor.components || []) |> Serializer.to_heex() do
-      {:ok, heex} ->
-        gated_autosave(section, record, heex, actor, editor, editor.draft_label || label, who)
-
-      _unserializable ->
-        {:error, :unserializable}
-    end
   end
 
   # ONLY THE DOCUMENT THAT WAS WRITTEN IS CALLED SAVED. `Keeper` marks the session saved as of the
@@ -3098,7 +3083,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
        when is_binary(token) do
     %{section: section, record: record, current_user: actor} = assigns
     label = Map.get_lazy(assigns, :draft_label, &session_draft_label/0)
-    write = &write_draft(&1, section, record, actor, label, actor_id(socket))
+    write = &Keeper.write_draft(&1, section, record, actor, label, actor_id(socket))
 
     case Keeper.keep(token, write, @keep_patience) do
       {:ok, draft, _session} -> adopt_history(socket, draft)
@@ -4312,7 +4297,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # task dies with it, so the draft the author just asked for would be a race they lose about half
   # the time. One inline round trip, on the way out, and the flash names what it was kept as.
   #
-  # IT IS STILL AN ORDINARY AUTOSAVE, so it goes through `gated_autosave/7` like the sitting's own.
+  # IT IS STILL AN ORDINARY AUTOSAVE, so it goes through `Keeper.save_draft/7` like the sitting's own.
   # Calling `Drafts` directly left the status off the end of the call — the one argument that says
   # WHICH of an error page's templates is being written — so the 500 an author was editing was filed
   # under 404, over a 404 they never opened, by the one button whose whole purpose is not to lose
@@ -4324,7 +4309,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
     with {:ok, heex} <- editor.tree |> Tree.saved(editor.components || []) |> Serializer.to_heex(),
          {:ok, draft} <-
-           gated_autosave(
+           Keeper.save_draft(
              section,
              record,
              heex,
@@ -7362,44 +7347,6 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     }
   end
 
-  # A draft is a write, so an extension gets the same say over it that it has over a save — and hears
-  # about it afterwards, which is what a backup or a sync integration needs.
-  defp gated_autosave(section, record, heex, actor, editor, label, who) do
-    payload = %{
-      section: section,
-      resource_id: record.id,
-      draft_id: editor.draft_id,
-      label: label,
-      serialized: heex,
-      site_id: editor.site_id,
-      actor_id: who
-    }
-
-    case Events.before_draft_save(payload) do
-      :ok ->
-        result =
-          apply(
-            Drafts,
-            :autosave,
-            with_held_css(
-              [section, record, heex, actor, editor.draft_id, label, editor.status],
-              editor
-            )
-          )
-
-        announce_draft(result, payload)
-        result
-
-      {:error, message} ->
-        {:error, message}
-    end
-  end
-
-  defp announce_draft({:ok, draft}, payload),
-    do: Events.after_draft_save(%{payload | draft_id: Map.get(draft, :id, payload.draft_id)})
-
-  defp announce_draft(_other, _payload), do: :ok
-
   defp actor_id(%{assigns: %{current_user: %{id: id}}}), do: id
   defp actor_id(_socket), do: nil
 
@@ -7558,13 +7505,6 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # Called through `apply/3` so this compiles against either.
   defp draft_holds_css?,
     do: Code.ensure_loaded?(Drafts) and function_exported?(Drafts, :autosave, 8)
-
-  defp with_held_css(args, editor) do
-    case draft_holds_css?() do
-      true -> args ++ [[element_css: editor.staged_element_css]]
-      false -> args
-    end
-  end
 
   # THE ROW PLUS WHAT THE SESSION IS HOLDING. Draft-stage CSS is not in the row — that is the point
   # of it — so a reconnect that read the row alone would show the author the live page's rules and
