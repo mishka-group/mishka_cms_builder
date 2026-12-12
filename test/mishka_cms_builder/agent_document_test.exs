@@ -1,0 +1,407 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilder.AgentDocumentTest do
+  @moduledoc """
+  The editor's tools for an agent (`MishkaCmsBuilder.AgentDocument`): an agent reads a page,
+  layout or component as HEEx with node ids, edits a draft through the editor's own funnel, goes
+  back to one of its own changes, and saves a template. Every call is the editor page's: the same
+  permission, the same site, and a draft only, never what visitors see.
+  """
+  use MishkaCmsCore.DataCase
+  use ExUnit.Case, async: false
+
+  import MishkaCmsCore.Test.Factory
+
+  alias MishkaCmsBuilder.{AgentDocument, EditorSession, HistoryEvent, Snippet}
+  alias MishkaCmsCore.Agent.{Operation, Receipts}
+  alias MishkaCmsCore.Runtime.Authoring.{Drafts, Tree}
+  alias MishkaCmsCore.Runtime.Authoring.Tree.Serializer
+  alias MishkaCmsCore.Runtime.Page
+
+  @moduletag :capture_log
+
+  @agent %{shared: %{hub: %{client_name: "Claude Code"}}}
+
+  setup do
+    {:ok, tree} = Tree.parse(~s(<div id="root"><h1>Contact Us</h1><p>Say hello</p></div>))
+    {:ok, template} = Serializer.to_heex(tree)
+
+    site = create_site!()
+    page = create_page!(site_id: site.id, template: template)
+    admin = create_user_with_permissions!(["admin:dashboard:runtime:page"], site_id: site.id)
+    master = create_user_with_permissions!(["*"])
+
+    on_exit(fn ->
+      for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
+          do: EditorSession.close(token)
+    end)
+
+    %{site: site, page: page, admin: admin, master: master}
+  end
+
+  defp call(action, args, actor, tenant) do
+    AgentDocument
+    |> Ash.ActionInput.for_action(action, args, actor: actor, tenant: tenant, context: @agent)
+    |> Ash.run_action()
+  end
+
+  defp read!(page, actor, tenant, more \\ %{}) do
+    {:ok, document} =
+      call(:read_document, Map.merge(%{source: "page", id: page.id}, more), actor, tenant)
+
+    document
+  end
+
+  defp text_id(document, text),
+    do: Enum.find_value(document.texts, &(String.trim(&1.text) == text && &1.node_id))
+
+  defp title_id(document) do
+    [_, h1_id] = Regex.run(~r/<h1 data-node-id="(n[a-z0-9]{8})">/, document.heex)
+    Enum.find_value(document.texts, &(&1.parent_id == h1_id && &1.node_id))
+  end
+
+  defp heading(document, page, actor, tenant, words, more \\ %{}) do
+    call(
+      :apply_ops,
+      Map.merge(
+        %{
+          source: "page",
+          id: page.id,
+          label: "Hero title",
+          ops: [
+            %{"kind" => "set_text", "node_id" => title_id(document), "text" => words}
+          ]
+        },
+        more
+      ),
+      actor,
+      tenant
+    )
+  end
+
+  defp draft_template(draft_id, actor),
+    do: Drafts.get("page", draft_id, actor) |> elem(1) |> Map.fetch!(:template)
+
+  defp live(page), do: Ash.get!(Page, page.id, action: :master_get, authorize?: false)
+
+  describe "the declarations" do
+    test "the four tools are on the core's agent:operations, each one action of the resource" do
+      for {name, action} <- [
+            {"builder:document:read", :read_document},
+            {"builder:document:apply", :apply_ops},
+            {"builder:document:undo", :undo},
+            {"builder:template:create", :create_template}
+          ] do
+        assert %Operation{resource: AgentDocument, action: ^action} = Operation.lookup(name)
+        assert Ash.Resource.Info.action(AgentDocument, action).type == :action
+      end
+    end
+  end
+
+  describe "the receipts" do
+    setup do
+      Receipts.switch(true)
+      on_exit(fn -> Receipts.switch(false) end)
+    end
+
+    test "an applied change is verified by the agent's history row it wrote", %{
+      page: page,
+      admin: admin,
+      site: site
+    } do
+      document = read!(page, admin, site.id)
+
+      {{:ok, _answer}, receipt} =
+        Receipts.track("builder:document:apply", [actor: admin, site_id: site.id], fn _id ->
+          heading(document, page, admin, site.id, "Verified")
+        end)
+
+      assert receipt.status == :verified
+      assert %{status: :verified, layer: :db} = stage(receipt, :history_row)
+    end
+
+    test "a saved template is verified by its row", %{admin: admin, site: site} do
+      args = %{name: "Hero", heex: "<section><h2>Hi</h2></section>", section: :page}
+
+      {{:ok, _answer}, receipt} =
+        Receipts.track("builder:template:create", [actor: admin, site_id: site.id], fn _id ->
+          call(:create_template, args, admin, site.id)
+        end)
+
+      assert receipt.status == :verified
+      assert %{status: :verified, layer: :db} = stage(receipt, :template_row)
+    end
+  end
+
+  defp stage(receipt, name), do: Enum.find(receipt.stages, &(&1.name == name))
+
+  describe "builder:document:read" do
+    test "answers the document as HEEx with a node id on each element, and its texts", %{
+      page: page,
+      admin: admin,
+      site: site
+    } do
+      document = read!(page, admin, site.id)
+
+      assert document.heex =~ ~r/<h1 data-node-id="n[a-z0-9]{8}">/
+      assert "n" <> _ = text = text_id(document, "Contact Us")
+      assert text == title_id(document)
+      assert document.draft_id == nil
+    end
+
+    test "one part of it, by a node id", %{page: page, admin: admin, site: site} do
+      document = read!(page, admin, site.id)
+      [_, h1_id] = Regex.run(~r/<h1 data-node-id="(n[a-z0-9]{8})">/, document.heex)
+
+      part = read!(page, admin, site.id, %{node_id: h1_id})
+
+      assert part.heex =~ "Contact Us"
+      refute part.heex =~ "Say hello"
+    end
+  end
+
+  describe "builder:document:apply" do
+    test "changes a draft through the editor's funnel, never the live page, and names the agent",
+         %{page: page, admin: admin, site: site} do
+      document = read!(page, admin, site.id)
+
+      assert {:ok, %{history_id: history_id, draft_id: draft_id}} =
+               heading(document, page, admin, site.id, "Welcome")
+
+      assert draft_template(draft_id, admin) =~ "Welcome"
+      assert live(page).template == page.template
+
+      row = Ash.get!(HistoryEvent, history_id, authorize?: false, tenant: site.id)
+
+      assert row.author_type == :agent
+      assert row.backend == "Claude Code"
+      assert row.author_id == admin.id
+      assert row.draft_id == draft_id
+      assert row.label == "Hero title"
+    end
+
+    test "an editor open on the same draft hears the change", %{
+      page: page,
+      admin: admin,
+      site: site
+    } do
+      {:ok, draft} =
+        Drafts.autosave("page", page, page.template, admin, nil, "Mine", nil)
+
+      {:ok, editor} =
+        EditorSession.open(%{
+          section: "page",
+          resource_id: page.id,
+          site_id: site.id,
+          actor_id: admin.id,
+          draft_id: draft.id,
+          template: draft.template
+        })
+
+      :ok = EditorSession.subscribe(editor.token)
+      document = read!(page, admin, site.id, %{draft_id: draft.id})
+
+      assert {:ok, %{draft_id: draft_id}} =
+               heading(document, page, admin, site.id, "Hello from an agent", %{
+                 draft_id: draft.id
+               })
+
+      assert draft_id == draft.id
+      assert_receive {:builder_session, token, {:op_applied, :run}}
+      assert token == editor.token
+
+      {:ok, seen} = EditorSession.fetch(editor.token)
+      assert Serializer.serialize(seen.tree) =~ "Hello from an agent"
+    end
+
+    test "a tampered op is refused by Op.build/1, and nothing is written", %{
+      page: page,
+      admin: admin,
+      site: site
+    } do
+      assert {:error, _refused} =
+               call(
+                 :apply_ops,
+                 %{
+                   source: "page",
+                   id: page.id,
+                   label: "Bad",
+                   ops: [%{"kind" => "set_text", "node_id" => "../../etc", "text" => "x"}]
+                 },
+                 admin,
+                 site.id
+               )
+
+      assert Drafts.list("page", page, admin) == []
+    end
+
+    test "a component keeps no draft, so it is read but not changed here", %{
+      site: site,
+      master: master
+    } do
+      component = create_component!(site_id: site.id, template: "<b>card</b>")
+
+      assert {:ok, %{heex: heex}} =
+               call(:read_document, %{source: "component", id: component.id}, master, site.id)
+
+      assert heex =~ "card"
+
+      assert {:error, _no_draft} =
+               call(
+                 :apply_ops,
+                 %{source: "component", id: component.id, label: "x", ops: []},
+                 master,
+                 site.id
+               )
+    end
+  end
+
+  describe "builder:document:undo" do
+    test "goes back to before one of the caller's changes, byte for byte", %{
+      page: page,
+      admin: admin,
+      site: site
+    } do
+      document = read!(page, admin, site.id)
+      {:ok, first} = heading(document, page, admin, site.id, "First")
+      after_first = draft_template(first.draft_id, admin)
+
+      document = read!(page, admin, site.id, %{draft_id: first.draft_id})
+
+      {:ok, second} =
+        heading(document, page, admin, site.id, "Second", %{draft_id: first.draft_id})
+
+      assert draft_template(first.draft_id, admin) =~ "Second"
+
+      undo = %{source: "page", id: page.id, history_id: second.history_id}
+      assert {:ok, %{draft_id: draft_id, history_id: undo_id}} = call(:undo, undo, admin, site.id)
+      assert draft_id == first.draft_id
+      assert draft_template(first.draft_id, admin) == after_first
+
+      undo_row = Ash.get!(HistoryEvent, undo_id, authorize?: false, tenant: site.id)
+      assert undo_row.author_type == :agent
+      assert undo_row.backend == "Claude Code"
+
+      undo = %{source: "page", id: page.id, history_id: first.history_id}
+      assert {:ok, _} = call(:undo, undo, admin, site.id)
+      assert draft_template(first.draft_id, admin) == page.template
+      assert live(page).template == page.template
+    end
+
+    test "another person's change is not the caller's to undo", %{
+      page: page,
+      admin: admin,
+      site: site
+    } do
+      document = read!(page, admin, site.id)
+      {:ok, change} = heading(document, page, admin, site.id, "Mine")
+
+      colleague =
+        create_user_with_permissions!(["admin:dashboard:runtime:page"], site_id: site.id)
+
+      assert {:error, _not_found} =
+               call(
+                 :undo,
+                 %{source: "page", id: page.id, history_id: change.history_id},
+                 colleague,
+                 site.id
+               )
+    end
+  end
+
+  describe "who may" do
+    test "someone without the editor's permission is refused every tool", %{
+      page: page,
+      site: site
+    } do
+      outsider = create_user_with_permissions!(["admin:dashboard:blog:post"], site_id: site.id)
+
+      for {action, args} <- [
+            {:read_document, %{source: "page", id: page.id}},
+            {:apply_ops, %{source: "page", id: page.id, label: "x", ops: []}},
+            {:undo, %{source: "page", id: page.id, history_id: Ecto.UUID.generate()}},
+            {:create_template, %{name: "Hero", heex: "<div>x</div>", section: "page"}}
+          ] do
+        assert {:error, %Ash.Error.Forbidden{}} = call(action, args, outsider, site.id)
+      end
+    end
+
+    test "another site's page is not found, for its admin and for a master on another site", %{
+      page: page,
+      master: master
+    } do
+      other = create_site!()
+
+      stranger =
+        create_user_with_permissions!(["admin:dashboard:runtime:page"], site_id: other.id)
+
+      assert {:error, %Ash.Error.Invalid{}} =
+               call(:read_document, %{source: "page", id: page.id}, stranger, other.id)
+
+      assert {:error, %Ash.Error.Invalid{}} =
+               call(:read_document, %{source: "page", id: page.id}, master, other.id)
+    end
+
+    test "a master works on any site's page, with the site or without", %{
+      page: page,
+      master: master,
+      site: site
+    } do
+      document = read!(page, master, site.id)
+
+      assert {:ok, %{draft_id: draft_id}} =
+               heading(document, page, master, site.id, "By a master")
+
+      assert draft_template(draft_id, master) =~ "By a master"
+
+      assert {:ok, %{heex: heex}} =
+               call(:read_document, %{source: "page", id: page.id}, master, nil)
+
+      assert heex =~ "Contact Us"
+    end
+  end
+
+  describe "builder:template:create" do
+    test "saves a template parsed by the editor's parser, on the caller's site", %{
+      admin: admin,
+      site: site
+    } do
+      assert {:ok, %{id: id}} =
+               call(
+                 :create_template,
+                 %{name: "Hero", heex: ~s(<section><h2>Hi</h2></section>), section: "page"},
+                 admin,
+                 site.id
+               )
+
+      snippet = Ash.get!(Snippet, id, authorize?: false, tenant: site.id)
+      assert snippet.site_id == site.id
+      assert snippet.section == :page
+      assert snippet.source =~ "<h2>Hi</h2>"
+    end
+
+    test "refuses markup the parser cannot read", %{admin: admin, site: site} do
+      assert {:error, %Ash.Error.Invalid{}} =
+               call(
+                 :create_template,
+                 %{name: "Broken", heex: "<div><span></div>", section: "page"},
+                 admin,
+                 site.id
+               )
+    end
+
+    test "a master saves one for a site", %{master: master, site: site} do
+      assert {:ok, %{id: id}} =
+               call(
+                 :create_template,
+                 %{name: "Footer", heex: "<footer>f</footer>", section: "page"},
+                 master,
+                 site.id
+               )
+
+      assert Ash.get!(Snippet, id, authorize?: false, tenant: site.id).site_id == site.id
+    end
+  end
+end

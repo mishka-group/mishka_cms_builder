@@ -1,0 +1,120 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilder.AgentDocument do
+  @moduledoc """
+  The editor's tools for an agent: read a page, a layout or a component as HEEx with node ids,
+  change a draft of it, go back to one of the agent's own changes, and save a template. Four generic
+  actions, declared on the core's `"agent:operations"` event (`MishkaCmsBuilder.Plugins.AgentOperations`),
+  so a tool caller such as an MCP hub finds them with no dependency of the builder on it.
+
+  | Action | Operation |
+  |---|---|
+  | `:read_document` | `builder:document:read` |
+  | `:apply_ops` | `builder:document:apply` |
+  | `:undo` | `builder:document:undo` |
+  | `:create_template` | `builder:template:create` |
+
+  ## The editor's own path
+
+  An edit takes the path a person's takes. Each op is built with
+  `MishkaCmsCore.Runtime.Authoring.Op.build/1`, so a tampered one is refused before it reaches the
+  document, and the list is applied as one change through `MishkaCmsBuilder.EditorSession.apply_ops/4`
+  (containment, the `builder:node:*` plugins, one undo step), written into the draft by
+  `MishkaCmsBuilder.EditorSession.Keeper` and recorded by `MishkaCmsBuilder.History` as an `:agent`
+  row: the person the agent signed in as is its author, and the agent's name is its `backend`.
+
+  The edit goes into the editing session open on that draft, whoever opened it, so an editor open
+  on it sees the change arrive on the session's topic. With none open the agent gets a session of
+  its own, kept like any other (`MishkaCmsBuilder.States.EditorSessionState`), so the node ids
+  `:read_document` answered are the ones `:apply_ops` finds. A session that went is opened again
+  from the draft, with new ids: the agent reads again.
+
+  ## Drafts only
+
+  Without `draft_id` the agent works on the live document's copy: its first change makes a draft,
+  named after the agent, and the answer carries its `draft_id` for the next call. Nothing here
+  writes the published document or publishes a draft; publishing stays a person's, or a tool that
+  asks one first. A component keeps no draft, so it is read here and changed in the editor.
+
+  ## Who may
+
+  The editor page's permission for the section (`MishkaCmsCore.Runtime.Authoring.Section.allowed?/2`),
+  and the document read as the actor the editor reads it as: a site user finds only its own site's
+  (and the shared ones a section has), a master any site's. A call made for a site (a tenant) finds
+  only that site's documents and the shared ones, for a master too. Anything else is not found.
+
+  ## The agent's name
+
+  Read from the call's context, `context.shared.hub.client_name`, which the hub sets for the client
+  that signed in; "Agent" when there is none.
+  """
+  use Ash.Resource,
+    otp_app: :mishka_cms_builder,
+    domain: MishkaCmsBuilder,
+    authorizers: [Ash.Policy.Authorizer]
+
+  alias MishkaCmsBuilder.Resources.Actions.AgentDocument, as: Run
+  alias MishkaCmsBuilder.Resources.Checks.OpensEditor
+  alias MishkaCmsCore.Runtime.Authoring.Section
+
+  @sources [:page, :layout, :component]
+
+  actions do
+    action :read_document, :map do
+      description "Reads a page, layout or component as HEEx. Each element carries data-node-id, the id an op names it by, and `texts` lists the text nodes with their ids (set_text names a text node). Pass draft_id to read a draft, node_id to read one element and what it holds."
+
+      argument :source, :atom, allow_nil?: false, constraints: [one_of: @sources]
+      argument :id, :uuid, allow_nil?: false
+      argument :draft_id, :uuid
+      argument :node_id, :string
+
+      run {Run, step: :read}
+    end
+
+    action :apply_ops, :map do
+      description "Changes a draft of a page or layout with a list of editor ops (insert, move, delete, duplicate, set_attr, delete_attr, set_text, set_style, reset_styles, wrap, wrap_many, unwrap), as one undoable step named by label. Node ids come from the last read. Without draft_id the first change makes a new draft. Answers the history row's id and the draft's id; never changes what visitors see."
+
+      argument :source, :atom, allow_nil?: false, constraints: [one_of: @sources]
+      argument :id, :uuid, allow_nil?: false
+      argument :draft_id, :uuid
+      argument :label, :string, allow_nil?: false, constraints: [max_length: 160]
+      argument :ops, {:array, :map}, allow_nil?: false
+
+      run {Run, step: :apply}
+    end
+
+    action :undo, :map do
+      description "Takes the draft back to how it was before one of the caller's own changes, by the history row's id that apply answered. Answers the new history row's id and the draft's id."
+
+      argument :source, :atom, allow_nil?: false, constraints: [one_of: @sources]
+      argument :id, :uuid, allow_nil?: false
+      argument :history_id, :uuid, allow_nil?: false
+
+      run {Run, step: :undo}
+    end
+
+    action :create_template, :map do
+      description "Saves a template, a named piece of HEEx the editor offers to place again, for the editor of section. scope :shared offers it on every document of the site, :page beside document_id only."
+
+      argument :name, :string, allow_nil?: false, constraints: [min_length: 2, max_length: 120]
+      argument :heex, :string, allow_nil?: false
+      argument :section, :atom, allow_nil?: false, constraints: [one_of: Section.atoms()]
+      argument :scope, :atom, default: :shared, constraints: [one_of: [:page, :shared]]
+      argument :document_id, :uuid
+
+      run {Run, step: :template}
+    end
+  end
+
+  policies do
+    policy action([:read_document, :apply_ops, :undo]) do
+      authorize_if {OpensEditor, argument: :source}
+    end
+
+    policy action(:create_template) do
+      authorize_if {OpensEditor, argument: :section}
+    end
+  end
+end

@@ -86,5 +86,8 @@ defmodule MishkaCmsBuilder do
 
     # Another: the cards of the page editor's Components panel, one for each component the editor read.
     resource MishkaCmsBuilder.PaletteCard
+
+    # Another: the editor's tools for an outside agent, four generic actions.
+    resource MishkaCmsBuilder.AgentDocument
   end
 end

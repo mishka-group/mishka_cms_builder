@@ -137,6 +137,52 @@ defmodule MishkaCmsBuilder.States.EditorSessionState do
   end
 
   @doc """
+  The newest session writing into the draft `draft_id` of this document, whoever opened it: the
+  session an agent's edit of that draft goes through, so an editor open on it sees the edit arrive.
+
+  `draft_id` `nil` is a sitting that has made no draft yet, and that one is the person's own
+  (`actor_id`): two people's sittings on the live document are two documents. Only a session on the
+  draft stage is answered; one on the published stage writes nowhere an agent may.
+  """
+  @spec on_draft(String.t(), String.t(), String.t() | nil, String.t() | nil) ::
+          {:ok, struct()} | :error
+  def on_draft(section, resource_id, draft_id, actor_id)
+      when is_binary(section) and is_binary(resource_id) do
+    case :ets.whereis(@table) do
+      :undefined ->
+        :error
+
+      tid ->
+        tid
+        |> :ets.select(drafting(section, resource_id, draft_id, actor_id))
+        |> Enum.max_by(fn {_token, touched_at} -> touched_at end, fn -> nil end)
+        |> newest()
+    end
+  end
+
+  def on_draft(_section, _resource_id, _draft_id, _actor_id), do: :error
+
+  defp drafting(section, resource_id, draft_id, actor_id) do
+    document =
+      {:andalso,
+       {:andalso, {:andalso, {:==, :"$2", section}, {:==, :"$3", resource_id}},
+        {:==, :"$4", draft_id}}, {:==, :"$6", :draft}}
+
+    [
+      {
+        {:"$1",
+         %{section: :"$2", resource_id: :"$3", draft_id: :"$4", actor_id: :"$5", stage: :"$6"},
+         :"$7", :_},
+        [whose(document, draft_id, actor_id)],
+        [{{:"$1", :"$7"}}]
+      }
+    ]
+  end
+
+  defp whose(document, nil, actor_id), do: {:andalso, document, {:==, :"$5", actor_id}}
+  defp whose(document, _draft_id, _actor_id), do: document
+
+  @doc """
   Stores a new session and stamps it as touched. Returns the session unchanged so it composes into a
   pipeline; a write before the table exists is a no-op rather than a crash.
 
