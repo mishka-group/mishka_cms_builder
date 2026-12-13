@@ -8,9 +8,10 @@ defmodule MishkaCmsBuilder.Application do
   @moduledoc """
   The builder's OTP application. It supervises the processes the visual editor keeps (the open
   sessions, their history, the rendered palette-card previews, the presence of the people in a
-  session and of the agents working on a document) and every mishka_installer plugin the package ships (`plugins/0`): the sidebar page, the
-  editor's address, the snippet installer, the activity source, the settings and the history release
-  of a deleted draft. A plugin registers on the event it listens on once it is supervised here.
+  session and of the agents working on a document) and every mishka_installer plugin the package
+  ships (`plugins/0`): the sidebar page, the editor's address, the snippet installer, the activity
+  source, the settings, the tools and actions an agent may call, and the history release of a
+  deleted draft. A plugin registers on the event it listens on once it is supervised here.
 
   None of the processes needs the repo at init (each is an ETS table or Presence), so the application
   can start before the host's repo. `MishkaCmsBuilder.Presence` needs `MishkaCmsCore.PubSub`, which
@@ -39,8 +40,9 @@ defmodule MishkaCmsBuilder.Application do
   # "open in the editor" button; `ProvisionSnippet` installs an extension's snippet
   # (`runtime:provision:snippets`); `Activity.EditorHistory` merges the editor's history into the
   # activity log (`activity:sources`); `Settings` registers the `cms_builder.` keys and the mention
-  # notification (`settings:register`); the six `ReleaseDraftHistory` modules release a deleted
-  # draft's history on the draft's destroy events.
+  # notification (`settings:register`); `AgentOperations` and `AgentActions` declare the editor's
+  # tools and actions for an agent (`agent:operations`, `agent:actions`); the six
+  # `ReleaseDraftHistory` modules release a deleted draft's history on the draft's destroy events.
   @plugins [
     MishkaCmsBuilder.Plugins.CardPreviewInvalidator,
     MishkaCmsBuilderWeb.SidebarMenu,
@@ -49,6 +51,7 @@ defmodule MishkaCmsBuilder.Application do
     MishkaCmsBuilder.Activity.EditorHistory,
     MishkaCmsBuilder.Plugins.Settings,
     MishkaCmsBuilder.Plugins.AgentOperations,
+    MishkaCmsBuilder.Plugins.AgentActions,
     MishkaCmsBuilder.Plugins.ReleaseDraftHistory.PageDraftDestroy,
     MishkaCmsBuilder.Plugins.ReleaseDraftHistory.PageDraftMasterDestroy,
     MishkaCmsBuilder.Plugins.ReleaseDraftHistory.LayoutDraftDestroy,

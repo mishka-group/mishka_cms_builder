@@ -1,0 +1,277 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilder.Plugins.AgentActionsPolicyTest do
+  @moduledoc """
+  The editor's derived actions run as a reader of `"agent:actions"` runs them: a site user runs the
+  map's `action` under its own site, a master the `master_action` twin, or the `action` with the
+  site as its tenant when there is no twin. A site admin acts on its own site and is refused on
+  another site's rows, a person without the permission is refused, and a master acts on any site.
+
+  `async: false` — a snippet every site can insert is visible to every site.
+  """
+  use MishkaCmsCore.DataCase, async: false
+
+  import MishkaCmsCore.Test.Factory
+
+  alias MishkaCmsBuilder.{AgentAccess, Snippet}
+  alias MishkaCmsBuilder.Plugins.AgentActions
+  alias MishkaCmsCore.Agent.Actions
+
+  @moduletag :capture_log
+
+  @heex "<section><h2>Hi</h2></section>"
+
+  setup do
+    site = create_site!()
+    other = create_site!()
+    admin = create_user_with_permissions!(["admin:dashboard:runtime:page"], site_id: site.id)
+
+    %{
+      site: site,
+      other: other,
+      admin: admin,
+      stranger: create_user_with_permissions!(["admin:dashboard:blog:post"], site_id: site.id),
+      nobody: create_user!(site_id: site.id),
+      master: create_user_with_permissions!(["*"]),
+      page: create_page!(site_id: site.id),
+      other_page: create_page!(site_id: other.id)
+    }
+  end
+
+  defp map!(name), do: Enum.find(Actions.actions(AgentActions), &(&1.name == name))
+
+  defp acting(%{master_action: master} = _map, %{site_id: nil}, _site) when not is_nil(master),
+    do: {master, nil}
+
+  defp acting(map, _actor, site), do: {map.action, site && site.id}
+
+  defp create(name, input, actor, site) do
+    map = map!(name)
+    {action, tenant} = acting(map, actor, site)
+
+    map.resource
+    |> Ash.Changeset.for_create(action, master_input(input, action, site),
+      actor: actor,
+      tenant: tenant
+    )
+    |> Ash.create()
+  end
+
+  defp read(name, args, actor, site) do
+    map = map!(name)
+    {action, tenant} = acting(map, actor, site)
+
+    map.resource
+    |> Ash.Query.for_read(action, args, actor: actor, tenant: tenant)
+    |> Ash.read(paged(map.resource, action))
+    |> rows()
+  end
+
+  defp paged(resource, action) do
+    case Ash.Resource.Info.action(resource, action) do
+      %{pagination: false} -> []
+      _paginated -> [page: [limit: 100]]
+    end
+  end
+
+  defp destroy(name, record, actor, site) do
+    map = map!(name)
+    {action, tenant} = acting(map, actor, site)
+
+    record
+    |> Ash.Changeset.for_destroy(action, %{}, actor: actor, tenant: tenant)
+    |> Ash.destroy()
+  end
+
+  defp master_input(input, action, site) do
+    case Atom.to_string(action) do
+      "master_" <> _stem -> Map.put(input, :site_id, site.id)
+      _tenant_action -> input
+    end
+  end
+
+  defp snippet!(site, name) do
+    Snippet
+    |> Ash.Changeset.for_create(:create, %{name: name, source: @heex, section: :page},
+      tenant: site.id,
+      authorize?: false
+    )
+    |> Ash.create!()
+  end
+
+  defp forbidden?({:error, %Ash.Error.Forbidden{}}), do: true
+  defp forbidden?(_result), do: false
+
+  defp rows({:ok, %{results: results}}), do: {:ok, results}
+  defp rows(result), do: result
+
+  defp nothing?(result), do: forbidden?(result) or result == {:ok, []}
+
+  describe "builder:snippet:create" do
+    test "a site admin saves one on its own site", %{admin: admin, site: site} do
+      assert {:ok, snippet} =
+               create(
+                 "builder:snippet:create",
+                 %{name: "Hero", source: @heex, section: :page},
+                 admin,
+                 site
+               )
+
+      assert snippet.site_id == site.id
+    end
+
+    test "a site admin is refused another site, and a stranger and nobody every site", ctx do
+      input = %{name: "Hero", source: @heex, section: :page}
+
+      assert forbidden?(create("builder:snippet:create", input, ctx.admin, ctx.other))
+      assert forbidden?(create("builder:snippet:create", input, ctx.stranger, ctx.site))
+      assert forbidden?(create("builder:snippet:create", input, ctx.nobody, ctx.site))
+    end
+
+    test "a master saves one on any site through the master twin", %{master: master, other: other} do
+      assert {:ok, snippet} =
+               create(
+                 "builder:snippet:create",
+                 %{name: "Hero", source: @heex, section: :page},
+                 master,
+                 other
+               )
+
+      assert snippet.site_id == other.id
+    end
+
+    test "a master's is held to the same template rules", %{master: master, other: other} do
+      assert {:error, %Ash.Error.Invalid{}} =
+               create(
+                 "builder:snippet:create",
+                 %{name: "Hero", source: "<p><div>x</div></p>", section: :page},
+                 master,
+                 other
+               )
+    end
+  end
+
+  describe "builder:snippet:read and :destroy" do
+    test "a site admin reads and deletes its own site's, never another site's", ctx do
+      mine = snippet!(ctx.site, "Mine")
+      theirs = snippet!(ctx.other, "Theirs")
+
+      assert {:ok, rows} = read("builder:snippet:read", %{}, ctx.admin, ctx.site)
+      ids = Enum.map(rows, & &1.id)
+      assert mine.id in ids
+      refute theirs.id in ids
+
+      assert nothing?(read("builder:snippet:read", %{}, ctx.admin, ctx.other))
+      assert {:error, _refused} = destroy("builder:snippet:destroy", theirs, ctx.admin, ctx.site)
+      assert Ash.get!(Snippet, theirs.id, authorize?: false, tenant: ctx.other.id)
+
+      assert :ok = destroy("builder:snippet:destroy", mine, ctx.admin, ctx.site)
+    end
+
+    test "nobody reads none, and a master reads every site's", ctx do
+      mine = snippet!(ctx.site, "Mine")
+      theirs = snippet!(ctx.other, "Theirs")
+
+      assert {:ok, []} = read("builder:snippet:read", %{}, ctx.nobody, ctx.site)
+
+      assert {:ok, rows} = read("builder:snippet:read", %{}, ctx.master, ctx.site)
+      ids = Enum.map(rows, & &1.id)
+      assert mine.id in ids
+      assert theirs.id in ids
+    end
+  end
+
+  describe "builder:agent_access" do
+    test "a site admin turns agents on for its own page, never another site's", ctx do
+      input = %{section: :page, document_id: ctx.page.id}
+
+      assert {:ok, access} = create("builder:agent_access:turn_on", input, ctx.admin, ctx.site)
+      assert access.site_id == ctx.site.id
+      assert access.turned_on_by_id == ctx.admin.id
+
+      assert {:error, _refused} =
+               create(
+                 "builder:agent_access:turn_on",
+                 %{section: :page, document_id: ctx.other_page.id},
+                 ctx.admin,
+                 ctx.site
+               )
+
+      assert forbidden?(create("builder:agent_access:turn_on", input, ctx.admin, ctx.other))
+      assert forbidden?(create("builder:agent_access:turn_on", input, ctx.stranger, ctx.site))
+      assert forbidden?(create("builder:agent_access:turn_on", input, ctx.nobody, ctx.site))
+    end
+
+    test "a master turns agents on for any site's page through the master twin", ctx do
+      assert {:ok, access} =
+               create(
+                 "builder:agent_access:turn_on",
+                 %{section: :page, document_id: ctx.other_page.id},
+                 ctx.master,
+                 ctx.other
+               )
+
+      assert access.site_id == ctx.other.id
+    end
+
+    test "a site admin reads its own site's switches, a master every site's", ctx do
+      {:ok, mine} = AgentAccess.turn_on(:page, ctx.page, ctx.admin)
+      {:ok, theirs} = AgentAccess.turn_on(:page, ctx.other_page, ctx.master)
+
+      assert {:ok, rows} = read("builder:agent_access:read", %{}, ctx.admin, ctx.site)
+      assert Enum.map(rows, & &1.id) == [mine.id]
+
+      assert nothing?(read("builder:agent_access:read", %{}, ctx.admin, ctx.other))
+      assert {:ok, []} = read("builder:agent_access:read", %{}, ctx.nobody, ctx.site)
+
+      assert {:ok, rows} = read("builder:agent_access:read", %{}, ctx.master, nil)
+      ids = Enum.map(rows, & &1.id)
+      assert mine.id in ids
+      assert theirs.id in ids
+    end
+  end
+
+  describe "builder:design_token:read" do
+    setup %{site: site, other: other} do
+      sheet!(site, "--brand-mine")
+      sheet!(other, "--brand-theirs")
+      :ok
+    end
+
+    defp sheet!(site, token) do
+      MishkaCmsCore.Runtime.Stylesheet
+      |> Ash.Changeset.for_create(
+        :master_create,
+        %{
+          name: "agent-theme-#{System.unique_integer([:positive])}",
+          kind: :theme,
+          content: ":root { #{token}: #123456; }",
+          site_id: site.id,
+          active: true
+        },
+        authorize?: false
+      )
+      |> Ash.create!()
+    end
+
+    defp keys({:ok, rows}), do: Enum.map(rows, & &1.key)
+
+    test "a site admin reads its own site's tokens, and nothing of another site's", ctx do
+      mine = keys(read("builder:design_token:read", %{}, ctx.admin, ctx.site))
+      assert "brand-mine" in mine
+      refute "brand-theirs" in mine
+
+      assert nothing?(read("builder:design_token:read", %{}, ctx.admin, ctx.other))
+    end
+
+    test "a master reads any site's, and nobody reads none", ctx do
+      theirs = keys(read("builder:design_token:read", %{}, ctx.master, ctx.other))
+      assert "brand-theirs" in theirs
+      refute "brand-mine" in theirs
+
+      assert nothing?(read("builder:design_token:read", %{}, ctx.nobody, ctx.site))
+    end
+  end
+end
