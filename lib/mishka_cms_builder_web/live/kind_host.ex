@@ -201,6 +201,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   import Phoenix.LiveView
 
+  alias MishkaCmsBuilder.AgentAccess
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Clipboard
@@ -219,6 +220,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   alias MishkaCmsBuilderWeb.Live.KindPreview
   alias MishkaCmsBuilderWeb.Live.KindPublish
   alias MishkaCmsBuilderWeb.Live.KindSheet
+  alias MishkaCmsBuilderWeb.Live.PageAgents
   alias MishkaCmsBuilderWeb.Live.Shell
   alias MishkaCmsCore.Builder.Events
   alias MishkaCmsCore.Builder.Kind
@@ -615,9 +617,22 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> attach_hook(:kind_host, :handle_info, &readdressed(handle_info(&1, &2)))
     |> attach_hook(:kind_host, :handle_async, &readdressed(handle_async(&1, &2, &3)))
     |> attach_hook(:kind_host, :after_render, &relocked/1)
+    |> agents(actor)
     |> held()
     |> relocked()
   end
+
+  # THE ASSISTANT TAB'S SWITCH for the record (`MishkaCmsBuilder.AgentAccess`), redrawn when anyone
+  # turns it, and the agents connected now among everyone with the record open.
+  defp agents(%{assigns: %{session: session}} = socket, actor) do
+    if connected?(socket),
+      do: Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, AgentAccess.topic(session.resource_id))
+
+    PageAgents.assign_card(socket, agent_section(session), agent_record(session), actor)
+  end
+
+  defp agent_section(session), do: {:kind, session.section}
+  defp agent_record(session), do: %{id: session.resource_id, site_id: session.site_id}
 
   # The kind's own topics, and the first overlay message once the page is connected.
   defp follow(kind, ctx) do
@@ -747,7 +762,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp idle_soon(socket), do: socket
 
   # Everyone with the record open meets on one presence topic, whichever session each one has.
-  defp record(session), do: "#{session.section}:#{session.resource_id}"
+  defp record(session), do: DocumentSession.record_key(session)
 
   defp refuse(socket, :forbidden) do
     socket
@@ -1209,6 +1224,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
     {:halt, next}
   end
+
+  def handle_event("toggle_agents", _params, %{assigns: %{session: session}} = socket),
+    do: {:halt, PageAgents.toggle(socket, agent_section(session), agent_record(session))}
 
   def handle_event(event, _params, %{assigns: %{hold: %{mine?: false}}} = socket)
       when event in ~w(pick_entry add_entry),
@@ -2115,8 +2133,31 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     {:halt, update(socket, :hold, &%{&1 | mine?: false, idle: nil})}
   end
 
-  def handle_info(%Phoenix.Socket.Broadcast{event: "presence_diff"}, socket),
-    do: {:halt, assign(socket, :editors, editors(socket, socket.assigns.session))}
+  def handle_info(%Phoenix.Socket.Broadcast{event: "presence_diff"}, socket) do
+    editors = editors(socket, socket.assigns.session)
+
+    new_socket =
+      socket
+      |> assign(:editors, editors)
+      |> PageAgents.refresh_agents(editors)
+
+    {:halt, new_socket}
+  end
+
+  def handle_info(
+        %Phoenix.Socket.Broadcast{topic: "builder_agent_access:" <> _id},
+        %{assigns: %{session: session}} = socket
+      ) do
+    new_socket =
+      PageAgents.assign_card(
+        socket,
+        agent_section(session),
+        agent_record(session),
+        socket.assigns[:current_user]
+      )
+
+    {:halt, new_socket}
+  end
 
   def handle_info({:form_saved, :create, %MishkaCmsBuilder.KindDraftName{name: name}}, socket),
     do: {:halt, save_draft(socket, name, nil)}
@@ -2242,26 +2283,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     end
   end
 
-  defp writer(socket) do
-    %{session: %{kind: kind} = session} = socket.assigns
+  defp writer(%{assigns: %{session: session}} = socket) do
     ctx = session_ctx(socket, session)
-    document = Info.editor_document!(kind)
-
-    fn stored ->
-      data = plain(stored)
-
-      with :ok <- Events.before_save(Map.put(meta(stored), :document, data)),
-           {:ok, _saved} = saved <-
-             document.save(data, Map.merge(ctx, %{token: stored.token, stamp: stored.stamp})) do
-        Events.after_save(%{
-          record_id: stored.resource_id,
-          section: stored.section,
-          stage: :draft
-        })
-
-        saved
-      end
-    end
+    &DocumentSession.save(&1, ctx)
   end
 
   defp meta(session) do

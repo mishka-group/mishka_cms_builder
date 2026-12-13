@@ -380,6 +380,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           class={@rail_drawer}
         >
           <div class="min-h-0 flex-1 overflow-y-auto">
+            <KindAssistant.agents
+              :if={@right_tab == "assistant" and is_map(assigns[:agent_card])}
+              card={@agent_card}
+              current_user={@current_user}
+            />
             <.rail_body
               :for={tab <- @kind_host.rails.right}
               :if={tab.key == @right_tab}

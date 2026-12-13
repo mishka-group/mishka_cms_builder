@@ -14,10 +14,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
   `MishkaCmsBuilder.DocumentSession.apply_ops/4` so they are undo steps, and asks a model only
   past `builder:ai:before_ask`.
 
-  On a page, a layout, an error page and a component, the tab also leads with the agents card
-  (`agents/1`): the switch that lets agents work on the document (`MishkaCmsBuilder.AgentAccess`),
-  who turned it on, the agents connected now, and what packages add on `"builder:agent:connect"`
-  (`MishkaCmsBuilderWeb.Live.PageAgents`).
+  On a page, a layout, an error page, a component and every kind's record, the tab also leads with
+  the agents card (`agents/1`): the switch that lets agents work on the document
+  (`MishkaCmsBuilder.AgentAccess`), who turned it on, the agents connected now, and what packages
+  add on `"builder:agent:connect"` (`MishkaCmsBuilderWeb.Live.PageAgents`). On a kind's page it
+  stands above whatever body the tab has, the builder's or a plugin's.
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext

@@ -5,21 +5,28 @@
 defmodule MishkaCmsBuilder.AgentAccess do
   @moduledoc """
   The switch a person turns on in the editor's Assistant tab so agents may work on one document:
-  a page, a layout, an error page or a component. A row is the switch on, for one site, and says
-  who turned it on and when; no row is off, which is how every document starts.
+  a page, a layout, an error page, a component, or the record of an editor kind
+  (`MishkaCmsCore.Builder.Kind`, such as a workflow). A row is the switch on, for one site, and
+  says who turned it on and when; no row is off, which is how every document starts.
 
-  `MishkaCmsBuilder.AgentDocument` asks it before every read, apply and undo
-  (`MishkaCmsBuilder.Resources.Checks.AgentsOn`), so an agent with the editor's permission still
-  works only where a person has said yes. The hub's own rules and the person's permissions still
-  apply on top.
+  `MishkaCmsBuilder.AgentDocument` and `MishkaCmsBuilder.AgentKindDocument` ask it before every
+  call (`MishkaCmsBuilder.Resources.Checks.AgentsOn`), so an agent with the editor's permission
+  still works only where a person has said yes. The hub's own rules and the person's permissions
+  still apply on top.
+
+  A kind's record is `section: :kind` with the kind's key in `kind`; the functions below take it
+  as `{:kind, key}`. Its `document_id` is the id the kind's address names, which need not be a
+  UUID.
 
   ## Who may
 
-  Turning it on or off takes the editor's own permission for the section
-  (`MishkaCmsBuilder.BuilderAccess`). A site user turns it on for its own site's documents and the
-  shared ones (`:turn_on`); a master for any site's, the row stored on the document's site
-  (`:master_turn_on`). A document of another site is refused as it is for a review note
-  (`MishkaCmsCore.Runtime.Resources.Validations.SameSiteReference`).
+  Turning it on or off takes the editor's own permission for the section, or the kind's
+  `permissions` for a kind (`MishkaCmsBuilder.BuilderAccess`). A site user turns it on for its own
+  site's documents and the shared ones (`:turn_on`); a master for any site's, the row stored on
+  the document's site (`:master_turn_on`). A page, a layout, an error page or a component of
+  another site is refused as it is for a review note
+  (`MishkaCmsCore.Runtime.Resources.Validations.SameSiteReference`); a kind's record is the kind's
+  to read, and the switch is turned from its editor, which the kind opened for that person.
 
   ## Realtime
 
@@ -41,7 +48,7 @@ defmodule MishkaCmsBuilder.AgentAccess do
 
   require Ash.Query
 
-  @sections [:page, :layout, :error_page, :component]
+  @sections [:page, :layout, :error_page, :component, :kind]
 
   @documents %{
     page: MishkaCmsCore.Runtime.Page,
@@ -72,7 +79,7 @@ defmodule MishkaCmsBuilder.AgentAccess do
     end
 
     create :turn_on do
-      accept [:section, :document_id]
+      accept [:section, :kind, :document_id]
       upsert? true
       upsert_identity :one_per_document
       upsert_fields [:turned_on_by_id, :updated_at]
@@ -85,14 +92,15 @@ defmodule MishkaCmsBuilder.AgentAccess do
                 field: :document_id,
                 resource: {:section, @documents},
                 label: dgettext_noop("errors", "document"),
-                shared?: true}
+                shared?: true},
+               where: [attribute_does_not_equal(:section, :kind)]
 
       description "Lets agents work on one of the site's documents"
     end
 
     create :master_turn_on do
       multitenancy :bypass
-      accept [:section, :document_id, :site_id]
+      accept [:section, :kind, :document_id, :site_id]
       upsert? true
       upsert_identity :one_per_document
       upsert_fields [:turned_on_by_id, :updated_at]
@@ -104,7 +112,8 @@ defmodule MishkaCmsBuilder.AgentAccess do
                 field: :document_id,
                 resource: {:section, @documents},
                 label: dgettext_noop("errors", "document"),
-                shared?: true}
+                shared?: true},
+               where: [attribute_does_not_equal(:section, :kind)]
 
       description "Lets agents work on a document of any site (master users)"
     end
@@ -124,7 +133,7 @@ defmodule MishkaCmsBuilder.AgentAccess do
 
   policies do
     policy action_type([:create, :read, :destroy]) do
-      authorize_if {MishkaCmsBuilder.BuilderAccess, field: :section}
+      authorize_if {MishkaCmsBuilder.BuilderAccess, field: :section, kind: :kind}
     end
 
     policy action_type([:read, :destroy]) do
@@ -143,6 +152,11 @@ defmodule MishkaCmsBuilder.AgentAccess do
     publish :master_turn_off, [:document_id]
   end
 
+  validations do
+    validate present(:kind), where: [attribute_equals(:section, :kind)]
+    validate absent(:kind), where: [attribute_does_not_equal(:section, :kind)]
+  end
+
   multitenancy do
     strategy :attribute
     attribute :site_id
@@ -159,10 +173,18 @@ defmodule MishkaCmsBuilder.AgentAccess do
       description "Which editor the document opens in"
     end
 
-    attribute :document_id, :uuid do
+    attribute :kind, :string do
+      allow_nil? true
+      public? true
+      constraints max_length: 120, allow_empty?: false
+      description "The editor kind's key, for a kind's record (section kind); nil otherwise"
+    end
+
+    attribute :document_id, :string do
       allow_nil? false
       public? true
-      description "The page, layout, error page or component agents may work on"
+      constraints max_length: 120, allow_empty?: false
+      description "The page, layout, error page, component or kind's record agents may work on"
     end
 
     create_timestamp :inserted_at
@@ -188,12 +210,15 @@ defmodule MishkaCmsBuilder.AgentAccess do
   end
 
   identities do
-    identity :one_per_document, [:site_id, :section, :document_id], nils_distinct?: false
+    identity :one_per_document, [:site_id, :section, :kind, :document_id], nils_distinct?: false
   end
 
   @doc "The topic every change of `document_id`'s switch is published on."
   @spec topic(String.t()) :: String.t()
   def topic(document_id), do: "builder_agent_access:#{document_id}"
+
+  @typedoc "A builder section (`:page`, `\"error-page\"`...), or `{:kind, key}` for a kind's record."
+  @type section :: atom() | String.t() | {:kind, String.t()}
 
   @doc """
   The switch of a document while it is on, `nil` while it is off: the row for `site_id`, or a
@@ -203,10 +228,10 @@ defmodule MishkaCmsBuilder.AgentAccess do
   Read as the system, one indexed read, because it answers an agent's call and the editor's
   switch, not a person's list.
   """
-  @spec on(atom() | String.t(), String.t(), String.t() | nil) :: struct() | nil
+  @spec on(section(), String.t(), String.t() | nil) :: struct() | nil
   def on(section, document_id, site_id) when is_binary(document_id) do
     __MODULE__
-    |> Ash.Query.filter(section == ^section_atom(section) and document_id == ^document_id)
+    |> of_document(section, document_id)
     |> for_site(site_id)
     |> Ash.Query.sort(inserted_at: :asc)
     |> Ash.Query.limit(1)
@@ -219,6 +244,16 @@ defmodule MishkaCmsBuilder.AgentAccess do
 
   def on(_section, _document_id, _site_id), do: nil
 
+  defp of_document(query, {:kind, key}, document_id),
+    do: Ash.Query.filter(query, section == :kind and kind == ^key and document_id == ^document_id)
+
+  defp of_document(query, section, document_id),
+    do:
+      Ash.Query.filter(
+        query,
+        section == ^section_atom(section) and document_id == ^document_id
+      )
+
   defp for_site(query, nil), do: query
 
   defp for_site(query, site_id),
@@ -226,14 +261,15 @@ defmodule MishkaCmsBuilder.AgentAccess do
 
   @doc """
   Turns agents on for `record` of `section` as `actor`: a site user on its own site, a master on
-  the record's. Answers the row, or the action's error.
+  the record's (`record.site_id`, which may be `nil` for a shared one). `record` needs its `id`
+  and `site_id`. Answers the row, or the action's error.
   """
-  @spec turn_on(atom() | String.t(), map(), map()) :: {:ok, struct()} | {:error, term()}
+  @spec turn_on(section(), map(), map()) :: {:ok, struct()} | {:error, term()}
   def turn_on(section, record, %{site_id: nil} = actor) do
     __MODULE__
     |> Ash.Changeset.for_create(
       :master_turn_on,
-      %{section: section_atom(section), document_id: record.id, site_id: record.site_id},
+      section |> fields(record) |> Map.put(:site_id, record.site_id),
       actor: actor
     )
     |> Ash.create()
@@ -241,20 +277,21 @@ defmodule MishkaCmsBuilder.AgentAccess do
 
   def turn_on(section, record, actor) do
     __MODULE__
-    |> Ash.Changeset.for_create(
-      :turn_on,
-      %{section: section_atom(section), document_id: record.id},
+    |> Ash.Changeset.for_create(:turn_on, fields(section, record),
       actor: actor,
       tenant: actor.site_id
     )
     |> Ash.create()
   end
 
+  defp fields({:kind, key}, record), do: %{section: :kind, kind: key, document_id: record.id}
+  defp fields(section, record), do: %{section: section_atom(section), document_id: record.id}
+
   @doc """
   Turns agents off for `record` of `section` as `actor`: every row `actor` may reach for it.
   Answers `:ok`, or the action's error.
   """
-  @spec turn_off(atom() | String.t(), map(), map()) :: :ok | {:error, term()}
+  @spec turn_off(section(), map(), map()) :: :ok | {:error, term()}
   def turn_off(section, record, %{site_id: nil} = actor),
     do: switched_off(section, record, actor, :master_turn_off, nil)
 
@@ -263,7 +300,7 @@ defmodule MishkaCmsBuilder.AgentAccess do
 
   defp switched_off(section, record, actor, action, tenant) do
     __MODULE__
-    |> Ash.Query.filter(section == ^section_atom(section) and document_id == ^record.id)
+    |> of_document(section, record.id)
     |> Ash.Query.set_tenant(tenant)
     |> Ash.bulk_destroy(action, %{},
       actor: actor,

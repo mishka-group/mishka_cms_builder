@@ -17,6 +17,10 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
     * **Another session's draft.** When a draft of the same document that this session does not
       write changes, one line says so, with a button that joins the session writing it.
 
+  An editor kind's page (`MishkaCmsBuilderWeb.Live.KindHost`) draws the same card for its record,
+  with the section `{:kind, key}` and the record as `%{id, site_id}`: `assign_card/4`,
+  `refresh_agents/2` and `toggle/3` serve it.
+
   ## `"builder:agent:connect"`
 
   A transform event: the payload is `%{section:, resource_id:, site_id:, actor:, on?:, entries: []}`
@@ -104,17 +108,19 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
     |> refresh_agents(editors)
   end
 
-  defp refresh_agents(%{assigns: %{agent_card: %{} = card}} = socket, editors),
+  @doc "The card's list of agents connected now, from everyone with the document open."
+  @spec refresh_agents(Phoenix.LiveView.Socket.t(), [map()]) :: Phoenix.LiveView.Socket.t()
+  def refresh_agents(%{assigns: %{agent_card: %{} = card}} = socket, editors),
     do: assign(socket, :agent_card, %{card | agents: Presence.agents(editors)})
 
-  defp refresh_agents(socket, _editors), do: socket
+  def refresh_agents(socket, _editors), do: socket
 
   @doc """
   The Assistant tab's card for the document: `nil` while the document is not made yet, else
   whether agents are on, who turned them on and when, the agents connected now and the
   `"builder:agent:connect"` entries.
   """
-  @spec assign_card(Phoenix.LiveView.Socket.t(), String.t(), map() | nil, map() | nil) ::
+  @spec assign_card(Phoenix.LiveView.Socket.t(), AgentAccess.section(), map() | nil, map() | nil) ::
           Phoenix.LiveView.Socket.t()
   def assign_card(socket, _section, nil, _actor), do: assign(socket, :agent_card, nil)
 
@@ -146,7 +152,7 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
 
   defp entries(section, record, actor, on?) do
     %{
-      section: Section.normalize(section),
+      section: section_name(section),
       resource_id: record.id,
       site_id: record.site_id,
       actor: actor,
@@ -161,6 +167,9 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
   defp entry?(%{label: label, value: value}) when is_binary(label) and is_binary(value), do: true
   defp entry?(_entry), do: false
 
+  defp section_name({:kind, key}), do: key
+  defp section_name(section), do: Section.normalize(section)
+
   @doc """
   Turns agents on for the document when they are off, off when they are on, as the person at the
   editor: the action's own policy holds them to the editor's permission and their site.
@@ -168,7 +177,13 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
   @spec toggle(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
   def toggle(%{assigns: %{record: nil}} = socket), do: socket
 
-  def toggle(%{assigns: %{agent_card: card, section: section, record: record} = assigns} = socket) do
+  def toggle(%{assigns: %{section: section, record: record}} = socket),
+    do: toggle(socket, section, record)
+
+  @doc "Turns agents on or off for `record` of `section`, as `toggle/1` does for the page's own."
+  @spec toggle(Phoenix.LiveView.Socket.t(), AgentAccess.section(), map()) ::
+          Phoenix.LiveView.Socket.t()
+  def toggle(%{assigns: %{agent_card: card} = assigns} = socket, section, record) do
     actor = assigns[:current_user]
 
     case switch(card, section, record, actor) do
