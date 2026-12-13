@@ -287,13 +287,15 @@ defmodule MishkaCmsBuilderWeb.Live.TableCellCanvasTest do
     test "is the editor's own, and the chrome names what is in it", %{conn: conn, page: page} do
       html = canvas_html(conn, page)
 
-      assert html =~ ~r/<div(?=[^>]*data-component="cell-table")(?=[^>]*data-pb-frame="true")/
-      refute html =~ ~r/<t[dr][^>]*data-pb-frame/
+      assert unmarked(html) =~
+               ~r/<div(?=[^>]*data-component="cell-table")(?=[^>]*data-pb-frame="true")/
 
-      assert html =~
+      refute unmarked(html) =~ ~r/<t[dr][^>]*data-pb-frame/
+
+      assert unmarked(html) =~
                ~r/\[data-pb-blank\]::before \{ content: "" attr\(data-component\) " — draws nothing visible here"/
 
-      assert html =~
+      assert unmarked(html) =~
                ~r/\[data-pb-blank\]\[data-stateful\]::before \{ content: "Live · " attr\(data-component\)/
     end
   end

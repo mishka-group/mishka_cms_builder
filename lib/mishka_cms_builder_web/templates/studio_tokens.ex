@@ -225,7 +225,7 @@ defmodule MishkaCmsBuilderWeb.Templates.StudioTokens do
           name="value"
           value={@picker}
           phx-debounce="400"
-          aria-label={gettext("%{label} colour", label: @token.label)}
+          aria-label={gettext("{$label} colour", label: @token.label)}
           class="size-[26px] cursor-pointer rounded-[7px] border border-[#ecebe6] bg-transparent p-0 [&::-moz-color-swatch]:rounded-[6px] [&::-moz-color-swatch]:border-none [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-[6px] [&::-webkit-color-swatch]:border-none"
         />
       </Panels.field_form>
@@ -297,7 +297,7 @@ defmodule MishkaCmsBuilderWeb.Templates.StudioTokens do
         phx-click="set_token"
         phx-value-key={@token.key}
         value={@token.default}
-        title={gettext("Reset to the default, %{value}", value: @token.default)}
+        title={gettext("Reset to the default, {$value}", value: @token.default)}
         class="h-[19px] flex-none rounded-[5px] border border-[#ecebe6] bg-white px-1.5 text-[10px] font-bold text-[#6d6a63] hover:border-[#e8b7b1] hover:text-[#d5544b]"
       >
         {gettext("Reset")}

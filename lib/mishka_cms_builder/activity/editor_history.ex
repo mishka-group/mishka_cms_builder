@@ -170,7 +170,7 @@ defmodule MishkaCmsBuilder.Activity.EditorHistory do
 
   # "Set gap (base) — <nav>", which is what the editor's own timeline says about the same change.
   defp message(%{"label" => label, "target" => target}) when is_binary(target) and target != "",
-    do: gettext("%{label} — %{target}", label: label, target: target)
+    do: gettext("{$label} — {$target}", label: label, target: target)
 
   defp message(%{"label" => label}) when is_binary(label), do: label
   defp message(_payload), do: gettext("A change in the editor")
@@ -181,7 +181,7 @@ defmodule MishkaCmsBuilder.Activity.EditorHistory do
         Helpers.translate(@label)
 
       name ->
-        gettext("%{editor} · %{name}",
+        gettext("{$editor} · {$name}",
           editor: Helpers.translate(@label),
           name: Helpers.translate(name)
         )

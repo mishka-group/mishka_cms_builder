@@ -107,7 +107,7 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Audit do
       </div>
       <div class="mt-2.5 flex items-center gap-2 border-t border-[#ecebe6]/70 pt-2 text-[10.5px] font-medium text-[#8a877f]">
         <span :if={@counts.ok + @open > 0} id={"#{@id}-passed"}>
-          {gettext("%{passed} of %{checks} checks pass",
+          {gettext("{$passed} of {$checks} checks pass",
             passed: @counts.ok,
             checks: @counts.ok + @open
           )}
@@ -266,8 +266,20 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Audit do
 
   defp badge(0, 0, false), do: gettext("nothing to check")
   defp badge(0, 0, true), do: gettext("healthy")
-  defp badge(0, notes, _checked?), do: ngettext("%{count} note", "%{count} notes", notes)
-  defp badge(issues, _notes, _checked?), do: ngettext("%{count} issue", "%{count} issues", issues)
+
+  defp badge(0, notes, _checked?),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$count} note}}\n* {{{$count} notes}}",
+        count: notes
+      )
+
+  defp badge(issues, _notes, _checked?),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$count} issue}}\n* {{{$count} issues}}",
+        count: issues
+      )
 
   defp badge_tone(0, 0, false), do: "bg-[#f2f1ec] text-[#6d6a63]"
   defp badge_tone(0, 0, true), do: "bg-[#e6f6ee] text-[#177a53]"
@@ -423,8 +435,10 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Audit do
     """
   end
 
-  defp position(nil, count), do: ngettext("%{count} like it", "%{count} like it", count)
-  defp position(at, count), do: gettext("%{at} of %{count}", at: at, count: count)
+  defp position(nil, count),
+    do: gettext(".input {$count :number}\n.match $count\n* {{{$count} like it}}", count: count)
+
+  defp position(at, count), do: gettext("{$at} of {$count}", at: at, count: count)
 
   attr(:id, :string, required: true)
   attr(:message, :string, required: true)

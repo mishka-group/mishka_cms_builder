@@ -69,14 +69,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHoldTest do
     assert has_element?(second, "#pb-kind-who[title$='is editing this draft']")
 
     first |> element("#pb-kind-who") |> render_click()
-    assert has_element?(first, "#pb-kind-who-drawer", "Who has this draft open")
-    assert has_element?(first, "#pb-kind-who-state", "You are editing")
-    assert has_element?(first, "#pb-kind-who-me", "editing since")
-    assert has_element?(first, "#pb-kind-who-here li", "viewing since")
-    assert has_element?(first, "[id^=pb-kind-hand-]", "Hand the draft to")
-    assert has_element?(first, "#pb-kind-who-drawer", "30 seconds to say no")
+    assert has_text?(first, "#pb-kind-who-drawer", "Who has this draft open")
+    assert has_text?(first, "#pb-kind-who-state", "You are editing")
+    assert has_text?(first, "#pb-kind-who-me", "editing since")
+    assert has_text?(first, "#pb-kind-who-here li", "viewing since")
+    assert has_text?(first, "[id^=pb-kind-hand-]", "Hand the draft to")
+    assert has_text?(first, "#pb-kind-who-drawer", "30 seconds to say no")
 
-    assert has_element?(
+    assert has_text?(
              first,
              "#pb-kind-who-drawer",
              "or 1 minute without a change, frees the draft"
@@ -85,10 +85,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindHoldTest do
     refute has_element?(first, "#pb-kind-ask")
 
     second |> element("#pb-kind-who") |> render_click()
-    assert has_element?(second, "#pb-kind-who-state", "You are watching")
-    assert has_element?(second, "#pb-kind-who-here li", "editing since")
+    assert has_text?(second, "#pb-kind-who-state", "You are watching")
+    assert has_text?(second, "#pb-kind-who-here li", "editing since")
     refute has_element?(second, "[id^=pb-kind-hand-]")
-    assert has_element?(second, "#pb-kind-ask", "Ask to take over")
+    assert has_text?(second, "#pb-kind-ask", "Ask to take over")
 
     second |> element("#pb-kind-who-close") |> render_click()
     refute has_element?(second, "#pb-kind-who-drawer")
@@ -127,14 +127,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHoldTest do
 
     second |> element("#pb-kind-who") |> render_click()
     second |> element("#pb-kind-ask") |> render_click()
-    assert flashes(second) =~ "The draft moves to you in 30 seconds unless"
-    assert has_element?(second, "#pb-kind-ask[disabled]", "Asked")
+    assert unmarked(flashes(second)) =~ "The draft moves to you in 30 seconds unless"
+    assert has_text?(second, "#pb-kind-ask[disabled]", "Asked")
 
-    assert has_element?(first, "#pb-kind-hold-question", "asks to take over.")
+    assert has_text?(first, "#pb-kind-hold-question", "asks to take over.")
     first |> element("#pb-kind-hold-keep") |> render_click()
     refute has_element?(first, "#pb-kind-hold-question")
 
-    assert flashes(second) =~ "keeps editing the draft."
+    assert unmarked(flashes(second)) =~ "keeps editing the draft."
     refute has_element?(second, "#pb-kind-ask[disabled]")
     assert {_pid, %{actor_id: ^holder}} = Hold.holder("test.held", "demo")
   end

@@ -30,6 +30,7 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
   require Ash.Query
 
   @marked [:tag, :component, :slot]
+  @isolates ~r/[\x{2066}-\x{2069}]/u
 
   @impl true
   def run(input, opts, context) do
@@ -39,8 +40,26 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
       agent: agent(input.context)
     }
 
-    step(opts[:step], named(input.arguments), call)
+    opts[:step]
+    |> step(named(input.arguments), call)
+    |> unmarked()
   end
+
+  # A refusal is worded for a page (a containment rule, a placement, a validation of the core's),
+  # with bidi isolates around its values; an agent reads the answer as plain text, so they are taken
+  # out of every message the error carries.
+  defp unmarked({:error, error}), do: {:error, unmarked_error(error)}
+  defp unmarked(answer), do: answer
+
+  defp unmarked_error(message) when is_binary(message), do: String.replace(message, @isolates, "")
+
+  defp unmarked_error(%{errors: errors} = error) when is_list(errors),
+    do: %{error | errors: Enum.map(errors, &unmarked_error/1)}
+
+  defp unmarked_error(%{message: message} = error) when is_binary(message),
+    do: %{error | message: unmarked_error(message)}
+
+  defp unmarked_error(error), do: error
 
   defp named(%{source: source} = arguments) when is_atom(source),
     do: %{arguments | source: Atom.to_string(source)}
@@ -177,7 +196,9 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
          InvalidArgument.exception(
            field: :source,
            message:
-             gettext("A %{source} keeps no draft, so it is changed in the editor.",
+             Localized.plain(
+               "default",
+               gettext_noop("A {$source} keeps no draft, so it is changed in the editor."),
                source: source
              ),
            value: source

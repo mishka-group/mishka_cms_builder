@@ -258,6 +258,82 @@ defmodule MishkaCmsBuilder.AgentDocumentTest do
     end
   end
 
+  # An agent reads an answer as plain text: the bidi isolates a page puts around a value in a
+  # right-to-left language are characters to it. Arabic is where they are written.
+  describe "a refusal an agent reads" do
+    setup do
+      :ok = MishkaCmsCore.Runtime.Languages.speak("ar")
+    end
+
+    test "a section that keeps no draft is named with no bidi isolates", %{
+      site: site,
+      master: master
+    } do
+      component = create_component!(site_id: site.id, template: "<b>card</b>")
+
+      assert {:error, refused} =
+               call(
+                 :apply_ops,
+                 %{source: "component", id: component.id, label: "x", ops: []},
+                 master,
+                 site.id
+               )
+
+      assert Exception.message(refused) =~ "component keeps no draft"
+      refute Exception.message(refused) =~ ~r/[\x{2066}-\x{2069}]/u
+    end
+
+    test "an edit the editor's rules refuse is said with no bidi isolates", %{
+      page: page,
+      admin: admin,
+      site: site
+    } do
+      document = read!(page, admin, site.id)
+      [_, p_id] = Regex.run(~r/<p data-node-id="(n[a-z0-9]{8})">/, document.heex)
+
+      assert {:error, refused} =
+               call(
+                 :apply_ops,
+                 %{
+                   source: "page",
+                   id: page.id,
+                   label: "Box in a paragraph",
+                   ops: [%{"kind" => "insert", "template" => "<div>x</div>", "parent_id" => p_id}]
+                 },
+                 admin,
+                 site.id
+               )
+
+      assert Exception.message(refused) =~ "[ar]"
+      refute Exception.message(refused) =~ ~r/[\x{2066}-\x{2069}]/u
+      assert Drafts.list("page", page, admin) == []
+    end
+
+    test "a template about another site's page is refused with no bidi isolates", %{
+      admin: admin,
+      site: site
+    } do
+      elsewhere = create_page!(site_id: create_site!().id)
+
+      assert {:error, refused} =
+               call(
+                 :create_template,
+                 %{
+                   name: "Hero",
+                   heex: "<div>x</div>",
+                   section: "page",
+                   scope: :page,
+                   document_id: elsewhere.id
+                 },
+                 admin,
+                 site.id
+               )
+
+      assert Exception.message(refused) =~ "is not one this site can use"
+      refute Exception.message(refused) =~ ~r/[\x{2066}-\x{2069}]/u
+    end
+  end
+
   describe "builder:document:undo" do
     test "goes back to before one of the caller's changes, byte for byte", %{
       page: page,

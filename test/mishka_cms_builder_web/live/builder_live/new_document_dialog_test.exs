@@ -21,7 +21,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.NewDocumentDialogTest do
         "[aria-labelledby=pb-new-document-title][aria-describedby=pb-new-document-note]"
 
     assert has_element?(view, dialog)
-    assert has_element?(view, "#{dialog} h2#pb-new-document-title", "Name your page")
+    assert has_text?(view, "#{dialog} h2#pb-new-document-title", "Name your page")
     assert has_element?(view, "#{dialog} #pb-new-document-note")
   end
 

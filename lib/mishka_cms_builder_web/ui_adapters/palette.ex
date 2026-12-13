@@ -223,7 +223,7 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Palette do
     </div>
 
     <div :if={@picked} class="mt-2 text-[10px] font-bold text-[#4f4bcc]">
-      {gettext("Placing %{label} — click the canvas or a layer", label: Panels.picked_label(@picked))}
+      {gettext("Placing {$label} — click the canvas or a layer", label: Panels.picked_label(@picked))}
     </div>
     """
   end
@@ -359,10 +359,10 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Palette do
         phx-value-name={@entry.name}
         aria-label={
           (@entry.global? &&
-             gettext("Global · %{name} — click to place, or drag onto the canvas",
+             gettext("Global · {$name} — click to place, or drag onto the canvas",
                name: @entry.name
              )) ||
-            gettext("Tenant · %{name} — click to place, or drag onto the canvas",
+            gettext("Tenant · {$name} — click to place, or drag onto the canvas",
               name: @entry.name
             )
         }
@@ -415,7 +415,7 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Palette do
         data-role="pb-variantbtn"
         phx-click="show_examples"
         phx-value-name={@entry.name}
-        aria-label={gettext("Browse examples for %{name}", name: @entry.name)}
+        aria-label={gettext("Browse examples for {$name}", name: @entry.name)}
         title={gettext("Browse the example variants of this component")}
         class="absolute left-px top-px grid size-6 place-items-center"
       >
@@ -430,7 +430,7 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Palette do
         type="button"
         data-role="pb-fav"
         title={gettext("Keep this one at hand")}
-        aria-label={gettext("Star %{name}", name: @entry.name)}
+        aria-label={gettext("Star {$name}", name: @entry.name)}
         class={[
           "absolute bottom-[3px] right-[3px] grid size-[19px] place-items-center rounded-[6px]",
           "text-[#c8c5bd] opacity-0 hover:bg-[#f6f5f2] hover:text-[#e0a52a]",
@@ -564,7 +564,7 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Palette do
           phx-click="pick_block"
           phx-value-block={hit.id}
           title={
-            gettext("%{description} — click to place, or drag onto the canvas",
+            gettext("{$description} — click to place, or drag onto the canvas",
               description: translate(hit.description)
             )
           }
@@ -598,7 +598,7 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Palette do
         class="mt-2 inline-flex h-[26px] items-center gap-1.5 rounded-[8px] px-2 text-[10.5px] font-bold text-[#4f4bcc] hover:bg-[#f2f1fc]"
       >
         {(length(@hits) > 4 &&
-            gettext("Show all %{count} in Blocks", count: length(@hits))) ||
+            gettext("Show all {$count} in Blocks", count: length(@hits))) ||
           gettext("Show in Blocks")}
         <Panels.icon name={:arrow_right} size={11} />
       </button>

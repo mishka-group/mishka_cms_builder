@@ -46,7 +46,7 @@ defmodule MishkaCmsBuilderWeb.Live.PageAudit do
       assign(assigns,
         shown: findings,
         groups: groups(findings),
-        heading: gettext("%{section} audit", section: translate(Section.label(section))),
+        heading: gettext("{$section} audit", section: translate(Section.label(section))),
         insights: KindAudit.insights(section, assigns.current_user),
         insight_assigns: %{
           session: assigns.editor,

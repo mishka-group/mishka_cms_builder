@@ -70,8 +70,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AccessAndCodeTest do
       assert {:error, {:redirect, %{to: to, flash: flash}}} =
                live(conn, "/admin/dashboard/runtime/builder/layout/#{layout.id}")
 
-      assert to == "/admin/dashboard/runtime/layouts"
-      assert flash["error"] =~ "permission to open the layout builder"
+      assert unmarked(to) == "/admin/dashboard/runtime/layouts"
+      assert unmarked(flash["error"]) =~ "permission to open the layout builder"
     end
 
     test "the layout area alone does not open the page builder", %{site: site, page: page} do
@@ -554,14 +554,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AccessAndCodeTest do
 
       assert editor(view).tree == before
       refute has_element?(view, "#pb-ai-restore-1")
-      assert render(view) =~ "0 revisions"
+      assert unmarked(render(view)) =~ "0 revisions"
 
       # The headline is the loud line, and the model's claim is not allowed to stand in it with the
       # correction whispered underneath.
-      assert %{
-               text: "Nothing was changed. A `<h1>` can only hold text and inline elements.",
-               plain: "Done: Add a figure"
-             } = List.last(editor_messages(view))
+      assert %{text: told, plain: "Done: Add a figure"} = List.last(editor_messages(view))
+
+      assert unmarked(told) ==
+               "Nothing was changed. A `<h1>` can only hold text and inline elements."
     end
 
     # A model writes malformed ops, and a field-error list inspected into the bubble is a struct dump
@@ -569,8 +569,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AccessAndCodeTest do
     test "an op the editor cannot read is refused in words", %{view: view} do
       ask_ai(view, [%{kind: :rewrite, parent_id: "root", index: 0}])
 
-      assert %{text: "Nothing was changed. That change could not be applied: unknown kind."} =
-               List.last(editor_messages(view))
+      assert %{text: told} = List.last(editor_messages(view))
+
+      assert unmarked(told) ==
+               "Nothing was changed. That change could not be applied: unknown kind."
     end
 
     # Applied is not the same as changed. A run leaving the very same tree records nothing, so a
@@ -719,7 +721,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AccessAndCodeTest do
       render_click(canvas, "drag_start", %{"template" => "<section></section>"})
 
       assert_push_event(canvas, "pb:drop-hints", %{refusals: refusals})
-      assert refusals[h1.id] =~ "<h1>"
+      assert unmarked(refusals[h1.id]) =~ "<h1>"
       refute Map.has_key?(refusals, section.id)
     end
 
@@ -1248,8 +1250,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AccessAndCodeTest do
       render_click(view, "apply_source", %{"source" => typed})
 
       error = view |> element("#pb-source-error") |> render()
-      assert error =~ "Line 1, column 12"
-      assert error =~ "can only hold text and inline elements"
+      assert unmarked(error) =~ "Line 1, column 12"
+      assert unmarked(error) =~ "can only hold text and inline elements"
       assert Serializer.serialize(editor(view).tree) == before
 
       render_click(view, "apply_source", %{
@@ -1625,16 +1627,16 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AccessAndCodeTest do
 
       publish!(view)
 
-      assert flashes(view) =~ "Page published. 1 hidden element was left out."
+      assert unmarked(flashes(view)) =~ "Page published. 1 hidden element was left out."
 
       stored =
         Ash.get!(MishkaCmsCore.Runtime.Page, page.id, authorize?: false, tenant: page.site_id)
 
-      assert stored.template =~ "<h1 data-pb-hidden>Contact Us</h1>"
+      assert unmarked(stored.template) =~ "<h1 data-pb-hidden>Contact Us</h1>"
 
       html = LiveViewCompiler.render_template(stored.template, %{})
-      refute html =~ "Contact Us"
-      assert html =~ "Reach out any time."
+      refute unmarked(html) =~ "Contact Us"
+      assert unmarked(html) =~ "Reach out any time."
     end
   end
 end

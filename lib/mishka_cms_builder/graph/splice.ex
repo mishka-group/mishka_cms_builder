@@ -26,6 +26,8 @@ defmodule MishkaCmsBuilder.Graph.Splice do
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsCore.Localized
+
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Node
   alias MishkaCmsBuilder.Graph.Op
@@ -64,7 +66,8 @@ defmodule MishkaCmsBuilder.Graph.Splice do
           false -> [add | wires] ++ placed
         end
 
-      {:ops, ops, gettext("Put %{label} on a line", label: label(node))}
+      {:ops, ops,
+       Localized.plain("default", gettext_noop("Put {$label} on a line"), label: label(node))}
     end
   end
 

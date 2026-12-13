@@ -278,8 +278,8 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasIconCssTest do
 
         html = canvas_html(conn, page)
 
-        assert html =~ "needs name", "#{inspect(written)} drew the component"
-        assert mark_box(html) =~ ~s(data-incomplete="true")
+        assert unmarked(html) =~ "needs name", "#{inspect(written)} drew the component"
+        assert unmarked(mark_box(html)) =~ ~s(data-incomplete="true")
       end
     end
 

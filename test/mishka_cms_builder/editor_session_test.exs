@@ -13,6 +13,8 @@ defmodule MishkaCmsBuilder.EditorSessionTest do
   """
   use ExUnit.Case, async: true
 
+  import MishkaCmsCore.Test.Text
+
   alias MishkaCmsBuilder.EditorSession
   alias MishkaCmsBuilder.PartPlacement
   alias MishkaCmsCore.Runtime.Authoring.ElementCss
@@ -135,7 +137,7 @@ defmodule MishkaCmsBuilder.EditorSessionTest do
       # The core's words for it: "end of template reached without closing tag for <div>" up to
       # mishka_cms_core 0.0.4, and from mishka-group/mishka_cms_core#110 on the closing tag where it
       # is written, "</div> does not close <span>".
-      assert message =~ ~r{closing tag|</div> does not close <span>}
+      assert unmarked(message) =~ ~r{closing tag|</div> does not close <span>}
     end
 
     test "an unknown section is refused" do
@@ -439,7 +441,7 @@ defmodule MishkaCmsBuilder.EditorSessionTest do
                  value: "E2E-0"
                })
 
-      assert sentence =~ "Terms takes a list"
+      assert unmarked(sentence) =~ "Terms takes a list"
       assert {:ok, session} = EditorSession.fetch(session.token)
       assert Node.attr(component(session), "terms") == nil
 
@@ -1230,12 +1232,14 @@ defmodule MishkaCmsBuilder.EditorSessionTest do
       session = open(Elements.get("el-form").template)
       field = find(session, ".input")
 
-      {:relocated, session, "Added it to Form 1."} =
+      {:relocated, session, told} =
         EditorSession.place_template(
           session.token,
           Elements.get("el-checkbox").template,
           field.id
         )
+
+      assert unmarked(told) == "Added it to Form 1."
 
       assert [%{fields: fields}] = PageForms.declared(html(session))
       assert Enum.map(fields, &{&1.key, &1.type}) == [{:field, :string}, {:agree, :boolean}]
@@ -3076,7 +3080,7 @@ defmodule MishkaCmsBuilder.EditorSessionTest do
       assert {:relocated, session, message} =
                part_drop(session, part_kit("chelekom-card-footer", "Read more"), bar.id)
 
-      assert message =~ "Card Footer goes inside Card, so it arrived in a new one."
+      assert unmarked(message) =~ "Card Footer goes inside Card, so it arrived in a new one."
       assert [footer] = part_named(session, "chelekom-card-footer")
       assert [card] = part_named(session, "chelekom-card")
       assert footer.parent_id == card.id
@@ -3124,7 +3128,7 @@ defmodule MishkaCmsBuilder.EditorSessionTest do
                  band.id
                )
 
-      assert message =~ "goes inside Card"
+      assert unmarked(message) =~ "goes inside Card"
       assert [card] = part_named(session, "chelekom-card")
       assert card.parent_id == band.id
     end
@@ -3225,12 +3229,14 @@ defmodule MishkaCmsBuilder.EditorSessionTest do
     test "a field dropped in a core form's column joins that form and no other" do
       session = deep()
 
-      assert {:relocated, session, "Added it to the Contact form."} =
+      assert {:relocated, session, told} =
                drop(
                  session,
                  ~s(<input type="text" name="field" />),
                  by_id(session, "contact-col").id
                )
+
+      assert unmarked(told) == "Added it to the Contact form."
 
       specs = deep_specs(session)
 
@@ -3243,12 +3249,14 @@ defmodule MishkaCmsBuilder.EditorSessionTest do
     test "a field dropped in a kit wrapper's column joins it, bound to the wrapper's own variable" do
       session = deep()
 
-      assert {:relocated, session, "Added it to the News form."} =
+      assert {:relocated, session, told} =
                drop(
                  session,
                  ~s(<input type="text" name="field" />),
                  by_id(session, "news-col").id
                )
+
+      assert unmarked(told) == "Added it to the News form."
 
       specs = deep_specs(session)
 
@@ -3261,12 +3269,14 @@ defmodule MishkaCmsBuilder.EditorSessionTest do
     test "a kit field dropped deep is bound on the kit's own attribute" do
       session = deep()
 
-      assert {:relocated, session, "Added it to the News form."} =
+      assert {:relocated, session, told} =
                drop(
                  session,
                  ~s(<.component component_name="kit-text-field" site="Global" caption="Your name" />),
                  by_id(session, "news-col").id
                )
+
+      assert unmarked(told) == "Added it to the News form."
 
       assert [key, :email] = keys_of(deep_specs(session)["news"])
       assert html(session) =~ ~s(bind={g[:#{key}]})
@@ -3326,8 +3336,8 @@ defmodule MishkaCmsBuilder.EditorSessionTest do
         assert hints[root]
 
         assert {:relocated, dropped, message} = drop(session, form, by_id(session, col).id)
-        assert message =~ "cannot go inside another form"
-        assert message =~ "Placed after the #{name} form instead."
+        assert unmarked(message) =~ "cannot go inside another form"
+        assert unmarked(message) =~ "Placed after the #{name} form instead."
 
         quote = by_id(dropped, "quote-form")
         assert quote.parent_id == root
@@ -3348,9 +3358,9 @@ defmodule MishkaCmsBuilder.EditorSessionTest do
       assert {:relocated, dropped, message} =
                drop(session, ~s(<input type="text" name="field" />), contact.id)
 
-      assert message =~ "That element is locked."
-      assert message =~ "Placed after the Contact form instead."
-      assert message =~ "Started a new form with a Send button."
+      assert unmarked(message) =~ "That element is locked."
+      assert unmarked(message) =~ "Placed after the Contact form instead."
+      assert unmarked(message) =~ "Started a new form with a Send button."
 
       root = by_id(dropped, "root")
 
@@ -3438,7 +3448,7 @@ defmodule MishkaCmsBuilder.EditorSessionTest do
       session = two_forms(chelekom)
       form = by(session, "contact-form")
 
-      assert {:relocated, dropped, "Added it to the Contact form."} =
+      assert {:relocated, dropped, told} =
                EditorSession.apply_drop(session.token, %{
                  "template" => ~s(<input type="tel" name="phone" />),
                  "parent_id" => "page",
@@ -3446,6 +3456,8 @@ defmodule MishkaCmsBuilder.EditorSessionTest do
                  "anchor_id" => form.id,
                  "anchor_before" => false
                })
+
+      assert unmarked(told) == "Added it to the Contact form."
 
       added = newest(session, dropped)
       footer = by(dropped, "c-foot")
@@ -3503,12 +3515,14 @@ defmodule MishkaCmsBuilder.EditorSessionTest do
       session = two_forms(chelekom)
       wrapper = by(session, "news-form")
 
-      assert {:relocated, dropped, "Added it to the News form."} =
+      assert {:relocated, dropped, told} =
                EditorSession.apply_drop(session.token, %{
                  "template" => ~s(<input type="tel" name="phone" />),
                  "parent_id" => wrapper.id,
                  "index" => 99
                })
+
+      assert unmarked(told) == "Added it to the News form."
 
       added = newest(session, dropped)
       assert added.parent_id == wrapper.id
@@ -3541,8 +3555,10 @@ defmodule MishkaCmsBuilder.EditorSessionTest do
       session = two_forms(chelekom)
       {:ok, _armed} = EditorSession.pick(session.token, {:block, "el-input"})
 
-      assert {:relocated, placed, "Added it to the News form."} =
+      assert {:relocated, placed, told} =
                EditorSession.place(session.token, by(session, "n-col").id, 1)
+
+      assert unmarked(told) == "Added it to the News form."
 
       assert keys(form_specs(placed)["news"]) == [:email, :field]
 
@@ -3589,12 +3605,14 @@ defmodule MishkaCmsBuilder.EditorSessionTest do
       session = two_forms(chelekom)
       name = by(session, "name-box")
 
-      assert {:relocated, moved, "Added it to the News form."} =
+      assert {:relocated, moved, told} =
                EditorSession.apply_drop(session.token, %{
                  "node_id" => name.id,
                  "parent_id" => by(session, "n-col").id,
                  "index" => 1
                })
+
+      assert unmarked(told) == "Added it to the News form."
 
       assert keys(form_specs(moved)["news"]) == [:email, :name]
       assert keys(form_specs(moved)["contact"]) == [:agree, :plan]
@@ -3774,12 +3792,14 @@ defmodule MishkaCmsBuilder.EditorSessionTest do
     } do
       session = two_forms(chelekom)
 
-      assert {:relocated, moved, "Added it to the News form."} =
+      assert {:relocated, moved, told} =
                EditorSession.apply_drop(session.token, %{
                  "node_id" => by(session, "agree-box").id,
                  "parent_id" => by(session, "n-col").id,
                  "index" => 1
                })
+
+      assert unmarked(told) == "Added it to the News form."
 
       assert Tree.get(moved.tree, by(session, "agree-label").id).parent_id ==
                by(session, "c-col-2").id
@@ -3857,12 +3877,14 @@ defmodule MishkaCmsBuilder.EditorSessionTest do
       session = two_forms(chelekom)
       label = by(session, "agree-label")
 
-      assert {:relocated, moved, "Moved it to the News form."} =
+      assert {:relocated, moved, told} =
                EditorSession.move_to_form(
                  session.token,
                  by(session, "agree-box").id,
                  by(session, "news-form").id
                )
+
+      assert unmarked(told) == "Moved it to the News form."
 
       assert keys(form_specs(moved)["news"]) == [:email, :agree]
       assert html(moved) =~ ~s(<input type="hidden" name={w[:agree].name} value="false")
@@ -3901,7 +3923,7 @@ defmodule MishkaCmsBuilder.EditorSessionTest do
       assert {:relocated, merged, note} =
                EditorSession.merge_forms(session.token, by(session, "contact-form").id, news)
 
-      assert note == "Moved its fields to the News form. The empty form was removed."
+      assert unmarked(note) == "Moved its fields to the News form. The empty form was removed."
       assert keys(form_specs(merged)["news"]) == [:email, :name, :agree, :plan]
       assert Map.keys(form_specs(merged)) == ["news"]
       assert merged.selection == news
@@ -3930,13 +3952,14 @@ defmodule MishkaCmsBuilder.EditorSessionTest do
           ] do
         session = open(~s(<div id="page">#{alpha}#{beta}</div>), %{components: chelekom})
 
-        assert {:relocated, merged,
-                "Moved its fields to the Beta form. The empty form was removed."} =
+        assert {:relocated, merged, told} =
                  EditorSession.merge_forms(
                    session.token,
                    by(session, "alpha-form").id,
                    by(session, "beta-form").id
                  )
+
+        assert unmarked(told) == "Moved its fields to the Beta form. The empty form was removed."
 
         refute Tree.get(merged.tree, by(session, "a-plan").id).parent_id ==
                  by(session, "b-send-row").id

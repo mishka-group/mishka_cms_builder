@@ -59,7 +59,7 @@ defmodule MishkaCmsBuilder.PartPlacement do
   @spec told(outcome() | term()) :: String.t() | nil
   def told({:held, part, holder}),
     do:
-      gettext("%{part} goes inside %{holder}, so it arrived in a new one.",
+      gettext("{$part} goes inside {$holder}, so it arrived in a new one.",
         part: part,
         holder: holder
       )

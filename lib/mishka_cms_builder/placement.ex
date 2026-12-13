@@ -384,7 +384,7 @@ defmodule MishkaCmsBuilder.Placement do
          false <- is_nil(head) or accepts?(tree, head, clicked.id, opts),
          %Node{} = climbed when climbed.id != clicked.id <- welcoming(tree, head, clicked, opts),
          {:error, reason} <- refusal(tree, head, clicked.parent_id || :root, opts) do
-      gettext("%{reason} Placed after %{target} instead.",
+      gettext("{$reason} Placed after {$target} instead.",
         reason: reason,
         target: spoken(climbed, opts)
       )
@@ -441,7 +441,7 @@ defmodule MishkaCmsBuilder.Placement do
   end
 
   defp named_spot(tag) when tag in @landmarks,
-    do: gettext("Sections sit beside each other. Placed inside %{tag}.", tag: tag)
+    do: gettext("Sections sit beside each other. Placed inside {$tag}.", tag: tag)
 
   defp named_spot(_tag), do: gettext("Sections sit beside each other. Placed at the top level.")
 end

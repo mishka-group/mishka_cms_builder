@@ -281,12 +281,21 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
   defp title(%{error: 0, warning: 0}), do: gettext("Nothing to fix.")
 
   defp title(%{error: 0, warning: warnings}),
-    do: ngettext("1 warning", "%{count} warnings", warnings)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 warning}}\n* {{{$count} warnings}}",
+        count: warnings
+      )
 
-  defp title(%{error: errors}), do: ngettext("1 thing to fix", "%{count} things to fix", errors)
+  defp title(%{error: errors}),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 thing to fix}}\n* {{{$count} things to fix}}",
+        count: errors
+      )
 
   defp summary_line(%{error: 0, warning: 0}, _publish, live) when is_binary(live),
-    do: gettext("%{live}, nothing new to publish.", live: live)
+    do: gettext("{$live}, nothing new to publish.", live: live)
 
   defp summary_line(%{error: 0, warning: 0}, nil, _live), do: gettext("Every check passes.")
   defp summary_line(%{error: 0, warning: 0}, _publish, _live), do: gettext("Ready to publish.")
@@ -295,8 +304,15 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
 
   defp summary_line(%{error: errors, warning: warnings}, _publish, _live) do
     [
-      ngettext("%{count} stops a publish", "%{count} stop a publish", errors),
-      warnings > 0 && ngettext("%{count} warning", "%{count} warnings", warnings)
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$count} stops a publish}}\n* {{{$count} stop a publish}}",
+        count: errors
+      ),
+      warnings > 0 &&
+        gettext(
+          ".input {$count :number}\n.match $count\none {{{$count} warning}}\n* {{{$count} warnings}}",
+          count: warnings
+        )
     ]
     |> Enum.filter(& &1)
     |> Enum.join(" · ")
@@ -349,7 +365,7 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
   defp fixes?(_row), do: false
 
   defp fix_label(fix, 1), do: fix.label
-  defp fix_label(fix, count), do: gettext("%{fix} · all %{count}", fix: fix.label, count: count)
+  defp fix_label(fix, count), do: gettext("{$fix} · all {$count}", fix: fix.label, count: count)
 
   defp fix_values(row, fix),
     do: %{rule: row.rule, fix: fix[:fix], targets: joined(row.targets), id: first_id(row.targets)}

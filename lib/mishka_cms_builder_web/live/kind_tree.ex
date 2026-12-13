@@ -263,7 +263,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
             phx-value-type={row.type}
             phx-value-id={row.id}
             title={gettext("Remove")}
-            aria-label={gettext("Remove %{name}", name: row.label)}
+            aria-label={gettext("Remove {$name}", name: row.label)}
             class={[
               "size-5 flex-none place-items-center rounded-[6px] text-(--pb-text-faint) hover:bg-(--pb-danger-soft-3) hover:text-(--pb-danger-5)",
               "group-hover/row:grid group-focus-within/row:grid",

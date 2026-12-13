@@ -270,13 +270,13 @@ defmodule MishkaCmsBuilderWeb.Live.KitAttrsTest do
 
       node = inspect_block(view)
 
-      assert has_element?(
+      assert has_text?(
                view,
                ~s(#pb-attr-#{node.id}-product [data-role="pb-choice-picked"]),
                "From the page address: slug"
              )
 
-      refute render(view) =~ "(not offered)"
+      refute unmarked(render(view)) =~ "(not offered)"
     end
 
     test "the default choice removes the product, and a gone one says so",
@@ -284,7 +284,7 @@ defmodule MishkaCmsBuilderWeb.Live.KitAttrsTest do
       {:ok, view, _html} = open_builder(conn, page_with!(site, ~s(product="sold-out")))
       node = inspect_block(view)
 
-      assert has_element?(
+      assert has_text?(
                view,
                ~s(#pb-attr-#{node.id}-product [data-role="pb-choice-picked"]),
                "sold-out (not offered)"

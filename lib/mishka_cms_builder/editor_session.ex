@@ -78,6 +78,8 @@ defmodule MishkaCmsBuilder.EditorSession do
   use GuardedStruct
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsCore.Localized
+
   require MishkaCmsCore.Runtime.Authoring.Strict
 
   alias MishkaCmsCore.Builder.Events
@@ -1532,10 +1534,10 @@ defmodule MishkaCmsBuilder.EditorSession do
   defp joined(sentences), do: sentences |> Enum.reject(&is_nil/1) |> Enum.join(" ")
 
   defp placed_instead(:before, reason, where),
-    do: gettext("%{reason} Placed before %{where} instead.", reason: reason, where: where)
+    do: gettext("{$reason} Placed before {$where} instead.", reason: reason, where: where)
 
   defp placed_instead(:after, reason, where),
-    do: gettext("%{reason} Placed after %{where} instead.", reason: reason, where: where)
+    do: gettext("{$reason} Placed after {$where} instead.", reason: reason, where: where)
 
   # The top of the document as a drop names it, which is what `settled_index/2` compares against.
   defp wire_parent(:root), do: "root"
@@ -2263,7 +2265,7 @@ defmodule MishkaCmsBuilder.EditorSession do
           )
 
         {:ok, ops,
-         gettext("replace %{count} × “%{needle}”",
+         Localized.plain("default", gettext_noop("replace {$count} × “{$needle}”"),
            count: total(hits),
            needle: String.trim(needle)
          )}
@@ -2352,7 +2354,13 @@ defmodule MishkaCmsBuilder.EditorSession do
     ops = Enum.map(ids, &%{kind: :delete, node_id: &1})
 
     label =
-      ngettext("delete %{count} element", "delete %{count} elements", length(ids))
+      Localized.plain(
+        "default",
+        gettext_noop(
+          ".input {$count :number}\n.match $count\none {{delete {$count} element}}\n* {{delete {$count} elements}}"
+        ),
+        count: length(ids)
+      )
 
     with {:ok, _session} <- apply_ops(token, ops, label) do
       commit(token, &marks(%{&1 | marked: MapSet.new(), selection: nil}))
@@ -2363,7 +2371,7 @@ defmodule MishkaCmsBuilder.EditorSession do
     apply_ops(
       token,
       Enum.map(ids, &%{kind: :duplicate, node_id: &1}),
-      gettext("duplicate %{count}", count: length(ids))
+      Localized.plain("default", gettext_noop("duplicate {$count}"), count: length(ids))
     )
   end
 
@@ -2378,7 +2386,9 @@ defmodule MishkaCmsBuilder.EditorSession do
       apply_ops(
         token,
         Enum.flat_map(ids, &style_ops(&1, look)),
-        gettext("paste styles onto %{count}", count: length(ids)),
+        Localized.plain("default", gettext_noop("paste styles onto {$count}"),
+          count: length(ids)
+        ),
         bucket: :style
       )
     end

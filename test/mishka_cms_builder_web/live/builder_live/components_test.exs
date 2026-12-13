@@ -343,14 +343,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       show_examples!(view, "promo-card")
 
       html = render(view)
-      assert html =~ "pb-examples"
-      assert html =~ "2 variants"
-      assert html =~ "Base"
-      assert html =~ "Filled"
+      assert unmarked(html) =~ "pb-examples"
+      assert unmarked(html) =~ "2 variants"
+      assert unmarked(html) =~ "Base"
+      assert unmarked(html) =~ "Filled"
       # It opens on the first variant, showing the preview rather than the source.
       assert has_element?(view, "#pb-example-preview-0-desktop")
       assert has_element?(view, "#pb-example-insert")
-      assert html =~ "also uses promo-title"
+      assert unmarked(html) =~ "also uses promo-title"
     end
 
     # §8: the old editor read only `ast[0][0]`, so an example's attributes and children never made
@@ -1255,8 +1255,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       wrapper = node_with_tag(view, "div")
       row = view |> element(~s([data-layer-row="#{wrapper.id}"])) |> render()
 
-      assert row =~ "needed", "the div itself needs nothing; the component inside it does"
-      assert row =~ "2 needed", "one blank required property and one missing required slot"
+      assert unmarked(row) =~ "needed",
+             "the div itself needs nothing; the component inside it does"
+
+      assert unmarked(row) =~ "2 needed",
+             "one blank required property and one missing required slot"
     end
 
     # A count on a shut row is a riddle without it, and the two cases need different words: a row
@@ -1279,11 +1282,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       wrapper = node_with_tag(view, "div")
 
       # Its own: one required slot, never added.
-      assert view |> element(~s([data-layer-row="#{component.id}"])) |> render() =~
+      assert view |> element(~s([data-layer-row="#{component.id}"])) |> render() |> unmarked() =~
                "1 slot required here is still empty"
 
       # The wrapper's: nothing of its own, one thing underneath.
-      assert view |> element(~s([data-layer-row="#{wrapper.id}"])) |> render() =~
+      assert view |> element(~s([data-layer-row="#{wrapper.id}"])) |> render() |> unmarked() =~
                "1 required thing inside this is still empty"
     end
 
@@ -1311,11 +1314,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       {:ok, view, _html} = open_builder(conn, page)
 
       node = needful_node(view)
-      assert view |> element(~s([data-layer-row="#{node.id}"])) |> render() =~ "2 needed"
+
+      assert view |> element(~s([data-layer-row="#{node.id}"])) |> render() |> unmarked() =~
+               "2 needed"
 
       html = render_click(view, "publish", %{})
-      assert html =~ "needful.src"
-      assert html =~ "needful.:caption"
+      assert unmarked(html) =~ "needful.src"
+      assert unmarked(html) =~ "needful.:caption"
     end
 
     # THE COMPONENT BUILDER ASKS THE SAME. A component's own template places kit components too, and
@@ -1343,13 +1348,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       # The Inspector names the document being edited, not a page.
       render_click(view, "select", %{"id" => needful_node(view).id})
       view |> element("#pb-lefttab-inspector") |> render_click()
-      assert render(view) =~ "Required — the component cannot be published without it."
-      refute render(view) =~ "the page cannot be published"
+      assert unmarked(render(view)) =~ "Required — the component cannot be published without it."
+      refute unmarked(render(view)) =~ "the page cannot be published"
 
       html = render_click(view, "publish", %{})
 
-      assert html =~ "Not published"
-      assert html =~ "needful.src"
+      assert unmarked(html) =~ "Not published"
+      assert unmarked(html) =~ "needful.src"
     end
 
     # WRITTEN AS AN EXPRESSION IS WRITTEN, on the canvas as at the gate: `src={@image}` is the
@@ -1406,7 +1411,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       {:ok, view, _html} = open_builder(conn, page)
 
       node = needful_node(view)
-      assert view |> element(~s([data-layer-row="#{node.id}"])) |> render() =~ "1 needed"
+
+      assert view |> element(~s([data-layer-row="#{node.id}"])) |> render() |> unmarked() =~
+               "1 needed"
     end
 
     # THE END OF THE PAGE, which no row can stand for. A document with one root had exactly one place
@@ -1519,7 +1526,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       assert_push_event(view, "pb:drop-hints", %{accepts: accepts, refusals: refusals})
 
       assert accepts[h1.id] == false
-      assert refusals[h1.id] =~ "<h1>"
+      assert unmarked(refusals[h1.id]) =~ "<h1>"
       refute Map.has_key?(refusals, section.id)
     end
 
@@ -2069,8 +2076,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       {:ok, canvas, html} = live(conn, "/admin/dashboard/runtime/builder-canvas/#{token(view)}")
 
       assert has_element?(canvas, ~s([data-incomplete="true"]))
-      assert html =~ "strict-card"
-      assert html =~ "needs title"
+      assert unmarked(html) =~ "strict-card"
+      assert unmarked(html) =~ "needs title"
 
       # And it is still a node: selectable, so the missing field can be filled in the inspector.
       card = component_node(view, "strict-card")
@@ -2243,12 +2250,12 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
     # A window headed "Page code" while it edits a component is lying about what it changes.
     test "and the window says which record it is editing", %{conn: conn, site: site, page: page} do
       {:ok, view} = open_component(conn, declarable(site.id))
-      assert render(view) =~ "Component code"
+      assert unmarked(render(view)) =~ "Component code"
 
       {:ok, pages, _html} = live(conn, "/admin/dashboard/runtime/builder/page/#{page.id}")
       _loaded = render_async(pages)
       render_click(pages, "open_source", %{})
-      assert render(pages) =~ "Page code"
+      assert unmarked(render(pages)) =~ "Page code"
     end
 
     # THE CHECK THAT MATTERS MOST. A template reading `@size` with no `attr :size` compiles and then
@@ -2340,7 +2347,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       {:ok, builder, _html} = open_builder(conn, page)
       node = needful_node(builder)
 
-      assert builder |> element(~s([data-layer-row="#{node.id}"])) |> render() =~ "1 needed",
+      assert builder |> element(~s([data-layer-row="#{node.id}"])) |> render() |> unmarked() =~
+               "1 needed",
              "the required property it was just given"
     end
 
@@ -2665,7 +2673,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
               MishkaCmsCore.Runtime.Authoring.Tree.Node.component_name(&1) == "needful-self")
         )
 
-      assert view |> element(~s([data-layer-row="#{node.id}"])) |> render() =~ "1 needed"
+      assert view |> element(~s([data-layer-row="#{node.id}"])) |> render() |> unmarked() =~
+               "1 needed"
     end
 
     # A private helper — `<.badge_dismiss>` and twenty-two others across the kit — is declared in the
@@ -3289,14 +3298,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
 
       view |> form("#pb-palette-search-form", %{"search" => "pricing"}) |> render_change()
 
-      assert has_element?(view, "#pb-palette", "No components match.")
-      assert has_element?(view, "#pb-palette-blocks", "In Blocks")
-      assert has_element?(view, "#pb-palette-blocks #pb-palette-block-pricing-three", "Pricing")
+      assert has_text?(view, "#pb-palette", "No components match.")
+      assert has_text?(view, "#pb-palette-blocks", "In Blocks")
+      assert has_text?(view, "#pb-palette-blocks #pb-palette-block-pricing-three", "Pricing")
 
       view |> element("#pb-palette-block-pricing-three") |> render_click()
 
       assert editor(view).picked == {:block, "pricing-three"}
-      assert has_element?(view, "#pb-palette", "Placing pricing-three")
+      assert has_text?(view, "#pb-palette", "Placing pricing-three")
     end
 
     # AND A WORD THAT FINDS COMPONENTS STILL SAYS WHAT BLOCKS HOLD. "hero" matches a hero card, and
@@ -3456,7 +3465,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       {:ok, view, _html} = open_builder(conn, page)
 
       view |> element("#pb-comp-hero-card") |> render_click()
-      assert render(view) =~ "Placing hero-card"
+      assert unmarked(render(view)) =~ "Placing hero-card"
 
       render_click(view, "place", %{"parent_id" => "root", "index" => "1"})
 
@@ -3467,9 +3476,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
         |> Tree.walk()
         |> Enum.find(&(&1.kind == :component))
 
-      assert inserted.tag == ".component"
+      assert unmarked(inserted.tag) == ".component"
       assert MishkaCmsCore.Runtime.Authoring.Tree.Node.component_name(inserted) == "hero-card"
-      refute render(view) =~ "Placing hero-card"
+      refute unmarked(render(view)) =~ "Placing hero-card"
     end
 
     # The click that places happens inside the CANVAS, which is a different LiveView — so an
@@ -3779,14 +3788,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       # draft is still saved.
       render_click(view, "select", %{"id" => placed.id})
       view |> element("#pb-lefttab-inspector") |> render_click()
-      assert render(view) =~ "Required — the page cannot be published without it."
-      refute render(view) =~ "cannot be saved without it"
+      assert unmarked(render(view)) =~ "Required — the page cannot be published without it."
+      refute unmarked(render(view)) =~ "cannot be saved without it"
       assert save!(view) =~ "saved"
 
       html = publish!(view)
-      assert html =~ "Not published"
-      refute html =~ "Not saved"
-      assert html =~ "needs-title.title"
+      assert unmarked(html) =~ "Not published"
+      refute unmarked(html) =~ "Not saved"
+      assert unmarked(html) =~ "needs-title.title"
 
       # Fill it and the save goes through.
       render_click(view, "op", %{

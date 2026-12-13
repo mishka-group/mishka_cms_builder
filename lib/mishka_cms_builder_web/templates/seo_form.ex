@@ -356,9 +356,9 @@ defmodule MishkaCmsBuilderWeb.Templates.SeoForm do
             class="mt-0.5 flex items-center gap-1 text-[11px] text-[#70757a]"
           >
             <span class="tracking-[1px] text-[#e7a000]">{stars(@seo.stars.value)}</span>
-            <span>{gettext("Rating: %{value}", value: rating_text(@seo.stars.value))}</span>
+            <span>{gettext("Rating: {$value}", value: rating_text(@seo.stars.value))}</span>
             <span :if={@seo.stars.count}>
-              · {gettext("%{count} reviews", count: @seo.stars.count)}
+              · {gettext("{$count} reviews", count: @seo.stars.count)}
             </span>
           </p>
           <p
@@ -417,7 +417,7 @@ defmodule MishkaCmsBuilderWeb.Templates.SeoForm do
           </div>
         </div>
         <p :if={@large?} class="mt-1 text-[11px] text-[#536471]">
-          {gettext("From %{host}", host: @host)}
+          {gettext("From {$host}", host: @host)}
         </p>
       </div>
 
@@ -515,7 +515,7 @@ defmodule MishkaCmsBuilderWeb.Templates.SeoForm do
     <div
       id={@id}
       data-state={@state}
-      title={gettext("Best between %{min} and %{max} characters", min: @min, max: @max)}
+      title={gettext("Best between {$min} and {$max} characters", min: @min, max: @max)}
       class="flex min-w-0 items-center gap-2"
     >
       <span class="flex-none text-[10px] font-semibold text-[#6d6a63]">{@label}</span>
@@ -968,10 +968,9 @@ defmodule MishkaCmsBuilderWeb.Templates.SeoForm do
           gettext("A WebPage is written from the title, description and image above.")}
       </p>
       <p :if={@others > 0} class="text-[10px] font-medium leading-[1.5] text-[#6d6a63]">
-        {ngettext(
-          "The page also holds 1 other object, kept as it is.",
-          "The page also holds %{count} other objects, kept as they are.",
-          @others
+        {gettext(
+          ".input {$count :number}\n.match $count\none {{The page also holds 1 other object, kept as it is.}}\n* {{The page also holds {$count} other objects, kept as they are.}}",
+          count: @others
         )}
       </p>
 
@@ -1047,7 +1046,7 @@ defmodule MishkaCmsBuilderWeb.Templates.SeoForm do
         class="text-[10px] font-medium leading-[1.5] text-[#6d6a63]"
       >
         {gettext(
-          "Search results may show its rating as stars. A rating can name a variable, such as {{post.rating}}."
+          "Search results may show its rating as stars. A rating can name a variable, such as \\{\\{post.rating\\}\\}."
         )}
       </p>
     </section>
@@ -1088,7 +1087,9 @@ defmodule MishkaCmsBuilderWeb.Templates.SeoForm do
           </span>
         </span>
         <span class="flex-none rounded-full bg-[#f2f1ec] px-2 py-0.5 font-['Space_Grotesk'] text-[9.5px] font-bold text-[#6d6a63]">
-          {ngettext("1 tag", "%{count} tags", length(@seo.tags))}
+          {gettext(".input {$count :number}\n.match $count\none {{1 tag}}\n* {{{$count} tags}}",
+            count: length(@seo.tags)
+          )}
         </span>
       </button>
 

@@ -168,11 +168,13 @@ defmodule MishkaCmsBuilder.Classes do
     cond do
       String.contains?(trimmed, ["{", "}", ";"]) ->
         {:error,
-         gettext("Utilities are Tailwind class names — a { } or ; belongs in this element's CSS.")}
+         gettext(
+           "Utilities are Tailwind class names — a \\{ \\} or ; belongs in this element's CSS."
+         )}
 
       String.length(trimmed) > @utilities_limit ->
         {:error,
-         gettext("That is over %{limit} characters for one class. Split it in two.",
+         gettext("That is over {$limit} characters for one class. Split it in two.",
            limit: @utilities_limit
          )}
 

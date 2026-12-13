@@ -165,7 +165,7 @@ defmodule MishkaCmsBuilderWeb.Templates.StudioSnippets do
       draggable="true"
       data-template={@record.source}
       title={
-        gettext("%{name} — Insert to place it at the selection, or drag it onto the canvas",
+        gettext("{$name} — Insert to place it at the selection, or drag it onto the canvas",
           name: @row.name
         )
       }
@@ -183,7 +183,10 @@ defmodule MishkaCmsBuilderWeb.Templates.StudioSnippets do
             {@row.name}
           </span>
           <span class="mt-0.5 block truncate font-['Space_Grotesk'] text-[10px] font-medium text-[#6d6a63]">
-            {@row.scope} · {ngettext("%{count} block", "%{count} blocks", @row.blocks)} · {@row.size}
+            {@row.scope} · {gettext(
+              ".input {$count :number}\n.match $count\none {{{$count} block}}\n* {{{$count} blocks}}",
+              count: @row.blocks
+            )} · {@row.size}
           </span>
         </span>
         <span class="flex-none rounded-[5px] bg-[#f4f3ee] px-[7px] py-0.5 text-[10px] font-bold uppercase tracking-[0.04em] text-[#6d6a63]">
@@ -193,7 +196,7 @@ defmodule MishkaCmsBuilderWeb.Templates.StudioSnippets do
 
       <div class="mt-[11px] flex items-center gap-2 border-t border-[#f4f3ee] pt-2.5">
         <span class="min-w-0 flex-1 truncate text-[10px] font-medium text-[#6d6a63]">
-          {gettext("Saved %{time}", time: @row.when)}
+          {gettext("Saved {$time}", time: @row.when)}
         </span>
         <button
           :if={deletable?(@row, @state)}

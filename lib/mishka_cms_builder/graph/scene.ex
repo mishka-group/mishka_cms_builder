@@ -200,7 +200,7 @@ defmodule MishkaCmsBuilder.Graph.Scene do
 
       %{
         message:
-          gettext("The connection %{edge} cannot be drawn: one of its ends is not on the canvas.",
+          gettext("The connection {$edge} cannot be drawn: one of its ends is not on the canvas.",
             edge: named
           ),
         level: :warning,

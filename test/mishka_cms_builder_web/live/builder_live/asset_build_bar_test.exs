@@ -49,9 +49,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AssetBuildBarTest do
     {:ok, view, _html} = open_builder(conn, page)
 
     text = bar_text(view)
-    assert text =~ "The CSS of #{site.name} did not build."
-    assert text =~ "keep the last one that built"
-    assert text =~ "rounde-xl"
+    assert unmarked(text) =~ "The CSS of #{site.name} did not build."
+    assert unmarked(text) =~ "keep the last one that built"
+    assert unmarked(text) =~ "rounde-xl"
     assert bar_link(view, "css") == ["/admin/dashboard/runtime/stylesheets"]
   end
 
@@ -87,10 +87,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AssetBuildBarTest do
 
     text = bar_text(view)
 
-    assert text =~
+    assert unmarked(text) =~
              "The JavaScript of #{site.name} did not build. The live site keeps the last one"
 
-    refute text =~ "canvas"
+    refute unmarked(text) =~ "canvas"
     assert bar_link(view, "js") == ["/admin/dashboard/runtime/js-hooks"]
   end
 
@@ -103,8 +103,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AssetBuildBarTest do
 
     {:ok, view, _html} = open_builder(conn, page)
 
-    assert bar_text(view) =~ "The CSS of #{site.name} did not build."
-    refute bar_text(view) =~ "keep the last"
+    assert unmarked(bar_text(view)) =~ "The CSS of #{site.name} did not build."
+    refute unmarked(bar_text(view)) =~ "keep the last"
   end
 
   test "says a partial bundle is partial", %{conn: conn, page: page, site: site} do
@@ -155,7 +155,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AssetBuildBarTest do
 
     :ok = Helpers.record_asset_build("abb-other", "css", {:error, "theirs", :last_good})
 
-    assert bar_text(view) =~ "The CSS of abb-other did not build."
+    assert unmarked(bar_text(view)) =~ "The CSS of abb-other did not build."
   end
 
   # WHERE THE LINK GOES. A row's own job only queues its bundle, so the row listens for the

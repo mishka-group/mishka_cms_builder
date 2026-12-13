@@ -128,10 +128,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       {:ok, canvas, html} =
         live(conn, "/admin/dashboard/runtime/builder-canvas/#{token(view)}")
 
-      assert html =~ "pb-page-starter"
-      assert html =~ "This page is empty"
-      assert html =~ "pb-starter-two"
-      refute html =~ "Choose a layout", "Runtime's Layout is a different thing entirely"
+      assert unmarked(html) =~ "pb-page-starter"
+      assert unmarked(html) =~ "This page is empty"
+      assert unmarked(html) =~ "pb-starter-two"
+      refute unmarked(html) =~ "Choose a layout", "Runtime's Layout is a different thing entirely"
 
       render_click(canvas, "page_starter", %{"structure" => "two"})
 
@@ -804,7 +804,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       edited = view |> editor() |> Map.fetch!(:tree) |> Tree.get(component.id)
 
       assert {"icon", {:expr, "item[:icon]"}} in edited.attrs
-      assert html =~ "{…} keeps an expression"
+      assert unmarked(html) =~ "{…} keeps an expression"
     end
 
     # Picking is a decision, so the popover has answered its question and gets out of the way. Typing
@@ -1546,7 +1546,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
         live(conn, "/admin/dashboard/runtime/builder-canvas/#{token(view)}")
 
       assert has_element?(canvas, ~s([data-incomplete="true"]))
-      assert html =~ "needs id"
+      assert unmarked(html) =~ "needs id"
       refute has_element?(canvas, ~s([data-render-error="true"]))
     end
 
@@ -1881,8 +1881,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       end
 
       html = render(view)
-      assert html =~ "Design tokens"
-      assert html =~ "One source of truth"
+      assert unmarked(html) =~ "Design tokens"
+      assert unmarked(html) =~ "One source of truth"
 
       # The scope filter belongs to the two tabs that list things you can own — asking "Downloaded"
       # of the site's own tokens means nothing.
@@ -1890,7 +1890,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
 
       view |> element("#pb-studio-registry") |> render_click()
       assert has_element?(view, "#pb-studio-scope-downloaded")
-      assert render(view) =~ "1 installed"
+      assert unmarked(render(view)) =~ "1 installed"
     end
 
     # Custom tokens are the ones this site added on top of the kit, and the row says so.
@@ -2451,12 +2451,12 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       _loaded = render_async(view)
 
       html = render(view)
-      assert html =~ "Choosing for"
-      assert html =~ "image_url"
+      assert unmarked(html) =~ "Choosing for"
+      assert unmarked(html) =~ "image_url"
 
       # AND HOW. Naming the target and stopping there left the reader in front of a grid of files
       # with a tick box on each, and the tick box is for Archive and Featured — it picks nothing.
-      assert html =~ "press <b>Use</b> on a file below"
+      assert unmarked(html) =~ "press <b>Use</b> on a file below"
 
       # The Use button is the resource's own row action, rendered by the Gervaz gallery (see
       # `AssetsSheetRoutesTest`). It reaches this LiveView as
@@ -3341,9 +3341,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       {:ok, _view, html} =
         live(conn, "/admin/dashboard/runtime/builder/component/#{component.id}")
 
-      assert html =~ "Component builder"
-      refute html =~ "Page Builder"
-      assert html =~ "shared-box.heex"
+      assert unmarked(html) =~ "Component builder"
+      refute unmarked(html) =~ "Page Builder"
+      assert unmarked(html) =~ "shared-box.heex"
     end
 
     test "a site-less component is badged Global, a site's own is badged by name", %{
@@ -3374,12 +3374,12 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       {:ok, _layout_view, layout_html} =
         live(conn, "/admin/dashboard/runtime/builder/layout/#{layout.id}")
 
-      assert layout_html =~ "Layout builder"
+      assert unmarked(layout_html) =~ "Layout builder"
 
       {:ok, _page_view, page_html} =
         live(conn, "/admin/dashboard/runtime/builder/page/#{page.id}")
 
-      assert page_html =~ "Page builder"
+      assert unmarked(page_html) =~ "Page builder"
     end
 
     # THE HANDOVER. The ring is client state, so a frame that has just mounted has none — even when
@@ -3607,9 +3607,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
 
       html = post_note(view, "@boss@example.com and @someone@else.test", "information")
 
-      assert html =~ ~s(data-role="pb-mention-self")
-      assert html =~ "boss@example.com — this is you"
-      assert html =~ ~s(data-role="pb-mention")
+      assert unmarked(html) =~ ~s(data-role="pb-mention-self")
+      assert unmarked(html) =~ "boss@example.com — this is you"
+      assert unmarked(html) =~ ~s(data-role="pb-mention")
     end
 
     # A NAME IN A NOTE IS DRAWN AS ONE. Segments rather than injected markup, so this also pins that
@@ -3813,16 +3813,16 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       render_async(view)
 
       assert byline(view, note) == {"RT", "resolver-tenant@example.com"}
-      assert resolver_line(view, note) =~ "Resolved by boss@example.com"
+      assert unmarked(resolver_line(view, note)) =~ "Resolved by boss@example.com"
 
       {:ok, theirs, _html} = open_builder(tenant_conn, page)
       render_click(theirs, "open_sheet", %{"sheet" => "review"})
       render_async(theirs)
 
       assert byline(theirs, note) == {"RT", "resolver-tenant@example.com"}
-      assert resolver_line(theirs, note) =~ "Resolved by Master"
-      refute render(theirs) =~ "boss@example.com"
-      refute render(theirs) =~ ">boss<"
+      assert unmarked(resolver_line(theirs, note)) =~ "Resolved by Master"
+      refute unmarked(render(theirs)) =~ "boss@example.com"
+      refute unmarked(render(theirs)) =~ ">boss<"
     end
 
     # MOTION IN BOTH DIRECTIONS. An overlay gated by `:if` is gone from the DOM the instant the assign

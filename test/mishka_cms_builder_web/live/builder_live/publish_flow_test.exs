@@ -31,9 +31,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.PublishFlowTest do
 
     html = view |> element("#pb-stage-publish-now") |> render_click()
 
-    refute live_template(page) =~ "Reach out any time."
-    assert live_template(page) =~ "Contact Us"
-    assert html =~ "Page published."
+    refute unmarked(live_template(page)) =~ "Reach out any time."
+    assert unmarked(live_template(page)) =~ "Contact Us"
+    assert unmarked(html) =~ "Page published."
 
     # The screen is the live page now, so the menu has nothing new to publish.
     refute has_element?(view, "#pb-stage-publish-now")

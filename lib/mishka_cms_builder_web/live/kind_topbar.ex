@@ -98,7 +98,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
     <Shell.top_bar>
       <Shell.back_link
         link={%{href: Map.get(@kind_host.loaded, :back, "/admin/dashboard")}}
-        title={@crumb && gettext("Back to %{place}", place: elem(@crumb, 0))}
+        title={@crumb && gettext("Back to {$place}", place: elem(@crumb, 0))}
       />
       <Shell.title_block
         id="pb-kind-title-block"
@@ -274,19 +274,25 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
 
   defp count_face(0, warnings),
     do: %{
-      label: ngettext("1 warning", "%{count} warnings", warnings),
+      label:
+        gettext(
+          ".input {$count :number}\n.match $count\none {{1 warning}}\n* {{{$count} warnings}}",
+          count: warnings
+        ),
       title: gettext("Open the Audit"),
       tone: :warning
     }
 
   defp count_face(errors, _warnings),
     do: %{
-      label: ngettext("1 to fix", "%{count} to fix", errors),
+      label:
+        gettext(".input {$count :number}\n.match $count\none {{1 to fix}}\n* {{{$count} to fix}}",
+          count: errors
+        ),
       title:
-        ngettext(
-          "1 problem stops a publish: open the Audit",
-          "%{count} problems stop a publish: open the Audit",
-          errors
+        gettext(
+          ".input {$count :number}\n.match $count\none {{1 problem stops a publish: open the Audit}}\n* {{{$count} problems stop a publish: open the Audit}}",
+          count: errors
         ),
       tone: :error
     }
@@ -413,7 +419,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
   defp saved_at(_session), do: nil
 
   defp saved_line(_session, _keeping?, error) when is_binary(error),
-    do: gettext("Not saved: %{reason}", reason: error)
+    do: gettext("Not saved: {$reason}", reason: error)
 
   defp saved_line(_session, true, _error), do: gettext("Saving…")
   defp saved_line(%{dirty?: true}, _keeping?, _error), do: gettext("Unsaved changes")
@@ -426,9 +432,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
   # A kind whose `save/2` writes nowhere (`persists false`) keeps its changes only in the editing
   # session, so it never says they are saved.
   defp kept(true, nil), do: gettext("Saved")
-  defp kept(true, time), do: gettext("Saved · %{time}", time: time)
+  defp kept(true, time), do: gettext("Saved · {$time}", time: time)
   defp kept(false, nil), do: gettext("Kept in this session")
-  defp kept(false, time), do: gettext("Kept in this session · %{time}", time: time)
+  defp kept(false, time), do: gettext("Kept in this session · {$time}", time: time)
 
   defp watching_line(%{holder: nil}, _editors, _user), do: gettext("Nobody is editing it now.")
 
@@ -438,7 +444,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
   defp watching_line(hold, editors, _user) do
     case KindHost.holder_name(hold, editors) do
       nil -> gettext("Someone else is editing. You are watching.")
-      name -> gettext("%{name} is editing. You are watching.", name: name)
+      name -> gettext("{$name} is editing. You are watching.", name: name)
     end
   end
 

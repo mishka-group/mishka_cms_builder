@@ -77,9 +77,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ProblemsTest do
 
       group = view |> element(~s([data-problem-group="#{node.id}"])) |> render()
 
-      assert group =~ "section › needful"
-      assert group =~ "needful.src is required and empty"
-      assert group =~ "needful.:caption is required and empty"
+      assert unmarked(group) =~ "section › needful"
+      assert unmarked(group) =~ "needful.src is required and empty"
+      assert unmarked(group) =~ "needful.:caption is required and empty"
     end
 
     test "takes a click to the element, with the Inspector on the property", %{
@@ -128,7 +128,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ProblemsTest do
 
       refused = render_click(view, "publish", %{})
 
-      assert refused =~
+      assert unmarked(refused) =~
                "Not published — 2 problems: needful.src is required and empty; needful.:caption is required and empty. The red dot beside the status lists them."
 
       assert view |> element("#pb-problems-open-1") |> render() |> attribute("phx-mounted") =~
@@ -146,7 +146,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ProblemsTest do
 
       {:ok, view, _html} = open_builder(conn, page)
 
-      assert render_click(view, "publish", %{}) =~
+      assert unmarked(render_click(view, "publish", %{})) =~
                "Not published — needful.src is required and empty. The red dot beside the status lists it."
     end
   end

@@ -100,6 +100,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsBuilderWeb.Live.Shell
   alias MishkaCmsCore.Builder.Kind.Info
+  alias MishkaCmsCore.Localized
   alias Phoenix.LiveView.JS
 
   @node_keys ~w(id type label line tone icon data)
@@ -203,7 +204,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     shown(
       {:apply_all,
        [%{kind: :add_container, item: group}, %{kind: :add_node, container: id, item: node}],
-       gettext("Added a %{container} with a %{node}", container: w.container, node: w.node)},
+       Localized.plain("default", gettext_noop("Added a {$container} with a {$node}"),
+         container: w.container,
+         node: w.node
+       )},
       id
     )
   end
@@ -218,7 +222,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     first = gettext("New group")
 
     more =
-      2 |> Stream.iterate(&(&1 + 1)) |> Stream.map(&gettext("New group %{number}", number: &1))
+      2
+      |> Stream.iterate(&(&1 + 1))
+      |> Stream.map(&Localized.plain("default", gettext_noop("New group {$number}"), number: &1))
 
     [first]
     |> Stream.concat(more)
@@ -390,9 +396,11 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
     many(
       ops,
-      &ngettext("Moved a %{container}", "Moved %{count} %{containers}", &1,
+      &gettext(
+        ".input {$count :number}\n.match $count\none {{Moved a {$container}}}\n* {{Moved {$count} {$containers}}}",
         container: w.container,
-        containers: w.containers
+        containers: w.containers,
+        count: &1
       )
     )
   end
@@ -548,7 +556,13 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     containers =
       for %{id: id} <- Enum.reverse(clip.containers), do: %{kind: :remove_container, id: id}
 
-    many(nodes ++ containers, &ngettext("Cut a part", "Cut %{count} parts", &1))
+    many(
+      nodes ++ containers,
+      &gettext(
+        ".input {$count :number}\n.match $count\none {{Cut a part}}\n* {{Cut {$count} parts}}",
+        count: &1
+      )
+    )
   end
 
   def event("graph_paste", params, session, _scene, ctx) do
@@ -705,7 +719,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         w = Op.words(session.kind)
 
         {:apply_all, [%{kind: :set_data, id: id, path: ["route"], value: nil}],
-         gettext("Reset a %{edge}'s route", edge: w.edge)}
+         Localized.plain("default", gettext_noop("Reset a {$edge}'s route"), edge: w.edge)}
     end
   end
 
@@ -865,7 +879,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
           :ok
 
         false ->
-          {:error, gettext("%{step} cannot be added here.", step: node["label"] || node["type"])}
+          {:error, gettext("{$step} cannot be added here.", step: node["label"] || node["type"])}
       end
     end
   end
@@ -953,7 +967,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         w = Op.words(session.kind)
 
         revealed(
-          {:apply_all, ops, gettext("Added a %{container} after another", container: w.container)}
+          {:apply_all, ops,
+           Localized.plain("default", gettext_noop("Added a {$container} after another"),
+             container: w.container
+           )}
         )
 
       _gone ->
@@ -982,7 +999,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     w = Op.words(session.kind)
 
     {:apply_all, [%{kind: :set_data, id: id, path: ["route" | path], value: value}],
-     gettext("Moved a %{edge}'s route", edge: w.edge)}
+     Localized.plain("default", gettext_noop("Moved a {$edge}'s route"), edge: w.edge)}
   end
 
   defp shortcut("copy"), do: "⌘C"
@@ -1018,13 +1035,19 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   defp removed_words(count, [], w),
     do:
-      ngettext("Removed a %{container}", "Removed %{count} %{containers}", count,
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Removed a {$container}}}\n* {{Removed {$count} {$containers}}}",
         container: w.container,
-        containers: w.containers
+        containers: w.containers,
+        count: count
       )
 
   defp removed_words(count, _nodes, _w),
-    do: ngettext("Removed a part", "Removed %{count} parts", count)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Removed a part}}\n* {{Removed {$count} parts}}",
+        count: count
+      )
 
   defp many([], _label), do: :none
   defp many([op], _label), do: {:apply, op}
@@ -1118,7 +1141,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     homes = items |> Enum.map(&home/1) |> Enum.uniq()
     w = Op.words(kind)
     id = Op.new_id("c")
-    label = gettext("Grouped into a %{container}", container: w.container)
+    label = gettext("Grouped into a {$container}", container: w.container)
 
     case homes do
       [:none] -> {:error, gettext("Choose steps or groups to group.")}
@@ -1173,7 +1196,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   defp ungrouped(%{document: graph, kind: kind}, id) do
     w = Op.words(kind)
-    label = gettext("Ungrouped a %{container}", container: w.container)
+    label = gettext("Ungrouped a {$container}", container: w.container)
 
     case Graph.get(graph, id) do
       %Container{parent: nil} = group -> ungrouped_on_stage(graph, group, label)
@@ -1253,7 +1276,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         {:apply_all, ops, label}
 
       %{ops: ops, label: label} ->
-        said = gettext("%{change}.", change: label)
+        said = gettext("{$change}.", change: label)
 
         {:all,
          [{:apply_all, ops, label}, {:then, fn -> KindHost.flash(:info, said, undo: true) end}]}
@@ -1292,7 +1315,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
          both = [%{kind: :remove_node, id: id}, %{kind: :remove_container, id: container.id}],
          true <- dry?(session, both, ctx) do
       label =
-        gettext("Removed the %{node} and its empty %{container} %{name}",
+        gettext("Removed the {$node} and its empty {$container} {$name}",
           node: w.node,
           container: w.container,
           name: container.label
@@ -1577,20 +1600,20 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         gettext("The move was not saved: the page lost its connection. The card went back.")
       }
       data-new-name={new_name(@graph)}
-      data-say-add={gettext("Add to %{name}", name: "{name}")}
-      data-say-move={gettext("Move to %{name}", name: "{name}")}
-      data-say-splice={gettext("Insert on this %{edge}", edge: @words.edge)}
-      data-say-nest={gettext("Put inside %{name}", name: "{name}")}
+      data-say-add={gettext("Add to {$name}", name: "{name}")}
+      data-say-move={gettext("Move to {$name}", name: "{name}")}
+      data-say-splice={gettext("Insert on this {$edge}", edge: @words.edge)}
+      data-say-nest={gettext("Put inside {$name}", name: "{name}")}
       data-say-out={gettext("Take it out onto the canvas")}
-      data-say-connect={gettext("Connect to %{name}", name: "{name}")}
-      data-say-refused={gettext("Can't connect here: %{reason}", reason: "{reason}")}
+      data-say-connect={gettext("Connect to {$name}", name: "{name}")}
+      data-say-refused={gettext("Can't connect here: {$reason}", reason: "{reason}")}
       data-say-refused-why={gettext("it does not take this line")}
       data-note-press-only={gettext("This is not dragged: press it to use it.")}
       data-note-wire-start={
         gettext("Drawing a line: the arrow keys choose where it goes, Enter joins, Escape stops.")
       }
       data-note-wire-to={
-        gettext("To %{name}, %{number} of %{count}.",
+        gettext("To {$name}, {$number} of {$count}.",
           name: "{name}",
           number: "{number}",
           count: "{count}"
@@ -1599,13 +1622,13 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       data-note-wire-none={gettext("No card here can take a line from this one.")}
       data-note-wire-stopped={gettext("No line was drawn.")}
       data-note-tree-fixed={
-        gettext("This %{node} stays where it is: it cannot be moved.", node: @words.node)
+        gettext("This {$node} stays where it is: it cannot be moved.", node: @words.node)
       }
       data-ask-remove-parts={
-        gettext("Remove these %{count} parts? Undo brings them back.", count: "{count}")
+        gettext("Remove these {$count} parts? Undo brings them back.", count: "{count}")
       }
       data-ask-remove-many={
-        gettext("Remove these %{count} %{containers}? Undo brings them back.",
+        gettext("Remove these {$count} {$containers}? Undo brings them back.",
           count: "{count}",
           containers: @words.containers
         )
@@ -1753,7 +1776,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   role="button"
                   tabindex="0"
                   aria-label={
-                    gettext("Line from %{from} to %{to}",
+                    gettext("Line from {$from} to {$to}",
                       from: target_label(@graph, edge.from),
                       to: target_label(@graph, edge.to)
                     )
@@ -1996,7 +2019,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 class="mx-[10px] mb-[10px] grid flex-1 place-items-center rounded-[10px] border border-dashed border-(--pb-border-dashed) text-[11px] text-(--pb-text-faint-2)"
                 title={container.note}
               >
-                {container.note || gettext("Drop a %{node} here", node: @words.node)}
+                {container.note || gettext("Drop a {$node} here", node: @words.node)}
               </div>
               <.port
                 :for={
@@ -2305,7 +2328,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       data-marks="1"
       data-mark-target={@mark.target}
       title={@mark.text}
-      aria-label={gettext("%{words}: go to it", words: @mark.text)}
+      aria-label={gettext("{$words}: go to it", words: @mark.text)}
       phx-click={JS.push("graph_goto", value: %{id: @mark.target})}
       class={[
         mark_chip(),
@@ -2361,7 +2384,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         aria-expanded="false"
         aria-controls={"#{@id}-list"}
         aria-label={
-          gettext("%{count} marks: %{words}", count: @count, words: Enum.join(@words, "; "))
+          gettext("{$count} marks: {$words}", count: @count, words: Enum.join(@words, "; "))
         }
         phx-click={
           JS.toggle_attribute({"data-open", "true"}, to: "##{@id}")
@@ -2393,7 +2416,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               :if={mark.target}
               type="button"
               data-mark-target={mark.target}
-              aria-label={gettext("%{words}: go to it", words: mark.text)}
+              aria-label={gettext("{$words}: go to it", words: mark.text)}
               phx-click={JS.push("graph_goto", value: %{id: mark.target}) |> JS.exec("data-close")}
               data-close={@close}
               class="flex w-full cursor-pointer items-center gap-1.5 rounded-[6px] border-0 bg-transparent px-1.5 py-1 text-left text-[11px] font-semibold text-(--pb-text-2) outline-none hover:bg-(--pb-focus-soft) hover:text-(--pb-focus) focus-visible:ring-2 focus-visible:ring-(--pb-focus-glow)"
@@ -2864,10 +2887,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     "left:#{x}px; top:#{node.y - card.y + div(node.h, 2)}px; touch-action:none"
   end
 
-  defp port_label(name, :left), do: gettext("Draw a line from %{name}, left side", name: name)
-  defp port_label(name, :right), do: gettext("Draw a line from %{name}, right side", name: name)
-  defp port_label(name, :top), do: gettext("Draw a line from %{name}, top side", name: name)
-  defp port_label(name, :bottom), do: gettext("Draw a line from %{name}, bottom side", name: name)
+  defp port_label(name, :left), do: gettext("Draw a line from {$name}, left side", name: name)
+  defp port_label(name, :right), do: gettext("Draw a line from {$name}, right side", name: name)
+  defp port_label(name, :top), do: gettext("Draw a line from {$name}, top side", name: name)
+  defp port_label(name, :bottom), do: gettext("Draw a line from {$name}, bottom side", name: name)
 
   defp end_label("from"), do: gettext("Move where this line starts")
   defp end_label("to"), do: gettext("Move where this line ends")

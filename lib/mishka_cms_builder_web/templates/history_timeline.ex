@@ -374,7 +374,7 @@ defmodule MishkaCmsBuilderWeb.Templates.HistoryTimeline do
   defp author(%{author_type: :system}, _reader), do: dgettext("mishka_gervaz", "System")
 
   defp author(%{author_type: :agent} = record, reader) do
-    dgettext("mishka_gervaz", "%{agent} for %{who}",
+    dgettext("mishka_gervaz", "{$agent} for {$who}",
       agent: record.backend || dgettext("mishka_gervaz", "Agent"),
       who: author(%{record | author_type: :human}, reader)
     )
@@ -399,7 +399,7 @@ defmodule MishkaCmsBuilderWeb.Templates.HistoryTimeline do
         reader
       )
 
-    dgettext("mishka_gervaz", "Assistant · annotated by %{who}", who: who)
+    dgettext("mishka_gervaz", "Assistant · annotated by {$who}", who: who)
   end
 
   # The email when the reader may see it, "Master" for a master, "Unknown" for anyone else.

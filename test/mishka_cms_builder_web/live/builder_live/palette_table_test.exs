@@ -117,7 +117,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.PaletteTableTest do
 
     assert editor(view).picked == "hero-card"
     assert has_element?(view, "#pb-comp-hero-card.border-\\[\\#4f4bcc\\]")
-    assert has_element?(view, "#pb-palette", "Placing hero-card")
+    assert has_text?(view, "#pb-palette", "Placing hero-card")
   end
 
   test "the panel is the table, so the Starred and Recent hook sees each patch of the cards", %{

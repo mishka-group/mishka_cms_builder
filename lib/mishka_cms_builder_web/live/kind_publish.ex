@@ -55,6 +55,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish do
 
   alias MishkaCmsCore.Builder.Events
   alias MishkaCmsCore.Builder.Kind.Info
+  alias MishkaCmsCore.Localized
 
   @typedoc "Who acts and on what, as the gates are handed it."
   @type meta :: %{
@@ -177,17 +178,20 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish do
   """
   @spec fix(pos_integer(), String.t() | nil) :: String.t()
   def fix(count, first) when is_binary(first) and first != "" do
-    ngettext(
-      "Fix 1 thing first: %{first}.",
-      "Fix %{count} things first: %{first}, and %{more} more.",
-      count,
+    gettext(
+      ".input {$count :number}\n.match $count\none {{Fix 1 thing first: {$first}.}}\n* {{Fix {$count} things first: {$first}, and {$more} more.}}",
       first: String.trim_trailing(first, "."),
-      more: count - 1
+      more: count - 1,
+      count: count
     )
   end
 
   def fix(count, _first),
-    do: ngettext("Fix 1 thing first.", "Fix %{count} things first.", count)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Fix 1 thing first.}}\n* {{Fix {$count} things first.}}",
+        count: count
+      )
 
   @doc """
   Publishes `document` (plain maps) with the form's `params`: `builder:publish:before`, the kind's
@@ -262,7 +266,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish do
 
   @doc "The name a copy of the draft `name` takes when that name is taken."
   @spec copy_name(String.t()) :: String.t()
-  def copy_name(name), do: gettext("%{name} copy", name: name)
+  def copy_name(name), do: Localized.plain("default", gettext_noop("{$name} copy"), name: name)
 end
 
 defmodule MishkaCmsBuilderWeb.Live.KindPublish.DraftWindow do
@@ -316,7 +320,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish.DraftWindow do
         class="mx-5 mt-4 rounded-[10px] border border-(--pb-warning-line-4) bg-(--pb-warning-soft-3) px-3 py-2.5"
       >
         <p class="text-[12px] font-semibold leading-[1.5] text-(--pb-warning-3)">
-          {gettext("A draft called “%{name}” already exists.", name: @clash.name)}
+          {gettext("A draft called “{$name}” already exists.", name: @clash.name)}
         </p>
         <div class="mt-2 flex items-center gap-2">
           <button

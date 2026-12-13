@@ -881,7 +881,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.FormsTest do
       inspecting(view, form)
 
       stops = "contact_submit on the Handlers tab will stop being called."
-      assert view |> element("#pb-rule-warning") |> render() =~ stops
+      assert view |> element("#pb-rule-warning") |> render() |> unmarked() =~ stops
 
       view |> element("#pb-rule-form-seed") |> render_change(%{"value" => "Enquiry"})
       view |> element("#pb-rule-form-seed") |> render_change(%{"value" => "Enquiry Form"})
@@ -889,7 +889,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.FormsTest do
       renamed = node_again(view, form.id)
       assert Node.attr_text(renamed, "phx-submit") == "enquiry_form_submit"
       assert Node.attr_text(renamed, "phx-change") == "enquiry_form_validate"
-      assert view |> element("#pb-rule-warning") |> render() =~ stops
+      assert view |> element("#pb-rule-warning") |> render() |> unmarked() =~ stops
 
       view |> element("#pb-rule-form-seed") |> render_change(%{"value" => "Contact"})
 
@@ -1806,7 +1806,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.FormsTest do
         "anchor_before" => false
       })
 
-      assert flashes(view) =~ "Added it to the Contact form."
+      assert unmarked(flashes(view)) =~ "Added it to the Contact form."
       footer = dom(view, "c-foot")
       [phone, send] = view |> editor() |> Map.fetch!(:tree) |> Tree.children(footer.id)
       assert Node.attr_text(phone, "name") == "f[:phone].name"
@@ -2021,7 +2021,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.FormsTest do
         render_click(view, "select", %{"id" => node.id})
         view |> element("#pb-lefttab-inspector") |> render_click()
 
-        assert has_element?(view, "#pb-rule-note", sentence), sentence
+        assert has_text?(view, "#pb-rule-note", sentence), sentence
         refute render(element(view, "#pb-rule-note")) =~ ~r/form form|form_2|contact_us/
       end
     end
@@ -2110,7 +2110,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.FormsTest do
       |> element("#pb-field-form-form")
       |> render_change(%{"form" => dom(view, "news-form").id})
 
-      assert flashes(view) =~ "Moved it to the News form."
+      assert unmarked(flashes(view)) =~ "Moved it to the News form."
       moved = view |> editor() |> Map.fetch!(:tree)
       assert Tree.get(moved, label.id).parent_id == dom(view, "c-col-2").id
       assert Tree.get(moved, dom(view, "c-col-2").id).parent_id == dom(view, "news-form").id
@@ -2132,7 +2132,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.FormsTest do
       |> element("#pb-field-form-form")
       |> render_change(%{"form" => dom(view, "contact-form").id})
 
-      assert flashes(view) =~ "Moved it to the Contact form. The empty form was removed."
+      assert unmarked(flashes(view)) =~
+               "Moved it to the Contact form. The empty form was removed."
+
       assert dom(view, "news-form") == nil
     end
 
@@ -2140,7 +2142,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.FormsTest do
       view = joining(conn, site)
       field_in(view, "contact-form")
 
-      assert has_element?(
+      assert has_text?(
                view,
                ~s(#pb-form-merge option[value="#{dom(view, "news-form").id}"]),
                "News"
@@ -2155,7 +2157,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.FormsTest do
       |> element("#pb-form-merge-form")
       |> render_change(%{"form" => dom(view, "news-form").id})
 
-      assert flashes(view) =~ "Moved its fields to the News form. The empty form was removed."
+      assert unmarked(flashes(view)) =~
+               "Moved its fields to the News form. The empty form was removed."
 
       specs =
         view |> editor() |> Map.fetch!(:tree) |> Serializer.serialize() |> PageForms.declared()
@@ -2368,13 +2371,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.FormsTest do
 
       phoenix_open(view)
 
-      assert has_element?(
+      assert has_text?(
                view,
                ~s(#pb-form-names [data-name="phx-submit"]),
                "contact-k7m2q-submit"
              )
 
-      assert has_element?(view, ~s(#pb-form-names [data-name=":let"]), "f")
+      assert has_text?(view, ~s(#pb-form-names [data-name=":let"]), "f")
       refute has_element?(view, "#pb-form-names input")
 
       for key <- ~w(novalidate autocomplete auto_recover target) do
@@ -2388,7 +2391,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.FormsTest do
       assert Node.attr_text(node_again(view, contact.id), "autocomplete") == "off"
 
       inspecting(view, field_at(view, "contact-col"))
-      assert has_element?(view, ~s(#pb-rule-field_autocomplete[placeholder="Default: off"]))
+      assert has_attribute?(view, "#pb-rule-field_autocomplete", "placeholder", "Default: off")
       inspecting(view, contact)
 
       view |> element("#pb-rule-autocomplete-on") |> render_click()
@@ -2978,8 +2981,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.FormsTest do
       })
 
       assert_push_event(canvas, "pb:drop-moved", %{message: message})
-      assert message =~ "Placed after the News form instead."
-      refute message =~ "chelekom"
+      assert unmarked(message) =~ "Placed after the News form instead."
+      refute unmarked(message) =~ "chelekom"
     end
   end
 end

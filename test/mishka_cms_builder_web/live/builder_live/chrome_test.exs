@@ -45,8 +45,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
       open_audit(view)
 
       html = render(view)
-      refute html =~ "Low contrast on muted text"
-      assert html =~ "Page audit"
+      refute unmarked(html) =~ "Low contrast on muted text"
+      assert unmarked(html) =~ "Page audit"
     end
 
     # Sample content must never stand in for real content, and must never claim to be a record you
@@ -104,12 +104,12 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
       view |> element("#pb-ai-attach-selection") |> render_click()
 
       assert has_element?(view, "#pb-ai-attachment")
-      assert render(view) =~ "&lt;h1&gt; ·"
+      assert unmarked(render(view)) =~ "&lt;h1&gt; ·"
 
       view |> form("#pb-ai-form", %{"prompt" => "match this"}) |> render_submit()
 
       # It travels with the message and the composer is clear again.
-      assert render(view) =~ "&lt;h1&gt; ·"
+      assert unmarked(render(view)) =~ "&lt;h1&gt; ·"
       refute has_element?(view, "#pb-ai-attachment")
     end
 
@@ -880,14 +880,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
 
       # Two places, and the class is not one of them — the search is case-insensitive so the
       # capitalised heading counts.
-      assert render(view) =~ "2 matches in 2 places"
+      assert unmarked(render(view)) =~ "2 matches in 2 places"
 
       render_click(view, "replace_all", %{})
 
       heex = view |> editor() |> Map.fetch!(:tree) |> Tree.Serializer.serialize()
-      assert heex =~ "<h1>Talk to us</h1>"
-      assert heex =~ "<p>Talk to us today</p>"
-      assert heex =~ ~s(class="contact-us"), "a class is not a word on the page"
+      assert unmarked(heex) =~ "<h1>Talk to us</h1>"
+      assert unmarked(heex) =~ "<p>Talk to us today</p>"
+      assert unmarked(heex) =~ ~s(class="contact-us"), "a class is not a word on the page"
     end
 
     test "a replace-all is one undo", %{conn: conn, site: site} do
@@ -2272,15 +2272,21 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
       refute has_element?(view, "#pb-bp-count-base")
 
       view |> element("#pb-style-form-base-gap") |> render_change(%{"value" => "18px"})
-      assert view |> element("#pb-bp-count-base") |> render() =~ ~s(title="1 set here")
+
+      assert view |> element("#pb-bp-count-base") |> render() |> unmarked() =~
+               ~s(title="1 set here")
+
       refute has_element?(view, "#pb-bp-count-mobile")
 
       view |> element("#pb-bp-mobile") |> render_click()
       view |> element("#pb-style-form-mobile-gap") |> render_change(%{"value" => "8px"})
       view |> element("#pb-style-pic-mobile-display-flex") |> render_click()
 
-      assert view |> element("#pb-bp-count-mobile") |> render() =~ ~s(title="2 set here")
-      assert view |> element("#pb-bp-count-base") |> render() =~ ~s(title="1 set here")
+      assert view |> element("#pb-bp-count-mobile") |> render() |> unmarked() =~
+               ~s(title="2 set here")
+
+      assert view |> element("#pb-bp-count-base") |> render() |> unmarked() =~
+               ~s(title="1 set here")
 
       # A STATE SET AT A WIDTH BELONGS TO THAT WIDTH. It used to be counted nowhere — the badge
       # looked only at the plain breakpoint bucket — so a hover colour set on mobile was a change
@@ -2289,8 +2295,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
       view |> element("#pb-state-hover") |> render_click()
       view |> element("#pb-style-form-mobile_hover-gap") |> render_change(%{"value" => "4px"})
 
-      assert view |> element("#pb-bp-count-mobile") |> render() =~ ~s(title="3 set here")
-      assert view |> element("#pb-bp-count-base") |> render() =~ ~s(title="1 set here")
+      assert view |> element("#pb-bp-count-mobile") |> render() |> unmarked() =~
+               ~s(title="3 set here")
+
+      assert view |> element("#pb-bp-count-base") |> render() |> unmarked() =~
+               ~s(title="1 set here")
     end
 
     # THE CANVAS GOES WHERE THE PANEL GOES. Choosing Tablet says "I am working on tablet", and
@@ -2429,7 +2438,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
       view |> element("#pb-state-hover") |> render_click()
       view |> element("#pb-style-form-mobile_hover-gap") |> render_change(%{"value" => "2px"})
 
-      assert view |> element("#pb-style-reset") |> render() =~ "mobile :hover"
+      assert view |> element("#pb-style-reset") |> render() |> unmarked() =~ "mobile :hover"
 
       view |> element("#pb-style-reset") |> render_click()
 
@@ -2444,15 +2453,15 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
     end
 
     test "the Editing-at and State selectors each explain where an edit lands", %{view: view} do
-      assert render(view) =~ "Recorded as the value for every size"
+      assert unmarked(render(view)) =~ "Recorded as the value for every size"
 
       render_click(view, "set_breakpoint", %{"value" => "tablet"})
-      assert render(view) =~ "Recorded against 900px and below"
+      assert unmarked(render(view)) =~ "Recorded against 900px and below"
 
       render_click(view, "set_pseudo", %{"value" => "hover"})
       html = render(view)
-      assert html =~ "Recorded against :hover"
-      assert html =~ "Recorded"
+      assert unmarked(html) =~ "Recorded against :hover"
+      assert unmarked(html) =~ "Recorded"
     end
 
     # Each Behavior switch is a class the element either carries or does not, so it reports the

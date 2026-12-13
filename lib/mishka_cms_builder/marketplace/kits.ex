@@ -73,7 +73,7 @@ defmodule MishkaCmsBuilder.Marketplace.Kits do
     case MapSet.member?(catalog.names, id) do
       false ->
         {:error,
-         {:not_available, gettext("%{id} is not in any kit installed on this server.", id: id)}}
+         {:not_available, gettext("{$id} is not in any kit installed on this server.", id: id)}}
 
       true ->
         closure = UiKitCatalog.install_set(catalog, [id])
@@ -93,7 +93,7 @@ defmodule MishkaCmsBuilder.Marketplace.Kits do
     do:
       {:error,
        {:not_available,
-        gettext("%{kind} %{id} is not something a kit bundle can install.", kind: kind, id: id)}}
+        gettext("{$kind} {$id} is not something a kit bundle can install.", kind: kind, id: id)}}
 
   @catalog_key {__MODULE__, :catalog}
 
@@ -183,14 +183,13 @@ defmodule MishkaCmsBuilder.Marketplace.Kits do
 
     case MapSet.size(deps) do
       0 ->
-        gettext("From %{kit}. Installs on its own.", kit: kit)
+        gettext("From {$kit}. Installs on its own.", kit: kit)
 
       count ->
-        ngettext(
-          "From %{kit}. Brings 1 component it depends on.",
-          "From %{kit}. Brings %{count} components it depends on.",
-          count,
-          kit: kit
+        gettext(
+          ".input {$count :number}\n.match $count\none {{From {$kit}. Brings 1 component it depends on.}}\n* {{From {$kit}. Brings {$count} components it depends on.}}",
+          kit: kit,
+          count: count
         )
     end
   end

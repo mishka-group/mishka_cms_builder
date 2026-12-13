@@ -24,6 +24,8 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo.Document do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsCore.Localized
+
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Layout
 
@@ -32,7 +34,7 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo.Document do
     {:ok,
      %{
        document: many() |> Layout.tidy() |> Graph.dump(),
-       title: gettext("Graph demo %{id}", id: ctx.id),
+       title: Localized.plain("default", gettext_noop("Graph demo {$id}"), id: ctx.id),
        crumbs: [{gettext("Builder"), "/admin/dashboard"}],
        back: "/admin/dashboard"
      }}
@@ -114,7 +116,7 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo.Document do
     {:ok,
      %{
        document: graph |> Layout.tidy() |> Graph.dump(),
-       title: gettext("Graph demo %{id}", id: ctx.id),
+       title: Localized.plain("default", gettext_noop("Graph demo {$id}"), id: ctx.id),
        crumbs: [{gettext("Builder"), "/admin/dashboard"}],
        back: "/admin/dashboard"
      }}
@@ -190,7 +192,7 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo.Document do
     empty =
       for %{id: id, label: label} <- containers,
           not MapSet.member?(held, id),
-          do: %{message: gettext("%{group} has no step.", group: label || id), level: :error}
+          do: %{message: gettext("{$group} has no step.", group: label || id), level: :error}
 
     waits ++ empty
   end
@@ -235,7 +237,7 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo.Document do
   end
 
   defp message(%{message: message, field: field}),
-    do: gettext("%{field}: %{message}", field: field, message: message)
+    do: gettext("{$field}: {$message}", field: field, message: message)
 
   defp message(%{message: message}), do: message
   defp message(_error), do: gettext("The graph does not hold together.")
@@ -290,7 +292,7 @@ defmodule MishkaCmsBuilder.Dev.GraphDemo.Document do
   @impl true
   def preview(:start, _params, document, ctx) do
     topic = "builder:graph_demo:preview:" <> (ctx.token || "none")
-    lines = Enum.map(document.nodes, &gettext("Trying “%{step}”", step: &1.label))
+    lines = Enum.map(document.nodes, &gettext("Trying “{$step}”", step: &1.label))
     spawn(fn -> say(topic, lines ++ [gettext("It finished well.")]) end)
     {:ok, %{topics: [topic], said: gettext("Trying the demo…")}}
   end

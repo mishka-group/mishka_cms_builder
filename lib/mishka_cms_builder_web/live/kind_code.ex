@@ -495,7 +495,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
             (@dark? && "bg-(--pb-code-danger-line)") || "bg-(--pb-danger-soft-5)"
           ]}
         >
-          {gettext("Line %{line}", line: finding[:line])}
+          {gettext("Line {$line}", line: finding[:line])}
         </span>
         <span class="min-w-0 flex-1">{finding.message}</span>
         <button

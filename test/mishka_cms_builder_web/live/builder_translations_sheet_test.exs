@@ -25,7 +25,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
   """
   use MishkaCmsCore.ConnCase
 
-  import MishkaCmsBuilder.LiveCase, only: [live_assigns: 1, token: 1]
+  import MishkaCmsBuilder.LiveCase,
+    only: [live_assigns: 1, token: 1, has_text?: 3, has_attribute?: 4]
 
   import Phoenix.LiveViewTest
   import MishkaCmsCore.Test.Factory
@@ -472,7 +473,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
       settle(view)
 
       assert rows(key) == []
-      assert has_element?(view, "#flash-info", "Deleted in every language (2).")
+      assert has_text?(view, "#flash-info", "Deleted in every language (2).")
     end
   end
 
@@ -483,12 +484,12 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
       key = "Heard #{n}"
       view = conn |> open("page", page_asking(site, [key])) |> open_translations()
       word = word_row!(key, site.id)
-      assert has_element?(view, ~s(#{chips(word)} span[title="FA — missing"]))
+      assert has_attribute?(view, "#{chips(word)} span", "title", "FA — missing")
 
       translate!(row!(key, site.id, "fa"), "شنیده")
       settle(view)
 
-      assert has_element?(view, ~s(#{chips(word)} span[title="FA — translated"]))
+      assert has_attribute?(view, "#{chips(word)} span", "title", "FA — translated")
     end
 
     test "a word the document does not ask for is not handed to the sheet", %{

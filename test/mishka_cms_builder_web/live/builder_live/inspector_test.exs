@@ -195,7 +195,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
 
       assert Drafts.list("page", page, recorded) == [], "the gate refused, so nothing was written"
       assert has_element?(view, "#pb-publish-bar")
-      assert settled =~ "Can&#39;t be saved: A plugin refused this draft."
+      assert unmarked(settled) =~ "Can&#39;t be saved: A plugin refused this draft."
     end
 
     # A REFUSED WRITE SAYS WHY. It said "Autosave is failing" and logged nothing, so a plugin's
@@ -215,11 +215,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
         end)
 
       assert_received {:settled, settled}
-      assert log =~ "a draft write was refused"
-      assert log =~ "A plugin refused this draft."
-      assert flashes(view) =~ "Can&#39;t be saved: A plugin refused this draft."
-      assert flashes(view) =~ "Your edits are still here"
-      refute settled =~ "Autosave is failing"
+      assert unmarked(log) =~ "a draft write was refused"
+      assert unmarked(log) =~ "A plugin refused this draft."
+      assert unmarked(flashes(view)) =~ "Can&#39;t be saved: A plugin refused this draft."
+      assert unmarked(flashes(view)) =~ "Your edits are still here"
+      refute unmarked(settled) =~ "Autosave is failing"
     end
 
     # ONLY THE WORDS. A refusal can carry an Ash error's header, its breadcrumbs, the value it
@@ -238,12 +238,12 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
 
       shown = flashes(view)
 
-      assert shown =~ "Can&#39;t be saved: template: is required."
-      refute shown =~ "Invalid Error"
-      refute shown =~ "Bread Crumbs"
-      refute shown =~ "Value:"
-      refute shown =~ "lib/ash"
-      refute shown =~ "update.ex:"
+      assert unmarked(shown) =~ "Can&#39;t be saved: template: is required."
+      refute unmarked(shown) =~ "Invalid Error"
+      refute unmarked(shown) =~ "Bread Crumbs"
+      refute unmarked(shown) =~ "Value:"
+      refute unmarked(shown) =~ "lib/ash"
+      refute unmarked(shown) =~ "update.ex:"
     end
 
     # AND NOTHING IS CALLED KEPT THAT WAS NOT WRITTEN. The canvas stays live for the whole round
@@ -2350,19 +2350,19 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
 
       html = render(view)
       # A group that vanishes when it passes reads as a check that never ran.
-      assert html =~ "Accessibility"
-      assert html =~ "SEO &amp; Meta"
-      assert html =~ "Performance"
-      assert html =~ "healthy"
-      assert html =~ "Page audit"
+      assert unmarked(html) =~ "Accessibility"
+      assert unmarked(html) =~ "SEO &amp; Meta"
+      assert unmarked(html) =~ "Performance"
+      assert unmarked(html) =~ "healthy"
+      assert unmarked(html) =~ "Page audit"
 
       # SEO is measured from the page's own fields: this fixture has a description but no social
       # image and a short title, and that is exactly what the rail reports.
-      assert html =~ "Open Graph image not set"
-      assert html =~ "Add an og:image tag so link previews show a picture."
-      refute html =~ "site default"
-      assert html =~ "Title is short"
-      refute html =~ "Meta description missing"
+      assert unmarked(html) =~ "Open Graph image not set"
+      assert unmarked(html) =~ "Add an og:image tag so link previews show a picture."
+      refute unmarked(html) =~ "site default"
+      assert unmarked(html) =~ "Title is short"
+      refute unmarked(html) =~ "Meta description missing"
     end
 
     # The SEO lines read the record, not the canvas — a page that sets its tags is clean.
@@ -2455,8 +2455,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
       open_audit(view)
 
       html = render(view)
-      assert html =~ "Heading order skips a level"
-      assert html =~ "h1 is followed directly by h3"
+      assert unmarked(html) =~ "Heading order skips a level"
+      assert unmarked(html) =~ "h1 is followed directly by h3"
     end
 
     # A field with no form around it renders perfectly and submits nothing, so the rail is the only
@@ -2997,22 +2997,24 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
           "value" => "E2E-0"
         })
 
-      assert html =~ "Terms takes a list"
+      assert unmarked(html) =~ "Terms takes a list"
       assert attr_of(view, node.id, "terms") == nil
     end
 
     test "a page holding text in it says so, and is not published", %{conn: conn, site: site} do
       {view, node} = term_row_page(conn, site, ~s( terms="E2E-0"))
 
-      assert has_element?(
+      assert has_text?(
                view,
                "#pb-attr-mistyped-#{node.id}-terms",
                "so the page cannot be published with it"
              )
 
       html = publish!(view)
-      assert html =~ "Not published"
-      assert html =~ "term-row.terms holds text where the component takes a list or a map"
+      assert unmarked(html) =~ "Not published"
+
+      assert unmarked(html) =~
+               "term-row.terms holds text where the component takes a list or a map"
     end
   end
 
@@ -3281,11 +3283,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
       })
 
       open_audit(view)
-      assert render(view) =~ "@inner_content is inside an element hidden from visitors"
+      assert unmarked(render(view)) =~ "@inner_content is inside an element hidden from visitors"
 
       publish!(view)
 
-      assert flashes(view) =~
+      assert unmarked(flashes(view)) =~
                "Not published — @inner_content is inside an element hidden from visitors"
 
       stored =
@@ -3365,8 +3367,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
 
       {:ok, _view, html} = live(conn, "/admin/dashboard/runtime/builder/layout/#{layout.id}")
 
-      assert html =~ "Live layout"
-      refute html =~ "Live page"
+      assert unmarked(html) =~ "Live layout"
+      refute unmarked(html) =~ "Live page"
     end
   end
 

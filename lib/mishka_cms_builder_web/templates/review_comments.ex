@@ -109,7 +109,7 @@ defmodule MishkaCmsBuilderWeb.Templates.ReviewComments do
           id="pb-review-open-count"
           class="flex-none rounded-full bg-[#f2f1fc] px-2 py-[3px] text-[10.5px] font-bold text-[#4f4bcc]"
         >
-          {gettext("%{count} open", count: @open_count)}
+          {gettext("{$count} open", count: @open_count)}
         </span>
         <span class="flex-1"></span>
         <div class="flex flex-none items-center gap-1">
@@ -246,7 +246,7 @@ defmodule MishkaCmsBuilderWeb.Templates.ReviewComments do
           id={"pb-comment-goto-#{@record.id}"}
           phx-click="goto_comment"
           phx-value-id={@record.id}
-          title={gettext("Select %{scope}", scope: @scope)}
+          title={gettext("Select {$scope}", scope: @scope)}
           class="flex flex-none items-center gap-1 rounded-[7px] border border-[#e6e4de] bg-white px-2 py-[3px] font-['Space_Grotesk'] text-[10px] font-bold text-[#4f4bcc] hover:border-[#dcdbf5] hover:bg-[#f7f6fd]"
         >
           <Panels.icon name={:crop} size={10} class="flex-none text-[#a8a5a0]" />{@scope}
@@ -368,7 +368,7 @@ defmodule MishkaCmsBuilderWeb.Templates.ReviewComments do
         <span class="grid size-[16px] place-items-center rounded-full bg-[#e6f6ee] text-[8px] font-bold text-[#177a53]">
           {initials(resolver(@record, @reader))}
         </span>
-        {gettext("Resolved by %{name}", name: resolver(@record, @reader))}
+        {gettext("Resolved by {$name}", name: resolver(@record, @reader))}
       </p>
     </article>
     """
@@ -418,7 +418,7 @@ defmodule MishkaCmsBuilderWeb.Templates.ReviewComments do
       true ->
         [
           @self_chip_open,
-          escape(gettext("%{email} — this is you", email: email)),
+          escape(gettext("{$email} — this is you", email: email)),
           @self_chip_close
         ]
 

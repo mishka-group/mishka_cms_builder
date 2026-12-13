@@ -259,14 +259,18 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ReviewNotesTest do
       chips = stack(first)
 
       assert Enum.map(chips, & &1.initials) == ["B", "B"]
-      assert Enum.map(chips, & &1.label) == ["boss@example.com (you)", "bob@example.com"]
+      assert Enum.map(chips, &unmarked(&1.label)) == ["boss@example.com (you)", "bob@example.com"]
       assert Enum.map(chips, & &1.title) == Enum.map(chips, & &1.label)
 
       assert Enum.uniq_by(chips, & &1.colour) == chips,
              "two people, one colour: #{inspect(chips)}"
 
       # Each side names the other, and the presence entries still carry no address.
-      assert Enum.map(stack(second), & &1.label) == ["bob@example.com (you)", "boss@example.com"]
+      assert Enum.map(stack(second), &unmarked(&1.label)) == [
+               "bob@example.com (you)",
+               "boss@example.com"
+             ]
+
       refute Presence.editors(shared) |> inspect() =~ "@"
     end
 
@@ -280,7 +284,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ReviewNotesTest do
           "/admin/dashboard/runtime/builder/page/#{page.id}?session=#{token(first)}"
         )
 
-      assert Enum.map(stack(second), & &1.label) == ["tenant.side@example.com (you)", "Master"]
+      assert Enum.map(stack(second), &unmarked(&1.label)) == [
+               "tenant.side@example.com (you)",
+               "Master"
+             ]
     end
 
     # Below 1180px the stack is hidden; a colleague in the session must not vanish with it.
@@ -302,10 +309,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ReviewNotesTest do
       render(first)
       count = first |> element("#pb-editors-count") |> render()
 
-      assert count =~ "max-[1180px]:flex"
-      assert count =~ "max-[560px]:hidden", "a phone's bar is already cut off at its right end"
-      assert count =~ ~r/>\s*2\s*</
-      assert count =~ "boss@example.com (you), narrow.colleague@example.com"
+      assert unmarked(count) =~ "max-[1180px]:flex"
+
+      assert unmarked(count) =~ "max-[560px]:hidden",
+             "a phone's bar is already cut off at its right end"
+
+      assert unmarked(count) =~ ~r/>\s*2\s*</
+      assert unmarked(count) =~ "boss@example.com (you), narrow.colleague@example.com"
     end
 
     defp stack(view) do

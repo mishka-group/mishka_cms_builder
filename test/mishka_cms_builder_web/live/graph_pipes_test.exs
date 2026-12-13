@@ -251,7 +251,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphPipesTest do
       assert has_element?(view, "#pb-graph-ask[role=alertdialog][hidden]")
       html = view |> element("#pb-graph") |> render()
 
-      assert html =~
+      assert unmarked(html) =~
                ~s(data-ask-remove-many="Remove these {count} containers? Undo brings them back.")
     end
   end

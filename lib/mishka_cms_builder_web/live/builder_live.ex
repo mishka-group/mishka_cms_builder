@@ -176,7 +176,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     socket
     |> put_flash(
       :error,
-      gettext("You do not have permission to open the %{noun} builder.", noun: noun(section))
+      gettext("You do not have permission to open the {$noun} builder.", noun: noun(section))
     )
     |> redirect(to: Section.list_path(section))
   end
@@ -257,14 +257,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   defp refusal(section, :gone),
     do:
-      gettext("That %{noun} could not be opened — it may have been deleted.",
+      gettext("That {$noun} could not be opened — it may have been deleted.",
         noun: noun(section)
       )
 
   defp refusal(section, :shared),
     do:
       gettext(
-        "That %{noun} is shared with every site, so only a master can edit it. Yours can still use it.",
+        "That {$noun} is shared with every site, so only a master can edit it. Yours can still use it.",
         noun: noun(section)
       )
 
@@ -498,7 +498,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     # open — a page, its layout, a component and an error page — the browser's tab strip is four
     # identical words. `Section.label/1` is the same wording the flash messages and the back link
     # already use, so the tab, the header and the error text agree.
-    |> assign(:page_title, gettext("%{section} builder", section: section_label(section)))
+    |> assign(:page_title, gettext("{$section} builder", section: section_label(section)))
     # THE SITE'S OWN COLOURS, beside the editor's five neutrals. A swatch row of hardcoded hex is a
     # palette that has nothing to do with the site being edited, so a rebrand means repainting every
     # element by hand — while the tokens the whole theme already resolves through sit in the Studio,
@@ -1270,7 +1270,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     case Marketplace.install(:package, id, site_id, socket.assigns[:current_user]) do
       {:ok, %{installed: [_only]}} ->
         {:noreply,
-         socket |> put_flash(:info, gettext("%{id} installed.", id: id)) |> reload_palette()}
+         socket |> put_flash(:info, gettext("{$id} installed.", id: id)) |> reload_palette()}
 
       {:ok, %{installed: installed}} ->
         extra = length(installed) - 1
@@ -1279,17 +1279,17 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
          socket
          |> put_flash(
            :info,
-           gettext("%{id} installed, with %{extra} it depends on.", id: id, extra: extra)
+           gettext("{$id} installed, with {$extra} it depends on.", id: id, extra: extra)
          )
          |> reload_palette()}
 
       {:ok, _other} ->
         {:noreply,
-         socket |> put_flash(:info, gettext("%{id} installed.", id: id)) |> reload_palette()}
+         socket |> put_flash(:info, gettext("{$id} installed.", id: id)) |> reload_palette()}
 
       :ok ->
         {:noreply,
-         socket |> put_flash(:info, gettext("%{id} installed.", id: id)) |> reload_palette()}
+         socket |> put_flash(:info, gettext("{$id} installed.", id: id)) |> reload_palette()}
 
       {:error, {:not_available, message}} ->
         {:noreply, put_flash(socket, :error, message)}
@@ -1338,12 +1338,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     |> assign(:ai_attachment, %{
       kind: :selection,
       label:
-        ngettext(
-          "%{tag} · %{bytes} byte",
-          "%{tag} · %{bytes} bytes",
-          byte_size(source),
+        gettext(
+          ".input {$count :number}\n.match $count\none {{{$tag} · {$bytes} byte}}\n* {{{$tag} · {$bytes} bytes}}",
           tag: Panels.selection_tag(node),
-          bytes: byte_size(source)
+          bytes: byte_size(source),
+          count: byte_size(source)
         ),
       source: source
     })
@@ -1356,11 +1355,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     |> assign(:ai_attachment, %{
       kind: :template,
       label:
-        ngettext(
-          "whole template · %{bytes} byte",
-          "whole template · %{bytes} bytes",
-          byte_size(source),
-          bytes: byte_size(source)
+        gettext(
+          ".input {$count :number}\n.match $count\none {{whole template · {$bytes} byte}}\n* {{whole template · {$bytes} bytes}}",
+          bytes: byte_size(source),
+          count: byte_size(source)
         ),
       source: source
     })
@@ -1696,10 +1694,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       visibility: (selected && record && "page") || "shared",
       selection_tag:
         (selected && Panels.selection_tag(selected)) ||
-          gettext("whole %{noun}", noun: noun(editor.section)),
+          gettext("whole {$noun}", noun: noun(editor.section)),
       save_label:
         (selected && gettext("Save selection as snippet")) ||
-          gettext("Save this %{noun} as a snippet", noun: noun(editor.section))
+          gettext("Save this {$noun} as a snippet", noun: noun(editor.section))
     })
   end
 
@@ -2545,7 +2543,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
         {:noreply,
          socket
          |> place_media(media.id)
-         |> put_flash(:info, gettext("Uploaded “%{name}” and used it.", name: media.name))}
+         |> put_flash(:info, gettext("Uploaded “{$name}” and used it.", name: media.name))}
 
       false ->
         {:noreply, put_flash(socket, :error, not_a_picture(media))}
@@ -2553,7 +2551,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   end
 
   def handle_info({:form_saved, _mode, %MishkaCmsCore.Runtime.Media{} = media}, socket) do
-    {:noreply, put_flash(socket, :info, gettext("Uploaded “%{name}”.", name: media.name))}
+    {:noreply, put_flash(socket, :info, gettext("Uploaded “{$name}”.", name: media.name))}
   end
 
   # The rail is not touched here. `MediaCategory` publishes the create, and the clause that hears it
@@ -2562,7 +2560,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     {:noreply,
      socket
      |> assign(:folder_form?, false)
-     |> put_flash(:info, gettext("Folder “%{name}” added.", name: category.name))}
+     |> put_flash(:info, gettext("Folder “{$name}” added.", name: category.name))}
   end
 
   # THE INTERFACE FORM HAS SAVED. It writes the component's own row, which is the row this editor is
@@ -2588,7 +2586,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
          put_flash(
            socket,
            :info,
-           gettext("Deleted in every language (%{count}).", count: removed)
+           gettext("Deleted in every language ({$count}).", count: removed)
          )}
 
       {:error, :not_found} ->
@@ -2606,7 +2604,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   # The list places the saved snippet itself, from the snippet's own `pub_sub`.
   def handle_info({:form_saved, _mode, %MishkaCmsBuilder.Snippet{} = snippet}, socket),
-    do: {:noreply, put_flash(socket, :info, gettext("Saved “%{name}”.", name: snippet.name))}
+    do: {:noreply, put_flash(socket, :info, gettext("Saved “{$name}”.", name: snippet.name))}
 
   # The save box has no error slot, so a refused save says so the way it always has.
   def handle_info({:snippet_error, message}, socket),
@@ -2874,11 +2872,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       put_flash(
         socket,
         :info,
-        gettext("Saved to “%{label}”.", label: socket.assigns.draft_label)
+        gettext("Saved to “{$label}”.", label: socket.assigns.draft_label)
       )
 
   defp session_draft_label do
-    gettext("Draft · %{time}", time: Localized.datetime(DateTime.utc_now(), :yMMMdHm))
+    gettext("Draft · {$time}", time: Localized.datetime(DateTime.utc_now(), :yMMMdHm))
   end
 
   defp autosave(%{assigns: %{stage: :published}} = socket), do: socket
@@ -2990,7 +2988,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
     message =
       gettext(
-        "Can't be saved: %{reason}. Your edits are still here, and the next change tries again.",
+        "Can't be saved: {$reason}. Your edits are still here, and the next change tries again.",
         reason: reason |> human() |> String.trim_trailing(".")
       )
 
@@ -3825,7 +3823,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
        socket,
        :info,
        gettext(
-         "%{preset} is a marketplace preset. Connect a registry under Studio → Settings to apply it.",
+         "{$preset} is a marketplace preset. Connect a registry under Studio → Settings to apply it.",
          preset: preset
        )
      )}
@@ -4327,7 +4325,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
       {:noreply,
        socket
-       |> put_flash(:info, gettext("Kept as “%{label}”.", label: draft.label))
+       |> put_flash(:info, gettext("Kept as “{$label}”.", label: draft.label))
        |> go(to)}
     else
       _unsaved ->
@@ -4566,7 +4564,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
          put_flash(
            socket,
            :info,
-           gettext("Undid %{revision} — the document is back to before that request.",
+           gettext("Undid {$revision} — the document is back to before that request.",
              revision: message.revision
            )
          )}
@@ -4862,10 +4860,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
          put_flash(
            socket,
            :info,
-           ngettext(
-             "Cleared %{count} recorded change.",
-             "Cleared %{count} recorded changes.",
-             n
+           gettext(
+             ".input {$count :number}\n.match $count\none {{Cleared {$count} recorded change.}}\n* {{Cleared {$count} recorded changes.}}",
+             count: n
            )
          )}
 
@@ -4913,8 +4910,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
            EditorSession.put_tree(socket.assigns.token, tree, reason: :revert) do
       {:noreply,
        socket
-       |> busy_frames(gettext("Reverting to “%{label}”…", label: entry.label), editor)
-       |> put_flash(:info, gettext("Reverted to \"%{label}\"", label: entry.label))}
+       |> busy_frames(gettext("Reverting to “{$label}”…", label: entry.label), editor)
+       |> put_flash(:info, gettext("Reverted to \"{$label}\"", label: entry.label))}
     else
       true ->
         {:noreply, socket}
@@ -5168,12 +5165,12 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
          # one button.
          |> assign(stage: :draft, resumable: nil, inherited_draft: nil)
          |> busy_frames(
-           gettext("Opening “%{label}”…", label: Drafts.display_label(draft.label)),
+           gettext("Opening “{$label}”…", label: Drafts.display_label(draft.label)),
            editor
          )
          |> put_flash(
            :info,
-           gettext("Editing draft “%{label}”. Saves go here as you work.",
+           gettext("Editing draft “{$label}”. Saves go here as you work.",
              label: Drafts.display_label(draft.label)
            )
          )}
@@ -5988,22 +5985,37 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   defp audit_label("form-duplicate-source"),
     do: gettext("Gave a form its own place to keep values")
 
-  defp audit_label(rule), do: gettext("Fixed %{rule}", rule: rule)
+  defp audit_label(rule),
+    do: Localized.plain("default", gettext_noop("Fixed {$rule}"), rule: rule)
 
   # The document's own noun, so a component's prompt does not ask about a page.
   defp audit_prompt("no-h1", noun),
-    do: gettext("Make the first heading on this %{noun} an h1.", noun: noun)
+    do:
+      Localized.plain("default", gettext_noop("Make the first heading on this {$noun} an h1."),
+        noun: noun
+      )
 
   defp audit_prompt("no-heading", noun),
-    do: gettext("Add a top-level heading to this %{noun}.", noun: noun)
+    do:
+      Localized.plain("default", gettext_noop("Add a top-level heading to this {$noun}."),
+        noun: noun
+      )
 
   defp audit_prompt("form-duplicate-token", noun),
-    do: gettext("Give this form event names no other form on this %{noun} shares.", noun: noun)
+    do:
+      Localized.plain(
+        "default",
+        gettext_noop("Give this form event names no other form on this {$noun} shares."),
+        noun: noun
+      )
 
   defp audit_prompt(rule, noun),
     do:
       audit_prompt(rule) ||
-        gettext("Fix the %{rule} issue on this %{noun}.", rule: rule, noun: noun)
+        Localized.plain("default", gettext_noop("Fix the {$rule} issue on this {$noun}."),
+          rule: rule,
+          noun: noun
+        )
 
   defp audit_prompt("img-alt"), do: gettext("Write an alt attribute describing this image.")
 
@@ -6125,7 +6137,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # meant to do.
   defp refused(reply, reason) do
     reply
-    |> Map.put(:text, gettext("Nothing was changed. %{reason}", reason: human(reason)))
+    |> Map.put(:text, gettext("Nothing was changed. {$reason}", reason: human(reason)))
     |> Map.put(:plain, reply[:text])
   end
 
@@ -6142,7 +6154,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   defp revision_note(%{ops: ops}),
     do:
-      gettext("%{changes} · %{time}",
+      gettext("{$changes} · {$time}",
         changes: changes(ops),
         time: Localized.time(DateTime.utc_now(), :Hm)
       )
@@ -6151,7 +6163,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   defp changes(ops) do
     count = length(ops)
 
-    ngettext("%{count} change", "%{count} changes", count)
+    gettext(
+      ".input {$count :number}\n.match $count\none {{{$count} change}}\n* {{{$count} changes}}",
+      count: count
+    )
   end
 
   defp ai_scope_label(%{kind: :text}), do: gettext("text")
@@ -6268,7 +6283,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       {:ok, copy} ->
         socket
         |> refresh_drafts()
-        |> put_flash(:info, gettext("Copied to “%{label}”.", label: copy.label))
+        |> put_flash(:info, gettext("Copied to “{$label}”.", label: copy.label))
 
       :unsupported ->
         put_flash(socket, :error, gettext("This section does not keep drafts."))
@@ -6281,7 +6296,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # "Promo copy", then "Promo copy 2" — a name that is free, without asking, because the author asked
   # for a copy and not for a conversation about what to call it.
   defp copy_name(section, record, actor, label) do
-    base = gettext("%{label} copy", label: label || gettext("Draft"))
+    base =
+      Localized.plain("default", gettext_noop("{$label} copy"), label: label || gettext("Draft"))
 
     Enum.find_value(1..50, base, fn
       1 -> is_nil(Drafts.named(section, record, actor, base)) && base
@@ -6379,7 +6395,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
         socket
         |> assign(draft: draft, draft_conflict: nil)
         |> refresh_drafts()
-        |> put_flash(:info, gettext("Saved as “%{label}”.", label: draft.label))
+        |> put_flash(:info, gettext("Saved as “{$label}”.", label: draft.label))
 
       :unsupported ->
         put_flash(socket, :error, gettext("This section does not keep drafts."))
@@ -6653,7 +6669,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       id: node.id,
       kind: :attr,
       field: name,
-      text: gettext("%{field} is required and empty", field: "#{owner_label(node)}.#{name}")
+      text: gettext("{$field} is required and empty", field: "#{owner_label(node)}.#{name}")
     }
 
   defp unmet_problem(node, {:slot, name}),
@@ -6662,7 +6678,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       kind: :slot,
       field: name,
       text:
-        gettext("%{field} is required and empty", field: "#{Node.component_name(node)}.:#{name}")
+        gettext("{$field} is required and empty", field: "#{Node.component_name(node)}.:#{name}")
     }
 
   defp unmet_problem(node, {:type, name}),
@@ -6671,7 +6687,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       kind: :type,
       field: name,
       text:
-        gettext("%{field} holds text where the component takes a list or a map",
+        gettext("{$field} holds text where the component takes a list or a map",
           field: "#{owner_label(node)}.#{name}"
         )
     }
@@ -6791,7 +6807,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     do:
       document_problem(
         :compile,
-        gettext("this markup will not compile. %{reason}", reason: compile_reason(reason))
+        gettext("this markup will not compile. {$reason}", reason: compile_reason(reason))
       )
 
   defp document_problem(kind, text), do: %{id: nil, kind: kind, field: nil, text: text}
@@ -6822,11 +6838,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     |> update(:problems_opened, &(&1 + 1))
     |> put_flash(
       :error,
-      ngettext(
-        "Not published — %{problems}. The red dot beside the status lists it.",
-        "Not published — %{count} problems: %{problems}. The red dot beside the status lists them.",
-        length(texts),
-        problems: Enum.join(texts, "; ")
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Not published — {$problems}. The red dot beside the status lists it.}}\n* {{Not published — {$count} problems: {$problems}. The red dot beside the status lists them.}}",
+        problems: Enum.join(texts, "; "),
+        count: length(texts)
       )
     )
   end
@@ -6888,7 +6903,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
     summary = %{
       site_id: editor.site_id,
-      label: gettext("Published %{name}", name: record.name),
+      label: Localized.plain("default", gettext_noop("Published {$name}"), name: record.name),
       detail: publish_detail(editor),
       document: heex,
       note:
@@ -6906,7 +6921,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   defp collect_history(socket, _draft, _editor, _record, _heex), do: socket
 
   defp publish_detail(%{tree: tree}) do
-    ngettext("1 element live", "%{count} elements live", length(Tree.walk(tree)))
+    gettext(
+      ".input {$count :number}\n.match $count\none {{1 element live}}\n* {{{$count} elements live}}",
+      count: length(Tree.walk(tree))
+    )
   end
 
   # DELETING AN ELEMENT DELETES ITS CSS, and until this ran nothing ever noticed. A rule is keyed on
@@ -6970,11 +6988,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
         saved
 
       count ->
-        ngettext(
-          "%{saved} 1 hidden element was left out.",
-          "%{saved} %{count} hidden elements were left out.",
-          count,
-          saved: saved
+        gettext(
+          ".input {$count :number}\n.match $count\none {{{$saved} 1 hidden element was left out.}}\n* {{{$saved} {$count} hidden elements were left out.}}",
+          saved: saved,
+          count: count
         )
     end
   end
@@ -6985,7 +7002,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   defp saved_flash(saved, {:error, _reason}),
     do:
-      gettext("%{saved} The element styles were kept, not published — try publishing again.",
+      gettext("{$saved} The element styles were kept, not published — try publishing again.",
         saved: saved
       )
 
@@ -7486,12 +7503,12 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     case draft_holds_css?() do
       true ->
         gettext(
-          "%{said} It is in the draft — the preview shows it; it goes live when you publish.",
+          "{$said} It is in the draft — the preview shows it; it goes live when you publish.",
           said: said
         )
 
       false ->
-        gettext("%{said} Held in this editing session — it goes live when you publish.",
+        gettext("{$said} Held in this editing session — it goes live when you publish.",
           said: said
         )
     end
@@ -7561,7 +7578,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   defp moved(prop),
     do:
-      gettext("Moved %{property} to the controls.",
+      gettext("Moved {$property} to the controls.",
         property: elem(Styles.declaration(prop, ""), 0)
       )
 
@@ -7765,7 +7782,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
         |> assign(:retagged, %{})
         |> assign(:code_fault, nil)
         |> assign(:code_focus, nil)
-        |> put_flash(:info, gettext("Saved to the %{noun}.", noun: noun(section)))
+        |> put_flash(:info, gettext("Saved to the {$noun}.", noun: noun(section)))
 
       {:error, reason} ->
         held(socket, fragments, %{
@@ -7851,10 +7868,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   end
 
   defp saved_message(:published, section),
-    do: gettext("%{section} published.", section: section_label(section))
+    do: gettext("{$section} published.", section: section_label(section))
 
   defp saved_message(_stage, section),
-    do: gettext("%{section} saved.", section: section_label(section))
+    do: gettext("{$section} saved.", section: section_label(section))
 
   # A rail's key is whatever the registry answered with, so the open tab is matched against that
   # list rather than against a fixed set — and an unknown one falls back to the first rail there is.
@@ -7984,14 +8001,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       {:ok, _value} when map_size(choices) == 0 ->
         socket
         |> refresh_presets()
-        |> put_flash(:info, gettext("%{name} goes back to the kit's default.", name: entry.name))
+        |> put_flash(:info, gettext("{$name} goes back to the kit's default.", name: entry.name))
 
       {:ok, _value} ->
         socket
         |> refresh_presets()
         |> put_flash(
           :info,
-          gettext("Every %{name} placed here will start this way.", name: entry.name)
+          gettext("Every {$name} placed here will start this way.", name: entry.name)
         )
 
       {:error, reason} ->
@@ -8166,7 +8183,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # kind, a node id or a bucket the editor does not know — the ordinary way an assistant's op fails,
   # and now a line in a transcript an admin reads rather than a tampered payload nobody sees.
   defp human([%{message: message} | _]) when is_binary(message),
-    do: gettext("That change could not be applied: %{message}.", message: message)
+    do: gettext("That change could not be applied: {$message}.", message: message)
 
   # ONE REASON IS THE REASON. A list that does not lead with a written message was printed whole, so
   # an `Ash.Error` or a bare atom inside it reached the flash as `inspect` — the head gets the same
@@ -8517,7 +8534,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   end
 
   defp source_message(reason),
-    do: gettext("That is not markup this editor can read: %{reason}", reason: inspect(reason))
+    do: gettext("That is not markup this editor can read: {$reason}", reason: inspect(reason))
 
   # A `:page` fault comes from compiling the whole assembled module, so its line counts lines of a
   # file nobody wrote — "Line 3" against a one-line box sends the reader looking for a line 3.
@@ -8527,14 +8544,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   defp at(message, line, column) when is_integer(line) and is_integer(column),
     do:
-      gettext("Line %{line}, column %{column}: %{message}",
+      gettext("Line {$line}, column {$column}: {$message}",
         line: line,
         column: column,
         message: message
       )
 
   defp at(message, line, _column) when is_integer(line),
-    do: gettext("Line %{line}: %{message}", line: line, message: message)
+    do: gettext("Line {$line}: {$message}", line: line, message: message)
 
   defp at(message, _line, _column), do: message
 
@@ -8683,7 +8700,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
         %{kind: :delete, node_id: node.id},
         %{kind: :insert, template: source, parent_id: node.parent_id, index: index}
       ],
-      gettext("Rewrote %{label}", label: Node.label(node))
+      gettext("Rewrote {$label}", label: Node.label(node))
     )
   end
 
@@ -8720,21 +8737,21 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   defp not_a_picture(%{type: :documents, name: name}),
     do:
       gettext(
-        "“%{name}” is a document, and this field takes a picture. It is saved in the library.",
+        "“{$name}” is a document, and this field takes a picture. It is saved in the library.",
         name: name
       )
 
   defp not_a_picture(%{type: :videos, name: name}),
     do:
       gettext(
-        "“%{name}” is a video, and this field takes a picture. It is saved in the library.",
+        "“{$name}” is a video, and this field takes a picture. It is saved in the library.",
         name: name
       )
 
   defp not_a_picture(%{name: name}),
     do:
       gettext(
-        "“%{name}” is not a picture, and this field takes a picture. It is saved in the library.",
+        "“{$name}” is not a picture, and this field takes a picture. It is saved in the library.",
         name: name
       )
 

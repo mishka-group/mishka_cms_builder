@@ -48,6 +48,8 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsCore.Localized
+
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Op
 
@@ -197,10 +199,22 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
 
     case opts[:verb] do
       :duplicated ->
-        ngettext("Duplicated a %{one}", "Duplicated %{count} %{many}", count, bindings)
+        Localized.plain(
+          "default",
+          gettext_noop(
+            ".input {$count :number}\n.match $count\none {{Duplicated a {$one}}}\n* {{Duplicated {$count} {$many}}}"
+          ),
+          Map.put(Map.new(bindings), :count, count)
+        )
 
       _pasted ->
-        ngettext("Pasted a %{one}", "Pasted %{count} %{many}", count, bindings)
+        Localized.plain(
+          "default",
+          gettext_noop(
+            ".input {$count :number}\n.match $count\none {{Pasted a {$one}}}\n* {{Pasted {$count} {$many}}}"
+          ),
+          Map.put(Map.new(bindings), :count, count)
+        )
     end
   end
 
@@ -324,7 +338,7 @@ defmodule MishkaCmsBuilder.Graph.Clipboard do
   end
 
   defp copied(label) when is_binary(label) and label != "",
-    do: gettext("%{label} copy", label: label)
+    do: Localized.plain("default", gettext_noop("{$label} copy"), label: label)
 
   defp copied(_label), do: gettext("Copy")
 
