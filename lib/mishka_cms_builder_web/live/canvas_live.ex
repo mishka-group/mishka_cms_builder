@@ -103,6 +103,7 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
   alias MishkaCmsBuilder.ComponentNotes
   alias MishkaCmsBuilder.PaletteEntry
   alias MishkaCmsCore.Runtime.Compilers.Helpers, as: CompilerHelpers
+  alias MishkaCmsCore.Runtime.Languages
   alias MishkaCmsCore.Runtime.LiveViewHelpers
   alias MishkaCmsCore.Runtime.Authoring.Containment
   alias MishkaCmsCore.Runtime.Authoring.Drafts
@@ -527,12 +528,26 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
 
   defp icon_names(_other), do: []
 
+  defp speak(%{language: language} = session) when is_binary(language) do
+    case Languages.speak(language) do
+      :ok -> :ok
+      :error -> Languages.speak(Languages.primary(session.site_id))
+    end
+  end
+
+  defp speak(session), do: Languages.speak(Languages.primary(session.site_id))
+
   # THE FRAME RENDERS FOR THE DOCUMENT'S SITE, so it draws that site's components and the global ones
   # and refuses another site's exactly as the published page will — see
   # `MishkaCmsCore.Runtime.LiveViewHelpers.component/1`. A site-less document, a shared layout or
   # component, renders for no site. `t/1` in the frame reads the same site's words.
+  #
+  # IT SPEAKS THE DOCUMENT'S LANGUAGE (`session.language`: the page's, or the site's first), so a
+  # page in Arabic is drawn with its Arabic words, as `MishkaCmsWeb.DraftPreviewLive` draws it. The
+  # frame is its own LiveView process, so the editor's chrome around it keeps the admin's language.
   defp assign_session(socket, session) do
     :ok = Translations.put_site(session.site_id)
+    :ok = speak(session)
 
     socket
     |> assign(:token, session.token)
@@ -560,6 +575,7 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
     |> assign(:pinned, session.pinned || MapSet.new())
     |> assign(:site_scope, session.site_name)
     |> assign(:dir, session.dir)
+    |> assign(:language, session.language)
     |> assign_new(:canvas_css, fn -> site_css(session.site_name) end)
     |> assign_new(:canvas_css_hrefs, fn -> css_hrefs(session.site_name) end)
     # WHERE THE FRAME'S LINK POINTS NOW. The root layout linked `canvas_css_hrefs`, and a root
@@ -1612,6 +1628,7 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
       id="pb-canvas-root"
       phx-hook="PbCanvas"
       dir={@dir}
+      lang={@language}
       data-token={@token}
       {%{"data-selection" => @selection, "data-selection-anchor" => @selection_anchor}}
       data-held={@held}

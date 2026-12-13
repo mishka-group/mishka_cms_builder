@@ -79,6 +79,7 @@ defmodule MishkaCmsBuilder.EditorSession do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaCmsCore.Localized
+  alias MishkaCmsCore.Runtime.Languages
 
   require MishkaCmsCore.Runtime.Authoring.Strict
 
@@ -146,6 +147,10 @@ defmodule MishkaCmsBuilder.EditorSession do
     field(:hover, String.t())
     field(:breakpoint, atom(), default: :base)
     field(:pseudo, atom(), default: :base)
+    # THE LANGUAGE THE DOCUMENT IS WRITTEN IN: a page's own, or the site's first for a layout, a
+    # component, an error page and a page with none. The canvas frame speaks it, and the frame
+    # starts in its direction.
+    field(:language, String.t())
     field(:dir, String.t(), default: "ltr")
     # The CSS an author wrote for individual elements, already compiled. It rides the session for
     # the same reason `dir` does: that is what gets it into the canvas frame without reloading it,
@@ -256,6 +261,10 @@ defmodule MishkaCmsBuilder.EditorSession do
 
   `:template` is the HEEx to edit; a malformed one returns `{:error, %{line:, column:, message:}}`
   so the editor can show it rather than failing the mount.
+
+  `:language` is the document's language; with none (a layout, a component, an error page) the
+  session holds the site's first (`MishkaCmsCore.Runtime.Languages.primary/1`). `dir` starts in its
+  direction, so a right-to-left page is drawn right to left until the author turns it.
   """
   @spec open(map()) :: {:ok, t()} | {:error, term()}
   def open(attrs) do
@@ -331,8 +340,17 @@ defmodule MishkaCmsBuilder.EditorSession do
       # made every status look like the same session and every draft land on the default entry.
       status: attrs[:status]
     }
+    |> Map.merge(spoken(attrs[:language], attrs[:site_id]))
     |> Enum.reject(fn {_key, value} -> is_nil(value) end)
     |> Map.new()
+  end
+
+  defp spoken(language, _site_id) when is_binary(language) and language != "",
+    do: %{language: language, dir: Languages.direction(language)}
+
+  defp spoken(_no_language, site_id) do
+    language = Languages.primary(site_id)
+    %{language: language, dir: Languages.direction(language)}
   end
 
   @doc "Fetches an open session."

@@ -863,6 +863,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       resource_id: params["id"],
       site_id: site_id(actor, params, record),
       site_name: site_name(record),
+      language: record_language(record),
       actor_id: actor.id,
       template: Section.template(section, record, status: params["status"]),
       status: Section.editing_status(section, record, status: params["status"]),
@@ -1050,6 +1051,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   defp record_site_id(%{site_id: site_id}), do: site_id
   defp record_site_id(_record), do: nil
+
+  defp record_language(%{language: language}), do: language
+  defp record_language(_no_language), do: nil
 
   defp assign_defaults(socket) do
     socket

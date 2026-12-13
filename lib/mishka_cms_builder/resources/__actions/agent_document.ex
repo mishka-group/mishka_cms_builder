@@ -234,6 +234,7 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
              resource_id: record.id,
              site_id: site(record, actor, tenant),
              site_name: site_name(record),
+             language: Map.get(record, :language),
              actor_id: actor.id,
              draft_id: draft && draft.id,
              template: Section.template(source, draft || record, [])
