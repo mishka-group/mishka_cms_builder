@@ -91,5 +91,8 @@ defmodule MishkaCmsBuilder do
 
     # Another: the editor's tools for an outside agent, four generic actions.
     resource MishkaCmsBuilder.AgentDocument
+
+    # Another: the same tools on the record of an editor kind, through the kind's own session.
+    resource MishkaCmsBuilder.AgentKindDocument
   end
 end

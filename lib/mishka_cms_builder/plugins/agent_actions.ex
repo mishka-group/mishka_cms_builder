@@ -19,6 +19,8 @@ defmodule MishkaCmsBuilder.Plugins.AgentActions do
     * `MishkaCmsBuilder.AgentDocument`, whole: its four tools are the hand-written operations
       `builder:document:read`, `:apply`, `:undo` and `builder:template:create`, each with the
       receipt that checks it. An agent changes a page through their ops, never by writing rows.
+    * `MishkaCmsBuilder.AgentKindDocument`, whole, for the same reason: its tools are the
+      hand-written `builder:kind:read`, `:apply`, `:undo` and `:check`.
     * the snapshots of the history and the history rows' own writes (`create`, `adopt_draft`,
       `release_draft`, `destroy`): the editor session writes them as it records and releases a
       change. An agent's change is recorded the same way, by the session its apply runs in.
@@ -44,6 +46,7 @@ defmodule MishkaCmsBuilder.Plugins.AgentActions do
   alias MishkaCmsBuilder.{
     AgentAccess,
     AgentDocument,
+    AgentKindDocument,
     AuditFinding,
     HistoryEvent,
     HistorySnapshot,
@@ -61,6 +64,8 @@ defmodule MishkaCmsBuilder.Plugins.AgentActions do
   @skip [
     {AgentDocument, :all,
      "reached through the hand-written operations builder:document:* and builder:template:create (MishkaCmsBuilder.Plugins.AgentOperations), each with its receipt"},
+    {AgentKindDocument, :all,
+     "reached through the hand-written operations builder:kind:* (MishkaCmsBuilder.Plugins.AgentOperations)"},
     {HistorySnapshot, :all,
      "written by the editor session's flush and read by its revert, never by a person"},
     {HistoryEvent, [:create, :adopt_draft, :release_draft, :destroy],

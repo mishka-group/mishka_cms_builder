@@ -14,15 +14,24 @@ defmodule MishkaCmsBuilder.Plugins.AgentOperations do
   | `builder:document:apply` | `:apply_ops` | the history row the change wrote, an agent's (db) |
   | `builder:document:undo` | `:undo` | the history row the revert wrote, an agent's (db) |
   | `builder:template:create` | `:create_template` | the template's row (db) |
+  | `builder:kind:read` | `MishkaCmsBuilder.AgentKindDocument` `:read_kind` | the answer (app) |
+  | `builder:kind:apply` | `:apply_ops` | the action committed (app) |
+  | `builder:kind:undo` | `:undo` | the action committed (app) |
+  | `builder:kind:check` | `:check` | the answer (app) |
 
   The same action serves a master and a site admin (`master_action` is unset): the site is the
   call's tenant, and the action reads the document as the editor page does. Receipts are read by
-  whoever may open the editor: a page's, a layout's or a component's admins, or a code admin.
+  whoever may open the editor: a page's, a layout's or a component's admins, or a code admin, and
+  for a kind's tools whoever holds one of the installed kinds' `permissions` (read when the
+  operations are asked for, so a kind installed later is counted). A kind keeps no durable
+  history, so its apply and undo are verified by the action alone.
   """
   use MishkaCmsCore.Agent.Operation
 
-  alias MishkaCmsBuilder.{AgentDocument, HistoryEvent, Snippet}
+  alias MishkaCmsBuilder.{AgentDocument, AgentKindDocument, HistoryEvent, Snippet}
   alias MishkaCmsCore.Agent.Operation
+  alias MishkaCmsCore.Builder.Kind
+  alias MishkaCmsCore.Builder.Kind.Info
 
   @editors [
     "admin:dashboard:runtime:page",
@@ -86,8 +95,33 @@ defmodule MishkaCmsBuilder.Plugins.AgentOperations do
     })
   ]
 
+  @kind_operations [
+    {"builder:kind:read", :read_kind,
+     "The record of an editor kind read as its editor holds it, with the ops it takes."},
+    {"builder:kind:apply", :apply_ops,
+     "Ops applied to an editor kind's record through its editor session, as one step."},
+    {"builder:kind:undo", :undo, "One of the caller's own steps on an editor kind taken back."},
+    {"builder:kind:check", :check, "What an editor kind's Audit finds wrong with its record."}
+  ]
+
   @impl MishkaCmsCore.Agent.Operation
-  def operations, do: @operations
+  def operations, do: @operations ++ kind_operations()
+
+  defp kind_operations do
+    visibility = Kind.all() |> Enum.flat_map(&Info.editor_permissions!/1) |> Enum.uniq()
+
+    for {name, action, description} <- @kind_operations do
+      Operation.new!(%{
+        name: name,
+        resource: AgentKindDocument,
+        action: action,
+        visibility: visibility,
+        description: description,
+        stages: [:dispatched, :action_committed],
+        required: [:action_committed]
+      })
+    end
+  end
 
   @doc false
   def history_row(%{result: {:ok, %{history_id: id}}}) when is_binary(id), do: [id: id]

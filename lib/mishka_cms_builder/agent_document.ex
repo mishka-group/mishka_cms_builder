@@ -7,7 +7,8 @@ defmodule MishkaCmsBuilder.AgentDocument do
   The editor's tools for an agent: read a page, a layout, an error page or a component as HEEx with
   node ids, try a change on a copy, change a draft of it, go back to one of the agent's own changes, and save a template. Four generic
   actions, declared on the core's `"agent:operations"` event (`MishkaCmsBuilder.Plugins.AgentOperations`),
-  so a tool caller such as an MCP hub finds them with no dependency of the builder on it.
+  so a tool caller such as an MCP hub finds them with no dependency of the builder on it. The record
+  of an editor kind (a workflow, any kind on `builder:kinds`) is `MishkaCmsBuilder.AgentKindDocument`'s.
 
   | Action | Operation |
   |---|---|

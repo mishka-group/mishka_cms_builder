@@ -55,31 +55,42 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
     |> unmarked()
   end
 
-  # A refusal is worded for a page (a containment rule, a placement, a validation of the core's),
-  # with bidi isolates around its values; an agent reads the answer as plain text, so they are taken
-  # out of every message the error carries.
-  defp unmarked({:error, error}), do: {:error, unmarked_error(error)}
-  defp unmarked(answer), do: answer
+  @doc """
+  The answer with the bidi isolates taken out of every message its error carries. A refusal is
+  worded for a person (a containment rule, a placement, a validation of the core's), with isolates
+  around its values; an agent reads the answer as plain text. An answer that is not an error is
+  left as it is. `MishkaCmsBuilder.Resources.Actions.AgentKindDocument` answers through it too.
+  """
+  @spec unmarked(term()) :: term()
+  def unmarked({:error, error}), do: {:error, unmarked_error(error)}
+  def unmarked(answer), do: answer
 
-  defp unmarked_error(message) when is_binary(message), do: String.replace(message, @isolates, "")
+  @doc "`message`, or every message of an error, with its bidi isolates taken out."
+  @spec unmarked_error(term()) :: term()
+  def unmarked_error(message) when is_binary(message), do: String.replace(message, @isolates, "")
 
-  defp unmarked_error(%{errors: errors} = error) when is_list(errors),
+  def unmarked_error(%{errors: errors} = error) when is_list(errors),
     do: %{error | errors: Enum.map(errors, &unmarked_error/1)}
 
-  defp unmarked_error(%{message: message} = error) when is_binary(message),
+  def unmarked_error(%{message: message} = error) when is_binary(message),
     do: %{error | message: unmarked_error(message)}
 
-  defp unmarked_error(error), do: error
+  def unmarked_error(error), do: error
 
   defp named(%{source: source} = arguments) when is_atom(source),
     do: %{arguments | source: Section.normalize(source)}
 
   defp named(arguments), do: arguments
 
-  defp agent(%{shared: %{hub: %{client_name: name}}}) when is_binary(name) and name != "",
+  @doc """
+  The agent's name, from a call's context: `shared.hub.client_name`, which the hub sets for the
+  client that signed in; "Agent" when there is none.
+  """
+  @spec agent(map()) :: String.t()
+  def agent(%{shared: %{hub: %{client_name: name}}}) when is_binary(name) and name != "",
     do: name
 
-  defp agent(_context), do: gettext("Agent")
+  def agent(_context), do: gettext("Agent")
 
   # WHAT IT WRITES IS AN AGENT'S, whether the caller set the hub's context or not: a snippet saved
   # here is held to `AgentHeex` as one saved through `builder:snippet:create` is.
@@ -115,7 +126,7 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
          dry_run: true,
          draft_id: session.draft_id,
          heex: heex,
-         touched: touched(session.tree, tried.tree),
+         touched: touched(session.tree.nodes, tried.tree.nodes),
          findings: findings(tried, record)
        }}
     end
@@ -351,11 +362,16 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
     end
   end
 
-  defp touched(before, now) do
-    ids = before.nodes |> Map.keys() |> Enum.concat(Map.keys(now.nodes)) |> Enum.uniq()
+  @doc """
+  What a change did to the parts of a document, each map an id to its part, before and after: the
+  ids `added`, `changed` and `removed`, sorted.
+  """
+  @spec touched(map(), map()) :: %{added: [term()], changed: [term()], removed: [term()]}
+  def touched(before, now) do
+    ids = before |> Map.keys() |> Enum.concat(Map.keys(now)) |> Enum.uniq()
 
     Enum.reduce(ids, %{added: [], changed: [], removed: []}, fn id, acc ->
-      case {Map.get(before.nodes, id), Map.get(now.nodes, id)} do
+      case {Map.get(before, id), Map.get(now, id)} do
         {nil, _node} -> %{acc | added: [id | acc.added]}
         {_node, nil} -> %{acc | removed: [id | acc.removed]}
         {same, same} -> acc
