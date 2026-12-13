@@ -99,6 +99,8 @@ defmodule MishkaCmsBuilder.SeoSettings do
     read :read do
       primary? true
       manual fn query, _data_layer_query, context -> __MODULE__.read(query, context) end
+
+      description "Reads the SEO of one page or layout, or of a draft of one, by an id of \"page:<id>\", \"layout:<id>\", \"page:draft:<id>\" or \"layout:draft:<id>\": a page's description, head tags and structured data, a layout's head tags"
     end
 
     update :update do
@@ -106,7 +108,17 @@ defmodule MishkaCmsBuilder.SeoSettings do
       accept [:description, :tags, :schema]
       require_atomic? false
       manual fn changeset, context -> __MODULE__.save(changeset, context) end
+
+      description "Writes the SEO of one page or layout, or of a draft of one, through the document's own update: a page's description, head tags and structured data, a layout's head tags. On a live document, visitors and search engines see it"
     end
+  end
+
+  # The rows are one site's, so the call's site is the tenant, as on a stored resource: an agent's
+  # call for a site runs as a site user's (`MishkaCmsCore.Agent.Actions`, `open_to: :staff`), and a
+  # call with none is a master's. Nothing is stored, so nothing is filtered by it.
+  multitenancy do
+    strategy :context
+    global? true
   end
 
   attributes do

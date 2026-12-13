@@ -158,6 +158,12 @@ defmodule MishkaCmsBuilder.DesignToken do
       # happened the first time this table rendered. Load-more never needs one: it reads
       # `limit + 1` rows and infers "there is more" from the extra.
       pagination offset?: true, default_limit: 30, max_page_size: 500, countable: false
+
+      prepare fn query, context ->
+        Ash.Query.before_action(query, &__MODULE__.handed(&1, context.actor))
+      end
+
+      description "Lists the design tokens of the site's stylesheets: each custom property's name, value, category, the theme's default and how often the site uses it; the sample set when the site declares none"
     end
   end
 
@@ -167,6 +173,14 @@ defmodule MishkaCmsBuilder.DesignToken do
     policy action_type(:read) do
       authorize_if {MishkaCmsCore.Accounts.Checks.AccessPermissions, under: :surface}
     end
+  end
+
+  # The rows are one site's, so the call's site is the tenant, as on a stored resource: an agent's
+  # call for a site runs as a site user's (`MishkaCmsCore.Agent.Actions`, `open_to: :staff`), and a
+  # call with none is a master's. Nothing is stored, so nothing is filtered by it.
+  multitenancy do
+    strategy :context
+    global? true
   end
 
   attributes do
@@ -238,6 +252,22 @@ defmodule MishkaCmsBuilder.DesignToken do
 
     Enum.uniq(Tokens.declared(sheet) ++ before)
   end
+
+  @doc """
+  The read's rows when nothing handed them over: the Studio's table hands its own (`rows/1`, from
+  its `on_load` hook), and a call with none, an agent's, reads the tokens of the actor's own site,
+  or of the call's site for a master. Runs once the read is authorized, so a refused call reads no
+  stylesheet.
+  """
+  @spec handed(Ash.Query.t(), map() | nil) :: Ash.Query.t()
+  def handed(%{context: %{data_layer: %{data: %{__MODULE__ => _rows}}}} = query, _actor),
+    do: query
+
+  def handed(query, actor),
+    do: Ash.DataLayer.Simple.set_data(query, rows(%{path_params: %{site_id: site(actor, query)}}))
+
+  defp site(%{site_id: site_id}, _query) when is_binary(site_id), do: site_id
+  defp site(_actor, %{tenant: tenant}), do: tenant
 
   defp site_id(%{path_params: %{site_id: site_id}}) when is_binary(site_id), do: site_id
   defp site_id(_state), do: nil
