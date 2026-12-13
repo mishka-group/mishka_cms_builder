@@ -37,6 +37,13 @@ defmodule MishkaCmsBuilder.SeoSettings do
   Every one of them may name a variable, `{{post.title}}`; a plugin on
   `MishkaCmsCore.Runtime.Seo.event/0` fills what the page leaves empty. A layout stores tags only.
 
+  ## An agent
+
+  An agent writes a page's SEO, or a draft's, only while a person has turned agents on for that
+  page (`agents_on/2`), and the hub asks a person first, as for any SEO (`:ask` in
+  `MishkaCmsBuilder.Plugins.AgentActions`). A layout's SEO reaches every page drawn in it, so it is
+  no one page's switch: it keeps the `:ask` rule alone.
+
   ## What the page shows
 
   A page that serves one record per address names the kind in its `extra`, `"record" => "blog:post"`
@@ -56,7 +63,8 @@ defmodule MishkaCmsBuilder.SeoSettings do
 
   alias MishkaCmsCore.Runtime.{Languages, Layout, PageEditions, Seo}
   alias MishkaCmsCore.Runtime.Authoring.Drafts
-  alias MishkaCmsBuilder.Helpers
+  alias MishkaCmsBuilder.{AgentAccess, Helpers}
+  alias MishkaCmsBuilder.Resources.Checks.AgentsOn
   alias MishkaCmsCore.Runtime.Authoring.Section
 
   @type t :: struct()
@@ -107,6 +115,9 @@ defmodule MishkaCmsBuilder.SeoSettings do
       primary? true
       accept [:description, :tags, :schema]
       require_atomic? false
+
+      validate fn changeset, context -> __MODULE__.agents_on(changeset, context) end
+
       manual fn changeset, context -> __MODULE__.save(changeset, context) end
 
       description "Writes the SEO of one page or layout, or of a draft of one, through the document's own update: a page's description, head tags and structured data, a layout's head tags. On a live document, visitors and search engines see it"
@@ -197,6 +208,41 @@ defmodule MishkaCmsBuilder.SeoSettings do
       _unknown -> :error
     end
   end
+
+  @doc """
+  The `:update` action's check for an agent (`MishkaCmsBuilder.AgentAccess.agent?/1`): a page's
+  SEO, or a draft of one, is written only while a person has turned agents on for that page, as
+  `MishkaCmsBuilder.AgentDocument` asks before it changes the page
+  (`MishkaCmsBuilder.Resources.Checks.AgentsOn`, the same sentence). A layout's SEO reaches every
+  page drawn in it, so it is not one document's switch: it keeps the `:ask` rule
+  (`MishkaCmsBuilder.Plugins.AgentActions`), and a person's own save is never asked.
+  """
+  @spec agents_on(Ash.Changeset.t(), map()) :: :ok | {:error, keyword()}
+  def agents_on(%{data: %{mode: :page, document: %{} = document}} = changeset, context) do
+    case AgentAccess.agent?(changeset.context) do
+      true -> page_switch(document, Map.get(context, :actor), changeset.tenant)
+      false -> :ok
+    end
+  end
+
+  def agents_on(_changeset, _context), do: :ok
+
+  defp page_switch(document, actor, tenant) do
+    case AgentAccess.on(:page, page_id(document), switch_site(actor, tenant)) do
+      nil -> {:error, field: :id, message: AgentsOn.refusal(document, %{})}
+      _on -> :ok
+    end
+  end
+
+  defp page_id(%resource{} = document) do
+    case resource == Drafts.resource("page") do
+      true -> Map.get(document, Drafts.source_key("page"))
+      false -> document.id
+    end
+  end
+
+  defp switch_site(%{site_id: site_id}, _tenant) when is_binary(site_id), do: site_id
+  defp switch_site(_actor, tenant), do: tenant
 
   @doc """
   The `:update` action: the draft's `description`, `seo_tags` and `schema` written through the

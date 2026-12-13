@@ -33,7 +33,10 @@ defmodule MishkaCmsBuilder.Plugins.AgentActions do
 
     * `:person` — turning agents on for a document (`builder:agent_access:turn_on`), so an agent
       never turns itself on; and deleting a snippet or a note for good, a note with its replies.
-    * `:ask` — writing a page's or a layout's SEO, which visitors and search engines see.
+    * `:ask` — writing a page's or a layout's SEO, which visitors and search engines see. A page's
+      SEO is also written only while a person has turned agents on for that page
+      (`MishkaCmsBuilder.SeoSettings.agents_on/2`); a layout's, which every page drawn in it
+      shows, keeps the `:ask` rule alone.
     * none — everything else. Turning agents off is left free: stopping agents is the safe way, and
       only a person turns them on again.
   """

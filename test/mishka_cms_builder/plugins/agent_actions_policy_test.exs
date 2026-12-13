@@ -15,13 +15,15 @@ defmodule MishkaCmsBuilder.Plugins.AgentActionsPolicyTest do
 
   import MishkaCmsCore.Test.Factory
 
-  alias MishkaCmsBuilder.{AgentAccess, Snippet}
+  alias MishkaCmsBuilder.{AgentAccess, SeoSettings, Snippet}
   alias MishkaCmsBuilder.Plugins.AgentActions
   alias MishkaCmsCore.Agent.Actions
 
   @moduletag :capture_log
 
   @heex "<section><h2>Hi</h2></section>"
+
+  @agent %{shared: %{hub: %{client_name: "Claude Code"}}}
 
   setup do
     site = create_site!()
@@ -272,6 +274,66 @@ defmodule MishkaCmsBuilder.Plugins.AgentActionsPolicyTest do
       refute "brand-mine" in theirs
 
       assert nothing?(read("builder:design_token:read", %{}, ctx.nobody, ctx.site))
+    end
+  end
+
+  # A PAGE'S SEO IS THE PAGE'S, so an agent writes it only where a person turned agents on for that
+  # page, as for its markup. A layout's reaches every page drawn in it and keeps the `:ask` rule.
+  describe "builder:seo_settings:update" do
+    defp seo_update(id, input, actor, site, context) do
+      with {:ok, seo} <- Ash.get(SeoSettings, id, actor: actor, tenant: site.id) do
+        seo
+        |> Ash.Changeset.for_update(:update, input,
+          actor: actor,
+          tenant: site.id,
+          context: context
+        )
+        |> Ash.update()
+      end
+    end
+
+    test "an agent writes a page's SEO only while agents are on for the page", ctx do
+      id = "page:" <> ctx.page.id
+
+      assert {:error, %Ash.Error.Invalid{} = error} =
+               seo_update(id, %{description: "By an agent"}, ctx.admin, ctx.site, @agent)
+
+      assert Exception.message(error) =~ "Agents are off for this page"
+
+      assert Ash.get!(MishkaCmsCore.Runtime.Page, ctx.page.id,
+               action: :master_get,
+               authorize?: false
+             ).description != "By an agent"
+
+      {:ok, _on} = AgentAccess.turn_on(:page, ctx.page, ctx.admin)
+
+      assert {:ok, %SeoSettings{}} =
+               seo_update(id, %{description: "By an agent"}, ctx.admin, ctx.site, @agent)
+
+      assert Ash.get!(MishkaCmsCore.Runtime.Page, ctx.page.id,
+               action: :master_get,
+               authorize?: false
+             ).description == "By an agent"
+    end
+
+    test "a person writes a page's SEO with agents off", ctx do
+      assert {:ok, %SeoSettings{}} =
+               seo_update(
+                 "page:" <> ctx.page.id,
+                 %{description: "Mine"},
+                 ctx.admin,
+                 ctx.site,
+                 %{}
+               )
+    end
+
+    test "an agent writes a layout's SEO with no page switch; the hub asks first", ctx do
+      layout = create_layout!(site_id: ctx.site.id)
+
+      assert {:ok, %SeoSettings{}} =
+               seo_update("layout:" <> layout.id, %{tags: []}, ctx.master, ctx.site, @agent)
+
+      assert map!("builder:seo_settings:update").rule == :ask
     end
   end
 end
