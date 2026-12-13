@@ -126,6 +126,25 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.MediaVariantsTest do
              }
     end
 
+    test "a site admin places a picture of the site, never one of another site", %{site: site} do
+      page = create_page!(site_id: site.id, template: ~s(<div id="root"><img alt="" /></div>))
+      ours = picture!(site, "ours.jpg")
+      theirs = picture!(create_site!(), "theirs.jpg")
+
+      conn = log_in(build_conn_for_host(), create_admin("pictures@example.com", site.id))
+      {:ok, view, _html} = open_builder(conn, page)
+      img = node_with_tag(view, "img")
+
+      use_media(view, img.id, "src", theirs)
+      assert attrs_of(view, img.id, ["src"]) == %{"src" => nil}
+
+      use_media(view, img.id, "src", ours)
+
+      assert attrs_of(view, img.id, ["src"]) == %{
+               "src" => Derivatives.url(ours.relative_path, :medium)
+             }
+    end
+
     test "a video's poster gets the address alone", %{conn: conn, site: site} do
       page =
         create_page!(
