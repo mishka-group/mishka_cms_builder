@@ -61,7 +61,7 @@ defmodule MishkaCmsBuilder.SeoSettings do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaCmsCore.Runtime.{Languages, Layout, PageEditions, Seo}
+  alias MishkaCmsCore.Runtime.{AgentHeex, Languages, Layout, PageEditions, Seo}
   alias MishkaCmsCore.Runtime.Authoring.Drafts
   alias MishkaCmsBuilder.{AgentAccess, Helpers}
   alias MishkaCmsBuilder.Resources.Checks.AgentsOn
@@ -213,7 +213,7 @@ defmodule MishkaCmsBuilder.SeoSettings do
   end
 
   @doc """
-  The `:update` action's check for an agent (`MishkaCmsBuilder.AgentAccess.agent?/1`): a page's
+  The `:update` action's check for an agent (`MishkaCmsCore.Runtime.AgentHeex.agent?/1`): a page's
   SEO, or a draft of one, is written only while a person has turned agents on for that page, as
   `MishkaCmsBuilder.AgentDocument` asks before it changes the page
   (`MishkaCmsBuilder.Resources.Checks.AgentsOn`, the same sentence). A layout's SEO reaches every
@@ -222,7 +222,7 @@ defmodule MishkaCmsBuilder.SeoSettings do
   """
   @spec agents_on(Ash.Changeset.t(), map()) :: :ok | {:error, keyword()}
   def agents_on(%{data: %{mode: :page, document: %{} = document}} = changeset, context) do
-    case AgentAccess.agent?(changeset.context) do
+    case AgentHeex.agent?(changeset.context) do
       true -> page_switch(document, Map.get(context, :actor), changeset.tenant)
       false -> :ok
     end

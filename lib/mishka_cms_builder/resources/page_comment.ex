@@ -39,7 +39,7 @@ defmodule MishkaCmsBuilder.PageComment do
   `author_type` is `:human`, whatever the input says, an agent's call included. Only the system's
   own write, `:master_create` with no actor, takes `author_type` and `author_id` from its input, so
   an AI review or a system check can leave a note with no user behind it (`author/2`). An agent's
-  call never takes it (`MishkaCmsBuilder.AgentAccess.agent?/1`): with no actor it is refused. Nothing here implements AI review; what it does is make sure that when
+  call never takes it (`MishkaCmsCore.Runtime.AgentHeex.agent?/1`): with no actor it is refused. Nothing here implements AI review; what it does is make sure that when
   something does, it is a new value in an existing column rather than a second comment system beside
   this one. `resolved_by_id` is separate from `author_id` for the same reason — the thing that
   resolves a note is often not the thing that raised it.
@@ -60,7 +60,7 @@ defmodule MishkaCmsBuilder.PageComment do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaCmsBuilder.AgentAccess
+  alias MishkaCmsCore.Runtime.AgentHeex
   alias MishkaCmsBuilder.Resources.Changes.NotifyMentions
   alias MishkaCmsBuilder.Resources.Validations.GlobalRowIsMasterOnly
   alias MishkaCmsBuilder.Resources.Validations.ParentBelongsToDocument
@@ -802,7 +802,7 @@ defmodule MishkaCmsBuilder.PageComment do
     do: Ash.Changeset.force_change_attributes(changeset, %{author_id: id, author_type: :human})
 
   def author(changeset, _system) do
-    case AgentAccess.agent?(changeset.context) do
+    case AgentHeex.agent?(changeset.context) do
       true -> Ash.Changeset.add_error(changeset, field: :author_id, message: @agent_author)
       false -> changeset
     end

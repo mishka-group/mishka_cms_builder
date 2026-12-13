@@ -219,18 +219,6 @@ defmodule MishkaCmsBuilder.AgentAccess do
 
   def on(_section, _document_id, _site_id), do: nil
 
-  @doc """
-  Whether a call is an agent's: its Ash context (a changeset's, a query's or an action input's)
-  carries `shared.hub`, which the CMS hub sets on every call it makes for a client, and which
-  `MishkaCmsBuilder.AgentDocument` passes on to what it writes.
-
-      MishkaCmsBuilder.AgentAccess.agent?(%{shared: %{hub: %{client_name: "Claude Code"}}})
-      #=> true
-  """
-  @spec agent?(map()) :: boolean()
-  def agent?(%{shared: %{hub: %{}}}), do: true
-  def agent?(_context), do: false
-
   defp for_site(query, nil), do: query
 
   defp for_site(query, site_id),

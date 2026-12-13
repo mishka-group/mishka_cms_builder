@@ -38,7 +38,7 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
   require Ash.Query
 
   @marked [:tag, :component, :slot]
-  @check &MishkaCmsBuilder.AgentHeex.check/2
+  @check &MishkaCmsCore.Runtime.AgentHeex.check/2
   @isolates ~r/[\x{2066}-\x{2069}]/u
 
   @impl true

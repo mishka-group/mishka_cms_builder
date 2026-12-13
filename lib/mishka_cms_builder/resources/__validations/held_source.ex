@@ -4,8 +4,8 @@
 
 defmodule MishkaCmsBuilder.Resources.Validations.HeldSource do
   @moduledoc """
-  Holds a snippet's `source` to `MishkaCmsBuilder.AgentHeex` when an agent writes it
-  (`MishkaCmsBuilder.AgentAccess.agent?/1` on the changeset's context) or the deployment turned
+  Holds a snippet's `source` to `MishkaCmsCore.Runtime.AgentHeex` when an agent writes it
+  (`MishkaCmsCore.Runtime.AgentHeex.agent?/1` on the changeset's context) or the deployment turned
   page code off (`MishkaCmsCore.Runtime.Authoring.CodeAccess.enabled?/0`). Anyone else's snippet
   is checked by its `guardedstruct` alone, as a page template is.
 
@@ -13,7 +13,7 @@ defmodule MishkaCmsBuilder.Resources.Validations.HeldSource do
   """
   use Ash.Resource.Validation
 
-  alias MishkaCmsBuilder.{AgentAccess, AgentHeex}
+  alias MishkaCmsCore.Runtime.AgentHeex
   alias MishkaCmsCore.Runtime.Authoring.CodeAccess
 
   @impl true
@@ -27,9 +27,9 @@ defmodule MishkaCmsBuilder.Resources.Validations.HeldSource do
     end
   end
 
-  @doc "Whether a write with this context is held to `MishkaCmsBuilder.AgentHeex`."
+  @doc "Whether a write with this context is held to `MishkaCmsCore.Runtime.AgentHeex`."
   @spec held?(map()) :: boolean()
-  def held?(context), do: AgentAccess.agent?(context) or not CodeAccess.enabled?()
+  def held?(context), do: AgentHeex.agent?(context) or not CodeAccess.enabled?()
 
   defp checked(source) when is_binary(source) do
     case AgentHeex.check(source) do

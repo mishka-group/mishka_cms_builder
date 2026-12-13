@@ -4,12 +4,13 @@
 
 defmodule MishkaCmsBuilder.AgentHeexTest do
   @moduledoc """
-  An agent never gets Elixir of its own into a page, a template or a snippet
-  (`MishkaCmsBuilder.AgentHeex`): through `builder:snippet:create`, `builder:template:create`
-  and `builder:document:apply` (its dry run too), each of six ways to run code is refused in both
-  HEEx forms, with a sentence that names it, and nothing is written. What the runtime offers every
-  template still works, an expression a person wrote may be moved, a person's own snippet follows
-  the page rules, and with page code off a person's snippet is held as an agent's.
+  An agent never gets Elixir of its own into a page, a template or a snippet through the
+  builder: `builder:snippet:create`, `builder:template:create` and `builder:document:apply` (its
+  dry run too) hold what they write to the core's `MishkaCmsCore.Runtime.AgentHeex`, whose rule
+  the core's own tests cover. Each of six ways to run code is refused in both HEEx forms, with a
+  sentence that names it, and nothing is written. What the runtime offers every template still
+  works, an expression a person wrote may be moved, a person's own snippet follows the page rules,
+  and with page code off a person's snippet is held as an agent's.
 
   `async: false` — the `:page_code` switch is the application's environment.
   """
@@ -17,7 +18,7 @@ defmodule MishkaCmsBuilder.AgentHeexTest do
 
   import MishkaCmsCore.Test.Factory
 
-  alias MishkaCmsBuilder.{AgentAccess, AgentDocument, AgentHeex, EditorSession, HistoryEvent}
+  alias MishkaCmsBuilder.{AgentAccess, AgentDocument, EditorSession, HistoryEvent}
   alias MishkaCmsBuilder.Snippet
   alias MishkaCmsCore.Runtime.Authoring.Drafts
 
@@ -119,58 +120,6 @@ defmodule MishkaCmsBuilder.AgentHeexTest do
         previous -> Application.put_env(:mishka_cms_core, :page_code, previous)
       end
     end)
-  end
-
-  describe "what a template may hold" do
-    test "assigns, :if and :for, strings, the runtime's helpers and JS" do
-      for heex <- [
-            ~S|<h1>{@title}</h1>|,
-            ~S|<ul><li :for={item <- @items} :if={@show}>{item.name} {@form[:email]}</li></ul>|,
-            ~S|<p class={"note #{@tone}"}>{t("Hello")} {length(@items) + 1}</p>|,
-            ~S|<a href={site_path("/:lang/about", @lang)}>{@a && @b}</a>|,
-            ~S|<button phx-click={JS.push("go")}>Go</button>|,
-            ~S|<%= if @signed_in do %><b>Hi</b><% else %><i>Sign in</i><% end %>|
-          ] do
-        assert AgentHeex.check(heex) == :ok, heex
-      end
-    end
-
-    test "every call outside them is refused with the expression and what it calls" do
-      for %{code: code, call: call, heex: heex} <- @attacks do
-        assert {:error, sentence} = AgentHeex.check(heex)
-        assert sentence =~ code
-        assert sentence =~ call
-      end
-    end
-
-    test "a remote component, a module as a value, @socket and a cond arm are refused" do
-      for heex <- [
-            ~S|<System.halt />|,
-            ~S|<p :for={m <- [:erlang]}>{m.halt}</p>|,
-            ~S|<p>{@socket.endpoint}</p>|,
-            ~S|<p>{@run.()}</p>|,
-            ~S|<p>{Enum.map(@items, &System.cmd(&1, []))}</p>|,
-            ~S|<%= cond do %><% System.halt() -> %>x<% end %>|
-          ] do
-        assert {:error, _sentence} = AgentHeex.check(heex), heex
-      end
-    end
-
-    test "an expression the document already held is not asked again" do
-      before = ~S|<div><p>{String.upcase("hi")}</p></div>|
-
-      assert AgentHeex.check(
-               ~S|<div><p>{String.upcase("hi")}</p><b>{String.upcase("hi")}</b></div>|,
-               before
-             ) ==
-               :ok
-
-      assert {:error, _sentence} =
-               AgentHeex.check(
-                 ~S|<div><p>{String.upcase("hi")}</p>{String.downcase("x")}</div>|,
-                 before
-               )
-    end
   end
 
   describe "builder:snippet:create by an agent" do

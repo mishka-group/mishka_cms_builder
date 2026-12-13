@@ -39,9 +39,9 @@ defmodule MishkaCmsBuilder.Snippet do
     * `scope :page` names the `document_id` it sits beside, of the snippet's own `section`, on the
       snippet's site or a shared one;
     * an agent's snippet, and anyone's while the deployment's `:page_code` switch is off, holds only
-      the Elixir `MishkaCmsBuilder.AgentHeex` allows: assigns, `:if` and `:for`, and the helpers
-      the runtime imports into every template; a call such as `System.cmd/2` is refused with a
-      sentence that names it (`MishkaCmsBuilder.Resources.Validations.HeldSource`).
+      the Elixir the core's `MishkaCmsCore.Runtime.AgentHeex` allows: assigns, `:if` and `:for`,
+      and the helpers the runtime imports into every template; a call such as `System.cmd/2` is
+      refused with a sentence that names it (`MishkaCmsBuilder.Resources.Validations.HeldSource`).
 
   Where it is placed is checked again when it is inserted, as any insert is.
   """
@@ -55,7 +55,7 @@ defmodule MishkaCmsBuilder.Snippet do
     notifiers: [Ash.Notifier.PubSub, MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook],
     authorizers: [Ash.Policy.Authorizer]
 
-  alias MishkaCmsBuilder.AgentHeex
+  alias MishkaCmsCore.Runtime.AgentHeex
   alias MishkaCmsBuilder.Resources.Validations.HeldSource
   alias MishkaCmsCore.Runtime.Authoring.{CodeCheck, Tree}
   alias MishkaCmsCore.Runtime.Resources.Validations.{SameSiteReference, TenantContext}

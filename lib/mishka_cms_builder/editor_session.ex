@@ -498,8 +498,8 @@ defmodule MishkaCmsBuilder.EditorSession do
 
   `check: fun` asks `fun.(tree, before)` of the tree the run made and the stored one, inside the
   change and before anything is stored; `{:error, message}` refuses the run and leaves the session
-  untouched. `MishkaCmsBuilder.AgentDocument` holds an agent's run to `MishkaCmsBuilder.AgentHeex`
-  with it.
+  untouched. `MishkaCmsBuilder.AgentDocument` holds an agent's run to the core's
+  `MishkaCmsCore.Runtime.AgentHeex` with it.
   """
   @spec apply_ops(String.t(), [map()], String.t(), keyword()) :: {:ok, t()} | {:error, term()}
   def apply_ops(token, params_list, label, opts \\ []) when is_list(params_list),

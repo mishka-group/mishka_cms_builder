@@ -53,7 +53,7 @@ defmodule MishkaCmsBuilder.AgentDocument do
   ## The Elixir an agent may write
 
   None of its own. Every apply, its dry run, and every template it saves is held to
-  `MishkaCmsBuilder.AgentHeex`: an expression the change brings may read assigns, branch and
+  `MishkaCmsCore.Runtime.AgentHeex`: an expression the change brings may read assigns, branch and
   loop, and call the helpers the runtime imports into every template, and anything else, such as
   `System.cmd/2` or `apply/3`, refuses the whole change with a sentence that names it. An
   expression the document already held may be moved or copied. The check runs inside the change
