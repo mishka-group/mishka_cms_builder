@@ -18,7 +18,8 @@ defmodule MishkaCmsBuilder.SupervisionTest do
             MishkaCmsBuilder.States.EditorSessionState,
             MishkaCmsBuilder.States.EditorHistoryState,
             MishkaCmsBuilder.States.CardPreviewState,
-            MishkaCmsBuilder.Presence
+            MishkaCmsBuilder.Presence,
+            MishkaCmsBuilder.AgentPresence
           ] do
         assert child in ids, "#{inspect(child)} is not supervised by the builder's application"
       end

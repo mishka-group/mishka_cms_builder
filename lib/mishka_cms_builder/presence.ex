@@ -12,6 +12,18 @@ defmodule MishkaCmsBuilder.Presence do
 
   Tracking costs nothing here because the topic already exists: both LiveViews of a session are
   subscribed to it for document updates, so presence rides along.
+
+  ## The record, beside the session
+
+  Everyone with one document open also meets on the record's own key (`record/2`), whichever
+  session each one has, so two people who opened the same page apart see each other.
+
+  ## Agents
+
+  An agent working on the document through `MishkaCmsBuilder.AgentDocument` is an entry here too,
+  tracked by `MishkaCmsBuilder.AgentPresence` while it keeps calling (`agent_entry/2`). Its entry
+  carries `agent: name` and `person_id`, the person it works as, and is named "Claude Code, as Sam":
+  an agent's id is its own, so the person it works as sees it as well.
   """
   use Phoenix.Presence,
     otp_app: :mishka_cms_builder,
@@ -41,6 +53,47 @@ defmodule MishkaCmsBuilder.Presence do
       at: System.system_time(:second)
     })
   end
+
+  @doc """
+  The key everyone with one document open meets on, whichever session each one has: the section
+  as the editing session spells it (`"page"`, `"error_page"`) and the record's id. Used where a
+  session token is, by `join/2`, `others/2` and `editors/1`.
+  """
+  @spec record(String.t() | atom(), String.t()) :: String.t()
+  def record(section, resource_id),
+    do: "#{MishkaCmsCore.Runtime.Authoring.Section.to_underscored(section)}:#{resource_id}"
+
+  @doc """
+  The presence entry of the agent `name` working as `actor`: its own id, the agent's initials and
+  name, and the person it works as.
+  """
+  @spec agent_entry(String.t(), map()) :: map()
+  def agent_entry(name, actor) do
+    %{
+      id: "agent:#{actor.id}:#{name}",
+      agent: name,
+      person_id: actor.id,
+      master?: Helper.master_user?(actor),
+      initials: agent_initials(name),
+      at: System.system_time(:second)
+    }
+  end
+
+  @doc "Tracks an agent's entry (`agent_entry/2`) on `key` for `pid`, the process that keeps it."
+  @spec track_agent(pid(), String.t(), map()) :: {:ok, binary()} | {:error, term()}
+  def track_agent(pid, key, entry), do: track(pid, EditorSession.topic(key), entry.id, entry)
+
+  @doc "Takes an entry `pid` tracks off `key`."
+  @spec leave(pid(), String.t(), String.t()) :: :ok
+  def leave(pid, key, id), do: untrack(pid, EditorSession.topic(key), id)
+
+  @doc "The agents among `editors` (`others/2`): the entries an agent's calls keep."
+  @spec agents([map()]) :: [map()]
+  def agents(editors), do: Enum.filter(editors, &is_binary(&1[:agent]))
+
+  @doc "The people among `editors`, without the agents."
+  @spec people([map()]) :: [map()]
+  def people(editors), do: Enum.reject(editors, &is_binary(&1[:agent]))
 
   @doc "Everyone currently in the session, one entry per person however many tabs they have open."
   @spec editors(String.t()) :: [map()]
@@ -76,14 +129,22 @@ defmodule MishkaCmsBuilder.Presence do
   defp named([], _viewer), do: []
 
   defp named(editors, viewer) do
-    accounts = accounts(Enum.map(editors, & &1.id))
+    accounts = editors |> Enum.map(&person_id/1) |> Enum.uniq() |> accounts()
 
     Enum.map(editors, fn editor ->
       editor
       |> seen_by(viewer)
-      |> Map.put(:name, who(Map.get(accounts, editor.id), editor.master?, viewer))
+      |> Map.put(:name, name_of(editor, Map.get(accounts, person_id(editor)), viewer))
     end)
   end
+
+  defp person_id(%{person_id: id}), do: id
+  defp person_id(%{id: id}), do: id
+
+  defp name_of(%{agent: agent, master?: master?}, person, viewer) when is_binary(agent),
+    do: gettext("{$agent}, as {$person}", agent: agent, person: who(person, master?, viewer))
+
+  defp name_of(editor, person, viewer), do: who(person, editor.master?, viewer)
 
   defp accounts(ids) do
     User
@@ -95,6 +156,8 @@ defmodule MishkaCmsBuilder.Presence do
       {:error, _reason} -> %{}
     end
   end
+
+  defp seen_by(%{agent: agent} = editor, _viewer) when is_binary(agent), do: editor
 
   defp seen_by(%{master?: true} = editor, viewer) do
     case Helper.master_user?(viewer) do
@@ -137,6 +200,15 @@ defmodule MishkaCmsBuilder.Presence do
   end
 
   def initials(_user), do: "?"
+
+  defp agent_initials(name) do
+    name
+    |> String.split(~r/[\s._\-]+/u, trim: true)
+    |> Enum.map(&String.first/1)
+    |> Enum.take(2)
+    |> Enum.map_join(&String.upcase/1)
+    |> fallback()
+  end
 
   defp fallback(""), do: "?"
   defp fallback(initials), do: initials

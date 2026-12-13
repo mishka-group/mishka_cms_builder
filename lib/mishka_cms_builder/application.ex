@@ -7,8 +7,8 @@ defmodule MishkaCmsBuilder.Application do
   # for more information on OTP Applications
   @moduledoc """
   The builder's OTP application. It supervises the processes the visual editor keeps (the open
-  sessions, their history, the rendered palette-card previews and the presence of the people in a
-  session) and every mishka_installer plugin the package ships (`plugins/0`): the sidebar page, the
+  sessions, their history, the rendered palette-card previews, the presence of the people in a
+  session and of the agents working on a document) and every mishka_installer plugin the package ships (`plugins/0`): the sidebar page, the
   editor's address, the snippet installer, the activity source, the settings and the history release
   of a deleted draft. A plugin registers on the event it listens on once it is supervised here.
 
@@ -25,6 +25,8 @@ defmodule MishkaCmsBuilder.Application do
     MishkaCmsBuilder.States.EditorHistoryState,
     MishkaCmsBuilder.States.CardPreviewState,
     MishkaCmsBuilder.Presence,
+    # After Presence: it tracks the agents working on a document there.
+    MishkaCmsBuilder.AgentPresence,
     # Who holds a `:single` editor kind's record.
     MishkaCmsBuilder.Hold,
     # Why an editor page may not change its session's document.

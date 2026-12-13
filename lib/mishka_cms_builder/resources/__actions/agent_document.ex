@@ -11,16 +11,22 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
   read and write here runs as the actor, so the document's own policies, the drafts' and the
   history's decide the rest exactly as they do for the editor page.
 
-  A session is found or opened for the document (`session/4`): the one open on the draft, whoever
-  opened it, else the actor's own on the live document's copy, else a new one from the draft or the
-  record. Its node ids are the ones `:read` answers and `:apply` takes.
+  A session is found or opened for the document (`session/5`): the one open on the draft, whoever
+  opened it; with no draft named, the one the person who turned agents on has open on it
+  (`MishkaCmsBuilder.AgentAccess`), so everyone in it watches the change land; else the actor's
+  own on the live document's copy; else a new one from the draft or the record. Its node ids are
+  the ones `:read` answers and `:apply` takes.
+
+  Every call that reaches the document keeps the agent in `MishkaCmsBuilder.Presence` on it
+  (`MishkaCmsBuilder.AgentPresence`), named with the person it works as.
   """
   use Ash.Resource.Actions.Implementation
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Error.Action.InvalidArgument
   alias Ash.Error.Query.NotFound
-  alias MishkaCmsBuilder.{EditorSession, History, HistoryEvent, Snippet}
+  alias MishkaCmsBuilder.{AgentAccess, AgentPresence, EditorSession, History, HistoryEvent}
+  alias MishkaCmsBuilder.{Presence, Snippet}
   alias MishkaCmsBuilder.EditorSession.Keeper
   alias MishkaCmsBuilder.States.EditorSessionState
   alias MishkaCmsBuilderWeb.Live.Panels
@@ -259,14 +265,43 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
   end
 
   defp session(source, record, draft, status, %{actor: actor} = call) do
-    source
-    |> Section.to_underscored()
-    |> EditorSessionState.on_draft(record.id, draft && draft.id, actor.id, status)
-    |> case do
-      {:ok, session} -> {:ok, session}
-      :error -> open(source, record, draft, status, call)
+    section = Section.to_underscored(source)
+
+    found =
+      with :error <- joined(section, record, draft, status, call),
+           :error <-
+             EditorSessionState.on_draft(section, record.id, draft && draft.id, actor.id, status) do
+        open(source, record, draft, status, call)
+      end
+
+    seen(found, section, record, call)
+  end
+
+  # THE SESSION OF THE PERSON WHO TURNED AGENTS ON, when the agent names no draft of its own: the
+  # one that person has open on the document's draft stage, whatever draft it writes. Their editor
+  # then shows the change as it lands, and their colleagues on that session with them.
+  defp joined(section, record, nil, status, %{actor: actor, tenant: tenant}) do
+    with %AgentAccess{turned_on_by_id: person_id} <-
+           AgentAccess.on(section, record.id, site(record, actor, tenant)),
+         {:ok, %{stage: :draft} = session} <-
+           EditorSessionState.find(section, record.id, person_id, status) do
+      {:ok, session}
+    else
+      _none -> :error
     end
   end
+
+  defp joined(_section, _record, _draft, _status, _call), do: :error
+
+  defp seen({:ok, _session} = found, section, record, %{agent: agent, actor: actor}) do
+    section
+    |> Presence.record(record.id)
+    |> AgentPresence.seen(agent, actor)
+
+    found
+  end
+
+  defp seen(refused, _section, _record, _call), do: refused
 
   defp open(source, record, draft, status, %{actor: actor, tenant: tenant}) do
     with {:ok, session} <-
