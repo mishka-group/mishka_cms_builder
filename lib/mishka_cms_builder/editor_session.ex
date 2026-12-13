@@ -495,6 +495,11 @@ defmodule MishkaCmsBuilder.EditorSession do
   was given and the `backend` that answered. An `:ai` run is also allowed a larger restore point —
   see `MishkaCmsBuilder.HistorySnapshot`. `announce: how` announces
   `builder:form:after_create` with that `how` for each form the run made work.
+
+  `check: fun` asks `fun.(tree, before)` of the tree the run made and the stored one, inside the
+  change and before anything is stored; `{:error, message}` refuses the run and leaves the session
+  untouched. `MishkaCmsBuilder.AgentDocument` holds an agent's run to `MishkaCmsBuilder.AgentHeex`
+  with it.
   """
   @spec apply_ops(String.t(), [map()], String.t(), keyword()) :: {:ok, t()} | {:error, term()}
   def apply_ops(token, params_list, label, opts \\ []) when is_list(params_list),
@@ -504,12 +509,13 @@ defmodule MishkaCmsBuilder.EditorSession do
   The session as `apply_ops/4` would leave it, worked out on a copy: every op built by `Op.build/1`,
   refused on a locked node and checked for containment, in order, all or nothing, exactly as a real
   run. Nothing is stored, nothing is broadcast and no undo step is kept, so the answer is what an
-  agent or a preview reads before it decides to write.
+  agent or a preview reads before it decides to write. `check:` is asked as `apply_ops/4` asks it.
   """
-  @spec dry_run(String.t(), [map()]) :: {:ok, t()} | {:error, term()}
-  def dry_run(token, params_list) when is_list(params_list) do
+  @spec dry_run(String.t(), [map()], keyword()) :: {:ok, t()} | {:error, term()}
+  def dry_run(token, params_list, opts \\ []) when is_list(params_list) do
     with {:ok, session} <- fetch_session(token),
-         {:ok, tree, focus} <- fold_ops(session, params_list) do
+         {:ok, tree, focus} <- fold_ops(session, params_list),
+         :ok <- checked(opts[:check], tree, session.tree) do
       tried =
         %{session | tree: tree}
         |> prune_ids()
@@ -529,7 +535,8 @@ defmodule MishkaCmsBuilder.EditorSession do
       token,
       fn session ->
         with {:ok, params_list, label} <- plan.(session),
-             {:ok, tree, focus} <- fold_ops(session, params_list) do
+             {:ok, tree, focus} <- fold_ops(session, params_list),
+             :ok <- checked(opts[:check], tree, session.tree) do
           next =
             session
             |> Journal.record_run(tree, label, step, opts)
@@ -543,6 +550,9 @@ defmodule MishkaCmsBuilder.EditorSession do
       [steps: [step]] ++ opts
     )
   end
+
+  defp checked(nil, _tree, _before), do: :ok
+  defp checked(check, tree, before) when is_function(check, 2), do: check.(tree, before)
 
   # AGAINST THE TREE AS IT IS BECOMING, not as it was: an op that inserts into a node an earlier op
   # created has to see it. The session is threaded too, because containment and id generation both

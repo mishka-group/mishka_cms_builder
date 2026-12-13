@@ -50,6 +50,16 @@ defmodule MishkaCmsBuilder.AgentDocument do
   changed and removed ids) and the page audit's `findings` on the result
   (`MishkaCmsBuilderWeb.Live.Panels.audit_findings/3`).
 
+  ## The Elixir an agent may write
+
+  None of its own. Every apply, its dry run, and every template it saves is held to
+  `MishkaCmsBuilder.AgentHeex`: an expression the change brings may read assigns, branch and
+  loop, and call the helpers the runtime imports into every template, and anything else, such as
+  `System.cmd/2` or `apply/3`, refuses the whole change with a sentence that names it. An
+  expression the document already held may be moved or copied. The check runs inside the change
+  (`MishkaCmsBuilder.EditorSession.apply_ops/4`'s `check:`), so a refused one leaves the session
+  as it was.
+
   ## Who may
 
   A person has turned agents on for the document (`MishkaCmsBuilder.AgentAccess`, the switch in
@@ -92,7 +102,7 @@ defmodule MishkaCmsBuilder.AgentDocument do
     end
 
     action :apply_ops, :map do
-      description "Changes a draft of a page, layout or error page with a list of editor ops (insert, move, delete, duplicate, set_attr, delete_attr, set_text, set_style, reset_styles, wrap, wrap_many, unwrap), as one undoable step named by label. Node ids come from the last read. Without draft_id the change goes into the draft of the person who turned agents on, or makes a new one. Answers the history row's id, the draft's id and its preview_url; never changes what visitors see. With dry_run true nothing is written: it answers the HEEx the draft would hold, the nodes touched and the audit's findings."
+      description "Changes a draft of a page, layout or error page with a list of editor ops (insert, move, delete, duplicate, set_attr, delete_attr, set_text, set_style, reset_styles, wrap, wrap_many, unwrap), as one undoable step named by label. Node ids come from the last read. Without draft_id the change goes into the draft of the person who turned agents on, or makes a new one. Answers the history row's id, the draft's id and its preview_url; never changes what visitors see. With dry_run true nothing is written: it answers the HEEx the draft would hold, the nodes touched and the audit's findings. Expressions may read assigns, use :if and :for, and call t, site_path and component; any other call (System, File, apply, send) refuses the change."
 
       argument :source, :atom, allow_nil?: false, constraints: [one_of: @sources]
       argument :id, :uuid, allow_nil?: false
@@ -121,7 +131,7 @@ defmodule MishkaCmsBuilder.AgentDocument do
     end
 
     action :create_template, :map do
-      description "Saves a template, a named piece of HEEx the editor offers to place again, for the editor of section. scope :shared offers it on every document of the site, :page beside document_id only (required then). The name is plain text of 2 to 120 characters, one per document per editor; the HEEx is at most 100000 characters, must hold at least one element or text, compile as HEEx and nest only what the editor allows (no block inside a <p>); a refusal names the template's source and says what to fix."
+      description "Saves a template, a named piece of HEEx the editor offers to place again, for the editor of section. scope :shared offers it on every document of the site, :page beside document_id only (required then). The name is plain text of 2 to 120 characters, one per document per editor; the HEEx is at most 100000 characters, must hold at least one element or text, compile as HEEx and nest only what the editor allows (no block inside a <p>), and its expressions may read assigns, use :if and :for, and call t, site_path and component, nothing else; a refusal names the template's source and says what to fix."
 
       argument :name, :string, allow_nil?: false, constraints: [min_length: 2, max_length: 120]
       argument :heex, :string, allow_nil?: false

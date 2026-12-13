@@ -37,7 +37,11 @@ defmodule MishkaCmsBuilder.Snippet do
       entry such as `<:item>` is read where it will be placed) and that nests only what the
       placement rules allow (`MishkaCmsCore.Runtime.Authoring.CodeCheck.placement/2`);
     * `scope :page` names the `document_id` it sits beside, of the snippet's own `section`, on the
-      snippet's site or a shared one.
+      snippet's site or a shared one;
+    * an agent's snippet, and anyone's while the deployment's `:page_code` switch is off, holds only
+      the Elixir `MishkaCmsBuilder.AgentHeex` allows: assigns, `:if` and `:for`, and the helpers
+      the runtime imports into every template; a call such as `System.cmd/2` is refused with a
+      sentence that names it (`MishkaCmsBuilder.Resources.Validations.HeldSource`).
 
   Where it is placed is checked again when it is inserted, as any insert is.
   """
@@ -51,6 +55,8 @@ defmodule MishkaCmsBuilder.Snippet do
     notifiers: [Ash.Notifier.PubSub, MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook],
     authorizers: [Ash.Policy.Authorizer]
 
+  alias MishkaCmsBuilder.AgentHeex
+  alias MishkaCmsBuilder.Resources.Validations.HeldSource
   alias MishkaCmsCore.Runtime.Authoring.{CodeCheck, Tree}
   alias MishkaCmsCore.Runtime.Resources.Validations.{SameSiteReference, TenantContext}
 
@@ -262,6 +268,7 @@ defmodule MishkaCmsBuilder.Snippet do
         message: @page_scope
 
       validate {TenantContext, require_master: false}
+      validate HeldSource
 
       # The document it was saved from is the snippet's own site's or a shared one.
       validate {SameSiteReference,
@@ -285,6 +292,7 @@ defmodule MishkaCmsBuilder.Snippet do
         message: @page_scope
 
       validate {TenantContext, require_master: true}
+      validate HeldSource
 
       # A snippet every site can insert names only a shared document.
       validate {SameSiteReference,
@@ -505,7 +513,18 @@ defmodule MishkaCmsBuilder.Snippet do
         gettext("There is nothing on the canvas to save.")
 
       true ->
-        refusal(markup(:source, Map.get(fields, "source")))
+        source = Map.get(fields, "source")
+        refusal(markup(:source, source)) || held(source)
+    end
+  end
+
+  # PAGE CODE OFF holds a person's snippet as it holds an agent's (`HeldSource`).
+  defp held(source) do
+    with true <- HeldSource.held?(%{}),
+         {:error, message} <- AgentHeex.check(source) do
+      message
+    else
+      _allowed -> nil
     end
   end
 

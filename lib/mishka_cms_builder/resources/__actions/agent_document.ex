@@ -38,6 +38,7 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
   require Ash.Query
 
   @marked [:tag, :component, :slot]
+  @check &MishkaCmsBuilder.AgentHeex.check/2
   @isolates ~r/[\x{2066}-\x{2069}]/u
 
   @impl true
@@ -45,7 +46,8 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
     call = %{
       actor: context.actor,
       tenant: context.tenant,
-      agent: agent(input.context)
+      agent: agent(input.context),
+      shared: shared(input.context)
     }
 
     opts[:step]
@@ -79,6 +81,11 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
 
   defp agent(_context), do: gettext("Agent")
 
+  # WHAT IT WRITES IS AN AGENT'S, whether the caller set the hub's context or not: a snippet saved
+  # here is held to `AgentHeex` as one saved through `builder:snippet:create` is.
+  defp shared(%{shared: %{hub: %{} = hub}}), do: %{hub: hub}
+  defp shared(_context), do: %{hub: %{}}
+
   defp step(:read, %{source: source, id: id} = args, call) do
     with {:ok, record} <- document(source, id, call),
          {:ok, draft} <- draft(source, record, args[:draft_id], call.actor),
@@ -101,7 +108,7 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
          :ok <- drafted(source),
          {:ok, draft} <- draft(source, record, args[:draft_id], call.actor),
          {:ok, session} <- session(source, record, draft, status(source, record, args), call),
-         {:ok, tried} <- refused(EditorSession.dry_run(session.token, ops)),
+         {:ok, tried} <- refused(EditorSession.dry_run(session.token, ops, check: @check)),
          {:ok, heex} <- stored_heex(tried) do
       {:ok,
        %{
@@ -123,7 +130,8 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
            refused(
              EditorSession.apply_ops(session.token, ops, label,
                author_type: :agent,
-               backend: call.agent
+               backend: call.agent,
+               check: @check
              )
            ),
          {:ok, kept} <- written(applied.token, source, record, draft, call) do
@@ -168,15 +176,22 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
     end
   end
 
-  defp template(attrs, %{actor: %{site_id: nil} = actor, tenant: tenant}) do
+  defp template(attrs, %{actor: %{site_id: nil} = actor, tenant: tenant, shared: shared}) do
     Snippet
-    |> Ash.Changeset.for_create(:master_create, Map.put(attrs, :site_id, tenant), actor: actor)
+    |> Ash.Changeset.for_create(:master_create, Map.put(attrs, :site_id, tenant),
+      actor: actor,
+      context: %{shared: shared}
+    )
     |> Ash.create()
   end
 
-  defp template(attrs, %{actor: actor}) do
+  defp template(attrs, %{actor: actor, shared: shared}) do
     Snippet
-    |> Ash.Changeset.for_create(:create, attrs, actor: actor, tenant: actor.site_id)
+    |> Ash.Changeset.for_create(:create, attrs,
+      actor: actor,
+      tenant: actor.site_id,
+      context: %{shared: shared}
+    )
     |> Ash.create()
   end
 
