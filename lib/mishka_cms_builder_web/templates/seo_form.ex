@@ -1237,7 +1237,7 @@ defmodule MishkaCmsBuilderWeb.Templates.SeoForm do
   defp preview_host(_no_url), do: nil
 
   # `example.com › en › about`, as a search result writes an address: each segment decoded, so a
-  # capture reads `{slug}` and a Persian path reads in Persian, not percent-encoded.
+  # capture reads `{slug}` and an Arabic path reads in Arabic, not percent-encoded.
   defp preview_crumb(url) when is_binary(url) do
     segments =
       url

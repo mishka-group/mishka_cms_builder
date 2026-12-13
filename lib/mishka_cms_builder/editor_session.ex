@@ -2049,7 +2049,7 @@ defmodule MishkaCmsBuilder.EditorSession do
   Switches the writing direction the CANVAS is rendered in.
 
   Session state rather than chrome state, because the thing that has to flip is the document being
-  edited — an author checking a Persian or Arabic page wants the page mirrored, not the editor around
+  edited — an author checking an Arabic or Hebrew page wants the page mirrored, not the editor around
   it. Riding on the session is what gets it into the iframe without reloading the canvas.
   """
   @spec set_dir(String.t(), String.t()) :: {:ok, t()} | {:error, term()}

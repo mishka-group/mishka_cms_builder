@@ -1881,7 +1881,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeControlsTest do
       refute has_element?(view, "#pb-command-input")
     end
 
-    # The toggle mirrors the PAGE, not the panels around it: an author checking a Persian or Arabic
+    # The toggle mirrors the PAGE, not the panels around it: an author checking an Arabic or Hebrew
     # layout wants the document flipped. It rides on the session, which is how it reaches the canvas
     # inside the iframe.
     # The all-breakpoints view is the whole page shown smaller — not a short window onto it. Its
