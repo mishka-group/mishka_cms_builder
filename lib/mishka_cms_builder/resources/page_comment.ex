@@ -33,7 +33,13 @@ defmodule MishkaCmsBuilder.PageComment do
   ## Who wrote it
 
   `author_type` is `:human`, `:ai` or `:system`, and `author_id` is nullable, because the other two
-  have no user row. Nothing here implements AI review; what it does is make sure that when
+  have no user row.
+
+  A note written by somebody, through either create, is theirs: `author_id` is the actor and
+  `author_type` is `:human`, whatever the input says, an agent's call included. Only the system's
+  own write, `:master_create` with no actor, takes `author_type` and `author_id` from its input, so
+  an AI review or a system check can leave a note with no user behind it (`author/2`). An agent's
+  call never takes it (`MishkaCmsBuilder.AgentAccess.agent?/1`): with no actor it is refused. Nothing here implements AI review; what it does is make sure that when
   something does, it is a new value in an existing column rather than a second comment system beside
   this one. `resolved_by_id` is separate from `author_id` for the same reason — the thing that
   resolves a note is often not the thing that raised it.
@@ -54,6 +60,7 @@ defmodule MishkaCmsBuilder.PageComment do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsBuilder.AgentAccess
   alias MishkaCmsBuilder.Resources.Changes.NotifyMentions
   alias MishkaCmsBuilder.Resources.Validations.GlobalRowIsMasterOnly
   alias MishkaCmsBuilder.Resources.Validations.ParentBelongsToDocument
@@ -110,6 +117,8 @@ defmodule MishkaCmsBuilder.PageComment do
     :parent_comment_id
   ]
   @admin_fields @editable_fields ++ [:site_id, :author_id, :author_type]
+
+  @agent_author dgettext_noop("errors", "An agent's note is written as the person it acts for.")
 
   # What the Review sheet loads to name who wrote a note, who resolved it and who it mentions.
   @byline [:author, :resolved_by, :author_master?, :resolved_by_master?, :master_mentions]
@@ -381,6 +390,10 @@ defmodule MishkaCmsBuilder.PageComment do
                 label: dgettext_noop("errors", "note"),
                 shared?: true}
 
+      # THE ACTOR IS THE AUTHOR, as on `:create`. Only the system's own write, with no actor and
+      # not an agent's, names an AI's or the system's note (`author/2`).
+      change &__MODULE__.author/2
+
       validate {SameSiteReference,
                 field: :author_id,
                 resource: MishkaCmsCore.Accounts.User,
@@ -392,7 +405,7 @@ defmodule MishkaCmsBuilder.PageComment do
       # the only writer, and after the row exists because the notification links to it.
       change NotifyMentions
 
-      description "Leaves a note on a document (master users); a nil site_id is a global component"
+      description "Leaves a note on a document (master users); a nil site_id is a global component. The note's author is the actor"
     end
 
     # RESOLVING IS ITS OWN ACTION, not an update that happens to set three columns. Who resolved it
@@ -781,6 +794,21 @@ defmodule MishkaCmsBuilder.PageComment do
   end
 
   @doc """
+  The author a `:master_create` stores: the actor, as `:human`; with no actor, a write of the
+  system's own keeps the `author_type` and `author_id` it was given, and an agent's is refused.
+  """
+  @spec author(Ash.Changeset.t(), map()) :: Ash.Changeset.t()
+  def author(changeset, %{actor: %{id: id}}) when is_binary(id),
+    do: Ash.Changeset.force_change_attributes(changeset, %{author_id: id, author_type: :human})
+
+  def author(changeset, _system) do
+    case AgentAccess.agent?(changeset.context) do
+      true -> Ash.Changeset.add_error(changeset, field: :author_id, message: @agent_author)
+      false -> changeset
+    end
+  end
+
+  @doc """
   Puts the editor's context onto the note the composer is about to save.
 
   The author never restates which document they are on, which element is selected, or who they are —
@@ -788,8 +816,8 @@ defmodule MishkaCmsBuilder.PageComment do
   It rides in on the form's `defaults`, which is also what makes a page-level note simply a note
   with no `node_id`.
 
-  `site_id`, `author_id` and `author_type` are written only for a master. A tenant's `:create` does
-  not accept them: it takes `site_id` from the tenant and `author_id` from the actor.
+  `site_id` is written only for a master. A tenant's `:create` does not accept it: it takes
+  `site_id` from the tenant. Both creates take the author from the actor.
   """
   @spec apply_scope(map(), map()) :: map()
   def apply_scope(%{"form" => fields} = params, state) when is_map(fields),
@@ -812,12 +840,8 @@ defmodule MishkaCmsBuilder.PageComment do
     |> put_master_fields(defaults, state)
   end
 
-  defp put_master_fields(fields, defaults, %{master_user?: true}) do
-    fields
-    |> Map.put("author_type", "human")
-    |> Map.put("author_id", Map.get(defaults, :author_id))
-    |> Map.put("site_id", Map.get(defaults, :editor_site_id))
-  end
+  defp put_master_fields(fields, defaults, %{master_user?: true}),
+    do: Map.put(fields, "site_id", Map.get(defaults, :editor_site_id))
 
   defp put_master_fields(fields, _defaults, _state), do: fields
 
