@@ -1909,8 +1909,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     end
   end
 
-  # The folders this site has, with how much is in each. `media_count` is the resource's own
-  # calculation, so the number beside a folder is the number the Media page shows for it.
+  # The folders this site has, with how much is in each, in the admin's alphabetical order (CLDR
+  # collation, `Localized.sort_by/3`): the read pages by name for a stable order, and the rail lists
+  # them as the admin reads them. `media_count` is the resource's own calculation, so the number
+  # beside a folder is the number the Media page shows for it.
   defp site_categories(actor, site_id) do
     {action, tenant} = media_scope(actor, site_id)
 
@@ -1924,7 +1926,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     # folders were not on the rail.
     |> EveryPage.read()
     |> case do
-      {:ok, categories} -> categories
+      {:ok, categories} -> Localized.sort_by(categories, & &1.name)
       _error -> []
     end
   end

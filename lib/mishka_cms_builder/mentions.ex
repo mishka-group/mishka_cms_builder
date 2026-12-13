@@ -47,6 +47,7 @@ defmodule MishkaCmsBuilder.Mentions do
   alias MishkaCmsBuilderWeb.Paths
   alias MishkaCmsCore.Accounts.User
   alias MishkaCmsCore.EveryPage
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Notify
 
   require Ash.Query
@@ -140,7 +141,8 @@ defmodule MishkaCmsBuilder.Mentions do
 
   The list is cut at #{@limit}, so its order decides who can be picked without typing. Alphabetical
   alone put whoever's address sorts first at the top of every page's list, whatever the page. So
-  the people this document involves lead, each group in address order:
+  the people this document involves lead, each group in the alphabetical order of its addresses in
+  the writer's language (CLDR collation, `MishkaCmsCore.Localized.sort_by/3`):
 
     1. who is editing it with the writer right now — `scope[:editing]`, the user ids of the session's
        other editors (`MishkaCmsBuilder.Presence.others/2`);
@@ -163,7 +165,8 @@ defmodule MishkaCmsBuilder.Mentions do
     |> then(&MishkaCmsCore.Builder.Events.collect_appended(:mention_sources, &1))
     |> Enum.reject(&(writer && Map.get(&1, :id) == writer))
     |> Enum.filter(&String.starts_with?(&1.handle, needle))
-    |> Enum.sort_by(&{rank.(&1), &1.handle})
+    |> Localized.sort_by(& &1.handle)
+    |> Enum.sort_by(rank)
     |> Enum.take(@limit)
   end
 

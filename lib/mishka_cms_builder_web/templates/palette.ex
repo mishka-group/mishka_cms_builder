@@ -48,6 +48,7 @@ defmodule MishkaCmsBuilderWeb.Templates.Palette do
   alias MishkaCmsBuilder.Blocks
   alias MishkaCmsBuilder.PaletteCard
   alias MishkaCmsBuilderWeb.Live.Panels
+  alias MishkaCmsCore.Localized
 
   @impl true
   def name, do: :builder_palette
@@ -222,16 +223,17 @@ defmodule MishkaCmsBuilderWeb.Templates.Palette do
   defp groups(rows) do
     rows
     |> Enum.group_by(& &1.group)
-    |> Enum.sort_by(fn {group, [row | _rest]} ->
-      {not PaletteCard.extension?(row.entry), group}
-    end)
-    |> Enum.map(fn {group, group_rows} -> {group, Enum.sort_by(group_rows, & &1.label)} end)
+    |> Map.to_list()
+    |> Localized.sort_by(&elem(&1, 0))
+    |> Enum.sort_by(fn {_group, [row | _rest]} -> not PaletteCard.extension?(row.entry) end)
+    |> Enum.map(fn {group, group_rows} -> {group, Localized.sort_by(group_rows, & &1.label)} end)
   end
 
   defp categories(components) do
     components
     |> Enum.uniq_by(&PaletteCard.group/1)
-    |> Enum.sort_by(&{not PaletteCard.extension?(&1), PaletteCard.group(&1)})
+    |> Localized.sort_by(&PaletteCard.group/1)
+    |> Enum.sort_by(&(not PaletteCard.extension?(&1)))
     |> Enum.map(&PaletteCard.group/1)
   end
 

@@ -283,5 +283,17 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.PaletteTableTest do
       assert read.(Ash.Query.for_read(PaletteCard, :read, %{})) == []
       assert Enum.map(PaletteCard.rows(components), & &1.group) == ~w(form media)
     end
+
+    test "orders the cards by label in the reader's alphabet, not by bytes" do
+      components =
+        for {label, index} <- Enum.with_index(["Zoe", "eve", "Émile"]),
+            do: %{name: "card-#{index}", label: label, description: nil, type: "layout"}
+
+      labels =
+        Localize.with_locale(:en, fn -> Enum.map(PaletteCard.rows(components), & &1.label) end)
+
+      refute labels == Enum.sort(labels)
+      assert labels == ["Émile", "eve", "Zoe"]
+    end
   end
 end
