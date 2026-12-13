@@ -201,6 +201,89 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentsTest do
     end
   end
 
+  describe "component: two people's editors and an agent" do
+    test "both see the agent's change land unsaved, Undo takes it back, and a person's Publish saves it",
+         %{
+           conn: conn,
+           site: site
+         } do
+      component = create_component!(site_id: site.id, template: ~s(<div><b>Card</b></div>))
+      path = "/admin/dashboard/runtime/builder/component/#{component.id}"
+      {:ok, first, _html} = live(conn, path)
+      render_async(first)
+      switch_on!(first)
+      person = actor(first)
+      token = token(first)
+      :ok = EditorSession.subscribe(token)
+
+      {:ok, second, _html} = live(conn, path <> "?session=#{token}")
+      render_async(second)
+      assert token(second) == token
+
+      args = %{source: :component, id: component.id}
+      {:ok, document} = agent(:read_document, args, person, site.id)
+
+      ops = [
+        %{
+          "kind" => "set_text",
+          "node_id" => text_id(document, "Card"),
+          "text" => "Agent greeting"
+        }
+      ]
+
+      assert {:ok, %{saved: false, note: note, history_id: history_id}} =
+               agent(:apply_ops, Map.merge(args, %{label: "Greeting", ops: ops}), person, site.id)
+
+      assert note =~ "Publish"
+      assert_receive {:builder_session, ^token, {:op_applied, :run}}
+      assert drawn(first) =~ "Agent greeting"
+      assert drawn(second) =~ "Agent greeting"
+
+      assert {:ok, %{saved: false}} =
+               agent(:undo, Map.put(args, :history_id, history_id), person, site.id)
+
+      refute drawn(first) =~ "Agent greeting"
+      refute drawn(second) =~ "Agent greeting"
+      assert drawn(first) =~ "Card"
+
+      refute stored_template(component) =~ "Agent greeting"
+
+      {:ok, again} = agent(:read_document, args, person, site.id)
+      again_ops = [%{hd(ops) | "node_id" => text_id(again, "Card")}]
+
+      assert {:ok, %{saved: false}} =
+               agent(
+                 :apply_ops,
+                 Map.merge(args, %{label: "Greeting", ops: again_ops}),
+                 person,
+                 site.id
+               )
+
+      refute stored_template(component) =~ "Agent greeting"
+      publish!(first)
+      assert stored_template(component) =~ "Agent greeting"
+    end
+  end
+
+  # WHAT THE PAGE ITSELF HOLDS, once it has answered every message before this call: the tree its
+  # own editor assign carries, not the session's.
+  defp drawn(view) do
+    render(view)
+
+    view
+    |> live_assigns()
+    |> Map.fetch!(:editor)
+    |> Map.fetch!(:tree)
+    |> MishkaCmsCore.Runtime.Authoring.Tree.Serializer.serialize()
+  end
+
+  defp stored_template(component),
+    do:
+      Ash.get!(MishkaCmsCore.Runtime.Component, component.id,
+        action: :master_get,
+        authorize?: false
+      ).template
+
   defp section_record!(:layout, site),
     do:
       create_layout!(

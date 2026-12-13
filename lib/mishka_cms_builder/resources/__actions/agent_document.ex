@@ -114,9 +114,42 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
     end
   end
 
+  defp step(:apply, %{source: "component", id: id, ops: ops, dry_run: true}, call) do
+    with {:ok, record} <- document("component", id, call),
+         {:ok, session} <- watched("component", record, call),
+         {:ok, tried} <- refused(EditorSession.dry_run(session.token, ops, check: @check)),
+         {:ok, heex} <- stored_heex(tried) do
+      {:ok,
+       %{
+         dry_run: true,
+         saved: false,
+         heex: heex,
+         touched: touched(session.tree.nodes, tried.tree.nodes),
+         findings: findings(tried, record)
+       }}
+    end
+  end
+
+  defp step(:apply, %{source: "component", id: id, label: label, ops: ops}, call) do
+    with {:ok, record} <- document("component", id, call),
+         {:ok, session} <- watched("component", record, call),
+         {:ok, applied} <-
+           refused(
+             EditorSession.apply_ops(session.token, ops, label,
+               author_type: :agent,
+               backend: call.agent,
+               check: @check
+             )
+           ),
+         {:ok, _rows} <- flushed(History.flush(applied.token, call.actor)) do
+      applied.past
+      |> entry_id(session.past)
+      |> unsaved()
+    end
+  end
+
   defp step(:apply, %{source: source, id: id, ops: ops, dry_run: true} = args, call) do
     with {:ok, record} <- document(source, id, call),
-         :ok <- drafted(source),
          {:ok, draft} <- draft(source, record, args[:draft_id], call.actor),
          {:ok, session} <- session(source, record, draft, status(source, record, args), call),
          {:ok, tried} <- refused(EditorSession.dry_run(session.token, ops, check: @check)),
@@ -134,7 +167,6 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
 
   defp step(:apply, %{source: source, id: id, label: label, ops: ops} = args, call) do
     with {:ok, record} <- document(source, id, call),
-         :ok <- drafted(source),
          {:ok, draft} <- draft(source, record, args[:draft_id], call.actor),
          {:ok, session} <- session(source, record, draft, status(source, record, args), call),
          {:ok, applied} <-
@@ -155,9 +187,20 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
     end
   end
 
+  defp step(:undo, %{source: "component", id: id, history_id: history_id}, call) do
+    with {:ok, record} <- document("component", id, call),
+         {:ok, row} <- own_row("component", record, history_id, call),
+         {:ok, session} <- watched("component", record, call),
+         {:ok, reverted} <- reverted(session.token, row, call),
+         {:ok, _rows} <- flushed(History.flush(reverted.token, call.actor)) do
+      reverted.past
+      |> entry_id(session.past)
+      |> unsaved()
+    end
+  end
+
   defp step(:undo, %{source: source, id: id, history_id: history_id} = args, call) do
     with {:ok, record} <- document(source, id, call),
-         :ok <- drafted(source),
          {:ok, row} <- own_row(source, record, history_id, call),
          {:ok, draft} <- draft(source, record, row.draft_id, call.actor),
          {:ok, session} <- session(source, record, draft, status(source, record, args), call),
@@ -229,28 +272,6 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
 
   defp on_site(%resource{id: id}, _tenant), do: not_found(resource, id)
 
-  defp drafted(source) do
-    case Drafts.supported?(source) do
-      true ->
-        :ok
-
-      false ->
-        {:error,
-         InvalidArgument.exception(
-           field: :source,
-           message:
-             Localized.plain(
-               "default",
-               gettext_noop(
-                 "A {$source} keeps no draft, so an agent cannot change it. A person changes it in the editor; an agent may read it, or save new markup as a template with builder:template:create."
-               ),
-               source: source
-             ),
-           value: source
-         )}
-    end
-  end
-
   # WHICH ENTRY OF AN ERROR PAGE, the one the editor opens on when the call names none; nil for
   # every other section, whose session carries no status.
   defp status(source, record, args),
@@ -298,6 +319,64 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
   end
 
   defp joined(_section, _record, _draft, _status, _call), do: :error
+
+  # A COMPONENT KEEPS NO DRAFT, so an agent's change goes only into an editor a person has open on
+  # it: the session of the person who turned agents on, else the one of the person the agent works
+  # as. Nothing writes it to the component; a person publishes it from that editor.
+  defp watched(source, record, %{actor: actor, tenant: tenant} = call) do
+    section = Section.to_underscored(source)
+
+    section
+    |> AgentAccess.on(record.id, site(record, actor, tenant))
+    |> turned_on_by()
+    |> Enum.concat([actor.id])
+    |> Enum.uniq()
+    |> Enum.find_value(&watched_by(section, record.id, &1))
+    |> watched_session(section, record, call)
+  end
+
+  defp turned_on_by(%AgentAccess{turned_on_by_id: person_id}) when is_binary(person_id),
+    do: [person_id]
+
+  defp turned_on_by(_none), do: []
+
+  defp watched_by(section, record_id, person_id) do
+    with {:ok, session} <- EditorSessionState.find(section, record_id, person_id, nil),
+         [_person | _people] <- session.token |> Presence.editors() |> Presence.people() do
+      session
+    else
+      _nobody -> nil
+    end
+  end
+
+  defp watched_session(nil, _section, _record, _call) do
+    {:error,
+     InvalidArgument.exception(
+       field: :id,
+       message:
+         gettext(
+           "Nobody has this component open in the editor, so the change has nowhere to go. Ask a person to open the component in the editor, then try again."
+         ),
+       value: nil
+     )}
+  end
+
+  defp watched_session(session, section, record, call),
+    do: seen({:ok, session}, section, record, call)
+
+  # NOT DONE UNTIL A PERSON PUBLISHES: the answer says so in words, so an agent does not report
+  # the change as made on the site.
+  defp unsaved(history_id) do
+    {:ok,
+     %{
+       history_id: history_id,
+       saved: false,
+       note:
+         gettext(
+           "Not saved yet. The change is in the component's open editor, and nobody sees it on the site until a person presses Publish there."
+         )
+     }}
+  end
 
   defp seen({:ok, _session} = found, section, record, %{agent: agent, actor: actor}) do
     section
@@ -464,14 +543,19 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
     |> Ash.Query.for_read(:read, %{}, actor: actor, tenant: site(record, actor, tenant))
     |> Ash.Query.filter(
       id == ^history_id and source_type == ^section and source_id == ^record.id and
-        author_id == ^actor_id and not is_nil(draft_id)
+        author_id == ^actor_id
     )
+    |> on_branch(source)
     |> Ash.read_one()
     |> case do
       {:ok, %HistoryEvent{} = row} -> {:ok, row}
       _none -> not_found(HistoryEvent, history_id)
     end
   end
+
+  # A component's rows are the live record's own (no draft); every other section's are a draft's.
+  defp on_branch(query, "component"), do: Ash.Query.filter(query, is_nil(draft_id))
+  defp on_branch(query, _source), do: Ash.Query.filter(query, not is_nil(draft_id))
 
   defp not_found(resource, id),
     do: {:error, NotFound.exception(resource: resource, primary_key: id)}

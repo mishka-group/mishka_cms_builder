@@ -37,8 +37,19 @@ defmodule MishkaCmsBuilder.AgentDocument do
   Without `draft_id` the agent works on the live document's copy: its first change makes a draft,
   named after the agent, and the answer carries its `draft_id` and the draft's `preview_url` for the
   next call. Nothing here writes the published document or publishes a draft; publishing stays a
-  person's, or a tool that asks one first. A component keeps no draft, so it is read here and
-  changed in the editor.
+  person's, or a tool that asks one first.
+
+  ## A component
+
+  A component keeps no draft: its editor's only save is Publish, which visitors see at once. So an
+  agent's change to one, its dry run and its undo go only into an editor a person has open on it:
+  the session of the person who turned agents on, else the one of the person the agent works as,
+  with a person in it (`MishkaCmsBuilder.Presence`). Everyone in that editor sees the change land,
+  it is one undo step there, and it is never written to the component. The answer says
+  `saved: false` with a `note` that nothing changed on the site until a person presses Publish, and
+  carries no `draft_id` or `preview_url`. With nobody in such an editor the call is refused with a
+  sentence that asks for a person to open it. The change lives in that session until a person
+  publishes it; the session's end takes it with it.
 
   An error page holds one template per status: `status` names the entry (404, 500, `default`,
   `offline`), the one the editor opens when it is left out.
@@ -103,7 +114,7 @@ defmodule MishkaCmsBuilder.AgentDocument do
     end
 
     action :apply_ops, :map do
-      description "Changes a draft of a page, layout or error page with a list of editor ops (insert, move, delete, duplicate, set_attr, delete_attr, set_text, set_style, reset_styles, wrap, wrap_many, unwrap), as one undoable step named by label. Node ids come from the last read. Without draft_id the change goes into the draft of the person who turned agents on, or makes a new one. Answers the history row's id, the draft's id and its preview_url; never changes what visitors see. With dry_run true nothing is written: it answers the HEEx the draft would hold, the nodes touched and the audit's findings. Expressions may read assigns, use :if and :for, and call t, site_path and component; any other call (System, File, apply, send) refuses the change."
+      description "Changes a draft of a page, layout or error page, or a component's open editor, with a list of editor ops (insert, move, delete, duplicate, set_attr, delete_attr, set_text, set_style, reset_styles, wrap, wrap_many, unwrap), as one undoable step named by label. Node ids come from the last read. Without draft_id the change goes into the draft of the person who turned agents on, or makes a new one. Answers the history row's id, the draft's id and its preview_url; never changes what visitors see. A component keeps no draft: the change goes into the editor a person has open on it, the answer says saved false, and it is not done until that person presses Publish; with nobody in its editor the call is refused. With dry_run true nothing is written: it answers the HEEx the draft would hold, the nodes touched and the audit's findings. Expressions may read assigns, use :if and :for, and call t, site_path and component; any other call (System, File, apply, send) refuses the change."
 
       argument :source, :atom, allow_nil?: false, constraints: [one_of: @sources]
       argument :id, :uuid, allow_nil?: false
@@ -121,7 +132,7 @@ defmodule MishkaCmsBuilder.AgentDocument do
     end
 
     action :undo, :map do
-      description "Takes the draft back to how it was before one of the caller's own changes, by the history row's id that apply answered. Answers the new history row's id and the draft's id."
+      description "Takes the draft back to how it was before one of the caller's own changes, by the history row's id that apply answered. Answers the new history row's id and the draft's id; for a component, the step taken back in its open editor, still unsaved until a person presses Publish."
 
       argument :source, :atom, allow_nil?: false, constraints: [one_of: @sources]
       argument :id, :uuid, allow_nil?: false

@@ -66,7 +66,8 @@ defmodule MishkaCmsBuilder.Plugins.AgentOperations do
       resource: AgentDocument,
       action: :apply_ops,
       visibility: @editors,
-      description: "Editor ops applied to a draft of a page or layout, as one step.",
+      description:
+        "Editor ops applied to a draft of a page, layout or error page, as one step; for a component, to the editor a person has open on it, unsaved until they publish.",
       stages: @changed,
       required: [:action_committed, :history_row]
     }),
@@ -75,7 +76,8 @@ defmodule MishkaCmsBuilder.Plugins.AgentOperations do
       resource: AgentDocument,
       action: :undo,
       visibility: @editors,
-      description: "A draft taken back to how it was before one of the caller's changes.",
+      description:
+        "A draft taken back to how it was before one of the caller's changes; for a component, the step taken back in its open editor.",
       stages: @changed,
       required: [:action_committed, :history_row]
     }),

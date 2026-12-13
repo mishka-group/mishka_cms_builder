@@ -251,7 +251,7 @@ defmodule MishkaCmsBuilder.AgentDocumentTest do
       assert Drafts.list("page", page, admin) == []
     end
 
-    test "a component keeps no draft, so it is read but not changed here", %{
+    test "a component is read here, and with nobody in its editor its change is refused", %{
       site: site,
       master: master
     } do
@@ -263,7 +263,7 @@ defmodule MishkaCmsBuilder.AgentDocumentTest do
 
       assert heex =~ "card"
 
-      assert {:error, _no_draft} =
+      assert {:error, _nobody_open} =
                call(
                  :apply_ops,
                  %{source: "component", id: component.id, label: "x", ops: []},
@@ -280,7 +280,7 @@ defmodule MishkaCmsBuilder.AgentDocumentTest do
       :ok = MishkaCmsCore.Runtime.Languages.speak("ar")
     end
 
-    test "a section that keeps no draft is named with no bidi isolates", %{
+    test "a component nobody has open is refused with no bidi isolates", %{
       site: site,
       master: master
     } do
@@ -295,7 +295,7 @@ defmodule MishkaCmsBuilder.AgentDocumentTest do
                  site.id
                )
 
-      assert Exception.message(refused) =~ "component keeps no draft"
+      assert Exception.message(refused) =~ "Nobody has this component open"
       refute Exception.message(refused) =~ ~r/[\x{2066}-\x{2069}]/u
     end
 
