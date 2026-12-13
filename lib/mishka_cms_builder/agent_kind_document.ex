@@ -56,10 +56,11 @@ defmodule MishkaCmsBuilder.AgentKindDocument do
 
   None of its own. A kind holds its own code to its own rule in `check/3` (a script only its
   writers may change), with the agent's person as `ctx.actor`. A kind whose document holds HEEx
-  names the data keys that hold it with `heex_fields/0` on its document module (`["template"]`):
-  every new value under such a key, anywhere in the document, is held to
-  `MishkaCmsCore.Runtime.AgentHeex` inside the change, so a refused one leaves the session as it
-  was. A value the document already held may be moved or copied.
+  names the data keys that hold it with the optional `heex_fields/0` callback of
+  `MishkaCmsCore.Builder.Kind.Document` (`["template"]`, read with
+  `MishkaCmsCore.Builder.Kind.Info.heex_fields/1`): every new value under such a key, anywhere in
+  the document, is held to `MishkaCmsCore.Runtime.AgentHeex` inside the change, so a refused one
+  leaves the session as it was. A value the document already held may be moved or copied.
 
   ## Who may
 

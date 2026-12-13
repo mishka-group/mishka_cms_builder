@@ -26,8 +26,7 @@ defmodule MishkaCmsBuilder.Test.AgentKind.Document do
   @spec forget(String.t()) :: boolean()
   def forget(id), do: :persistent_term.erase({__MODULE__, id})
 
-  @doc "The data keys whose values are HEEx."
-  @spec heex_fields() :: [String.t()]
+  @impl true
   def heex_fields, do: ["template"]
 
   @impl true

@@ -236,23 +236,15 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentKindDocument do
       params: ctx.params,
       agent: call.agent,
       page: page,
-      check: heex_check(Info.editor_document!(kind), session.document_module)
+      check: heex_check(Info.heex_fields(kind), session.document_module)
     ]
   end
 
-  # WHAT THE KIND NAMES AS HEEX is held to the core's rule: every value under one of those keys that
-  # the document did not hold before.
-  defp heex_check(document, module) do
-    case Code.ensure_loaded(document) == {:module, document} and
-           function_exported?(document, :heex_fields, 0) do
-      true ->
-        fields = document.heex_fields() |> List.wrap() |> Enum.map(&to_string/1)
-        &held_heex(module.dump(&1), module.dump(&2), fields)
+  # WHAT THE KIND NAMES AS HEEX (`Kind.Document`'s `heex_fields/0`) is held to the core's rule:
+  # every value under one of those keys that the document did not hold before.
+  defp heex_check([], _module), do: nil
 
-      false ->
-        nil
-    end
-  end
+  defp heex_check(fields, module), do: &held_heex(module.dump(&1), module.dump(&2), fields)
 
   defp held_heex(now, before, fields) do
     was = heex(before, fields)
