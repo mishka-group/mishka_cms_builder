@@ -143,27 +143,30 @@ defmodule MishkaCmsBuilder.SeoSettings do
     attribute :tags, {:array, :map}, public?: true, default: []
     attribute :schema, {:array, :map}, public?: true, default: []
 
-    # The draft's own state, never written anywhere.
+    # WHAT AN AGENT IS ANSWERED is the public fields, plain data that encodes as JSON
+    # (`JSON.encode!/1`): the id, what is stored, the form's `mode` and the record kind. The rest is
+    # the form's own state, the document and the head it renders among it, never written anywhere
+    # and never handed on.
     attribute :mode, :atom, public?: true, constraints: [one_of: [:page, :tags]]
-    attribute :document, :term, public?: true
-    attribute :type, :string, public?: true
-    attribute :fields, :term, public?: true
-    attribute :json, :string, public?: true
-    attribute :json_error, :string, public?: true
-    attribute :adding, :term, public?: true
-    attribute :advanced, :boolean, public?: true, default: false
-    attribute :layout_tags, :term, public?: true
-    attribute :head, :term, public?: true
-    attribute :base, :string, public?: true
-    attribute :restricted, :boolean, public?: true, default: false
-    attribute :vars, :term, public?: true
-    attribute :record_driven, :boolean, public?: true, default: false
+    attribute :document, :term, public?: false
+    attribute :type, :string, public?: false
+    attribute :fields, :term, public?: false
+    attribute :json, :string, public?: false
+    attribute :json_error, :string, public?: false
+    attribute :adding, :term, public?: false
+    attribute :advanced, :boolean, public?: false, default: false
+    attribute :layout_tags, :term, public?: false
+    attribute :head, :term, public?: false
+    attribute :base, :string, public?: false
+    attribute :restricted, :boolean, public?: false, default: false
+    attribute :vars, :term, public?: false
+    attribute :record_driven, :boolean, public?: false, default: false
     attribute :record, :string, public?: true
-    attribute :record_types, :term, public?: true
-    attribute :sample, :term, public?: true
-    attribute :view, :string, public?: true
-    attribute :image_manual, :boolean, public?: true, default: false
-    attribute :stars, :term, public?: true
+    attribute :record_types, :term, public?: false
+    attribute :sample, :term, public?: false
+    attribute :view, :string, public?: false
+    attribute :image_manual, :boolean, public?: false, default: false
+    attribute :stars, :term, public?: false
   end
 
   @doc """
@@ -247,7 +250,8 @@ defmodule MishkaCmsBuilder.SeoSettings do
   @doc """
   The `:update` action: the draft's `description`, `seo_tags` and `schema` written through the
   document's own update action, as the actor — `MishkaCmsBuilder.Helpers.save_section/5`,
-  the write every save in the editor takes. The saved document comes back as the record's `document`.
+  the write every save in the editor takes. The answer is the saved document's SEO, read again as
+  `:read` reads it, with the saved document as its `document`.
   """
   @spec save(Ash.Changeset.t(), map()) :: {:ok, t()} | {:error, term()}
   def save(%{data: %{document: document} = data} = changeset, context) do
@@ -259,10 +263,12 @@ defmodule MishkaCmsBuilder.SeoSettings do
       |> Map.merge(%{"id" => document.id, "site_id" => document.site_id})
 
     case Helpers.save_section(resource, &Ash.get(resource, &1, &2), fields, context.actor) do
-      {:ok, saved} -> {:ok, %{data | document: saved}}
+      {:ok, saved} -> {:ok, data.id |> section() |> draft(saved, context.actor)}
       {:error, reason} -> {:error, reason}
     end
   end
+
+  defp section(id), do: id |> String.split(":", parts: 2) |> hd()
 
   defp stored(:page, changeset) do
     %{

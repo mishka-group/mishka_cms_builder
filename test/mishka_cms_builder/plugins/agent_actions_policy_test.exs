@@ -336,4 +336,88 @@ defmodule MishkaCmsBuilder.Plugins.AgentActionsPolicyTest do
       assert map!("builder:seo_settings:update").rule == :ask
     end
   end
+
+  # WHAT THE HUB HANDS AN AGENT IS JSON: each row's public attributes, encoded with `JSON.encode!/1`.
+  # Every declared read is run here with a row to answer, and its answer is encoded.
+  describe "every declared read's answer" do
+    defp answer(rows) when is_list(rows), do: Enum.map(rows, &answer/1)
+
+    defp answer(%resource{} = row) do
+      fields =
+        for %{sensitive?: false} = field <- Ash.Resource.Info.public_attributes(resource),
+            do: field.name
+
+      Map.take(row, fields)
+    end
+
+    defp reads, do: for(%{type: :read} = map <- Actions.actions(AgentActions), do: map.name)
+
+    defp read_args("builder:snippet:for_editor", ctx),
+      do: %{site_id: ctx.site.id, section: :page, document_id: ctx.page.id}
+
+    defp read_args("builder:page_comment:for_editor", ctx),
+      do: %{site_id: ctx.site.id, section: :page, document_id: ctx.page.id}
+
+    defp read_args("builder:history_event:for_anchor", ctx),
+      do: %{source_type: :page, source_id: ctx.page.id}
+
+    defp read_args(_name, _ctx), do: %{}
+
+    defp answered("builder:seo_settings:read", ctx) do
+      for id <- ["page:" <> ctx.page.id, "layout:" <> ctx.layout.id] do
+        {:ok, seo} = Ash.get(SeoSettings, id, actor: ctx.master, tenant: ctx.site.id)
+        seo
+      end
+    end
+
+    defp answered(name, ctx) do
+      {:ok, rows} = read(name, read_args(name, ctx), ctx.master, ctx.site)
+      rows
+    end
+
+    setup ctx do
+      snippet!(ctx.site, "Hero")
+      sheet!(ctx.site, "--brand-encoded")
+      {:ok, _on} = AgentAccess.turn_on(:page, ctx.page, ctx.admin)
+      MishkaCmsBuilder.LiveCase.record_assistant_change(ctx.page, ctx.admin, "Added a hero")
+
+      MishkaCmsBuilder.PageComment
+      |> Ash.Changeset.for_create(
+        :create,
+        %{body: "Check this", type: :bug, section: :page, document_id: ctx.page.id},
+        tenant: ctx.site.id,
+        actor: ctx.admin,
+        authorize?: false
+      )
+      |> Ash.create!()
+
+      %{layout: create_layout!(site_id: ctx.site.id)}
+    end
+
+    test "encodes as JSON, each read answering a row", ctx do
+      for name <- reads() do
+        rows = answered(name, ctx)
+        assert rows != [], name
+        assert is_binary(JSON.encode!(answer(rows))), name
+      end
+    end
+
+    test "an SEO update answers what encodes too", ctx do
+      {:ok, _on} = AgentAccess.turn_on(:page, ctx.page, ctx.admin)
+
+      {:ok, seo} =
+        Ash.get(SeoSettings, "page:" <> ctx.page.id, actor: ctx.admin, tenant: ctx.site.id)
+
+      {:ok, saved} =
+        seo
+        |> Ash.Changeset.for_update(:update, %{description: "Encoded"},
+          actor: ctx.admin,
+          tenant: ctx.site.id,
+          context: @agent
+        )
+        |> Ash.update()
+
+      assert %{"description" => "Encoded"} = saved |> answer() |> JSON.encode!() |> JSON.decode!()
+    end
+  end
 end
