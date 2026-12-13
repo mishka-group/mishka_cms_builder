@@ -33,6 +33,7 @@ defmodule MishkaCmsBuilderWeb.Templates.SeoForm do
   import MishkaCmsBuilderWeb.Live.Panels, only: [icon: 1]
 
   alias MishkaCmsCore.Runtime.{Page, PageDraft, Seo}
+  alias MishkaCmsCore.Runtime.Media.Derivatives
   alias MishkaCmsBuilder.SeoSettings
   alias MishkaCmsCoreWeb.Live.Admin.Components.ShareCardField
 
@@ -577,7 +578,7 @@ defmodule MishkaCmsBuilderWeb.Templates.SeoForm do
       assign(
         assigns,
         :image_src,
-        assigns.image && preview_image(assigns.seo.head.image, assigns.seo.base)
+        assigns.image && share_thumb(assigns.image, assigns.seo.head.image, assigns.seo.base)
       )
 
     ~H"""
@@ -1259,6 +1260,15 @@ defmodule MishkaCmsBuilderWeb.Templates.SeoForm do
   end
 
   defp preview_image(image, _base), do: image
+
+  # The share image's own small box draws a library picture's `thumb` variant; an outside address
+  # or a `{{…}}` value draws what the previews show.
+  defp share_thumb(stored, shown, base) do
+    case Derivatives.url(stored, :thumb) do
+      ^stored -> preview_image(shown, base)
+      thumb -> thumb
+    end
+  end
 
   defp clip(text, max) when is_binary(text) do
     if String.length(text) > max,

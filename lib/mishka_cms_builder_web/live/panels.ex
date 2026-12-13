@@ -47,6 +47,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   alias MishkaCmsCore.Runtime.Authoring.Fields
   alias MishkaCmsCore.Runtime.Authoring.Drafts
   alias MishkaCmsCore.Runtime.Media
+  alias MishkaCmsCore.Runtime.Media.Derivatives
   alias MishkaCmsCore.Runtime.MediaCategory
   alias MishkaCmsBuilder.Conditions
   alias MishkaCmsCore.Runtime.Authoring.Containment
@@ -4767,7 +4768,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         <span class="absolute inset-0 grid place-items-center px-2 text-center text-[10.5px] font-semibold text-[#a8a5a0]">
           {gettext("Nothing loads from this path")}
         </span>
-        <img src={@value} alt="" class="relative h-full w-full object-contain" />
+        <img
+          src={Derivatives.url(@value, :thumb)}
+          alt=""
+          class="relative h-full w-full object-contain"
+        />
       </div>
     </div>
     """
@@ -5126,7 +5131,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         <span class="absolute inset-0 grid place-items-center px-2 text-center text-[10px] font-semibold text-[#a8a5a0]">
           {gettext("Nothing loads from this path")}
         </span>
-        <img src={picture(@item)} alt="" class="relative h-full w-full object-contain" />
+        <img
+          src={Derivatives.url(picture(@item), :thumb)}
+          alt=""
+          class="relative h-full w-full object-contain"
+        />
       </div>
 
       <div

@@ -79,6 +79,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   alias MishkaCmsBuilder.States.EditorSessionState
   alias MishkaCmsCore.Runtime.Authoring.Icons
   alias MishkaCmsCore.Runtime.Authoring.Inspector
+  alias MishkaCmsCore.Runtime.Media.Derivatives
   alias MishkaCmsCore.Runtime.Handlers.UiKitHandler
   alias MishkaCmsBuilder.Marketplace
   alias MishkaCmsCore.Runtime.Compilers.Helpers, as: CompilerHelpers
@@ -2491,7 +2492,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
         {:noreply,
          assign(socket, :preview_media, %{
            name: media.name,
-           url: media_href(media.relative_path),
+           url: Derivatives.url(media.relative_path, :large),
            image?: media.type == :images
          })}
     end
@@ -8770,7 +8771,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
       media ->
         socket
-        |> push_event("pb-seo-set", %{id: "pb-seo-image", value: media_href(media.relative_path)})
+        |> push_event("pb-seo-set", %{id: "pb-seo-image", value: media.relative_path})
         |> assign(media_target: nil, sheet: :none)
     end
   end
@@ -8797,7 +8798,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
           node_id: node_id,
           bucket: bucket,
           prop: prop,
-          value: "url(#{media_href(media.relative_path)}) center/cover no-repeat"
+          value: "url(#{media.relative_path}) center/cover no-repeat"
         })
 
         socket |> assign(:media_target, nil) |> assign(:sheet, :none)
@@ -8817,14 +8818,12 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
         put_flash(socket, :error, gettext("That file is no longer in the library."))
 
       media ->
-        href = media_href(media.relative_path)
-
         {:noreply, socket} =
           write_collection(
             socket,
             node_id,
             name,
-            &Collection.put_in_item(&1, item.index, item.key, href)
+            &Collection.put_in_item(&1, item.index, item.key, media.relative_path)
           )
 
         socket |> assign(:media_target, nil) |> assign(:sheet, :none)
@@ -8837,16 +8836,73 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
         put_flash(socket, :error, gettext("That file is no longer in the library."))
 
       media ->
-        EditorSession.apply_op(socket.assigns.token, %{
-          kind: :set_attr,
-          node_id: node_id,
-          name: name,
-          value: media_href(media.relative_path)
-        })
+        EditorSession.apply_ops(
+          socket.assigns.token,
+          picture_ops(socket, node_id, name, media),
+          gettext("Chose a picture")
+        )
 
         socket |> assign(:media_target, nil) |> assign(:sheet, :none)
     end
   end
+
+  # AN `<img>` GETS WHAT CORE SAYS ITS PICTURE CARRIES. Picking for `src` writes
+  # `Derivatives.attributes/2` of the row in one undo step: the `medium` variant as `src`, and
+  # `width`, `height`, `srcset` and `sizes`, each only where the target takes it (every one on an
+  # `<img>`, the ones a component declares). One of those the picture has no value for (a row with
+  # no dimensions) is taken off, so a later pick replaces them together. Any other attribute (a
+  # `poster`, a component's `image_url`) gets the stored address alone.
+  @picture_attrs ~w(width height srcset sizes)
+
+  defp picture_ops(socket, node_id, "src", media) do
+    case Tree.get(socket.assigns.editor.tree, node_id) do
+      %Node{} = node ->
+        attributes = Derivatives.attributes(media)
+
+        rest =
+          for name <- picture_attrs(socket, node),
+              op = picture_op(node, name, attributes[name]),
+              do: op
+
+        [%{kind: :set_attr, node_id: node_id, name: "src", value: attributes["src"]} | rest]
+
+      nil ->
+        [%{kind: :set_attr, node_id: node_id, name: "src", value: media.relative_path}]
+    end
+  end
+
+  defp picture_ops(_socket, node_id, name, media),
+    do: [%{kind: :set_attr, node_id: node_id, name: name, value: media.relative_path}]
+
+  defp picture_op(node, name, nil) do
+    case Node.attr(node, name) do
+      nil -> nil
+      _held -> %{kind: :delete_attr, node_id: node.id, name: name}
+    end
+  end
+
+  defp picture_op(node, name, value),
+    do: %{kind: :set_attr, node_id: node.id, name: name, value: to_string(value)}
+
+  defp picture_attrs(_socket, %Node{kind: :tag, tag: "img"}), do: @picture_attrs
+
+  defp picture_attrs(socket, %Node{kind: :component} = node) do
+    case Enum.find(
+           socket.assigns.editor.components || [],
+           &(&1.name == Node.component_name(node))
+         ) do
+      %{} = entry ->
+        declared =
+          Enum.map(Inspector.attrs(entry) ++ Inspector.rest_attrs(entry), &Inspector.name/1)
+
+        Enum.filter(@picture_attrs, &(&1 in declared))
+
+      nil ->
+        []
+    end
+  end
+
+  defp picture_attrs(_socket, _node), do: []
 
   defp read_media(socket, id) do
     actor = socket.assigns[:current_user]
@@ -8861,14 +8917,6 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       _missing -> nil
     end
   end
-
-  # `relative_path` is already the browser-facing URL; the leading slash is the one thing that can be
-  # missing from a hand-seeded row.
-  defp media_href("/" <> _rest = path), do: path
-  defp media_href("http://" <> _rest = url), do: url
-  defp media_href("https://" <> _rest = url), do: url
-  defp media_href(path) when is_binary(path), do: "/" <> path
-  defp media_href(_path), do: ""
 
   # ONE PATH FOR EVERY WRITE TO A NOTE, so the badge is refreshed by construction rather than by
   # each caller remembering to. A note that has gone — deleted from another tab, or by someone else
