@@ -2494,7 +2494,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
         {:noreply,
          assign(socket, :preview_media, %{
            name: media.name,
-           url: Derivatives.url(media.relative_path, :large),
+           url: Derivatives.url(media, :large),
            image?: media.type == :images
          })}
     end
