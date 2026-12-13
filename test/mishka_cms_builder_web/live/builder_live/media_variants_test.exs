@@ -7,8 +7,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.MediaVariantsTest do
   Library pictures in the editor come from core's named variants
   (`MishkaCmsCore.Runtime.Media.Derivatives`): the small previews draw `thumb`, the preview modal
   `large`, and picking a picture for an `<img>` writes `src`, `width`, `height`, `srcset` and
-  `sizes` from the row in one undo step. A `poster`, a background and an address that is not a
-  media picture of the site keep the address alone.
+  `sizes` from the row in one undo step. An animation is previewed from its original, which keeps
+  it playing, as `large` is never made for one. A `poster`, a background and an address that is not
+  a media picture of the site keep the address alone.
   """
   use MishkaCmsBuilder.LiveCase
 
@@ -221,6 +222,24 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.MediaVariantsTest do
 
       large = Derivatives.url(media.relative_path, :large)
       assert has_element?(view, "#pb-media-preview img[src='#{large}']")
+    end
+
+    test "the preview modal draws an animated GIF or WebP from its original, so it plays", %{
+      conn: conn,
+      page: page,
+      site: site
+    } do
+      {:ok, view, _html} = open_builder(conn, page)
+      render_click(view, "open_sheet", %{"sheet" => "assets"})
+      _loaded = render_async(view)
+
+      for file <- ~w(spinner.gif loop.webp) do
+        media = picture!(site, file, %{width: 480, height: 270, frames: 12})
+        send(view.pid, {:row_action, "preview", %{"id" => media.id}})
+
+        assert has_element?(view, "#pb-media-preview img[src='#{media.relative_path}']")
+        refute render(view) =~ "/variants/news/#{file}/large.webp"
+      end
     end
 
     test "the share image's thumbnail draws the thumb variant", %{
