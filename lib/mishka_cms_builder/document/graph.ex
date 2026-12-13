@@ -46,6 +46,9 @@ defmodule MishkaCmsBuilder.Document.Graph do
   def op(params), do: Op.build(params)
 
   @impl true
+  def ops, do: Op.needs()
+
+  @impl true
   def apply_op(op, graph), do: Op.apply_to(op, graph)
 
   @impl true

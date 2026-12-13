@@ -119,6 +119,10 @@ defmodule MishkaCmsBuilder.Graph.Op do
   @spec kinds() :: [atom()]
   def kinds, do: @kinds
 
+  @doc "Every kind of change a graph takes, with the fields `build/1` refuses it without."
+  @spec needs() :: [%{kind: atom(), needs: [atom()]}]
+  def needs, do: Enum.map(@kinds, &%{kind: &1, needs: Map.fetch!(@required, &1)})
+
   @doc """
   Builds an op from raw event params, with string or atom keys. Numbers that arrive as text are
   read, and the fields the op's kind needs must be there: a `:place` without `x`, or a
