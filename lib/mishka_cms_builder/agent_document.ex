@@ -4,8 +4,8 @@
 
 defmodule MishkaCmsBuilder.AgentDocument do
   @moduledoc """
-  The editor's tools for an agent: read a page, a layout or a component as HEEx with node ids,
-  change a draft of it, go back to one of the agent's own changes, and save a template. Four generic
+  The editor's tools for an agent: read a page, a layout, an error page or a component as HEEx with
+  node ids, try a change on a copy, change a draft of it, go back to one of the agent's own changes, and save a template. Four generic
   actions, declared on the core's `"agent:operations"` event (`MishkaCmsBuilder.Plugins.AgentOperations`),
   so a tool caller such as an MCP hub finds them with no dependency of the builder on it.
 
@@ -34,9 +34,21 @@ defmodule MishkaCmsBuilder.AgentDocument do
   ## Drafts only
 
   Without `draft_id` the agent works on the live document's copy: its first change makes a draft,
-  named after the agent, and the answer carries its `draft_id` for the next call. Nothing here
-  writes the published document or publishes a draft; publishing stays a person's, or a tool that
-  asks one first. A component keeps no draft, so it is read here and changed in the editor.
+  named after the agent, and the answer carries its `draft_id` and the draft's `preview_url` for the
+  next call. Nothing here writes the published document or publishes a draft; publishing stays a
+  person's, or a tool that asks one first. A component keeps no draft, so it is read here and
+  changed in the editor.
+
+  An error page holds one template per status: `status` names the entry (404, 500, `default`,
+  `offline`), the one the editor opens when it is left out.
+
+  ## Dry run
+
+  `apply_ops` with `dry_run: true` runs the same ops, checked the same way, on a copy of the tree:
+  nothing is stored, no history row is written and nobody is told. The answer holds the HEEx the
+  draft would then hold (the same HEEx a real apply stores), the nodes the ops `touched` (added,
+  changed and removed ids) and the page audit's `findings` on the result
+  (`MishkaCmsBuilderWeb.Live.Panels.audit_findings/3`).
 
   ## Who may
 
@@ -64,28 +76,35 @@ defmodule MishkaCmsBuilder.AgentDocument do
   alias MishkaCmsBuilder.Resources.Checks.{AgentsOn, OpensEditor}
   alias MishkaCmsCore.Runtime.Authoring.Section
 
-  @sources [:page, :layout, :component]
+  @sources [:page, :layout, :error_page, :component]
 
   actions do
     action :read_document, :map do
-      description "Reads a page, layout or component as HEEx. Each element carries data-node-id, the id an op names it by, and `texts` lists the text nodes with their ids (set_text names a text node). Pass draft_id to read a draft, node_id to read one element and what it holds."
+      description "Reads a page, layout, error page or component as HEEx. Each element carries data-node-id, the id an op names it by, and `texts` lists the text nodes with their ids (set_text names a text node). Pass draft_id to read a draft, node_id to read one element and what it holds, status to read one entry of an error page."
 
       argument :source, :atom, allow_nil?: false, constraints: [one_of: @sources]
       argument :id, :uuid, allow_nil?: false
       argument :draft_id, :uuid
-      argument :node_id, :string
+      argument :node_id, :string, constraints: [max_length: 40]
+      argument :status, MishkaCmsCore.Runtime.ErrorStatus
 
       run {Run, step: :read}
     end
 
     action :apply_ops, :map do
-      description "Changes a draft of a page or layout with a list of editor ops (insert, move, delete, duplicate, set_attr, delete_attr, set_text, set_style, reset_styles, wrap, wrap_many, unwrap), as one undoable step named by label. Node ids come from the last read. Without draft_id the first change makes a new draft. Answers the history row's id and the draft's id; never changes what visitors see."
+      description "Changes a draft of a page, layout or error page with a list of editor ops (insert, move, delete, duplicate, set_attr, delete_attr, set_text, set_style, reset_styles, wrap, wrap_many, unwrap), as one undoable step named by label. Node ids come from the last read. Without draft_id the change goes into the draft of the person who turned agents on, or makes a new one. Answers the history row's id, the draft's id and its preview_url; never changes what visitors see. With dry_run true nothing is written: it answers the HEEx the draft would hold, the nodes touched and the audit's findings."
 
       argument :source, :atom, allow_nil?: false, constraints: [one_of: @sources]
       argument :id, :uuid, allow_nil?: false
       argument :draft_id, :uuid
-      argument :label, :string, allow_nil?: false, constraints: [max_length: 160]
-      argument :ops, {:array, :map}, allow_nil?: false
+      argument :status, MishkaCmsCore.Runtime.ErrorStatus
+      argument :label, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 160]
+
+      argument :ops, {:array, :map},
+        allow_nil?: false,
+        constraints: [max_length: 500]
+
+      argument :dry_run, :boolean, allow_nil?: false, default: false
 
       run {Run, step: :apply}
     end
@@ -95,6 +114,7 @@ defmodule MishkaCmsBuilder.AgentDocument do
 
       argument :source, :atom, allow_nil?: false, constraints: [one_of: @sources]
       argument :id, :uuid, allow_nil?: false
+      argument :status, MishkaCmsCore.Runtime.ErrorStatus
       argument :history_id, :uuid, allow_nil?: false
 
       run {Run, step: :undo}

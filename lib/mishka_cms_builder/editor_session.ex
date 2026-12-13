@@ -500,6 +500,25 @@ defmodule MishkaCmsBuilder.EditorSession do
   def apply_ops(token, params_list, label, opts \\ []) when is_list(params_list),
     do: run_ops(token, fn _session -> {:ok, params_list, label} end, opts)
 
+  @doc """
+  The session as `apply_ops/4` would leave it, worked out on a copy: every op built by `Op.build/1`,
+  refused on a locked node and checked for containment, in order, all or nothing, exactly as a real
+  run. Nothing is stored, nothing is broadcast and no undo step is kept, so the answer is what an
+  agent or a preview reads before it decides to write.
+  """
+  @spec dry_run(String.t(), [map()]) :: {:ok, t()} | {:error, term()}
+  def dry_run(token, params_list) when is_list(params_list) do
+    with {:ok, session} <- fetch_session(token),
+         {:ok, tree, focus} <- fold_ops(session, params_list) do
+      tried =
+        %{session | tree: tree}
+        |> prune_ids()
+        |> focus_run(focus)
+
+      {:ok, tried}
+    end
+  end
+
   # A RUN WORKED OUT FROM THE DOCUMENT IS PLANNED INSIDE THE CHANGE. `plan` answers
   # `{:ok, params_list, label}` off the stored session and is asked again on the session another write
   # left, so no op carries a value worked out from a document that is no longer the stored one.

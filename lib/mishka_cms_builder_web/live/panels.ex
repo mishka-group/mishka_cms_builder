@@ -16524,11 +16524,17 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   defp blank_to_note(""), do: gettext("/* No overrides recorded for this element. */")
   defp blank_to_note(css), do: css
 
-  # Cheap, real checks over the server-side tree — the audit rail is honest from day one rather than
-  # a score ring over nothing.
-  # Real checks over the real tree, in the prototype's three groups. Each carries a severity, the
-  # sentence a reader acts on, and the node it is about, so both the title and Fix can jump there.
-  defp audit_findings(tree, record, editor) do
+  @doc """
+  The page editor's Audit over `tree`: real checks over the real tree, in the prototype's three
+  groups, the `builder:audit:checks` plugins' among them, then what passed. Each finding carries a
+  severity, the sentence a reader acts on and the node it is about, so both the title and Fix can
+  jump there. `editor` is the session the tree is edited in, `record` the document.
+
+  The Audit tab draws them, and an agent's dry run (`MishkaCmsBuilder.AgentDocument`) answers
+  them for the tree its ops would leave.
+  """
+  @spec audit_findings(Tree.t(), map() | nil, map()) :: [map()]
+  def audit_findings(tree, record, editor) do
     nodes = Tree.walk(tree)
 
     issues =

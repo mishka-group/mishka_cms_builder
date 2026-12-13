@@ -5,7 +5,7 @@
 defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
   @moduledoc """
   The body of `MishkaCmsBuilder.AgentDocument`'s four generic actions, one `:step` each: `:read`,
-  `:apply`, `:undo` and `:template`.
+  `:apply` (with its dry run), `:undo` and `:template`.
 
   The outer action is authorized by the resource's policy (the editor page's permission); every
   read and write here runs as the actor, so the document's own policies, the drafts' and the
@@ -23,9 +23,11 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
   alias MishkaCmsBuilder.{EditorSession, History, HistoryEvent, Snippet}
   alias MishkaCmsBuilder.EditorSession.Keeper
   alias MishkaCmsBuilder.States.EditorSessionState
+  alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.Authoring.{Drafts, Section, Tree}
   alias MishkaCmsCore.Runtime.Authoring.Tree.{Node, Serializer}
+  alias MishkaCmsCoreWeb.Live.Admin.Dashboard.Runtime.PreviewHelpers
 
   require Ash.Query
 
@@ -62,7 +64,7 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
   defp unmarked_error(error), do: error
 
   defp named(%{source: source} = arguments) when is_atom(source),
-    do: %{arguments | source: Atom.to_string(source)}
+    do: %{arguments | source: Section.normalize(source)}
 
   defp named(arguments), do: arguments
 
@@ -74,15 +76,34 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
   defp step(:read, %{source: source, id: id} = args, call) do
     with {:ok, record} <- document(source, id, call),
          {:ok, draft} <- draft(source, record, args[:draft_id], call.actor),
-         {:ok, session} <- session(source, record, draft, call),
+         {:ok, session} <- session(source, record, draft, status(source, record, args), call),
          {:ok, tree} <- part(session.tree, args[:node_id]) do
       {:ok,
        %{
          source: source,
          id: record.id,
          draft_id: session.draft_id,
+         status: session.status,
          heex: tree |> marked() |> Serializer.serialize(),
          texts: texts(tree)
+       }}
+    end
+  end
+
+  defp step(:apply, %{source: source, id: id, ops: ops, dry_run: true} = args, call) do
+    with {:ok, record} <- document(source, id, call),
+         :ok <- drafted(source),
+         {:ok, draft} <- draft(source, record, args[:draft_id], call.actor),
+         {:ok, session} <- session(source, record, draft, status(source, record, args), call),
+         {:ok, tried} <- refused(EditorSession.dry_run(session.token, ops)),
+         {:ok, heex} <- stored_heex(tried) do
+      {:ok,
+       %{
+         dry_run: true,
+         draft_id: session.draft_id,
+         heex: heex,
+         touched: touched(session.tree, tried.tree),
+         findings: findings(tried, record)
        }}
     end
   end
@@ -91,7 +112,7 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
     with {:ok, record} <- document(source, id, call),
          :ok <- drafted(source),
          {:ok, draft} <- draft(source, record, args[:draft_id], call.actor),
-         {:ok, session} <- session(source, record, draft, call),
+         {:ok, session} <- session(source, record, draft, status(source, record, args), call),
          {:ok, applied} <-
            refused(
              EditorSession.apply_ops(session.token, ops, label,
@@ -99,20 +120,30 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
                backend: call.agent
              )
            ),
-         {:ok, draft_id} <- written(applied.token, source, record, draft, call) do
-      {:ok, %{history_id: entry_id(applied.past, session.past), draft_id: draft_id}}
+         {:ok, kept} <- written(applied.token, source, record, draft, call) do
+      {:ok,
+       %{
+         history_id: entry_id(applied.past, session.past),
+         draft_id: kept.id,
+         preview_url: PreviewHelpers.preview_url(kept, call.actor)
+       }}
     end
   end
 
-  defp step(:undo, %{source: source, id: id, history_id: history_id}, call) do
+  defp step(:undo, %{source: source, id: id, history_id: history_id} = args, call) do
     with {:ok, record} <- document(source, id, call),
          :ok <- drafted(source),
          {:ok, row} <- own_row(source, record, history_id, call),
          {:ok, draft} <- draft(source, record, row.draft_id, call.actor),
-         {:ok, session} <- session(source, record, draft, call),
+         {:ok, session} <- session(source, record, draft, status(source, record, args), call),
          {:ok, reverted} <- reverted(session.token, row, call),
-         {:ok, draft_id} <- written(reverted.token, source, record, draft, call) do
-      {:ok, %{history_id: entry_id(reverted.past, session.past), draft_id: draft_id}}
+         {:ok, kept} <- written(reverted.token, source, record, draft, call) do
+      {:ok,
+       %{
+         history_id: entry_id(reverted.past, session.past),
+         draft_id: kept.id,
+         preview_url: PreviewHelpers.preview_url(kept, call.actor)
+       }}
     end
   end
 
@@ -198,13 +229,20 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
            message:
              Localized.plain(
                "default",
-               gettext_noop("A {$source} keeps no draft, so it is changed in the editor."),
+               gettext_noop(
+                 "A {$source} keeps no draft, so an agent cannot change it. A person changes it in the editor; an agent may read it, or save new markup as a template with builder:template:create."
+               ),
                source: source
              ),
            value: source
          )}
     end
   end
+
+  # WHICH ENTRY OF AN ERROR PAGE, the one the editor opens on when the call names none; nil for
+  # every other section, whose session carries no status.
+  defp status(source, record, args),
+    do: Section.editing_status(source, record, status: args[:status])
 
   defp draft(_source, _record, nil, _actor), do: {:ok, nil}
 
@@ -220,24 +258,28 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
     end
   end
 
-  defp session(source, record, draft, %{actor: actor} = call) do
-    case EditorSessionState.on_draft(source, record.id, draft && draft.id, actor.id) do
+  defp session(source, record, draft, status, %{actor: actor} = call) do
+    source
+    |> Section.to_underscored()
+    |> EditorSessionState.on_draft(record.id, draft && draft.id, actor.id, status)
+    |> case do
       {:ok, session} -> {:ok, session}
-      :error -> open(source, record, draft, call)
+      :error -> open(source, record, draft, status, call)
     end
   end
 
-  defp open(source, record, draft, %{actor: actor, tenant: tenant}) do
+  defp open(source, record, draft, status, %{actor: actor, tenant: tenant}) do
     with {:ok, session} <-
            EditorSession.open(%{
-             section: source,
+             section: Section.to_underscored(source),
              resource_id: record.id,
              site_id: site(record, actor, tenant),
              site_name: site_name(record),
              language: Map.get(record, :language),
              actor_id: actor.id,
              draft_id: draft && draft.id,
-             template: Section.template(source, draft || record, [])
+             status: status,
+             template: Section.template(source, draft || record, status: status)
            }) do
       named(session, draft)
     end
@@ -270,6 +312,43 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
 
   defp with_id(node), do: node
 
+  # WHAT THE DRAFT WOULD HOLD, written as the keeper writes it (`Keeper.write_draft/6`) and trimmed
+  # as a draft's template attribute trims it, so a dry run's HEEx is the HEEx a real apply stores.
+  defp stored_heex(session) do
+    case session.tree |> Tree.saved(session.components || []) |> Serializer.to_heex() do
+      {:ok, heex} -> {:ok, String.trim(heex)}
+      _unserializable -> {:error, gettext("The changed document could not be written as HEEx.")}
+    end
+  end
+
+  defp touched(before, now) do
+    ids = before.nodes |> Map.keys() |> Enum.concat(Map.keys(now.nodes)) |> Enum.uniq()
+
+    Enum.reduce(ids, %{added: [], changed: [], removed: []}, fn id, acc ->
+      case {Map.get(before.nodes, id), Map.get(now.nodes, id)} do
+        {nil, _node} -> %{acc | added: [id | acc.added]}
+        {_node, nil} -> %{acc | removed: [id | acc.removed]}
+        {same, same} -> acc
+        _changed -> %{acc | changed: [id | acc.changed]}
+      end
+    end)
+    |> Map.new(fn {key, ids} -> {key, Enum.sort(ids)} end)
+  end
+
+  # THE PROBLEMS ONLY: what passed is the Audit's to show a person, not an agent's to act on.
+  defp findings(session, record) do
+    for finding <- Panels.audit_findings(session.tree, record, session),
+        finding[:severity] not in [:ok, nil],
+        !finding[:demo?] do
+      %{
+        node_id: finding[:node_id],
+        severity: finding.severity,
+        rule: finding[:rule],
+        message: finding |> Map.get(:message, "") |> to_string() |> unmarked_error()
+      }
+    end
+  end
+
   defp texts(tree) do
     for %Node{kind: :text, meta: meta} = node <- Tree.walk(tree),
         meta[:whitespace?] != true,
@@ -294,9 +373,9 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
     label = label(draft, call)
     write = &Keeper.write_draft(&1, source, record, actor, label, actor.id)
 
-    with {:ok, draft_id} <- kept(Keeper.keep(token, write)),
+    with {:ok, kept} <- token |> Keeper.keep(write) |> kept(source, actor),
          {:ok, _rows} <- flushed(History.flush(token, actor)) do
-      {:ok, draft_id}
+      {:ok, kept}
     end
   end
 
@@ -317,10 +396,13 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
     end
   end
 
-  defp kept({:ok, draft, _session}), do: {:ok, draft.id}
-  defp kept({:clean, session}), do: {:ok, session.draft_id}
-  defp kept({:error, message}) when is_binary(message), do: {:error, message}
-  defp kept(_unwritten), do: {:error, gettext("The draft could not be written.")}
+  defp kept({:ok, draft, _session}, _source, _actor), do: {:ok, draft}
+
+  defp kept({:clean, %{draft_id: id}}, source, actor) when is_binary(id),
+    do: Drafts.get(source, id, actor)
+
+  defp kept({:error, message}, _source, _actor) when is_binary(message), do: {:error, message}
+  defp kept(_unwritten, _source, _actor), do: {:error, gettext("The draft could not be written.")}
 
   defp entry_id([%{id: id, author_type: :agent} | _past], [%{id: before} | _earlier])
        when id != before,

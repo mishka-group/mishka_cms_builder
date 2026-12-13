@@ -21,6 +21,8 @@ defmodule MishkaCmsBuilder.AgentDocumentTest do
   alias MishkaCmsCore.Runtime.Authoring.Tree.Serializer
   alias MishkaCmsCore.Runtime.Page
 
+  require Ash.Query
+
   @moduletag :capture_log
 
   @agent %{shared: %{hub: %{client_name: "Claude Code"}}}
@@ -87,6 +89,16 @@ defmodule MishkaCmsBuilder.AgentDocumentTest do
     do: Drafts.get("page", draft_id, actor) |> elem(1) |> Map.fetch!(:template)
 
   defp live(page), do: Ash.get!(Page, page.id, action: :master_get, authorize?: false)
+
+  defp editor_on(page, actor) do
+    MishkaCmsBuilder.States.EditorSessionState.on_draft("page", page.id, nil, actor.id)
+  end
+
+  defp history_rows(site, page) do
+    HistoryEvent
+    |> Ash.Query.filter(source_id == ^page.id)
+    |> Ash.read!(authorize?: false, tenant: site.id)
+  end
 
   describe "the declarations" do
     test "the four tools are on the core's agent:operations, each one action of the resource" do
@@ -388,6 +400,114 @@ defmodule MishkaCmsBuilder.AgentDocumentTest do
                  colleague,
                  site.id
                )
+    end
+  end
+
+  describe "a dry run" do
+    test "writes no draft, no history row and tells nobody; its HEEx is what a real apply stores",
+         %{page: page, admin: admin, site: site} do
+      document = read!(page, admin, site.id)
+      {:ok, editor} = editor_on(page, admin)
+      :ok = EditorSession.subscribe(editor.token)
+      title = title_id(document)
+
+      ops = [%{"kind" => "set_text", "node_id" => title, "text" => "Tried first"}]
+      args = %{source: "page", id: page.id, label: "Try", ops: ops}
+
+      assert {:ok, %{dry_run: true} = tried} =
+               call(:apply_ops, Map.put(args, :dry_run, true), admin, site.id)
+
+      assert tried.heex =~ "Tried first"
+      assert tried.touched.changed == [title]
+      assert tried.touched.added == [] and tried.touched.removed == []
+      assert is_list(tried.findings)
+
+      assert Drafts.list("page", page, admin) == []
+      assert history_rows(site, page) == []
+      refute_received {:builder_session, _token, _message}
+
+      assert {:ok, %{draft_id: draft_id, preview_url: "http" <> _url}} =
+               call(:apply_ops, args, admin, site.id)
+
+      assert draft_template(draft_id, admin) == tried.heex
+    end
+
+    test "answers the page audit's findings on the result", %{
+      page: page,
+      admin: admin,
+      site: site
+    } do
+      document = read!(page, admin, site.id)
+      [_, div_id] = Regex.run(~r/<div[^>]* data-node-id="(n[a-z0-9]{8})"/, document.heex)
+
+      ops = [%{"kind" => "insert", "template" => ~s(<img src="/a.png" />), "parent_id" => div_id}]
+
+      assert {:ok, %{findings: findings, touched: %{added: [_img]}}} =
+               call(
+                 :apply_ops,
+                 %{source: "page", id: page.id, label: "Image", ops: ops, dry_run: true},
+                 admin,
+                 site.id
+               )
+
+      assert Enum.any?(findings, &(&1.severity != :ok and is_binary(&1.message)))
+    end
+
+    test "an op the editor refuses is refused in a dry run too, and nothing is written", %{
+      page: page,
+      admin: admin,
+      site: site
+    } do
+      _document = read!(page, admin, site.id)
+
+      assert {:error, _refused} =
+               call(
+                 :apply_ops,
+                 %{
+                   source: "page",
+                   id: page.id,
+                   label: "Bad",
+                   dry_run: true,
+                   ops: [%{"kind" => "delete", "node_id" => "nzzzzzzzz"}]
+                 },
+                 admin,
+                 site.id
+               )
+
+      assert Drafts.list("page", page, admin) == []
+    end
+  end
+
+  describe "an error page" do
+    test "is read, changed and kept as a draft, one status at a time", %{
+      site: site,
+      master: master
+    } do
+      error_page =
+        create_error_page!(
+          site_id: site.id,
+          error_pages: [
+            %{"status" => 404, "template" => "<div><h1>Lost</h1></div>", "layout" => %{}},
+            %{"status" => 500, "template" => "<div><h1>Broken</h1></div>", "layout" => %{}}
+          ]
+        )
+
+      {:ok, _on} = AgentAccess.turn_on(:error_page, error_page, master)
+      args = %{source: :error_page, id: error_page.id, status: 500}
+
+      assert {:ok, %{status: 500} = document} = call(:read_document, args, master, site.id)
+      assert document.heex =~ "Broken"
+      refute document.heex =~ "Lost"
+
+      ops = [%{"kind" => "set_text", "node_id" => title_id(document), "text" => "Back soon"}]
+
+      assert {:ok, %{draft_id: draft_id}} =
+               call(:apply_ops, Map.merge(args, %{label: "Down", ops: ops}), master, site.id)
+
+      {:ok, draft} = Drafts.get("error-page", draft_id, master)
+      templates = Map.new(draft.error_pages, &{&1.status, &1.template})
+      assert templates[500] =~ "Back soon"
+      assert templates[404] =~ "Lost"
     end
   end
 
