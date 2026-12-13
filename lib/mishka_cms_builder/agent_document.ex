@@ -40,6 +40,11 @@ defmodule MishkaCmsBuilder.AgentDocument do
 
   ## Who may
 
+  A person has turned agents on for the document (`MishkaCmsBuilder.AgentAccess`, the switch in
+  the editor's Assistant tab); while it is off, read, apply and undo are refused with a sentence
+  that says so (`MishkaCmsBuilder.Resources.Checks.AgentsOn`). It is off for every document until a
+  person turns it on, and it is read again on every call.
+
   The editor page's permission for the section (`MishkaCmsCore.Runtime.Authoring.Section.allowed?/2`),
   and the document read as the actor the editor reads it as: a site user finds only its own site's
   (and the shared ones a section has), a master any site's. A call made for a site (a tenant) finds
@@ -56,7 +61,7 @@ defmodule MishkaCmsBuilder.AgentDocument do
     authorizers: [Ash.Policy.Authorizer]
 
   alias MishkaCmsBuilder.Resources.Actions.AgentDocument, as: Run
-  alias MishkaCmsBuilder.Resources.Checks.OpensEditor
+  alias MishkaCmsBuilder.Resources.Checks.{AgentsOn, OpensEditor}
   alias MishkaCmsCore.Runtime.Authoring.Section
 
   @sources [:page, :layout, :component]
@@ -111,6 +116,11 @@ defmodule MishkaCmsBuilder.AgentDocument do
   policies do
     policy action([:read_document, :apply_ops, :undo]) do
       authorize_if {OpensEditor, argument: :source}
+    end
+
+    policy action([:read_document, :apply_ops, :undo]) do
+      error_message &AgentsOn.refusal/2
+      authorize_if {AgentsOn, section: :source, id: :id}
     end
 
     policy action(:create_template) do

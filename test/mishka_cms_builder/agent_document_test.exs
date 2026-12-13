@@ -7,14 +7,15 @@ defmodule MishkaCmsBuilder.AgentDocumentTest do
   The editor's tools for an agent (`MishkaCmsBuilder.AgentDocument`): an agent reads a page,
   layout or component as HEEx with node ids, edits a draft through the editor's own funnel, goes
   back to one of its own changes, and saves a template. Every call is the editor page's: the same
-  permission, the same site, and a draft only, never what visitors see.
+  permission, the same site, and a draft only, never what visitors see; and only on a document a
+  person turned agents on for (`MishkaCmsBuilder.AgentAccess`).
   """
   use MishkaCmsCore.DataCase
   use ExUnit.Case, async: false
 
   import MishkaCmsCore.Test.Factory
 
-  alias MishkaCmsBuilder.{AgentDocument, EditorSession, HistoryEvent, Snippet}
+  alias MishkaCmsBuilder.{AgentAccess, AgentDocument, EditorSession, HistoryEvent, Snippet}
   alias MishkaCmsCore.Agent.{Operation, Receipts}
   alias MishkaCmsCore.Runtime.Authoring.{Drafts, Tree}
   alias MishkaCmsCore.Runtime.Authoring.Tree.Serializer
@@ -32,6 +33,7 @@ defmodule MishkaCmsBuilder.AgentDocumentTest do
     page = create_page!(site_id: site.id, template: template)
     admin = create_user_with_permissions!(["admin:dashboard:runtime:page"], site_id: site.id)
     master = create_user_with_permissions!(["*"])
+    {:ok, _on} = AgentAccess.turn_on(:page, page, admin)
 
     on_exit(fn ->
       for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
@@ -242,6 +244,7 @@ defmodule MishkaCmsBuilder.AgentDocumentTest do
       master: master
     } do
       component = create_component!(site_id: site.id, template: "<b>card</b>")
+      {:ok, _on} = AgentAccess.turn_on(:component, component, master)
 
       assert {:ok, %{heex: heex}} =
                call(:read_document, %{source: "component", id: component.id}, master, site.id)
@@ -270,6 +273,7 @@ defmodule MishkaCmsBuilder.AgentDocumentTest do
       master: master
     } do
       component = create_component!(site_id: site.id, template: "<b>card</b>")
+      {:ok, _on} = AgentAccess.turn_on(:component, component, master)
 
       assert {:error, refused} =
                call(
@@ -387,6 +391,90 @@ defmodule MishkaCmsBuilder.AgentDocumentTest do
     end
   end
 
+  describe "the switch" do
+    @off "Agents are off for this page. A person turns them on in the editor's Assistant tab."
+
+    test "off by default: read, apply and undo are refused with the sentence that says so", %{
+      site: site,
+      admin: admin
+    } do
+      page = create_page!(site_id: site.id, template: "<div><h1>Off</h1></div>")
+
+      for {action, args} <- [
+            {:read_document, %{source: "page", id: page.id}},
+            {:apply_ops, %{source: "page", id: page.id, label: "x", ops: []}},
+            {:undo, %{source: "page", id: page.id, history_id: Ecto.UUID.generate()}}
+          ] do
+        assert {:error, %Ash.Error.Forbidden{} = refused} = call(action, args, admin, site.id)
+        assert Exception.message(refused) =~ @off
+      end
+
+      assert Drafts.list("page", page, admin) == []
+    end
+
+    test "turned off mid-way, the agent's next call is refused", %{
+      page: page,
+      admin: admin,
+      site: site
+    } do
+      document = read!(page, admin, site.id)
+      assert {:ok, %{draft_id: draft_id}} = heading(document, page, admin, site.id, "While on")
+
+      :ok = AgentAccess.turn_off(:page, page, admin)
+
+      assert {:error, refused} =
+               heading(document, page, admin, site.id, "After off", %{draft_id: draft_id})
+
+      assert Exception.message(refused) =~ @off
+      refute draft_template(draft_id, admin) =~ "After off"
+    end
+
+    test "says who turned it on, and is published on the document's topic", %{
+      site: site,
+      admin: admin
+    } do
+      page = create_page!(site_id: site.id)
+      :ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, AgentAccess.topic(page.id))
+
+      assert {:ok, %AgentAccess{} = on} = AgentAccess.turn_on(:page, page, admin)
+      assert on.turned_on_by_id == admin.id
+      assert on.site_id == site.id
+      assert_receive %Phoenix.Socket.Broadcast{event: "turn_on"}
+
+      assert AgentAccess.on(:page, page.id, site.id).id == on.id
+
+      :ok = AgentAccess.turn_off(:page, page, admin)
+      assert_receive %Phoenix.Socket.Broadcast{event: "turn_off"}
+      assert AgentAccess.on(:page, page.id, site.id) == nil
+    end
+
+    test "a site user cannot turn it on for another site's page; a master can on any site", %{
+      master: master
+    } do
+      other = create_site!()
+      elsewhere = create_page!(site_id: other.id)
+
+      outsider =
+        create_user_with_permissions!(["admin:dashboard:runtime:page"],
+          site_id: create_site!().id
+        )
+
+      assert {:error, _refused} = AgentAccess.turn_on(:page, elsewhere, outsider)
+      assert AgentAccess.on(:page, elsewhere.id, nil) == nil
+
+      assert {:ok, on} = AgentAccess.turn_on(:page, elsewhere, master)
+      assert on.site_id == other.id
+
+      assert {:ok, _read} =
+               call(:read_document, %{source: "page", id: elsewhere.id}, master, other.id)
+    end
+
+    test "without the editor's permission it cannot be turned on", %{page: page, site: site} do
+      outsider = create_user_with_permissions!(["admin:dashboard:blog:post"], site_id: site.id)
+      assert {:error, %Ash.Error.Forbidden{}} = AgentAccess.turn_on(:page, page, outsider)
+    end
+  end
+
   describe "who may" do
     test "someone without the editor's permission is refused every tool", %{
       page: page,
@@ -404,7 +492,9 @@ defmodule MishkaCmsBuilder.AgentDocumentTest do
       end
     end
 
-    test "another site's page is not found, for its admin and for a master on another site", %{
+    # The switch is the page's own site's, so on another site the page is off, as any id is: the
+    # answer says nothing about whether it exists. Nor can a switch for that other site be stored.
+    test "another site's page is refused, for its admin and for a master on another site", %{
       page: page,
       master: master
     } do
@@ -413,11 +503,14 @@ defmodule MishkaCmsBuilder.AgentDocumentTest do
       stranger =
         create_user_with_permissions!(["admin:dashboard:runtime:page"], site_id: other.id)
 
-      assert {:error, %Ash.Error.Invalid{}} =
+      assert {:error, %Ash.Error.Forbidden{}} =
                call(:read_document, %{source: "page", id: page.id}, stranger, other.id)
 
-      assert {:error, %Ash.Error.Invalid{}} =
+      assert {:error, %Ash.Error.Forbidden{}} =
                call(:read_document, %{source: "page", id: page.id}, master, other.id)
+
+      assert {:error, %Ash.Error.Invalid{}} =
+               AgentAccess.turn_on(:page, %{id: page.id, site_id: other.id}, master)
     end
 
     test "a master works on any site's page, with the site or without", %{

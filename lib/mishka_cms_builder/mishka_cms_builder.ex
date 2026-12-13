@@ -5,7 +5,8 @@
 defmodule MishkaCmsBuilder do
   @moduledoc """
   The visual editor's Ash domain: the records only the editor writes and reads — its snippets, its
-  change history and the snapshots that history restores from, its review notes — and the
+  change history and the snapshots that history restores from, its review notes, the switch that
+  lets agents work on a document — and the
   resources with no data layer that back its Studio tables, its SEO form and its Audit.
 
   None of them is part of the content a site serves, so they do not belong to
@@ -67,6 +68,7 @@ defmodule MishkaCmsBuilder do
     resource MishkaCmsBuilder.HistoryEvent
     resource MishkaCmsBuilder.HistorySnapshot
     resource MishkaCmsBuilder.PageComment
+    resource MishkaCmsBuilder.AgentAccess
 
     # A resource with no data layer: the Studio's Design tokens tab, whose rows are parsed out of the
     # site's stylesheets and handed to `Ash.DataLayer.Simple` by the table's own `on_load` hook.
