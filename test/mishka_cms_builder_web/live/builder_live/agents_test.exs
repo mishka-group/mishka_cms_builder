@@ -153,6 +153,73 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentsTest do
     end
   end
 
+  for section <- [:layout, :error_page] do
+    describe "#{section}: a person and an agent" do
+      test "each sees the other's change in one session, and Undo takes the agent's step back",
+           %{conn: conn, site: site} do
+        record = section_record!(unquote(section), site)
+        {:ok, view, _html} = live(conn, section_path(unquote(section), record))
+        render_async(view)
+        switch_on!(view)
+        person = actor(view)
+        token = token(view)
+        :ok = EditorSession.subscribe(token)
+
+        args = %{source: unquote(section), id: record.id}
+        {:ok, document} = agent(:read_document, args, person, site.id)
+
+        ops = [
+          %{"kind" => "set_text", "node_id" => text_id(document, "Contact Us"), "text" => "Hi"}
+        ]
+
+        assert {:ok, %{history_id: history_id}} =
+                 agent(
+                   :apply_ops,
+                   Map.merge(args, %{label: "Greeting", ops: ops}),
+                   person,
+                   site.id
+                 )
+
+        assert {:ok, _uuid} = Ecto.UUID.cast(history_id)
+        assert_receive {:builder_session, ^token, {:op_applied, :run}}
+        assert editor_html(view) =~ "<h1>Hi</h1>"
+
+        render_click(view, "op", %{
+          "kind" => "set_attr",
+          "node_id" => node_with_tag(view, "h1").id,
+          "name" => "class",
+          "value" => "by-the-person"
+        })
+
+        {:ok, again} = agent(:read_document, args, person, site.id)
+        assert again.heex =~ "by-the-person"
+
+        render_click(view, "undo")
+        render_click(view, "undo")
+        assert editor_html(view) =~ "Contact Us"
+      end
+    end
+  end
+
+  defp section_record!(:layout, site),
+    do:
+      create_layout!(
+        site_id: site.id,
+        template: ~s(<main><h1>Contact Us</h1><div>{@inner_content}</div></main>)
+      )
+
+  defp section_record!(:error_page, site),
+    do:
+      create_error_page!(
+        site_id: site.id,
+        error_pages: [%{"status" => 404, "template" => @template, "layout" => %{}}]
+      )
+
+  defp section_path(:layout, record), do: "/admin/dashboard/runtime/builder/layout/#{record.id}"
+
+  defp section_path(:error_page, record),
+    do: "/admin/dashboard/runtime/builder/error-page/#{record.id}"
+
   describe "two people on the same page" do
     setup %{conn: conn, page: page, site: site} do
       :ok = EditorSession.subscribe(Presence.record("page", page.id))

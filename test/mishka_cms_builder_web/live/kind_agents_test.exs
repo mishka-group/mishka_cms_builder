@@ -1,0 +1,241 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilderWeb.Live.KindAgentsTest do
+  @moduledoc """
+  People and an agent on an editor kind's record (`MishkaCmsBuilder.AgentKindDocument`), on a
+  `:shared` kind and a `:single` one: the Assistant tab's switch, an agent's change landing in the
+  editor everyone has open and a person's in what the agent reads, Undo taking the agent's step
+  back, and the agent watching a hold it never takes.
+  """
+  use MishkaCmsBuilder.LiveCase
+
+  alias MishkaCmsBuilder.{AgentAccess, AgentKindDocument, DocumentSession, Hold, Presence}
+  alias MishkaCmsBuilder.Test.{AgentKind, HeldKind}
+
+  @agent %{shared: %{hub: %{client_name: "Claude Code"}}}
+
+  setup do
+    register_plugin(AgentKind.Plugin, "builder:kinds")
+    register_plugin(HeldKind.Plugin, "builder:kinds")
+
+    id = "flow-#{System.unique_integer([:positive])}"
+
+    on_exit(fn ->
+      AgentKind.Document.forget(id)
+      HeldKind.Document.forget(id)
+
+      for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
+          match?({:ok, _session}, DocumentSession.fetch(token)),
+          do: DocumentSession.close(token)
+    end)
+
+    %{id: id}
+  end
+
+  defp path(kind, id), do: "/admin/dashboard/runtime/builder/#{kind}/#{id}"
+
+  defp agent(action, args, actor, tenant) do
+    AgentKindDocument
+    |> Ash.ActionInput.for_action(action, args, actor: actor, tenant: tenant, context: @agent)
+    |> Ash.run_action()
+  end
+
+  # THE SESSION A PERSON'S EDITOR WRITES, as stored: the one everyone with the record open follows.
+  defp stored(kind, id, person) do
+    {:ok, session} = DocumentSession.resume(kind, id, person.id)
+    session
+  end
+
+  defp label(%DocumentSession{document: document}, id),
+    do: document |> MishkaCmsBuilder.Graph.get(id) |> Map.fetch!(:label)
+
+  defp shows?(view, text), do: has_text?(view, "#pb-kind-center", text)
+
+  defp switch_on!(view) do
+    render_click(view, "set_rail_tab", %{"tab" => "assistant"})
+    view |> element("#pb-agents-switch") |> render_click()
+    assert has_element?(view, ~s(#pb-agents-switch[aria-checked="true"]))
+  end
+
+  defp rename(kind, id, label),
+    do: %{
+      kind: kind,
+      id: id,
+      label: "Rename",
+      ops: [%{"kind" => "rename", "id" => "fetch", "label" => label}]
+    }
+
+  for kind <- ["test.agent", "test.held"] do
+    describe "#{kind}: the Assistant tab's switch" do
+      test "is off at first; turned on it is stored, says who, and is turned off again", %{
+        conn: conn,
+        site: site,
+        id: id
+      } do
+        {:ok, view, _html} = live(conn, path(unquote(kind), id))
+        render_click(view, "set_rail_tab", %{"tab" => "assistant"})
+
+        assert has_element?(view, ~s(#pb-agents-switch[aria-checked="false"]))
+        refute AgentAccess.on({:kind, unquote(kind)}, id, site.id)
+
+        view |> element("#pb-agents-switch") |> render_click()
+
+        assert has_element?(view, ~s(#pb-agents-switch[aria-checked="true"]))
+        assert %AgentAccess{turned_on_by_id: by} = AgentAccess.on({:kind, unquote(kind)}, id, nil)
+        assert by == actor(view).id
+        assert has_element?(view, "#pb-agents-none")
+
+        view |> element("#pb-agents-switch") |> render_click()
+        refute AgentAccess.on({:kind, unquote(kind)}, id, nil)
+      end
+
+      test "while it is off the agent is refused, and nothing changes", %{
+        conn: conn,
+        site: site,
+        id: id
+      } do
+        {:ok, view, _html} = live(conn, path(unquote(kind), id))
+
+        assert {:error, %Ash.Error.Forbidden{} = refused} =
+                 agent(:apply_ops, rename(unquote(kind), id, "Fetch it"), actor(view), site.id)
+
+        assert Exception.message(refused) =~ "Agents are off for this document"
+        assert label(stored(unquote(kind), id, actor(view)), "fetch") == "Fetch the order"
+        refute shows?(view, "Fetch it")
+      end
+    end
+
+    describe "#{kind}: a person and an agent" do
+      test "each sees the other's change, the agent is in the top bar, and Undo takes its step back",
+           %{conn: conn, site: site, id: id} do
+        {:ok, view, _html} = live(conn, path(unquote(kind), id))
+        switch_on!(view)
+        person = actor(view)
+        token = stored(unquote(kind), id, person).token
+
+        :ok = DocumentSession.subscribe(token)
+        :ok = EditorSession.subscribe("#{unquote(kind)}:#{id}")
+
+        assert {:ok, %{step_id: step_id}} =
+                 agent(:apply_ops, rename(unquote(kind), id, "Fetch it"), person, site.id)
+
+        assert_receive {:builder_session, ^token, {:op_applied, :run}}
+        assert [%{id: ^step_id, agent: "Claude Code"}] = stored(unquote(kind), id, person).past
+        assert shows?(view, "Fetch it")
+
+        assert_receive %Phoenix.Socket.Broadcast{event: "presence_diff", payload: %{joins: joins}}
+        assert Enum.any?(Map.keys(joins), &String.starts_with?(&1, "agent:"))
+        render(view)
+        assert has_text?(view, "#pb-agents-connected [data-role=pb-agent]", "Claude Code, as")
+
+        render_hook(view, "tree_rename", %{"type" => "node", "id" => "save", "value" => "Keep it"})
+
+        assert {:ok, %{document: document}} =
+                 agent(:read_kind, %{kind: unquote(kind), id: id}, person, site.id)
+
+        assert Enum.find_value(document.nodes, &(&1.id == "save" && &1.label)) == "Keep it"
+
+        render_click(view, "undo")
+        render_click(view, "undo")
+        assert shows?(view, "Fetch the order")
+        refute shows?(view, "Fetch it")
+        assert label(stored(unquote(kind), id, person), "fetch") == "Fetch the order"
+      end
+
+      test "the History sheet names the agent as the person it works for", %{
+        conn: conn,
+        site: site,
+        id: id
+      } do
+        {:ok, view, _html} = live(conn, path(unquote(kind), id))
+        switch_on!(view)
+        token = stored(unquote(kind), id, actor(view)).token
+        :ok = DocumentSession.subscribe(token)
+
+        {:ok, _applied} =
+          agent(:apply_ops, rename(unquote(kind), id, "Fetch it"), actor(view), site.id)
+
+        assert_receive {:builder_session, ^token, {:op_applied, :run}}
+
+        render_click(view, "open_sheet", %{"tab" => "history"})
+        assert has_text?(view, "[id$=-history-1]", "Claude Code, as you")
+      end
+
+      test "an agent's HEEx is held to the core's rule, and the editor keeps what it had", %{
+        conn: conn,
+        site: site,
+        id: id
+      } do
+        {:ok, view, _html} = live(conn, path(unquote(kind), id))
+        switch_on!(view)
+
+        ops = [
+          %{
+            "kind" => "set_data",
+            "id" => "mail",
+            "path" => ["template"],
+            "value" => ~S|<p>{System.cmd("id", [])}</p>|
+          }
+        ]
+
+        answer =
+          agent(
+            :apply_ops,
+            %{kind: unquote(kind), id: id, label: "Code", ops: ops},
+            actor(view),
+            site.id
+          )
+
+        case unquote(kind) do
+          "test.agent" ->
+            assert {:error, error} = answer
+            assert Exception.message(error) =~ "System.cmd"
+            assert stored(unquote(kind), id, actor(view)).past == []
+
+          "test.held" ->
+            assert {:ok, _applied} = answer
+        end
+      end
+    end
+  end
+
+  describe "a :single kind held by a person" do
+    test "the agent works in the holder's session, the watcher follows, and the hold stays the holder's",
+         %{conn: conn, site: site, id: id} do
+      :ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, Hold.topic("test.held", id))
+      :ok = EditorSession.subscribe(Presence.record("test.held", id))
+
+      {:ok, holder, _html} = live(conn, path("test.held", id))
+      assert_receive {:builder_hold, %{reason: :claimed}}
+      assert_receive %Phoenix.Socket.Broadcast{event: "presence_diff"}
+
+      {:ok, watcher, _html} =
+        live(narrow_conn(site, ["admin:dashboard:runtime:page"]), path("test.held", id))
+
+      assert_receive %Phoenix.Socket.Broadcast{event: "presence_diff"}
+
+      switch_on!(holder)
+      {holder_pid, %{token: token}} = Hold.holder("test.held", id)
+      :ok = DocumentSession.subscribe(token)
+
+      assert {:ok, %{step_id: step_id}} =
+               agent(:apply_ops, rename("test.held", id, "Fetch it"), actor(watcher), site.id)
+
+      assert_receive {:builder_session, ^token, {:op_applied, :run}}
+      assert shows?(holder, "Fetch it")
+      assert shows?(watcher, "Fetch it")
+      assert {^holder_pid, %{token: ^token}} = Hold.holder("test.held", id)
+
+      assert {:ok, %{past: [%{id: ^step_id, agent: "Claude Code"}]}} =
+               DocumentSession.fetch(token)
+
+      render_click(holder, "undo")
+      assert_receive {:builder_session, ^token, {:history, :undo}}
+      assert shows?(holder, "Fetch the order")
+      assert shows?(watcher, "Fetch the order")
+      refute shows?(watcher, "Fetch it")
+    end
+  end
+end
