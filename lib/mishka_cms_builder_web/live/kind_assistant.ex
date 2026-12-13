@@ -13,12 +13,122 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
   this body with its own LiveComponent, which applies its edits through
   `MishkaCmsBuilder.DocumentSession.apply_ops/4` so they are undo steps, and asks a model only
   past `builder:ai:before_ask`.
+
+  On a page, a layout, an error page and a component, the tab also leads with the agents card
+  (`agents/1`): the switch that lets agents work on the document (`MishkaCmsBuilder.AgentAccess`),
+  who turned it on, the agents connected now, and what packages add on `"builder:agent:connect"`
+  (`MishkaCmsBuilderWeb.Live.PageAgents`).
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsCore.Builder.Kind.Info
+
+  attr(:card, :map,
+    required: true,
+    doc: "`%{on?, by, at, agents, entries}` (`MishkaCmsBuilderWeb.Live.PageAgents.assign_card/4`)"
+  )
+
+  attr(:current_user, :map, default: nil, doc: "who reads it")
+
+  @doc """
+  The agents card: a switch that sends `toggle_agents`, who turned agents on and when, the agents
+  connected now (each a `MishkaCmsBuilder.Presence` entry named "Claude Code, as Sam") and the
+  entries other packages add, such as the address an agent connects to.
+  """
+  def agents(assigns) do
+    ~H"""
+    <section
+      id="pb-agents"
+      aria-labelledby="pb-agents-title"
+      class="m-3 flex flex-none flex-col gap-2.5 rounded-[12px] border border-(--pb-border) bg-(--pb-float) p-3"
+    >
+      <div class="flex items-center gap-2.5">
+        <span class="grid size-7 flex-none place-items-center rounded-[9px] bg-(--pb-subtle) text-(--pb-text-3)">
+          <Panels.icon name={:bolt} size={14} />
+        </span>
+        <div class="min-w-0 flex-1">
+          <p
+            id="pb-agents-title"
+            class="m-0 font-['Space_Grotesk'] text-[13px] font-bold text-(--pb-text)"
+          >
+            {gettext("Agents")}
+          </p>
+          <p class="m-0 text-[11px] font-medium leading-[1.45] text-(--pb-text-3)">
+            {state(@card)}
+          </p>
+        </div>
+        <button
+          type="button"
+          id="pb-agents-switch"
+          role="switch"
+          aria-checked={to_string(@card.on?)}
+          aria-labelledby="pb-agents-title"
+          phx-click="toggle_agents"
+          class={[
+            "relative h-[22px] w-[38px] flex-none rounded-full transition-colors",
+            (@card.on? && "bg-(--pb-focus)") || "bg-(--pb-border)"
+          ]}
+        >
+          <span class={[
+            "absolute top-[3px] size-4 rounded-full bg-white shadow transition-[left]",
+            (@card.on? && "left-[19px]") || "left-[3px]"
+          ]} />
+        </button>
+      </div>
+
+      <p class="m-0 text-[11px] font-medium leading-[1.55] text-(--pb-text-muted-3)">
+        {gettext(
+          "An agent such as Claude Code changes a draft through this editor: everyone here sees each change land, and each one is an undo step in History."
+        )}
+      </p>
+
+      <div :if={@card.on?} id="pb-agents-connected" class="flex flex-col gap-1">
+        <p class="m-0 text-[10.5px] font-bold uppercase tracking-[.04em] text-(--pb-text-3)">
+          {gettext("Connected now")}
+        </p>
+        <p
+          :if={@card.agents == []}
+          id="pb-agents-none"
+          class="m-0 text-[11.5px] font-medium text-(--pb-text-3)"
+        >
+          {gettext("No agent is working on this now.")}
+        </p>
+        <span
+          :for={agent <- @card.agents}
+          id={"pb-agent-#{:erlang.phash2(agent.id)}"}
+          data-role="pb-agent"
+          class="flex items-center gap-2 text-[11.5px] font-semibold text-(--pb-text)"
+        >
+          <span class="grid size-5 flex-none place-items-center rounded-[6px] bg-(--pb-focus-soft) font-['Space_Grotesk'] text-[9px] font-bold text-(--pb-focus)">
+            {agent.initials}
+          </span>
+          <span class="min-w-0 truncate">{agent.name}</span>
+        </span>
+      </div>
+
+      <dl :if={@card.entries != []} id="pb-agents-connect" class="m-0 flex flex-col gap-1.5">
+        <div :for={{entry, index} <- Enum.with_index(@card.entries)} id={"pb-agents-connect-#{index}"}>
+          <dt class="text-[10.5px] font-bold text-(--pb-text-3)">{entry.label}</dt>
+          <dd class="m-0 truncate text-[11.5px] font-semibold text-(--pb-text)">
+            <a :if={entry[:href]} href={entry.href} class="text-(--pb-focus) hover:underline">
+              {entry.value}
+            </a>
+            <span :if={!entry[:href]} class="select-all">{entry.value}</span>
+          </dd>
+        </div>
+      </dl>
+    </section>
+    """
+  end
+
+  defp state(%{on?: false}), do: gettext("Off: no agent can read or change this.")
+
+  defp state(%{on?: true, by: by, at: at}) when is_binary(by),
+    do: gettext("On, turned on by {$name}, {$ago}.", name: by, ago: Panels.ago(at))
+
+  defp state(%{on?: true}), do: gettext("On.")
 
   attr(:kind, :atom,
     default: nil,

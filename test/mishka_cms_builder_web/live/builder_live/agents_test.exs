@@ -1,0 +1,211 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentsTest do
+  @moduledoc """
+  People and agents on one page: the Assistant tab's switch, an agent's change landing in the
+  editor of the person who turned agents on, the agent in the top bar, two people who opened the
+  page apart seeing each other, and the line that tells one of them the other's draft moved.
+  """
+  use MishkaCmsBuilder.LiveCase
+
+  alias MishkaCmsBuilder.{AgentAccess, AgentDocument, Presence}
+
+  @agent %{shared: %{hub: %{client_name: "Claude Code"}}}
+
+  setup do
+    on_exit(fn ->
+      for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
+          do: EditorSession.close(token)
+    end)
+  end
+
+  defp agent(action, args, actor, tenant) do
+    AgentDocument
+    |> Ash.ActionInput.for_action(action, args, actor: actor, tenant: tenant, context: @agent)
+    |> Ash.run_action()
+  end
+
+  defp open_assistant(view), do: render_click(view, "set_right_tab", %{"tab" => "assistant"})
+
+  defp switch_on!(view) do
+    open_assistant(view)
+    view |> element("#pb-agents-switch") |> render_click()
+    assert has_element?(view, ~s(#pb-agents-switch[aria-checked="true"]))
+  end
+
+  defp text_id(document, text),
+    do: Enum.find_value(document.texts, &(String.trim(&1.text) == text && &1.node_id))
+
+  describe "the switch in the Assistant tab" do
+    test "is off at first, and turning it on and off is stored and said", %{
+      conn: conn,
+      page: page,
+      site: site
+    } do
+      {:ok, view, _html} = open_builder(conn, page)
+      open_assistant(view)
+
+      assert has_element?(view, ~s(#pb-agents-switch[aria-checked="false"]))
+      refute AgentAccess.on(:page, page.id, site.id)
+
+      view |> element("#pb-agents-switch") |> render_click()
+
+      assert has_element?(view, ~s(#pb-agents-switch[aria-checked="true"]))
+      assert %AgentAccess{turned_on_by_id: by} = AgentAccess.on(:page, page.id, site.id)
+      assert by == actor(view).id
+      assert has_element?(view, "#pb-agents-none")
+
+      view |> element("#pb-agents-switch") |> render_click()
+
+      assert has_element?(view, ~s(#pb-agents-switch[aria-checked="false"]))
+      refute AgentAccess.on(:page, page.id, site.id)
+    end
+
+    test "draws what a package adds on builder:agent:connect", %{conn: conn, page: page} do
+      register_plugin(MishkaCmsBuilder.Test.Plugins.AgentConnectPlugin, "builder:agent:connect")
+
+      {:ok, view, _html} = open_builder(conn, page)
+      open_assistant(view)
+
+      assert has_element?(view, "#pb-agents-connect", "https://hub.example/mcp")
+    end
+  end
+
+  describe "a person and an agent" do
+    test "the agent's change lands in the open editor, the agent is in the top bar, and Undo takes it back",
+         %{conn: conn, page: page, site: site} do
+      {:ok, view, _html} = open_builder(conn, page)
+      switch_on!(view)
+      person = actor(view)
+      token = token(view)
+
+      :ok = EditorSession.subscribe(token)
+      :ok = EditorSession.subscribe(Presence.record("page", page.id))
+
+      {:ok, document} = agent(:read_document, %{source: :page, id: page.id}, person, site.id)
+
+      ops = [
+        %{"kind" => "set_text", "node_id" => text_id(document, "Contact Us"), "text" => "Hi"}
+      ]
+
+      assert {:ok, %{history_id: history_id}} =
+               agent(
+                 :apply_ops,
+                 %{source: :page, id: page.id, label: "Greeting", ops: ops},
+                 person,
+                 site.id
+               )
+
+      assert is_binary(history_id)
+      assert_receive {:builder_session, ^token, {:op_applied, :run}}
+      assert editor_html(view) =~ "<h1>Hi</h1>"
+
+      assert_receive %Phoenix.Socket.Broadcast{event: "presence_diff", payload: %{joins: joins}}
+      assert Enum.any?(Map.keys(joins), &String.starts_with?(&1, "agent:"))
+
+      # The page has heard the diff once the test has: a render is answered after it.
+      render(view)
+      assert has_element?(view, ~s(#pb-avatars [data-agent="true"]))
+      assert has_text?(view, "#pb-agents-connected [data-role=pb-agent]", "Claude Code, as")
+
+      render_click(view, "undo")
+      assert editor_html(view) =~ "Contact Us"
+    end
+
+    test "turned off from the editor, the agent's next call is refused", %{
+      conn: conn,
+      page: page,
+      site: site
+    } do
+      {:ok, view, _html} = open_builder(conn, page)
+      switch_on!(view)
+      person = actor(view)
+
+      assert {:ok, _document} =
+               agent(:read_document, %{source: :page, id: page.id}, person, site.id)
+
+      view |> element("#pb-agents-switch") |> render_click()
+
+      assert {:error, %Ash.Error.Forbidden{} = refused} =
+               agent(:read_document, %{source: :page, id: page.id}, person, site.id)
+
+      assert Exception.message(refused) =~ "Agents are off for this page"
+    end
+
+    test "another editor open on the page redraws its switch when it moves", %{
+      conn: conn,
+      page: page,
+      site: site
+    } do
+      {:ok, first, _html} = open_builder(conn, page)
+      colleague = narrow_conn(site, ["admin:dashboard:runtime:page"])
+      {:ok, second, _html} = open_builder(colleague, page)
+      open_assistant(second)
+
+      :ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, AgentAccess.topic(page.id))
+      switch_on!(first)
+      assert_receive %Phoenix.Socket.Broadcast{payload: %Ash.Notifier.Notification{}}
+
+      render(second)
+      assert has_element?(second, ~s(#pb-agents-switch[aria-checked="true"]))
+    end
+  end
+
+  describe "two people on the same page" do
+    setup %{conn: conn, page: page, site: site} do
+      :ok = EditorSession.subscribe(Presence.record("page", page.id))
+      {:ok, first, _html} = open_builder(conn, page)
+      assert_receive %Phoenix.Socket.Broadcast{event: "presence_diff"}
+
+      colleague = create_admin("colleague.two@example.com", site.id)
+      {:ok, second, _html} = open_builder(log_in(build_conn_for_host(), colleague), page)
+      assert_receive %Phoenix.Socket.Broadcast{event: "presence_diff"}
+
+      render(first)
+      render(second)
+      %{first: first, second: second}
+    end
+
+    test "opened apart, they are two sessions and see each other", %{
+      first: first,
+      second: second
+    } do
+      refute token(first) == token(second)
+      assert "CT" in avatars(first)
+      assert length(avatars(second)) == 2
+    end
+
+    test "the second is told when the first one's draft changes, and joins that session", %{
+      first: first,
+      second: second,
+      page: page
+    } do
+      refute has_element?(second, "#pb-elsewhere-bar")
+
+      draft_id = autosave!(first)
+      render(second)
+
+      assert has_element?(second, "#pb-elsewhere-bar")
+      refute has_element?(first, "#pb-elsewhere-bar")
+
+      second |> element("#pb-elsewhere-join") |> render_click()
+
+      assert_redirect(
+        second,
+        "/admin/dashboard/runtime/builder/page/#{page.id}?session=#{token(first)}"
+      )
+
+      assert is_binary(draft_id)
+    end
+
+    test "the line goes when dismissed", %{first: first, second: second} do
+      autosave!(first)
+      render(second)
+
+      second |> element("#pb-elsewhere-dismiss") |> render_click()
+      refute has_element?(second, "#pb-elsewhere-bar")
+    end
+  end
+end

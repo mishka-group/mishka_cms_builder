@@ -8197,6 +8197,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   attr(:resumable, :any, default: nil)
   attr(:inherited_draft, :any, default: nil)
 
+  attr(:elsewhere, :any,
+    default: nil,
+    doc: "another session's draft of this document that just changed: `%{draft_id, label}`"
+  )
+
   attr(:asset_failures, :list,
     default: [],
     doc: "the CSS and JS bundles behind this document whose last build failed"
@@ -8405,6 +8410,42 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             class="h-7 flex-none rounded-[8px] border border-[#e8d9bb] bg-white px-2.5 font-['Space_Grotesk'] text-[11px] font-bold text-[#8a5514] hover:bg-[#fdf7ec]"
           >
             {gettext("Discard")}
+          </button>
+        </div>
+
+        <%!-- ANOTHER SESSION'S DRAFT OF THIS DOCUMENT CHANGED. Two people who opened the page apart
+            edit two drafts, and the last publish wins; this says the other one moved, and the button
+            joins the session writing it, where both edit one draft and see each other's changes. --%>
+        <div
+          :if={@elsewhere}
+          id="pb-elsewhere-bar"
+          role="status"
+          class="flex flex-none flex-wrap items-center gap-2.5 border-b border-[#dcdbf5] bg-[#f2f1fc] px-4 py-[9px]"
+        >
+          <span class="grid size-[22px] flex-none place-items-center rounded-[7px] bg-[#e4e2f7] text-[#4f4bcc]">
+            <.icon name={:people} size={12} />
+          </span>
+          <span class="min-w-0 flex-1 text-[11.5px] font-semibold text-[#2e2b6b]">
+            {gettext("“{$label}”, another draft of this document, just changed.",
+              label: @elsewhere.label
+            )}
+          </span>
+          <button
+            type="button"
+            id="pb-elsewhere-join"
+            phx-click="join_elsewhere"
+            phx-value-draft={@elsewhere.draft_id}
+            class="h-7 flex-none rounded-[8px] bg-[linear-gradient(140deg,#6d69e6,#4f4bcc)] px-2.5 font-['Space_Grotesk'] text-[11px] font-bold text-white"
+          >
+            {gettext("Join that session")}
+          </button>
+          <button
+            type="button"
+            id="pb-elsewhere-dismiss"
+            phx-click="dismiss_elsewhere"
+            class="h-7 flex-none rounded-[8px] border border-[#dcdbf5] bg-white px-2.5 font-['Space_Grotesk'] text-[11px] font-bold text-[#4f4bcc] hover:bg-[#faf9fe]"
+          >
+            {gettext("Dismiss")}
           </button>
         </div>
 
@@ -9312,6 +9353,12 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   attr(:ai_prompt, :string, default: "")
   attr(:ai_backend, :any, default: nil)
   attr(:ai_attachment, :any, default: nil)
+
+  attr(:agent_card, :any,
+    default: nil,
+    doc: "the Assistant tab's agents card (`MishkaCmsBuilderWeb.Live.PageAgents.assign_card/4`)"
+  )
+
   # `record` is read by `.audit`, which derives its findings from the document and the row, and by
   # `.layers`, whose `.interface` group is a view of two of that row's columns. `section` says which
   # kind of document this is, which is the only thing that decides whether that group exists at all.
@@ -9347,6 +9394,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         expanded={@expanded}
         record={@record}
         section={@section}
+        current_user={@current_user}
+      />
+      <KindAssistant.agents
+        :if={@right_tab == :assistant and @agent_card}
+        card={@agent_card}
         current_user={@current_user}
       />
       <KindAssistant.empty

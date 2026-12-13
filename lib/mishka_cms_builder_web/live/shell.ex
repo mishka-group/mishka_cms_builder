@@ -903,7 +903,11 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   end
 
   attr(:current_user, :any, default: nil)
-  attr(:editors, :list, default: [], doc: "everybody else in the session, from `Presence`")
+
+  attr(:editors, :list,
+    default: [],
+    doc: "everybody else with the document open, people and agents, from `Presence`"
+  )
 
   @doc """
   Who is in this session: you first, then up to two others and a "+N", each disc in its person's
@@ -919,13 +923,17 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       title={avatars_title(@editors)}
       class="ml-1 flex flex-none items-center max-[1180px]:hidden"
     >
+      <%!-- An agent's chip is a rounded square, a person's a circle: "Claude Code, as Sam" is not
+            a colleague, and the stack says so before the name is read. --%>
       <span
         :for={chip <- avatars(@current_user, @editors)}
         role="img"
         aria-label={chip.name}
         title={chip.name}
+        data-agent={chip.agent? && "true"}
         class={[
-          "grid size-[26px] place-items-center rounded-full border-2 border-(--pb-chrome) font-['Space_Grotesk'] text-[10px] font-bold [&:not(:first-child)]:-ml-2",
+          "grid size-[26px] place-items-center border-2 border-(--pb-chrome) font-['Space_Grotesk'] text-[10px] font-bold [&:not(:first-child)]:-ml-2",
+          (chip.agent? && "rounded-[8px]") || "rounded-full",
           chip.tone
         ]}
       >
@@ -2268,15 +2276,19 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
     me = Presence.name(user, user)
 
     people =
-      [{Presence.initials(user), me, gettext("{$name} (you)", name: me)}] ++
-        Enum.map(Enum.take(editors, 2), &{&1.initials, &1.name, &1.name})
+      [{Presence.initials(user), me, gettext("{$name} (you)", name: me), false}] ++
+        Enum.map(Enum.take(editors, 2), &{&1.initials, &1.name, &1.name, is_binary(&1[:agent])})
 
     {chips, _taken} =
-      Enum.map_reduce(people, MapSet.new(), fn {initials, name, label}, taken ->
+      Enum.map_reduce(people, MapSet.new(), fn {initials, name, label, agent?}, taken ->
         colour = free_colour(avatar_colour(name), taken)
 
-        {%{initials: initials, name: label, tone: avatar_colour_class(colour) <> " text-white"},
-         MapSet.put(taken, colour)}
+        {%{
+           initials: initials,
+           name: label,
+           agent?: agent?,
+           tone: avatar_colour_class(colour) <> " text-white"
+         }, MapSet.put(taken, colour)}
       end)
 
     chips ++ overflow(Enum.drop(editors, 2))
@@ -2303,6 +2315,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       %{
         initials: "+#{length(rest)}",
         name: Enum.map_join(rest, ", ", & &1.name),
+        agent?: false,
         tone: "bg-(--pb-fill) text-(--pb-text-muted)"
       }
     ]
