@@ -171,7 +171,7 @@ defmodule MishkaCmsBuilder.Graph do
     Enum.concat([
       for(
         id <- Enum.uniq(ids -- Enum.uniq(ids)),
-        do: problem(:id, gettext("%{id} is used twice.", id: id))
+        do: problem(:id, gettext("{$id} is used twice.", id: id))
       ),
       for(
         node <- nodes,
@@ -180,7 +180,7 @@ defmodule MishkaCmsBuilder.Graph do
         do:
           problem(
             :nodes,
-            gettext("%{id} sits in %{container}, which is not there.",
+            gettext("{$id} sits in {$container}, which is not there.",
               id: id_of(node),
               container: container
             )
@@ -193,7 +193,7 @@ defmodule MishkaCmsBuilder.Graph do
         do:
           problem(
             :containers,
-            gettext("%{id} sits in %{parent}, which is not there.",
+            gettext("{$id} sits in {$parent}, which is not there.",
               id: id_of(container),
               parent: parent
             )
@@ -202,7 +202,7 @@ defmodule MishkaCmsBuilder.Graph do
       for(
         container <- containers,
         circle?(container, Map.new(containers, &{id_of(&1), field_of(&1, :parent)})),
-        do: problem(:containers, gettext("%{id} sits inside itself.", id: id_of(container)))
+        do: problem(:containers, gettext("{$id} sits inside itself.", id: id_of(container)))
       ),
       for(
         edge <- edges,
@@ -211,7 +211,7 @@ defmodule MishkaCmsBuilder.Graph do
         do:
           problem(
             :edges,
-            gettext("%{id} joins %{end}, which is not there.",
+            gettext("{$id} joins {$end}, which is not there.",
               id: id_of(edge),
               end: field_of(edge, side)
             )

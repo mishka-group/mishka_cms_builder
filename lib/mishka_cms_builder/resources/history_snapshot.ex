@@ -58,11 +58,11 @@ defmodule MishkaCmsBuilder.HistorySnapshot do
   @doc """
   Largest HEEx a snapshot will be taken of, in bytes, for a change made by `author_type`.
 
-  The assistant's rows are allowed a bigger document than anybody else's; see the note above
-  `@ai_max_bytes`.
+  The assistant's rows, and an outside agent's, are allowed a bigger document than anybody else's;
+  see the note above `@ai_max_bytes`.
   """
   @spec max_bytes(atom() | nil) :: pos_integer()
-  def max_bytes(:ai), do: @ai_max_bytes
+  def max_bytes(author_type) when author_type in [:ai, :agent], do: @ai_max_bytes
   def max_bytes(_author_type), do: @max_bytes
 
   postgres do

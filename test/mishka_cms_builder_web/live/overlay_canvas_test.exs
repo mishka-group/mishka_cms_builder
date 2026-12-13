@@ -35,7 +35,7 @@ defmodule MishkaCmsBuilderWeb.Live.OverlayCanvasTest do
   """
   use MishkaCmsCore.ConnCase
 
-  import MishkaCmsBuilder.LiveCase, only: [token: 1]
+  import MishkaCmsBuilder.LiveCase, only: [token: 1, has_text?: 3]
 
   import Phoenix.LiveViewTest
   import MishkaCmsCore.Test.Factory
@@ -553,7 +553,7 @@ defmodule MishkaCmsBuilderWeb.Live.OverlayCanvasTest do
     } do
       render_click(view, "inspect", %{"id" => sidebar.id})
 
-      assert has_element?(
+      assert has_text?(
                view,
                "#pb-overlay-docked",
                "Always visible at this width — edit it on the page"
@@ -563,13 +563,13 @@ defmodule MishkaCmsBuilderWeb.Live.OverlayCanvasTest do
 
       render_click(view, "set_device", %{"device" => "mobile"})
 
-      assert has_element?(view, "#pb-overlay-open", "Open on canvas")
+      assert has_text?(view, "#pb-overlay-open", "Open on canvas")
       refute has_element?(view, "#pb-overlay-docked")
 
       render_click(view, "set_device", %{"device" => "frames"})
 
-      assert has_element?(view, "#pb-overlay-open", "Open on canvas")
-      assert has_element?(view, "#pb-overlay-docked", "From md up it is always visible")
+      assert has_text?(view, "#pb-overlay-open", "Open on canvas")
+      assert has_text?(view, "#pb-overlay-docked", "From md up it is always visible")
     end
   end
 

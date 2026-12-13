@@ -311,16 +311,16 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       assert reread!(MishkaCmsCore.Runtime.Page, page.id).layout_id == nil
 
       html = view |> element("#pb-stage-publish-now") |> render_click()
-      assert html =~ "Page published."
+      assert unmarked(html) =~ "Page published."
 
       live = reread!(MishkaCmsCore.Runtime.Page, page.id)
       assert live.layout_id == layout.id
-      assert live.title == "Drafted title"
-      assert live.path == "/drafted"
-      assert live.description == "Drafted description."
+      assert unmarked(live.title) == "Drafted title"
+      assert unmarked(live.path) == "/drafted"
+      assert unmarked(live.description) == "Drafted description."
       assert stored_tag(live, "property", "og:image").content == "/uploads/drafted.png"
-      refute live.template =~ "Contact Us", "the markup did not go with them"
-      assert live.template =~ "Reach out any time."
+      refute unmarked(live.template) =~ "Contact Us", "the markup did not go with them"
+      assert unmarked(live.template) =~ "Reach out any time."
     end
 
     # THE EDITOR'S OWN SAVE IS NOT SOMEBODY ELSE'S CHANGE. A setting saved to the page itself while
@@ -2146,19 +2146,19 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       render_click(view, "draft_sheet", %{})
       html = render_async(view)
 
-      assert html =~ "border px-3 py-2.5 border-[#dcdbf5] bg-[#f2f1fc]"
-      assert html =~ "rounded-[8px] bg-[#e4e2f7] text-[#4f4bcc]"
-      assert html =~ "text-[12px] font-bold text-[#2e2b6b]"
-      assert html =~ "tracking-[0.08em] text-[#4f4bcc]"
+      assert unmarked(html) =~ "border px-3 py-2.5 border-[#dcdbf5] bg-[#f2f1fc]"
+      assert unmarked(html) =~ "rounded-[8px] bg-[#e4e2f7] text-[#4f4bcc]"
+      assert unmarked(html) =~ "text-[12px] font-bold text-[#2e2b6b]"
+      assert unmarked(html) =~ "tracking-[0.08em] text-[#4f4bcc]"
 
-      assert html =~ "border px-3 py-2.5 border-[#ecebe6] bg-white hover:bg-[#f7f6f3]"
-      assert html =~ "rounded-[8px] bg-[#f2f1ec] text-[#6d6a63]"
-      assert html =~ "text-[12px] font-semibold text-[#1b1a18]"
+      assert unmarked(html) =~ "border px-3 py-2.5 border-[#ecebe6] bg-white hover:bg-[#f7f6f3]"
+      assert unmarked(html) =~ "rounded-[8px] bg-[#f2f1ec] text-[#6d6a63]"
+      assert unmarked(html) =~ "text-[12px] font-semibold text-[#1b1a18]"
 
-      assert html =~ "rounded-[7px] text-[#a8a5a0] hover:bg-white hover:text-[#4f4bcc]"
-      assert html =~ "rounded-[7px] text-[#a8a5a0] hover:bg-white hover:text-[#c0392b]"
-      assert html =~ "Delete the draft “Being edited”? This cannot be undone."
-      assert html =~ "flex flex-col gap-1.5"
+      assert unmarked(html) =~ "rounded-[7px] text-[#a8a5a0] hover:bg-white hover:text-[#4f4bcc]"
+      assert unmarked(html) =~ "rounded-[7px] text-[#a8a5a0] hover:bg-white hover:text-[#c0392b]"
+      assert unmarked(html) =~ "Delete the draft “Being edited”? This cannot be undone."
+      assert unmarked(html) =~ "flex flex-col gap-1.5"
     end
 
     test "an empty list says so, in its own words", %{conn: conn, page: page} do
@@ -2556,7 +2556,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
 
       assert has_element?(view, "#pb-inherited-bar")
       html = render(view)
-      assert html =~ "You picked “The older one”"
+      assert unmarked(html) =~ "You picked “The older one”"
       refute html =~ newer.label
     end
 
@@ -2643,7 +2643,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
 
       again = open_with_draft(conn, page, picked.id)
 
-      assert render(again) =~ "You picked “The one I picked”"
+      assert unmarked(render(again)) =~ "You picked “The one I picked”"
       again |> element("#pb-inherited-continue") |> render_click()
       assert editor(again).draft_id == picked.id
     end
@@ -2826,15 +2826,15 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       render_click(theirs, "open_sheet", %{"sheet" => "history"})
       render_async(theirs)
 
-      assert history_author(theirs, row) == "Assistant · annotated by Master"
-      refute render(theirs) =~ "boss@example.com"
-      refute render(theirs) =~ ">boss<"
+      assert unmarked(history_author(theirs, row)) == "Assistant · annotated by Master"
+      refute unmarked(render(theirs)) =~ "boss@example.com"
+      refute unmarked(render(theirs)) =~ ">boss<"
 
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "history"})
       render_async(view)
 
-      assert history_author(view, row) == "Assistant · annotated by boss@example.com"
+      assert unmarked(history_author(view, row)) == "Assistant · annotated by boss@example.com"
     end
 
     test "an edit reaches the log, with the person who made it", %{conn: conn, page: page} do

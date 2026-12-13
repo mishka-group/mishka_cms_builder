@@ -68,8 +68,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
           ],
           do: at
 
-    assert view
-           |> has_element?("#pb-kind-saved", "Saved · " <> Localized.time(saved_at, :Hm))
+    assert has_text?(view, "#pb-kind-saved", "Saved · " <> Localized.time(saved_at, :Hm))
   end
 
   test "every kind callback is handed the document as plain data, as save/2 is", %{conn: conn} do
@@ -95,7 +94,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
     render_async(view)
 
     assert_receive {:saved, _document}
-    assert view |> has_element?("#pb-kind-saved", "Not saved: The disk is full.")
+    assert has_text?(view, "#pb-kind-saved", "Not saved: The disk is full.")
 
     place(view, "done", 640, 520)
     render_async(view)
@@ -115,7 +114,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
     |> render_hook("graph_move", %{"id" => "end", "container" => "work"})
 
     open_audit(view)
-    assert view |> has_element?("#pb-kind-checks", "Done has no step.")
+    assert has_text?(view, "#pb-kind-checks", "Done has no step.")
   end
 
   test "a second admin watches while the first holds, and takes over when the first leaves",

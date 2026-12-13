@@ -99,7 +99,7 @@ defmodule MishkaCmsBuilder.Activity.EditorHistoryTest do
       record(context, %{label: "Edited text", target: "<h1>", kind: :content})
 
       assert [%{message: message}] = editor_rows()
-      assert message == "Edited text — <h1>"
+      assert unmarked(message) == "Edited text — <h1>"
     end
 
     test "a change with no element still reads", context do
@@ -129,7 +129,7 @@ defmodule MishkaCmsBuilder.Activity.EditorHistoryTest do
         label: "Styled button"
       })
 
-      labels = editor_rows() |> Enum.map(& &1.resource_label) |> Enum.sort()
+      labels = editor_rows() |> Enum.map(&unmarked(&1.resource_label)) |> Enum.sort()
 
       assert labels == ["Editor · Component", "Editor · Page"]
     end

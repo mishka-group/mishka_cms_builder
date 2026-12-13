@@ -383,7 +383,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
 
   defp pipe_name(graph, edge),
     do:
-      gettext("%{from} → %{to}",
+      gettext("{$from} → {$to}",
         from: graph |> Graph.get(edge.from) |> end_name(edge.from),
         to: graph |> Graph.get(edge.to) |> end_name(edge.to)
       )

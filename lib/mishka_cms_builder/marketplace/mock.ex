@@ -363,7 +363,7 @@ defmodule MishkaCmsBuilder.Marketplace.Mock do
     do:
       {:error,
        {:not_available,
-        gettext("%{kind} %{id} cannot be installed from the mock registry", kind: kind, id: id)}}
+        gettext("{$kind} {$id} cannot be installed from the mock registry", kind: kind, id: id)}}
 
   defp filter_by(items, filters, key) do
     case Map.get(filters, :category) do

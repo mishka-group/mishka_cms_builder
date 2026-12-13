@@ -96,7 +96,7 @@ defmodule MishkaCmsBuilderWeb.Live.PartPlacementTest do
 
     render_hook(view, "drop", %{"template" => @footer, "parent_id" => slot.id, "index" => 0})
 
-    assert render(view) =~ "Card Footer goes inside Card, so it arrived in a new one."
+    assert unmarked(render(view)) =~ "Card Footer goes inside Card, so it arrived in a new one."
     assert [footer] = named(view, "chelekom-card-footer")
     assert [card] = named(view, "chelekom-card")
     assert footer.parent_id == card.id

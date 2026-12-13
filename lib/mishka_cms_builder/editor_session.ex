@@ -78,6 +78,9 @@ defmodule MishkaCmsBuilder.EditorSession do
   use GuardedStruct
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsCore.Localized
+  alias MishkaCmsCore.Runtime.Languages
+
   require MishkaCmsCore.Runtime.Authoring.Strict
 
   alias MishkaCmsCore.Builder.Events
@@ -144,6 +147,10 @@ defmodule MishkaCmsBuilder.EditorSession do
     field(:hover, String.t())
     field(:breakpoint, atom(), default: :base)
     field(:pseudo, atom(), default: :base)
+    # THE LANGUAGE THE DOCUMENT IS WRITTEN IN: a page's own, or the site's first for a layout, a
+    # component, an error page and a page with none. The canvas frame speaks it, and the frame
+    # starts in its direction.
+    field(:language, String.t())
     field(:dir, String.t(), default: "ltr")
     # The CSS an author wrote for individual elements, already compiled. It rides the session for
     # the same reason `dir` does: that is what gets it into the canvas frame without reloading it,
@@ -254,6 +261,10 @@ defmodule MishkaCmsBuilder.EditorSession do
 
   `:template` is the HEEx to edit; a malformed one returns `{:error, %{line:, column:, message:}}`
   so the editor can show it rather than failing the mount.
+
+  `:language` is the document's language; with none (a layout, a component, an error page) the
+  session holds the site's first (`MishkaCmsCore.Runtime.Languages.primary/1`). `dir` starts in its
+  direction, so a right-to-left page is drawn right to left until the author turns it.
   """
   @spec open(map()) :: {:ok, t()} | {:error, term()}
   def open(attrs) do
@@ -329,8 +340,17 @@ defmodule MishkaCmsBuilder.EditorSession do
       # made every status look like the same session and every draft land on the default entry.
       status: attrs[:status]
     }
+    |> Map.merge(spoken(attrs[:language], attrs[:site_id]))
     |> Enum.reject(fn {_key, value} -> is_nil(value) end)
     |> Map.new()
+  end
+
+  defp spoken(language, _site_id) when is_binary(language) and language != "",
+    do: %{language: language, dir: Languages.direction(language)}
+
+  defp spoken(_no_language, site_id) do
+    language = Languages.primary(site_id)
+    %{language: language, dir: Languages.direction(language)}
   end
 
   @doc "Fetches an open session."
@@ -1532,10 +1552,10 @@ defmodule MishkaCmsBuilder.EditorSession do
   defp joined(sentences), do: sentences |> Enum.reject(&is_nil/1) |> Enum.join(" ")
 
   defp placed_instead(:before, reason, where),
-    do: gettext("%{reason} Placed before %{where} instead.", reason: reason, where: where)
+    do: gettext("{$reason} Placed before {$where} instead.", reason: reason, where: where)
 
   defp placed_instead(:after, reason, where),
-    do: gettext("%{reason} Placed after %{where} instead.", reason: reason, where: where)
+    do: gettext("{$reason} Placed after {$where} instead.", reason: reason, where: where)
 
   # The top of the document as a drop names it, which is what `settled_index/2` compares against.
   defp wire_parent(:root), do: "root"
@@ -2029,7 +2049,7 @@ defmodule MishkaCmsBuilder.EditorSession do
   Switches the writing direction the CANVAS is rendered in.
 
   Session state rather than chrome state, because the thing that has to flip is the document being
-  edited — an author checking a Persian or Arabic page wants the page mirrored, not the editor around
+  edited — an author checking an Arabic or Hebrew page wants the page mirrored, not the editor around
   it. Riding on the session is what gets it into the iframe without reloading the canvas.
   """
   @spec set_dir(String.t(), String.t()) :: {:ok, t()} | {:error, term()}
@@ -2263,7 +2283,7 @@ defmodule MishkaCmsBuilder.EditorSession do
           )
 
         {:ok, ops,
-         gettext("replace %{count} × “%{needle}”",
+         Localized.plain("default", gettext_noop("replace {$count} × “{$needle}”"),
            count: total(hits),
            needle: String.trim(needle)
          )}
@@ -2352,7 +2372,13 @@ defmodule MishkaCmsBuilder.EditorSession do
     ops = Enum.map(ids, &%{kind: :delete, node_id: &1})
 
     label =
-      ngettext("delete %{count} element", "delete %{count} elements", length(ids))
+      Localized.plain(
+        "default",
+        gettext_noop(
+          ".input {$count :number}\n.match $count\none {{delete {$count} element}}\n* {{delete {$count} elements}}"
+        ),
+        count: length(ids)
+      )
 
     with {:ok, _session} <- apply_ops(token, ops, label) do
       commit(token, &marks(%{&1 | marked: MapSet.new(), selection: nil}))
@@ -2363,7 +2389,7 @@ defmodule MishkaCmsBuilder.EditorSession do
     apply_ops(
       token,
       Enum.map(ids, &%{kind: :duplicate, node_id: &1}),
-      gettext("duplicate %{count}", count: length(ids))
+      Localized.plain("default", gettext_noop("duplicate {$count}"), count: length(ids))
     )
   end
 
@@ -2378,7 +2404,9 @@ defmodule MishkaCmsBuilder.EditorSession do
       apply_ops(
         token,
         Enum.flat_map(ids, &style_ops(&1, look)),
-        gettext("paste styles onto %{count}", count: length(ids)),
+        Localized.plain("default", gettext_noop("paste styles onto {$count}"),
+          count: length(ids)
+        ),
         bucket: :style
       )
     end
@@ -2641,6 +2669,10 @@ defmodule MishkaCmsBuilder.EditorSession do
   Whatever arrives is renumbered first. A document typed into the code drawer, imported, or restored
   from a draft written before this rule existed can hold two forms answering to one name, and the
   page that comes out of it routes both forms' submissions to one handler.
+
+  `opts`: `:reason` (`:restore` by default) names what it was in the undo list, `dirty?: false`
+  keeps the session saved, and `:author_type` and `:backend` name who made it when it was not the
+  session's own person, as `apply_ops/4` takes them.
   """
   @spec put_tree(String.t(), Tree.t(), keyword()) :: {:ok, t()} | {:error, term()}
   def put_tree(token, %Tree{} = tree, opts \\ []),
@@ -2669,16 +2701,19 @@ defmodule MishkaCmsBuilder.EditorSession do
       token,
       fn session ->
         case change.(session.tree) do
-          {:ok, %Tree{} = tree} -> replaced(session, Naming.dedupe(tree), reason, dirty?, step)
-          refused -> refused
+          {:ok, %Tree{} = tree} ->
+            replaced(session, Naming.dedupe(tree), reason, dirty?, step, by(opts))
+
+          refused ->
+            refused
         end
       end,
       [steps: [step]] ++ opts
     )
   end
 
-  defp replaced(session, tree, reason, dirty?, step) do
-    entry = Journal.replacement_entry(session, tree, reason, step)
+  defp replaced(session, tree, reason, dirty?, step, by) do
+    entry = Journal.replacement_entry(session, tree, reason, step, by)
 
     next = %{
       session
@@ -2700,6 +2735,8 @@ defmodule MishkaCmsBuilder.EditorSession do
 
     {:store, next, {:tree_replaced, reason}}
   end
+
+  defp by(opts), do: Keyword.take(opts, [:author_type, :backend])
 
   # EVERY ID THE SESSION HOLDS IS STALE after a whole-document replacement. A snapshot is HEEx, and
   # parsing it back mints fresh node ids, so the element that was selected is still on screen under a

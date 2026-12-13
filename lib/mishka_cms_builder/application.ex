@@ -46,6 +46,7 @@ defmodule MishkaCmsBuilder.Application do
     MishkaCmsBuilder.Plugins.ProvisionSnippet,
     MishkaCmsBuilder.Activity.EditorHistory,
     MishkaCmsBuilder.Plugins.Settings,
+    MishkaCmsBuilder.Plugins.AgentOperations,
     MishkaCmsBuilder.Plugins.ReleaseDraftHistory.PageDraftDestroy,
     MishkaCmsBuilder.Plugins.ReleaseDraftHistory.PageDraftMasterDestroy,
     MishkaCmsBuilder.Plugins.ReleaseDraftHistory.LayoutDraftDestroy,

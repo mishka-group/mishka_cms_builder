@@ -66,7 +66,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHold do
         socket
         |> hold(asking: holder)
         |> said(
-          gettext("Asked. The draft moves to you in %{seconds} seconds unless %{name} says no.",
+          gettext("Asked. The draft moves to you in {$seconds} seconds unless {$name} says no.",
             seconds: seconds(),
             name: name(socket, holder)
           )
@@ -111,7 +111,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHold do
   def kept(socket, actor_id) do
     socket
     |> hold(asking: nil)
-    |> said(gettext("%{name} keeps editing the draft.", name: name(socket, actor_id)))
+    |> said(gettext("{$name} keeps editing the draft.", name: name(socket, actor_id)))
   end
 
   @doc """
@@ -124,7 +124,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHold do
     socket
     |> assign(:who_open?, false)
     |> said(
-      gettext("%{name} was asked. The draft moves when they accept.", name: name(socket, to))
+      gettext("{$name} was asked. The draft moves when they accept.", name: name(socket, to))
     )
   end
 
@@ -166,14 +166,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHold do
   @spec refused(Phoenix.LiveView.Socket.t(), String.t() | nil) :: Phoenix.LiveView.Socket.t()
   def refused(socket, actor_id),
     do:
-      said(socket, gettext("%{name} said no. You keep the draft.", name: name(socket, actor_id)))
+      said(socket, gettext("{$name} said no. You keep the draft.", name: name(socket, actor_id)))
 
   @doc "What a page that let the draft go says: who has it now."
   @spec moved(Phoenix.LiveView.Socket.t(), String.t() | nil) :: Phoenix.LiveView.Socket.t()
   def moved(socket, nil), do: socket
 
   def moved(socket, actor_id),
-    do: said(socket, gettext("The draft moved to %{name}.", name: name(socket, actor_id)))
+    do: said(socket, gettext("The draft moved to {$name}.", name: name(socket, actor_id)))
 
   defp hold(socket, changes),
     do: Phoenix.Component.update(socket, :hold, &Map.merge(&1, Map.new(changes)))
@@ -225,17 +225,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindHold do
   end
 
   defp who_title(%{mine?: true}, [one]),
-    do: gettext("%{name} is viewing this draft", name: one.name)
+    do: gettext("{$name} is viewing this draft", name: one.name)
 
   defp who_title(hold, [one]) do
     case holds?(hold, one) do
-      true -> gettext("%{name} is editing this draft", name: one.name)
-      false -> gettext("%{name} is viewing this draft", name: one.name)
+      true -> gettext("{$name} is editing this draft", name: one.name)
+      false -> gettext("{$name} is viewing this draft", name: one.name)
     end
   end
 
   defp who_title(_hold, editors),
-    do: gettext("%{count} others have this draft open", count: length(editors))
+    do: gettext("{$count} others have this draft open", count: length(editors))
 
   attr(:hold, :map, required: true)
   attr(:editors, :list, default: [])
@@ -256,7 +256,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHold do
       <Panels.icon name={:people} size={16} class="flex-none text-(--pb-focus)" />
       <p :if={@hold[:asked]} class="min-w-0 flex-1 text-[12.5px] font-semibold text-(--pb-text)">
         {gettext(
-          "%{name} asks to take over. The draft moves to them in %{seconds} seconds unless you keep it.",
+          "{$name} asks to take over. The draft moves to them in {$seconds} seconds unless you keep it.",
           name: editor_name(@editors, @hold.asked.actor_id),
           seconds: seconds()
         )}
@@ -271,7 +271,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHold do
         {gettext("Keep editing")}
       </button>
       <p :if={@hold[:offer]} class="min-w-0 flex-1 text-[12.5px] font-semibold text-(--pb-text)">
-        {gettext("%{name} hands you the draft.",
+        {gettext("{$name} hands you the draft.",
           name: editor_name(@editors, @hold.offer.from_id)
         )}
       </p>
@@ -381,7 +381,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHold do
                   phx-value-id={editor.id}
                   class={primary()}
                 >
-                  {gettext("Hand the draft to %{name}", name: editor.name)}
+                  {gettext("Hand the draft to {$name}", name: editor.name)}
                 </button>
               </li>
             </ul>
@@ -402,16 +402,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindHold do
             </h3>
             <p>
               {gettext(
-                "A viewer can ask to take over. The editor sees the request and has %{seconds} seconds to say no. After that the draft moves to the person who asked. The draft is saved after each change, so nothing is lost when it moves.",
+                "A viewer can ask to take over. The editor sees the request and has {$seconds} seconds to say no. After that the draft moves to the person who asked. The draft is saved after each change, so nothing is lost when it moves.",
                 seconds: seconds()
               )}
             </p>
           </section>
           <p class="text-[11.5px] text-(--pb-text-muted)">
-            {ngettext(
-              "Closing the builder, or %{count} minute without a change, frees the draft for the next person.",
-              "Closing the builder, or %{count} minutes without a change, frees the draft for the next person.",
-              @idle_minutes
+            {gettext(
+              ".input {$count :number}\n.match $count\none {{Closing the builder, or {$count} minute without a change, frees the draft for the next person.}}\n* {{Closing the builder, or {$count} minutes without a change, frees the draft for the next person.}}",
+              count: @idle_minutes
             )}
           </p>
         </div>
@@ -441,14 +440,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHold do
   defp asks?(_hold, _user), do: false
 
   defp own_line(%{mine?: true} = hold),
-    do: gettext("editing since %{time}", time: at(hold[:since]))
+    do: gettext("editing since {$time}", time: at(hold[:since]))
 
-  defp own_line(hold), do: gettext("viewing since %{time}", time: at(hold[:since]))
+  defp own_line(hold), do: gettext("viewing since {$time}", time: at(hold[:since]))
 
   defp their_line(hold, editor) do
     case holds?(hold, editor) do
-      true -> gettext("editing since %{time}", time: at(hold.holder[:since] || editor.at))
-      false -> gettext("viewing since %{time}", time: at(editor.at))
+      true -> gettext("editing since {$time}", time: at(hold.holder[:since] || editor.at))
+      false -> gettext("viewing since {$time}", time: at(editor.at))
     end
   end
 

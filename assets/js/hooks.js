@@ -801,8 +801,8 @@ const PbZoom = {
 // THE EDITOR'S KEYBOARD, in one place because two hooks read it — `PbShortcuts` on the chrome and
 // `PbCanvas` inside the frame, which cannot see the chrome's listener at all.
 //
-// MATCHED ON THE PHYSICAL KEY, NOT ON THE CHARACTER. `event.key` is what the LAYOUT produced: on a
-// Persian keyboard ⌘Z arrives as `ز`, on a Russian one as `я`, on Dvorak as `;`. Every shortcut here
+// MATCHED ON THE PHYSICAL KEY, NOT ON THE CHARACTER. `event.key` is what the LAYOUT produced: on an
+// Arabic keyboard ⌘Z arrives as `ئ`, on a Russian one as `я`, on Dvorak as `;`. Every shortcut here
 // compared against `"z"` and friends, so on any non-Latin layout the whole editor keyboard was dead
 // — undo, save, copy, paste, duplicate, the command palette, all of it — with nothing on screen to
 // say why. Reported as "I pressed Ctrl+Z and the second block didn't come back"; reverting from the

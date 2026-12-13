@@ -532,14 +532,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       view |> element("#pb-kind-tool-add_group") |> render_click()
 
       refute has_element?(view, "#pb-undo-button[disabled]")
-      assert attribute(view, "#pb-undo-button", "title") =~ "Added a group"
-      assert render(view) =~ "Drop a step here"
+      assert unmarked(attribute(view, "#pb-undo-button", "title")) =~ "Added a group"
+      assert unmarked(render(view)) =~ "Drop a step here"
       assert has_element?(view, "#pb-redo-button[disabled]")
 
       render_hook(view, "shortcut", %{"key" => "undo"})
 
       assert has_element?(view, "#pb-undo-button[disabled]")
-      assert attribute(view, "#pb-redo-button", "title") =~ "Added a group"
+      assert unmarked(attribute(view, "#pb-redo-button", "title")) =~ "Added a group"
     end
 
     test "each press of Redo is one step, however quick: the buttons hand the press to the hook",

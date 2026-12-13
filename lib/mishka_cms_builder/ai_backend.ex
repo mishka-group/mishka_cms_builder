@@ -109,7 +109,7 @@ defmodule MishkaCmsBuilder.AiBackend.Echo do
        role: :ai,
        text:
          gettext(
-           "No AI backend is configured, so I cannot make this change: %{prompt}. Set `config :mishka_cms_builder, :ai_backend` to connect one.",
+           "No AI backend is configured, so I cannot make this change: {$prompt}. Set `config :mishka_cms_builder, :ai_backend` to connect one.",
            prompt: String.trim(prompt)
          ),
        plain: gettext("Nothing was changed — this editor has no assistant connected yet."),

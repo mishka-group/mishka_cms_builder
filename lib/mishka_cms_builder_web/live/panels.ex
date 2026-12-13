@@ -47,6 +47,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   alias MishkaCmsCore.Runtime.Authoring.Fields
   alias MishkaCmsCore.Runtime.Authoring.Drafts
   alias MishkaCmsCore.Runtime.Media
+  alias MishkaCmsCore.Runtime.Media.Derivatives
   alias MishkaCmsCore.Runtime.MediaCategory
   alias MishkaCmsBuilder.Conditions
   alias MishkaCmsCore.Runtime.Authoring.Containment
@@ -426,7 +427,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           class="inline-flex h-8 items-center gap-1.5 rounded-[9px] bg-(--pb-focus) px-3 text-[12px] font-semibold text-(--pb-on-signal) hover:bg-(--pb-focus-strong)"
         >
           <.icon name={:plus} size={14} />
-          {gettext("Add the first %{node}", node: @words.node)}
+          {gettext("Add the first {$node}", node: @words.node)}
         </button>
         <button
           type="button"
@@ -435,7 +436,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           class="inline-flex h-8 items-center gap-1.5 rounded-[9px] border border-(--pb-border-strong) bg-(--pb-float) px-3 text-[12px] font-semibold text-(--pb-text-2) hover:border-(--pb-focus-glow) hover:text-(--pb-focus)"
         >
           <.icon name={:frames} size={14} />
-          {gettext("Add a %{container}", container: @words.container)}
+          {gettext("Add a {$container}", container: @words.container)}
         </button>
       </div>
     </div>
@@ -444,13 +445,13 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
 
   defp empty_said(%{words: words, library?: true}),
     do:
-      gettext("Nothing here yet. Add a %{node} from the Library, or start with a %{container}.",
+      gettext("Nothing here yet. Add a {$node} from the Library, or start with a {$container}.",
         node: words.node,
         container: words.container
       )
 
   defp empty_said(%{words: words}),
-    do: gettext("Nothing here yet. Start with a %{container}.", container: words.container)
+    do: gettext("Nothing here yet. Start with a {$container}.", container: words.container)
 
   # The sizes each resizable region may be dragged between, in pixels — the prototype's measurements,
   # written once.
@@ -803,12 +804,16 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           <Shell.status_chip
             :if={@problems != []}
             id="pb-problems-dot"
-            label={ngettext("1 to fix", "%{count} to fix", length(@problems))}
+            label={
+              gettext(
+                ".input {$count :number}\n.match $count\none {{1 to fix}}\n* {{{$count} to fix}}",
+                count: length(@problems)
+              )
+            }
             title={
-              ngettext(
-                "1 problem stops a publish — show it",
-                "%{count} problems stop a publish — show them",
-                length(@problems)
+              gettext(
+                ".input {$count :number}\n.match $count\none {{1 problem stops a publish — show it}}\n* {{{$count} problems stop a publish — show them}}",
+                count: length(@problems)
               )
             }
             tone={:error}
@@ -1140,7 +1145,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
                   {gettext("Open in a new tab")}
                 </span>
                 <span class="mt-0.5 block text-[10.5px] font-medium leading-[1.45] text-[#6d6a63]">
-                  {gettext("The shareable link for “%{label}”",
+                  {gettext("The shareable link for “{$label}”",
                     label: MishkaCmsCore.Runtime.Authoring.Drafts.display_label(@draft.label)
                   )}
                 </span>
@@ -1930,8 +1935,14 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     total = Enum.reduce(hits, 0, &(&1.count + &2))
     places = length(hits)
 
-    ngettext("%{count} match in %{places}", "%{count} matches in %{places}", total,
-      places: ngettext("%{count} place", "%{count} places", places)
+    gettext(
+      ".input {$count :number}\n.match $count\none {{{$count} match in {$places}}}\n* {{{$count} matches in {$places}}}",
+      places:
+        gettext(
+          ".input {$count :number}\n.match $count\none {{{$count} place}}\n* {{{$count} places}}",
+          count: places
+        ),
+      count: total
     )
   end
 
@@ -2101,7 +2112,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         </div>
 
         <p :if={picked_block_id(@picked_block)} class="mt-2 text-[10px] font-semibold text-[#4f4bcc]">
-          {gettext("Placing %{label} — click the canvas or a layer",
+          {gettext("Placing {$label} — click the canvas or a layer",
             label: picked_block_id(@picked_block)
           )}
         </p>
@@ -2134,7 +2145,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
               phx-click="pick_block"
               phx-value-block={element.id}
               title={
-                gettext("%{description} — click to place, or drag onto the canvas",
+                gettext("{$description} — click to place, or drag onto the canvas",
                   description: translate(element.description)
                 )
               }
@@ -2173,7 +2184,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             phx-click="pick_block"
             phx-value-block={block.id}
             title={
-              gettext("%{description} — click to place, or drag onto the canvas",
+              gettext("{$description} — click to place, or drag onto the canvas",
                 description: translate(block.description)
               )
             }
@@ -2496,7 +2507,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
               navigate={component_editor_path(component_entry(assigns), @editor, @current_user)}
               title={
                 gettext(
-                  "Edit the ORIGINAL %{name} — its markup is shared, so this changes every page using it",
+                  "Edit the ORIGINAL {$name} — its markup is shared, so this changes every page using it",
                   name: component_entry(assigns).name
                 )
               }
@@ -2763,7 +2774,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
               <span
                 :if={override_count(@selected_node, bp) > 0}
                 id={"pb-bp-count-#{bp}"}
-                title={gettext("%{count} set here", count: override_count(@selected_node, bp))}
+                title={gettext("{$count} set here", count: override_count(@selected_node, bp))}
                 class={[
                   "grid size-[15px] flex-none place-items-center rounded-full font-['Space_Grotesk'] text-[9px] font-bold",
                   (@breakpoint == bp && "bg-[#e4e2f7] text-[#4f4bcc]") ||
@@ -2924,7 +2935,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
                     (own_style(@selected_node, write_bucket(assigns), "background") == value && "") ||
                       value
                   }
-                  title={gettext("Background %{value}", value: value)}
+                  title={gettext("Background {$value}", value: value)}
                   aria-pressed={
                     to_string(own_style(@selected_node, write_bucket(assigns), "background") == value)
                   }
@@ -3013,7 +3024,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
               phx-value-bucket={write_bucket(assigns)}
               class="inline-flex h-[26px] items-center gap-1.5 self-start rounded-[8px] border border-[#f0dcd8] bg-[#fdf3f1] px-2.5 text-[10.5px] font-bold text-[#c0473d] hover:bg-[#fbe9e7]"
             >
-              <.icon name={:undo} size={12} /> {gettext("Clear %{bucket} overrides",
+              <.icon name={:undo} size={12} /> {gettext("Clear {$bucket} overrides",
                 bucket: bucket_label(write_bucket(assigns))
               )}
             </button>
@@ -3035,7 +3046,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             <.icon name={:shield} size={11} class="mt-[1px] flex-none" />
             <span>
               {gettext(
-                "Saved with nonce={csp_nonce()}, this page's security nonce, so the browser applies it."
+                "Saved with nonce=\\{csp_nonce()\\}, this page's security nonce, so the browser applies it."
               )}
             </span>
           </p>
@@ -3140,7 +3151,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
                     :if={kind == "expr"}
                     id={"pb-attr-row-expr-#{name}"}
                     title={
-                      gettext("%{name} holds an expression — what is in the box is its source",
+                      gettext("{$name} holds an expression — what is in the box is its source",
                         name: name
                       )
                     }
@@ -3414,7 +3425,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           <.sentence
             text={
               gettext_noop(
-                "HTML attributes this component does not declare. They reach it through its %{rest} catch-all."
+                "HTML attributes this component does not declare. They reach it through its {$rest} catch-all."
               )
             }
             parts={%{rest: {"code", nil, "@rest"}}}
@@ -3445,7 +3456,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
               :if={kind == "expr"}
               id={"pb-extra-expr-#{name}"}
               title={
-                gettext("%{name} holds an expression — what is in the box is its source", name: name)
+                gettext("{$name} holds an expression — what is in the box is its source", name: name)
               }
               class="flex-none rounded-[5px] bg-[#f2f1fc] px-[5px] py-px font-['Space_Grotesk'] text-[9.5px] font-bold text-[#4f4bcc]"
             >
@@ -3605,7 +3616,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           <.sentence
             text={
               gettext_noop(
-                "Declarations for this element. Write %{self} where you mean it — %{hover}, or a media query."
+                "Declarations for this element. Write {$self} where you mean it — {$hover}, or a media query."
               )
             }
             parts={%{self: {"code", nil, "&"}, hover: {"code", nil, "&:hover"}}}
@@ -3658,7 +3669,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           >
             <span class="font-bold">{Enum.join(@reaching, ", ")}</span>
             {gettext(
-              "reaches inside %{kit}, whose markup this page does not own. A future version of the kit can rename it and this rule would stop matching.",
+              "reaches inside {$kit}, whose markup this page does not own. A future version of the kit can rename it and this rule would stop matching.",
               kit: @kit
             )}
           </p>
@@ -3702,7 +3713,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
               phx-click="move_css_to_controls"
               phx-value-node_id={@node.id}
               phx-value-index={index}
-              title={gettext("Set the %{prop} control from this line", prop: prop)}
+              title={gettext("Set the {$prop} control from this line", prop: prop)}
               class="h-[21px] flex-none rounded-[6px] border border-[#dcdbf5] bg-white px-2 text-[10px] font-bold text-[#4f4bcc] hover:bg-[#f2f1fc]"
             >
               {gettext("Move to controls")}
@@ -4062,7 +4073,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
 
           <span
             :if={!is_nil(@value)}
-            title={gettext("Set on this %{noun}", noun: @noun)}
+            title={gettext("Set on this {$noun}", noun: @noun)}
             class="size-[7px] flex-none rounded-full bg-[#4f4bcc]"
           />
 
@@ -4082,7 +4093,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             phx-value-value_kind="string"
             value={@value}
             title={
-              gettext("%{name} is bound to %{value} — press to store it as plain text instead",
+              gettext("{$name} is bound to {$value} — press to store it as plain text instead",
                 name: @name,
                 value: @value
               )
@@ -4104,7 +4115,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             disabled={@required?}
             title={
               (@required? &&
-                 gettext("%{label} is required — it cannot be removed", label: Inspector.label(@attr))) ||
+                 gettext("{$label} is required — it cannot be removed", label: Inspector.label(@attr))) ||
                 gettext("Remove this property and go back to the component's default")
             }
             class="grid size-[18px] flex-none place-items-center rounded-[5px] text-[#a8a5a0] hover:bg-[#fdf3f1] hover:text-[#c0473d] disabled:cursor-not-allowed disabled:bg-transparent disabled:text-[#d5d3cc]"
@@ -4127,7 +4138,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       </p>
 
       <p :if={@missing?} class="mt-1.5 text-[10px] font-semibold text-[#c0473d]">
-        {gettext("Required — the %{noun} cannot be published without it.", noun: @noun)}
+        {gettext("Required — the {$noun} cannot be published without it.", noun: @noun)}
       </p>
       <p
         :if={@mistyped?}
@@ -4135,7 +4146,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         class="mt-1.5 text-[10px] font-semibold text-[#c0473d]"
       >
         {gettext(
-          "This holds text where the component takes a list or a map, so the %{noun} cannot be published with it. Remove it to go back to the default.",
+          "This holds text where the component takes a list or a map, so the {$noun} cannot be published with it. Remove it to go back to the default.",
           noun: @noun
         )}
       </p>
@@ -4162,7 +4173,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         data-role="pb-attr-shown-when"
         class="mt-1.5 text-[10px] font-medium leading-[1.45] text-[#6d6a63]"
       >
-        {gettext("Shows only when %{switch} is on.", switch: @waiting_on)}
+        {gettext("Shows only when {$switch} is on.", switch: @waiting_on)}
       </p>
     </div>
     """
@@ -4333,8 +4344,18 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         phx-value-name={@name}
         phx-value-value_kind={option_kind(@atom?)}
         value={option_value(value, @atom?)}
-        title={ngettext("%{count} column", "%{count} columns", count)}
-        aria-label={ngettext("%{count} column", "%{count} columns", count)}
+        title={
+          gettext(
+            ".input {$count :number}\n.match $count\none {{{$count} column}}\n* {{{$count} columns}}",
+            count: count
+          )
+        }
+        aria-label={
+          gettext(
+            ".input {$count :number}\n.match $count\none {{{$count} column}}\n* {{{$count} columns}}",
+            count: count
+          )
+        }
         class={[
           "flex h-[30px] w-[54px] flex-none gap-[3px] rounded-[9px] border p-[6px]",
           (chosen?(@value, value) && "border-[#4f4bcc] bg-[#f2f1fc]") ||
@@ -4379,7 +4400,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         >
           <option value="">
             {(default_text(@default) not in [nil, ""] &&
-                gettext("%{value} (default)", value: Inspector.value_label(@attr, @default))) ||
+                gettext("{$value} (default)", value: Inspector.value_label(@attr, @default))) ||
               gettext("— default —")}
           </option>
           <option
@@ -4430,7 +4451,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           :if={@expr?}
           class="truncate font-['Space_Grotesk'] text-[#4f4bcc]"
           data-role="pb-choice-picked"
-          title={gettext("Bound to %{value}: the block reads it as the page draws", value: @value)}
+          title={gettext("Bound to {$value}: the block reads it as the page draws", value: @value)}
         >
           {bound_choice(@value)}
         </span>
@@ -4447,11 +4468,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           data-role="pb-choice-picked"
           title={gettext("The site no longer offers this choice.")}
         >
-          {gettext("%{value} (not offered)", value: @value)}
+          {gettext("{$value} (not offered)", value: @value)}
         </span>
         <span :if={@value in [nil, ""]} class="truncate text-[#8a877f]">
           {(default_text(@default) not in [nil, ""] &&
-              gettext("%{value} (default)", value: @default)) || gettext("Choose one")}
+              gettext("{$value} (default)", value: @default)) || gettext("Choose one")}
         </span>
         <.select_chevron />
       </button>
@@ -4525,7 +4546,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           :if={@choices == []}
           class="px-1 py-3 text-center text-[10.5px] font-medium text-[#a8a5a0]"
         >
-          {gettext("Nothing matches “%{query}”.", query: @query)}
+          {gettext("Nothing matches “{$query}”.", query: @query)}
         </p>
 
         <button
@@ -4747,7 +4768,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         <span class="absolute inset-0 grid place-items-center px-2 text-center text-[10.5px] font-semibold text-[#a8a5a0]">
           {gettext("Nothing loads from this path")}
         </span>
-        <img src={@value} alt="" class="relative h-full w-full object-contain" />
+        <img
+          src={Derivatives.url(@value, :thumb)}
+          alt=""
+          class="relative h-full w-full object-contain"
+        />
       </div>
     </div>
     """
@@ -4776,7 +4801,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     ~H"""
     <p :if={@bound?} class="rounded-[8px] bg-[#faf9f6] px-2 py-1.5 text-[10.5px] text-[#6d6a63]">
       <.sentence
-        text={gettext_noop("This is bound to %{value}, so the editor leaves it alone.")}
+        text={gettext_noop("This is bound to {$value}, so the editor leaves it alone.")}
         parts={%{value: {"span", "font-semibold", @value}}}
       />
     </p>
@@ -4889,7 +4914,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             (@icon_map? &&
                gettext("Not in any installed icon set. Pick one, or choose Text for words.")) ||
               gettext(
-                "Not in any installed icon set — it will still be written as you typed it. {…} keeps an expression."
+                "Not in any installed icon set — it will still be written as you typed it. \\{…\\} keeps an expression."
               )
           }
         >
@@ -4984,14 +5009,14 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         </div>
 
         <p :if={@results == []} class="px-1 py-3 text-center text-[10.5px] font-medium text-[#a8a5a0]">
-          {gettext("No icon matches “%{query}”.", query: @icon_query)}
+          {gettext("No icon matches “{$query}”.", query: @icon_query)}
         </p>
 
         <p
           :if={@total > length(@results)}
           class="mt-1 px-1 text-[9.5px] font-medium text-[#a8a5a0]"
         >
-          {gettext("Showing %{shown} of %{total} — keep typing to narrow it.",
+          {gettext("Showing {$shown} of {$total} — keep typing to narrow it.",
             shown: length(@results),
             total: @total
           )}
@@ -5007,7 +5032,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     case Code.string_to_quoted(source, existing_atoms_only: true) do
       {:ok, {{:., _, [Access, :get]}, _, [{:@, _, [{:query_params, _, _}]}, key]}}
       when is_binary(key) ->
-        gettext("From the page address: %{key}", key: key)
+        gettext("From the page address: {$key}", key: key)
 
       _other ->
         source
@@ -5106,7 +5131,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         <span class="absolute inset-0 grid place-items-center px-2 text-center text-[10px] font-semibold text-[#a8a5a0]">
           {gettext("Nothing loads from this path")}
         </span>
-        <img src={picture(@item)} alt="" class="relative h-full w-full object-contain" />
+        <img
+          src={Derivatives.url(picture(@item), :thumb)}
+          alt=""
+          class="relative h-full w-full object-contain"
+        />
       </div>
 
       <div
@@ -5681,7 +5710,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
                   override of one, and marking it as such made every styled element look edited. --%>
             <span
               :if={override?(@node, @bucket, prop)}
-              title={gettext("Set for %{bucket}", bucket: source_word(@bucket))}
+              title={gettext("Set for {$bucket}", bucket: source_word(@bucket))}
               class="size-[6px] flex-none rounded-full bg-[#5b57d6]"
             />
             <.overruled covered={@covered} prop={prop} />
@@ -5696,7 +5725,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
               phx-value-bucket={@bucket}
               phx-value-prop={prop}
               value=""
-              title={gettext("Clear this %{bucket} override", bucket: source_word(@bucket))}
+              title={gettext("Clear this {$bucket} override", bucket: source_word(@bucket))}
               class="h-[19px] flex-none rounded-[5px] border border-[#ecebe6] bg-white px-1.5 text-[10px] font-bold text-[#6d6a63] hover:border-[#e8b7b1] hover:text-[#d5544b]"
             >
               {gettext("Reset")}
@@ -5705,7 +5734,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
               :if={!own_style(@node, @bucket, prop) && inherited_from(@node, @bucket, prop)}
               class="flex-none text-[9px] font-bold text-[#a8a5a0]"
             >
-              {gettext("from %{source}", source: inherited_from(@node, @bucket, prop))}
+              {gettext("from {$source}", source: inherited_from(@node, @bucket, prop))}
             </span>
           </span>
           <%!-- The `phx-value-*` that say WHICH override this is are only merged into the payload
@@ -6008,7 +6037,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         <span class="text-[10.5px] font-semibold text-[#6d6a63]">{gettext("Shadow")}</span>
         <span
           :if={own_style(@node, @bucket, "shadow")}
-          title={gettext("Set for %{bucket}", bucket: source_word(@bucket))}
+          title={gettext("Set for {$bucket}", bucket: source_word(@bucket))}
           class="size-[6px] flex-none rounded-full bg-[#5b57d6]"
         />
         <.overruled covered={@covered} prop="shadow" />
@@ -6023,7 +6052,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           phx-value-bucket={@bucket}
           phx-value-prop="shadow"
           value=""
-          title={gettext("Clear this %{bucket} override", bucket: source_word(@bucket))}
+          title={gettext("Clear this {$bucket} override", bucket: source_word(@bucket))}
           class="h-[19px] flex-none rounded-[5px] border border-[#ecebe6] bg-white px-1.5 text-[10px] font-bold text-[#6d6a63] hover:border-[#e8b7b1] hover:text-[#d5544b]"
         >
           {gettext("Reset")}
@@ -6041,7 +6070,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           phx-value-bucket={@bucket}
           phx-value-prop="shadow"
           value={(own_style(@node, @bucket, "shadow") == value && "") || value}
-          title={gettext("Shadow %{value}", value: value)}
+          title={gettext("Shadow {$value}", value: value)}
           aria-pressed={to_string(own_style(@node, @bucket, "shadow") == value)}
           class={[
             "grid h-[34px] flex-1 place-items-center rounded-[9px] border-2",
@@ -6313,8 +6342,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         phx-value-bucket={@bucket}
         phx-value-prop={@prop}
         value=""
-        title={gettext("Clear %{label}", label: @label)}
-        aria-label={gettext("Clear %{label}", label: @label)}
+        title={gettext("Clear {$label}", label: @label)}
+        aria-label={gettext("Clear {$label}", label: @label)}
         class="absolute -right-[4px] -top-[5px] z-10 grid size-[13px] place-items-center rounded-full border border-[#ecebe6] bg-white text-[#a8a5a0] opacity-0 hover:border-[#e8b7b1] hover:text-[#d5544b] focus:opacity-100 group-hover/edge:opacity-100"
       >
         <.icon name={:close} size={8} />
@@ -6333,7 +6362,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           value={own_style(@node, @bucket, @prop)}
           placeholder={effective_style(@node, @bucket, @prop) || "–"}
           title={
-            gettext("%{label} — %{property}",
+            gettext("{$label} — {$property}",
               label: @label,
               property: Styles.declaration(@prop, "") |> elem(0)
             )
@@ -6377,7 +6406,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       :if={@covered[@prop]}
       id={"pb-css-wins-#{@prop}"}
       title={
-        gettext("Custom CSS sets %{property} here, so it wins over this control.",
+        gettext("Custom CSS sets {$property} here, so it wins over this control.",
           property: @covered[@prop]
         )
       }
@@ -6456,7 +6485,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             phx-value-bucket={@bucket}
             phx-value-prop="gap"
             value={(own_style(@node, @bucket, "gap") == value && "") || value}
-            title={gettext("Gap %{value}", value: value)}
+            title={gettext("Gap {$value}", value: value)}
             aria-pressed={to_string(own_style(@node, @bucket, "gap") == value)}
             class={[
               "h-[26px] flex-none rounded-[7px] border px-2 font-['Space_Grotesk'] text-[10px] font-bold",
@@ -6522,8 +6551,18 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             phx-value-bucket={@bucket}
             phx-value-prop="grid-cols"
             value={(own_style(@node, @bucket, "grid-cols") == to_string(count) && "") || count}
-            title={ngettext("%{count} column", "%{count} columns", count)}
-            aria-label={ngettext("%{count} column", "%{count} columns", count)}
+            title={
+              gettext(
+                ".input {$count :number}\n.match $count\none {{{$count} column}}\n* {{{$count} columns}}",
+                count: count
+              )
+            }
+            aria-label={
+              gettext(
+                ".input {$count :number}\n.match $count\none {{{$count} column}}\n* {{{$count} columns}}",
+                count: count
+              )
+            }
             aria-pressed={to_string(own_style(@node, @bucket, "grid-cols") == to_string(count))}
             class={[
               "flex h-[26px] w-[38px] flex-none rounded-[7px] border p-[4px]",
@@ -6645,7 +6684,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       <span class="flex-none text-[10.5px] font-semibold text-[#6d6a63]">{translate(@label)}</span>
       <span
         :if={override?(@node, @bucket, @prop)}
-        title={gettext("Set for %{bucket}", bucket: source_word(@bucket))}
+        title={gettext("Set for {$bucket}", bucket: source_word(@bucket))}
         class="size-[6px] flex-none rounded-full bg-[#5b57d6]"
       />
       <.overruled covered={@covered} prop={@prop} />
@@ -6673,7 +6712,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   defp clear_title(:base), do: gettext("Clear this value")
 
   defp clear_title(bucket),
-    do: gettext("Clear this %{bucket} override", bucket: source_word(bucket))
+    do: gettext("Clear this {$bucket} override", bucket: source_word(bucket))
 
   @flex_rows [
     {"direction", gettext_noop("Direction")},
@@ -6728,7 +6767,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         gettext("unset")
 
       {nil, value} ->
-        gettext("%{title} · from %{source}",
+        gettext("{$title} · from {$source}",
           title: Styles.value_title(prop, value),
           source: inherited_from(node, bucket, prop) || gettext("desktop")
         )
@@ -6815,7 +6854,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         ":#{pseudo}"
 
       {breakpoint, pseudo} ->
-        gettext("%{breakpoint} :%{pseudo}",
+        gettext("{$breakpoint} :{$pseudo}",
           breakpoint: breakpoint_word(breakpoint),
           pseudo: pseudo
         )
@@ -6877,7 +6916,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
 
   defp state_note(pseudo),
     do:
-      gettext("Recorded against :%{pseudo} — open the CSS pane to see the rule.", pseudo: pseudo)
+      gettext("Recorded against :{$pseudo} — open the CSS pane to see the rule.", pseudo: pseudo)
 
   # `<header>` for a plain tag, the label itself for anything else — a text node is not `<text>`.
   @doc """
@@ -6898,7 +6937,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   defp selection_meta(%Node{children: []}), do: gettext("no children · selected")
 
   defp selection_meta(%Node{children: children}),
-    do: ngettext("%{count} child · selected", "%{count} children · selected", length(children))
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$count} child · selected}}\n* {{{$count} children · selected}}",
+        count: length(children)
+      )
 
   @doc """
   The Behavior switches: a label and the classes each one adds.
@@ -7247,7 +7290,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         %{
           name: name,
           token: "render_slot(@#{name})",
-          title: gettext("Render whatever was put in the %{name} slot here", name: name)
+          title: gettext("Render whatever was put in the {$name} slot here", name: name)
         }
       end)
   end
@@ -7287,10 +7330,10 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   defp expression_offers(_page, _record), do: []
 
   defp use_attribute_title(name, ""),
-    do: gettext("Use the %{name} attribute here", name: name)
+    do: gettext("Use the {$name} attribute here", name: name)
 
   defp use_attribute_title(name, type),
-    do: gettext("Use the %{name} attribute here — declared as %{type}", name: name, type: type)
+    do: gettext("Use the {$name} attribute here — declared as {$type}", name: name, type: type)
 
   # WHAT AN EXPRESSION CAN NAME DEPENDS ON WHAT IS BEING EDITED, and nothing in the editor said so.
   # A layout is handed `@inner_content`; a component is handed its own declared attributes and its
@@ -7954,7 +7997,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   # The form by the name Layers, the crumbs and the In form picker give it.
   defp field_note(key, seed),
     do:
-      gettext("%{key} in %{form}. Checked in the browser and again on the server.",
+      gettext("{$key} in {$form}. Checked in the browser and again on the server.",
         key: key,
         form: seed |> Naming.people_name() |> FormPlacement.phrase()
       )
@@ -8063,7 +8106,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           </span>
           <div class="min-w-0">
             <h1 class="font-['Space_Grotesk'] text-[17px] font-bold text-[#17161a]">
-              {gettext("This %{section} could not be opened", section: doc_noun(@section))}
+              {gettext("This {$section} could not be opened", section: doc_noun(@section))}
             </h1>
             <p class="mt-1 text-[12.5px] font-medium leading-[1.6] text-[#6d6a63]">
               {gettext(
@@ -8080,10 +8123,10 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           {@fault[:message] || gettext("The markup could not be read.")}
           <span :if={@fault[:line]} class="font-bold">
             — {(@fault[:column] &&
-                  gettext("Line %{line}, column %{column}",
+                  gettext("Line {$line}, column {$column}",
                     line: @fault[:line],
                     column: @fault[:column]
-                  )) || gettext("Line %{line}", line: @fault[:line])}
+                  )) || gettext("Line {$line}", line: @fault[:line])}
           </span>
         </p>
 
@@ -8204,7 +8247,10 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             <.icon name={:layers} size={12} />
           </span>
           <span class="flex-1 text-[11.5px] font-bold text-[#2e2b6b]">
-            {ngettext("%{count} element held", "%{count} elements held", marked_count(@marked) + 1)}
+            {gettext(
+              ".input {$count :number}\n.match $count\none {{{$count} element held}}\n* {{{$count} elements held}}",
+              count: marked_count(@marked) + 1
+            )}
           </span>
           <button
             :for={
@@ -8339,7 +8385,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             <.icon name={:history} size={12} />
           </span>
           <span class="min-w-0 flex-1 text-[11.5px] font-semibold text-[#8a5514]">
-            {gettext("“%{label}” — %{ago}, never published. You are looking at the live page.",
+            {gettext("“{$label}” — {$ago}, never published. You are looking at the live page.",
               label: @resumable.label,
               ago: ago(@resumable.updated_at)
             )}
@@ -8479,7 +8525,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         </div>
         <span class="flex-1"></span>
         <span :if={@picked} class="whitespace-nowrap text-[11px] font-bold text-[#4f4bcc]">
-          {gettext("Placing %{label}", label: picked_label(@picked))}
+          {gettext("Placing {$label}", label: picked_label(@picked))}
         </span>
 
         <%!-- Side-by-side frames get their own zoom and a row/column toggle, because that view is
@@ -8791,7 +8837,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           <iframe
             :if={@token}
             id={"pb-frame-#{width}"}
-            title={gettext("Canvas at %{width}px", width: width)}
+            title={gettext("Canvas at {$width}px", width: width)}
             src={"/admin/dashboard/runtime/builder-canvas/#{@token}"}
             class={["relative block border-0 bg-white", document_frame()]}
             style={"width:#{width}px;height:#{frame_viewport(width)}px;zoom:var(--pb-frame-zoom)"}
@@ -9113,25 +9159,25 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   defp asset_failure_title(%{type: "css", bundle: site, served: :last_good}),
     do:
       gettext(
-        "The CSS of %{site} did not build. The canvas and the live site keep the last one that built, so the latest changes are not live yet.",
+        "The CSS of {$site} did not build. The canvas and the live site keep the last one that built, so the latest changes are not live yet.",
         site: site
       )
 
   defp asset_failure_title(%{type: "css", bundle: site, served: :partial}),
-    do: gettext("The CSS of %{site} did not build completely.", site: site)
+    do: gettext("The CSS of {$site} did not build completely.", site: site)
 
   defp asset_failure_title(%{type: "css", bundle: site}),
-    do: gettext("The CSS of %{site} did not build.", site: site)
+    do: gettext("The CSS of {$site} did not build.", site: site)
 
   defp asset_failure_title(%{type: "js", bundle: site, served: :last_good}),
     do:
       gettext(
-        "The JavaScript of %{site} did not build. The live site keeps the last one that built, so the latest changes are not live yet.",
+        "The JavaScript of {$site} did not build. The live site keeps the last one that built, so the latest changes are not live yet.",
         site: site
       )
 
   defp asset_failure_title(%{type: "js", bundle: site}),
-    do: gettext("The JavaScript of %{site} did not build.", site: site)
+    do: gettext("The JavaScript of {$site} did not build.", site: site)
 
   attr(:id, :string, required: true)
   attr(:lines, :list, required: true)
@@ -9233,7 +9279,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   defp drawer_css_targetable?(_assigns), do: false
 
   defp drawer_css_scope(%Node{} = node, true),
-    do: gettext("%{label} — this element's own", label: Node.label(node))
+    do: gettext("{$label} — this element's own", label: Node.label(node))
 
   defp drawer_css_scope(%Node{} = node, false), do: Node.label(node)
   defp drawer_css_scope(_node, _targetable?), do: gettext("nothing selected")
@@ -9471,7 +9517,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             <.icon name={:code} size={12} />
           </span>
           <span class="min-w-0 flex-1 truncate font-['Space_Grotesk'] text-[11.5px] font-semibold text-[#6d6a63]">
-            {gettext(".interface")}
+            {gettext("{{.interface}}")}
           </span>
           <span class="flex-none font-['Space_Grotesk'] text-[10px] font-semibold text-[#6d6a63]">
             ({length(@attrs) + length(@slots)})
@@ -9531,7 +9577,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       id={"pb-interface-#{@kind}-#{@name}"}
       phx-click="open_source"
       phx-value-tab="interface"
-      title={gettext("Edit %{label} in the component's interface", label: @label)}
+      title={gettext("Edit {$label} in the component's interface", label: @label)}
       class="flex w-full items-center gap-2 rounded-[9px] py-[5px] pl-[35px] pr-[9px] text-left hover:bg-[#f2f1fc]"
     >
       <span class={[
@@ -9585,8 +9631,14 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
 
   defp slot_detail(slot) do
     case slot |> Interface.attrs() |> length() do
-      0 -> gettext("slot")
-      count -> ngettext("slot · %{count} attr", "slot · %{count} attrs", count)
+      0 ->
+        gettext("slot")
+
+      count ->
+        gettext(
+          ".input {$count :number}\n.match $count\none {{slot · {$count} attr}}\n* {{slot · {$count} attrs}}",
+          count: count
+        )
     end
   end
 
@@ -9724,7 +9776,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             "font-['Space_Grotesk'] text-[9.5px] font-bold text-[#c0473d]"
           ]}
         >
-          {gettext("%{count} needed", count: @needs.total)}
+          {gettext("{$count} needed", count: @needs.total)}
         </span>
         <span
           :if={@kids != []}
@@ -9836,7 +9888,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           navigate={component_editor_path(@entry, @editor, @current_user)}
           title={
             gettext(
-              "Edit the ORIGINAL %{name} — its markup is shared, so this changes every page using it. The values on this page are the .properties and .slots groups below.",
+              "Edit the ORIGINAL {$name} — its markup is shared, so this changes every page using it. The values on this page are the .properties and .slots groups below.",
               name: @entry.name
             )
           }
@@ -9909,13 +9961,13 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             <.icon name={:dial} size={12} />
           </span>
           <span class="min-w-0 flex-1 truncate font-['Space_Grotesk'] text-[11.5px] font-semibold text-[#6d6a63]">
-            {gettext(".properties")}
+            {gettext("{{.properties}}")}
           </span>
           <span
             :if={@needs.attrs > 0}
             class="flex-none rounded-[5px] bg-[#fdf3f1] px-[5px] py-px font-['Space_Grotesk'] text-[9.5px] font-bold text-[#c0473d]"
           >
-            {gettext("%{count} needed", count: @needs.attrs)}
+            {gettext("{$count} needed", count: @needs.attrs)}
           </span>
           <span class="flex-none font-['Space_Grotesk'] text-[10px] font-semibold text-[#6d6a63]">
             ({length(@props)})
@@ -9939,7 +9991,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           phx-click="inspect"
           phx-value-id={@id}
           phx-value-prop={prop.name}
-          title={gettext("Edit %{name} in the Inspector", name: prop.name)}
+          title={gettext("Edit {$name} in the Inspector", name: prop.name)}
           class="flex w-full items-center gap-2 rounded-[9px] py-[5px] pr-[9px] text-left hover:bg-[#f2f1fc]"
           style={"padding-left:#{9 + (@depth + 2) * 13}px"}
         >
@@ -10005,13 +10057,13 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             <.icon name={:layers} size={12} />
           </span>
           <span class="min-w-0 flex-1 truncate font-['Space_Grotesk'] text-[11.5px] font-semibold text-[#6d6a63]">
-            {gettext(".slots")}
+            {gettext("{{.slots}}")}
           </span>
           <span
             :if={@needs.slots > 0}
             class="flex-none rounded-[5px] bg-[#fdf3f1] px-[5px] py-px font-['Space_Grotesk'] text-[9.5px] font-bold text-[#c0473d]"
           >
-            {gettext("%{count} needed", count: @needs.slots)}
+            {gettext("{$count} needed", count: @needs.slots)}
           </span>
           <span class="flex-none font-['Space_Grotesk'] text-[10px] font-semibold text-[#6d6a63]">
             ({length(@ghosts)})
@@ -10049,8 +10101,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           phx-value-index={length(@node.children)}
           phx-value-template={markup}
           title={
-            (filled? && gettext("Add another :%{slot} slot", slot: slot)) ||
-              gettext("Add the :%{slot} slot to this component", slot: slot)
+            (filled? && gettext("Add another :{$slot} slot", slot: slot)) ||
+              gettext("Add the :{$slot} slot to this component", slot: slot)
           }
           class="flex w-full items-center gap-2 rounded-[9px] border border-dashed border-[#dcdbf5] py-[6px] pr-[9px] text-left hover:bg-[#f7f6ff]"
           style={"padding-left:#{9 + (@depth + 2) * 13}px"}
@@ -10110,7 +10162,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
               <.icon name={:code} size={12} />
             </span>
             <span class="min-w-0 flex-1 truncate font-['Space_Grotesk'] text-[11.5px] font-semibold text-[#6d6a63]">
-              {gettext(".markup")}
+              {gettext("{{.markup}}")}
             </span>
             <span class="flex-none font-['Space_Grotesk'] text-[10px] font-semibold text-[#6d6a63]">
               ({inside_count(@inside)})
@@ -10123,7 +10175,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             navigate={component_editor_path(@entry, @editor, @current_user)}
             title={
               gettext(
-                "Open %{name} and edit this markup — it is shared, so this changes every page using it",
+                "Open {$name} and edit this markup — it is shared, so this changes every page using it",
                 name: @entry.name
               )
             }
@@ -10186,10 +10238,9 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         <div class="mt-[11px] flex items-center gap-2 rounded-[10px] border border-[#f0efea] bg-[#faf9f6] px-[9px] py-[7px]">
           <.icon name={:history} size={13} class="flex-none text-[#6d6a63]" />
           <span class="text-[10.5px] font-bold text-[#3a382f]">
-            {ngettext(
-              "%{count} revision",
-              "%{count} revisions",
-              ai_revision_count(ai_thread(@ai_messages))
+            {gettext(
+              ".input {$count :number}\n.match $count\none {{{$count} revision}}\n* {{{$count} revisions}}",
+              count: ai_revision_count(ai_thread(@ai_messages))
             )}
           </span>
           <span class="flex-1"></span>
@@ -10606,10 +10657,10 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
                   changes, and the Interface tab makes that worse: those columns belong to the
                   component and to nothing else. --%>
             <div class="font-['Space_Grotesk'] text-[14px] font-bold text-[#17161a]">
-              {gettext("%{section} code", section: translate(Section.label(@section)))}
+              {gettext("{$section} code", section: translate(Section.label(@section)))}
             </div>
             <div class="truncate text-[11px] font-medium text-[#6d6a63]">
-              {gettext("%{label} — what is stored when you save", label: @label)}
+              {gettext("{$label} — what is stored when you save", label: @label)}
             </div>
           </div>
           <span class="flex-1"></span>
@@ -10983,7 +11034,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             phx-value-name={name}
             class="rounded-[8px] border border-[#f0dcd8] bg-white px-2.5 py-1.5 font-['Space_Grotesk'] text-[11.5px] font-bold text-[#c0473d] hover:border-[#c0473d]"
           >
-            {gettext("+ attr @%{name}", name: name)}
+            {gettext("+ attr @{$name}", name: name)}
           </button>
           <button
             :for={name <- @missing.slots}
@@ -10994,7 +11045,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             phx-value-name={name}
             class="rounded-[8px] border border-[#f0dcd8] bg-white px-2.5 py-1.5 font-['Space_Grotesk'] text-[11.5px] font-bold text-[#c0473d] hover:border-[#c0473d]"
           >
-            {gettext("+ slot :%{name}", name: name)}
+            {gettext("+ slot :{$name}", name: name)}
           </button>
         </div>
       </section>
@@ -11153,7 +11204,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             <.sentence
               text={
                 gettext_noop(
-                  "Three names are its lifecycle rather than ordinary helpers. %{mount} starts its state, %{update} runs whenever the page passes it something, and %{handle_event} answers its own controls — the ones whose %{target} is %{myself}. Anything else here is a plain function the template can call."
+                  "Three names are its lifecycle rather than ordinary helpers. {$mount} starts its state, {$update} runs whenever the page passes it something, and {$handle_event} answers its own controls — the ones whose {$target} is {$myself}. Anything else here is a plain function the template can call."
                 )
               }
               parts={
@@ -11395,7 +11446,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           <.sentence
             text={
               gettext_noop(
-                "This element already has a hand-written %{attribute}. It is left exactly as it is — edit it in Advanced."
+                "This element already has a hand-written {$attribute}. It is left exactly as it is — edit it in Advanced."
               )
             }
             parts={%{attribute: {"code", nil, "phx-click"}}}
@@ -11566,7 +11617,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           <.sentence
             text={
               gettext_noop(
-                "This element already has a hand-written %{attribute}. It is left exactly as it is — edit it in Advanced."
+                "This element already has a hand-written {$attribute}. It is left exactly as it is — edit it in Advanced."
               )
             }
             parts={%{attribute: {"code", nil, ":if"}}}
@@ -11680,7 +11731,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             >
               <option value="">{gettext("None")}</option>
               <option :for={hook <- @hooks} value={hook.name} selected={hook.name == @attached}>
-                {(hook.global? && gettext("%{hook} (global)", hook: hook.hook)) || hook.hook}
+                {(hook.global? && gettext("{$hook} (global)", hook: hook.hook)) || hook.hook}
               </option>
             </select>
             <.select_chevron />
@@ -11888,7 +11939,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       id="pb-overlay-docked"
       class="mt-1 text-[10px] font-medium leading-[1.45] text-[#6d6a63]"
     >
-      {gettext("From %{breakpoint} up it is always visible — edit it on the page there.",
+      {gettext("From {$breakpoint} up it is always visible — edit it on the page there.",
         breakpoint: @breakpoint
       )}
     </p>
@@ -12111,10 +12162,9 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           </span>
           <div class="min-w-0 flex-1">
             <h2 class="font-['Space_Grotesk'] text-[14.5px] font-bold text-[#17161a]">
-              {ngettext(
-                "1 problem stops a publish",
-                "%{count} problems stop a publish",
-                length(@problems)
+              {gettext(
+                ".input {$count :number}\n.match $count\none {{1 problem stops a publish}}\n* {{{$count} problems stop a publish}}",
+                count: length(@problems)
               )}
             </h2>
             <p class="mt-1.5 text-[11.5px] font-medium leading-[1.55] text-[#6d6a63]">
@@ -12508,7 +12558,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
                     class="h-8 w-full cursor-pointer appearance-none rounded-[8px] border border-[#ecebe6] bg-white ps-2 pe-8 text-[11.5px] font-medium text-[#3a382f]"
                   >
                     <option value="">
-                      {(axis.default && gettext("%{value} (default)", value: axis.default)) ||
+                      {(axis.default && gettext("{$value} (default)", value: axis.default)) ||
                         gettext("— default —")}
                     </option>
                     <option
@@ -12645,8 +12695,14 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         <footer class="flex flex-none items-center gap-2 border-t border-[#f0efea] px-5 py-3">
           <span class="min-w-0 flex-1 truncate font-['Space_Grotesk'] text-[10px] font-medium text-[#6d6a63]">
             {(@example_tab == :wizard &&
-                ngettext("%{count} option", "%{count} options", length(Wizard.axes(@entry)))) ||
-              ngettext("%{count} variant", "%{count} variants", length(@entry.examples))}
+                gettext(
+                  ".input {$count :number}\n.match $count\none {{{$count} option}}\n* {{{$count} options}}",
+                  count: length(Wizard.axes(@entry))
+                )) ||
+              gettext(
+                ".input {$count :number}\n.match $count\none {{{$count} variant}}\n* {{{$count} variants}}",
+                count: length(@entry.examples)
+              )}
           </span>
           <%!-- WHAT THIS COMPONENT SHOULD START AS, on this site. A kit ships one default for
                 everyone; a site almost always has its own, and without somewhere to say so it is
@@ -12659,7 +12715,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             id="pb-example-default"
             phx-click="save_preset"
             title={
-              gettext("Every %{name} placed on this site will start with these options",
+              gettext("Every {$name} placed on this site will start with these options",
                 name: @entry.name
               )
             }
@@ -12727,7 +12783,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     do: "/admin/dashboard/runtime/builder-canvas/#{token}/example/#{entry.name}/#{index}"
 
   defp preview_badge(:wizard, _example, _index), do: gettext("Your options")
-  defp preview_badge(_tab, nil, index), do: gettext("Example %{number}", number: index + 1)
+  defp preview_badge(_tab, nil, index), do: gettext("Example {$number}", number: index + 1)
   defp preview_badge(_tab, example, _index), do: example.title
 
   defp preview_code(:wizard, _example, entry, wizard, site_name, components),
@@ -12759,7 +12815,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   defp composed_note(_example), do: nil
 
   defp requires(%{requires: %{"components" => [_ | _] = components}}),
-    do: gettext("also uses %{components}", components: Enum.join(components, ", "))
+    do: gettext("also uses {$components}", components: Enum.join(components, ", "))
 
   defp requires(_example), do: nil
 
@@ -12876,7 +12932,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         </button>
         <span class="flex-1"></span>
         <span class="text-[10.5px] font-semibold text-[#6d6a63]">
-          {gettext("%{count} installed", count: installed_count(@packages))}
+          {gettext("{$count} installed", count: installed_count(@packages))}
         </span>
       </div>
     </div>
@@ -13221,7 +13277,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           <.sentence
             text={
               gettext_noop(
-                "A preset carries a whole layout and a token set. Connect a registry under %{setting} to install one."
+                "A preset carries a whole layout and a token set. Connect a registry under {$setting} to install one."
               )
             }
             parts={%{setting: {"span", "font-bold", gettext("Settings → Registry source")}}}
@@ -13273,7 +13329,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
               </span>
               <span class="flex-1"></span>
               <span class="flex-none font-['Space_Grotesk'] text-[10px] font-semibold text-[#6d6a63]">
-                {gettext("%{count} sections", count: preset.sections)}
+                {gettext("{$count} sections", count: preset.sections)}
               </span>
               <span
                 :if={preset[:installed?]}
@@ -13299,12 +13355,12 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
               <span class="inline-flex items-center gap-1">
                 <span class="text-[#e6b422]">★</span>{preset.rating}
               </span>
-              <span>{gettext("%{count} blocks", count: preset.blocks)}</span>
+              <span>{gettext("{$count} blocks", count: preset.blocks)}</span>
               <span>{preset.size}</span>
               <span>{preset.updated}</span>
             </div>
             <div class="mt-[5px] text-[10px] font-medium text-[#6d6a63]">
-              {gettext("by %{author}", author: preset.author)}
+              {gettext("by {$author}", author: preset.author)}
             </div>
 
             <div class="mt-3 flex items-center gap-2">
@@ -13392,7 +13448,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   defp package_meta(package) do
     [
       package[:version],
-      package[:installs] && gettext("%{count} installs", count: package[:installs])
+      package[:installs] && gettext("{$count} installs", count: package[:installs])
     ]
     |> Enum.reject(&is_nil/1)
   end
@@ -13466,7 +13522,10 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         </span>
         <span class="flex-1"></span>
         <span class="text-[10.5px] font-semibold text-[#6d6a63]">
-          {ngettext("%{count} package", "%{count} packages", length(@packages))}
+          {gettext(
+            ".input {$count :number}\n.match $count\none {{{$count} package}}\n* {{{$count} packages}}",
+            count: length(@packages)
+          )}
         </span>
       </div>
 
@@ -13486,7 +13545,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         class="px-4 py-10 text-center text-[12px] font-medium leading-[1.6] text-[#6d6a63]"
       >
         {(String.trim(@studio_query) != "" &&
-            gettext("No packages match “%{query}”.", query: @studio_query)) ||
+            gettext("No packages match “{$query}”.", query: @studio_query)) ||
           gettext("Every component from the installed kits is already on this site.")}
       </p>
 
@@ -13545,10 +13604,13 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
               <span class="text-[#e6b422]">★</span>{package[:rating]}
             </span>
             <span :if={package[:size]}>{package[:size]}</span>
-            <span>{ngettext("%{count} dependency", "%{count} dependencies", package[:deps] || 0)}</span>
+            <span>{gettext(
+              ".input {$count :number}\n.match $count\none {{{$count} dependency}}\n* {{{$count} dependencies}}",
+              count: package[:deps] || 0
+            )}</span>
             <span :if={package[:updated]}>{package[:updated]}</span>
             <span class="flex-1"></span>
-            <span class="font-medium">{gettext("by %{author}", author: package[:author])}</span>
+            <span class="font-medium">{gettext("by {$author}", author: package[:author])}</span>
           </div>
 
           <div class="mt-2.5 flex items-center gap-2">
@@ -13764,7 +13826,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       <.sentence
         text={
           gettext_noop(
-            "No registry is connected, so these are examples of what a registry would offer — Install and Apply have nothing to fetch. Point the Studio at a real one under %{setting}."
+            "No registry is connected, so these are examples of what a registry would offer — Install and Apply have nothing to fetch. Point the Studio at a real one under {$setting}."
           )
         }
         parts={%{setting: {"span", "font-bold", gettext("Settings → Registry source")}}}
@@ -13925,7 +13987,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
                 card's own wide button, so the banner points at it by name. --%>
           <span class="min-w-0 flex-1 text-[11.5px] font-semibold text-[#2e2b6b]">
             <.sentence
-              text={gettext_noop("Choosing for %{target}")}
+              text={gettext_noop("Choosing for {$target}")}
               parts={
                 %{
                   target:
@@ -13936,7 +13998,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             />
             <span class="font-normal text-[#4f4bcc]">
               <.sentence
-                text={gettext_noop("— press %{use} on a file below")}
+                text={gettext_noop("— press {$use} on a file below")}
                 parts={%{use: {"b", nil, gettext("Use")}}}
               />
             </span>
@@ -14094,7 +14156,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
               id="pb-new-document-title"
               class="font-['Space_Grotesk'] text-[14.5px] font-bold text-[#17161a]"
             >
-              {gettext("Name your %{label}", label: String.downcase(translate(@label)))}
+              {gettext("Name your {$label}", label: String.downcase(translate(@label)))}
             </h2>
             <p id="pb-new-document-note" class="mt-1 text-[11.5px] font-medium text-[#6d6a63]">
               {gettext("Just enough to save it. You pick the structure next.")}
@@ -14219,10 +14281,10 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           </span>
           <div class="min-w-0 flex-1">
             <h2 class="font-['Space_Grotesk'] text-[14.5px] font-bold text-[#17161a]">
-              {gettext("%{label} settings", label: translate(@label))}
+              {gettext("{$label} settings", label: translate(@label))}
             </h2>
             <p :if={!@draft} class="mt-1 text-[11.5px] font-medium text-[#6d6a63]">
-              {gettext("Saved to the %{label} itself. The design you have open is untouched.",
+              {gettext("Saved to the {$label} itself. The design you have open is untouched.",
                 label: String.downcase(translate(@label))
               )}
             </p>
@@ -14232,7 +14294,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
               class="mt-1 text-[11.5px] font-medium text-[#6d6a63]"
             >
               {gettext(
-                "Saved to the draft “%{draft}”. The %{label} takes them when the draft is published.",
+                "Saved to the draft “{$draft}”. The {$label} takes them when the draft is published.",
                 draft: Drafts.display_label(@draft.label),
                 label: String.downcase(translate(@label))
               )}
@@ -14952,7 +15014,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         class="rounded-[10px] border border-[#f0e3c9] bg-[#fbf1df] px-3 py-2.5"
       >
         <p class="text-[11.5px] font-semibold leading-[1.5] text-[#8a5514]">
-          {gettext("A draft called “%{label}” already exists, saved %{ago}.",
+          {gettext("A draft called “{$label}” already exists, saved {$ago}.",
             label: @draft_conflict.label,
             ago: ago(@draft_conflict.draft.updated_at)
           )}
@@ -14972,7 +15034,9 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             type="button"
             id="pb-draft-keep-both"
             phx-click="save_as_draft"
-            phx-value-label={gettext("%{label} copy", label: @draft_conflict.label)}
+            phx-value-label={
+              Localized.plain("default", gettext_noop("{$label} copy"), label: @draft_conflict.label)
+            }
             class="h-7 rounded-[8px] border border-[#e6e4de] bg-white px-2.5 text-[11px] font-bold text-[#5c5a54] hover:bg-[#f7f6f3]"
           >
             {gettext("Save as a copy")}
@@ -15012,7 +15076,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   defp history_sheet(assigns) do
     ~H"""
     <p class="-mt-1 mb-3 text-[11px] font-medium text-[#6d6a63]">
-      {gettext("Every change to this %{noun}", noun: doc_noun(@section))}
+      {gettext("Every change to this {$noun}", noun: doc_noun(@section))}
     </p>
 
     <%!-- A change is written when it settles, so one just made appears a moment later rather than
@@ -15048,7 +15112,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         phx-click="history_clear"
         data-confirm={
           gettext(
-            "Deletes every recorded change for this %{noun}, including what can be restored from them. The %{noun} itself is untouched. This cannot be undone.",
+            "Deletes every recorded change for this {$noun}, including what can be restored from them. The {$noun} itself is untouched. This cannot be undone.",
             noun: doc_noun(@section)
           )
         }
@@ -15088,14 +15152,14 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   # the click.
   defp inherited_question(%{source: :chosen, label: label}),
     do:
-      gettext("You picked “%{label}” in the drafts list. Open it here, or stay on the live page?",
+      gettext("You picked “{$label}” in the drafts list. Open it here, or stay on the live page?",
         label: label
       )
 
   defp inherited_question(%{label: label}),
     do:
       gettext(
-        "You were working in “%{label}”. Carry on where you left off, or start again from the live page?",
+        "You were working in “{$label}”. Carry on where you left off, or start again from the live page?",
         label: label
       )
 
@@ -15215,7 +15279,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
 
   defp autosave_title(%{updated_at: %DateTime{} = at}),
     do:
-      gettext("Saving as you work — kept %{time} · click to change status",
+      gettext("Saving as you work — kept {$time} · click to change status",
         time: Localized.time(at, :Hm)
       )
 
@@ -15304,7 +15368,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           <.sentence
             text={
               gettext_noop(
-                "Wrap a word in %{wrapper} and it appears here, in every language the site publishes in:"
+                "Wrap a word in {$wrapper} and it appears here, in every language the site publishes in:"
               )
             }
             parts={%{wrapper: {"code", "font-mono text-[#4f4bcc]", ~S|t("…")|}}}
@@ -15444,7 +15508,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   # WHAT THE CHIP IS OFFERING TO LEAVE. "Live page" was written into the markup, so a layout, a
   # component and an error page all called their live record a page — in the one control whose whole
   # job is to say which document a save lands on. The section already names itself.
-  defp live_label(section), do: gettext("Live %{section}", section: doc_noun(section))
+  defp live_label(section), do: gettext("Live {$section}", section: doc_noun(section))
 
   # The draft chip's words: which draft a save lands on, and how long ago it last did.
   defp draft_chip_label(%{draft_label: label} = editor, section) do
@@ -15467,7 +15531,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   # table the back link and the flash messages read, so there is one place to change a name.
   defp builder_label(%{section: section}),
     do:
-      gettext("%{section} builder", section: translate(Section.label(Section.normalize(section))))
+      gettext("{$section} builder", section: translate(Section.label(Section.normalize(section))))
 
   defp builder_label(_assigns), do: gettext("Builder")
 
@@ -15488,7 +15552,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   defp scope_title(assigns) do
     case scope_label(assigns) do
       nil -> nil
-      name -> gettext("Belongs to %{name}", name: name)
+      name -> gettext("Belongs to {$name}", name: name)
     end
   end
 
@@ -15508,7 +15572,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     do: name <> "." <> section_extension(section)
 
   defp document_label(%{section: section}),
-    do: gettext("untitled.%{extension}", extension: section_extension(section))
+    do: gettext("untitled.{$extension}", extension: section_extension(section))
 
   defp section_extension(_section), do: "heex"
 
@@ -15974,10 +16038,9 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   defp needs_title(%{attrs: attrs, slots: slots, total: total}) do
     case Enum.reject([{attrs, :property}, {slots, :slot}], &(elem(&1, 0) == 0)) do
       [] ->
-        ngettext(
-          "%{count} required thing inside this is still empty",
-          "%{count} required things inside this are still empty",
-          total
+        gettext(
+          ".input {$count :number}\n.match $count\none {{{$count} required thing inside this is still empty}}\n* {{{$count} required things inside this are still empty}}",
+          count: total
         )
 
       here ->
@@ -15987,25 +16050,33 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
               needed_count(kind, count)
 
             [{first, first_kind}, {second, second_kind}] ->
-              gettext("%{first} and %{second}",
+              gettext("{$first} and {$second}",
                 first: needed_count(first_kind, first),
                 second: needed_count(second_kind, second)
               )
           end
 
-        ngettext(
-          "%{words} required here is still empty",
-          "%{words} required here are still empty",
-          attrs + slots,
-          words: words
+        gettext(
+          ".input {$count :number}\n.match $count\none {{{$words} required here is still empty}}\n* {{{$words} required here are still empty}}",
+          words: words,
+          count: attrs + slots
         )
     end
   end
 
   defp needed_count(:property, count),
-    do: ngettext("%{count} property", "%{count} properties", count)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$count} property}}\n* {{{$count} properties}}",
+        count: count
+      )
 
-  defp needed_count(:slot, count), do: ngettext("%{count} slot", "%{count} slots", count)
+  defp needed_count(:slot, count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$count} slot}}\n* {{{$count} slots}}",
+        count: count
+      )
 
   # WHAT AN EMPTY `.slots` GROUP MEANS, which is two different things.
   #
@@ -16255,10 +16326,9 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         gettext("Delete this element")
 
       size ->
-        ngettext(
-          "Delete this element and the %{count} inside it",
-          "Delete this element and the %{count} inside it",
-          size - 1
+        gettext(
+          ".input {$count :number}\n.match $count\n* {{Delete this element and the {$count} inside it}}",
+          count: size - 1
         )
     end
   end
@@ -16324,11 +16394,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     end
   end
 
-  attr(:text, :string, required: true, doc: "a `gettext_noop` sentence with a `%{name}` per part")
+  attr(:text, :string, required: true, doc: "a `gettext_noop` sentence with a `{$name}` per part")
 
   attr(:parts, :map,
     required: true,
-    doc: "`%{name => {tag, class, text}}`, drawn where `%{name}` stands in the sentence"
+    doc: "`%{name => {tag, class, text}}`, drawn where `{$name}` stands in the sentence"
   )
 
   # A sentence with markup inside it, translated whole so a translation can put each part where its
@@ -16651,10 +16721,9 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         :warning,
         "title-length",
         gettext("Title is short"),
-        ngettext(
-          "%{count} character — a search result shows 50–60.",
-          "%{count} characters — a search result shows 50–60.",
-          length
+        gettext(
+          ".input {$count :number}\n.match $count\none {{{$count} character — a search result shows 50–60.}}\n* {{{$count} characters — a search result shows 50–60.}}",
+          count: length
         )
       )
 
@@ -16665,10 +16734,9 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         :warning,
         "title-length",
         gettext("Title is long"),
-        ngettext(
-          "%{count} character — a search result truncates past 60.",
-          "%{count} characters — a search result truncates past 60.",
-          length
+        gettext(
+          ".input {$count :number}\n.match $count\none {{{$count} character — a search result truncates past 60.}}\n* {{{$count} characters — a search result truncates past 60.}}",
+          count: length
         )
       )
 
@@ -16703,8 +16771,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         :performance,
         :ok,
         "bundle",
-        gettext("Bundle %{size}", size: kb(bytes)),
-        gettext("Under the %{size} budget for this template.", size: kb(@css_budget))
+        gettext("Bundle {$size}", size: kb(bytes)),
+        gettext("Under the {$size} budget for this template.", size: kb(@css_budget))
       )
 
   defp bundle_finding(bytes),
@@ -16713,8 +16781,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         :performance,
         :warning,
         "bundle",
-        gettext("Bundle %{size}", size: kb(bytes)),
-        gettext("Over the %{size} budget — every page on this site loads it.",
+        gettext("Bundle {$size}", size: kb(bytes)),
+        gettext("Over the {$size} budget — every page on this site loads it.",
           size: kb(@css_budget)
         )
       )
@@ -16977,7 +17045,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
               :warning,
               "heading-skip",
               gettext("Heading order skips a level"),
-              gettext("h%{from} is followed directly by h%{to}.", from: from, to: to)
+              gettext("h{$from} is followed directly by h{$to}.", from: from, to: to)
             )
           ]
 
@@ -17008,7 +17076,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         :warning,
         "no-h1",
         gettext("Page does not start with an h1"),
-        gettext("The first heading is h%{level}; a page should open at the top level.",
+        gettext("The first heading is h{$level}; a page should open at the top level.",
           level: level
         )
       )

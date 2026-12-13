@@ -197,7 +197,7 @@ The tests need PostgreSQL. `config/test.exs` reads `POSTGRES_HOST` (default `loc
 
 ```bash
 MIX_ENV=test mix ash.codegen ci
-MIX_ENV=test mix localize.download_locales fa
+MIX_ENV=test mix localize.download_locales ar
 POSTGRES_HOST=localhost mix test
 ```
 

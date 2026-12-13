@@ -386,6 +386,40 @@ defmodule MishkaCmsBuilder.LiveCase do
   @doc false
   def editor(view), do: elem(EditorSession.fetch(token(view)), 1)
 
+  # `has_element?/3` for text that carries the bidi isolates of a formatted message
+  # (`MishkaCmsCore.Gettext.Interpolation`): the text of each element `selector` matches, its runs
+  # of white space one space and its isolates taken out, holds `text`.
+  @doc false
+  def has_text?(view_or_html, selector, text) do
+    view_or_html
+    |> rendered()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(selector)
+    |> Enum.any?(fn node ->
+      node
+      |> LazyHTML.text()
+      |> String.replace(~r/\s+/, " ")
+      |> MishkaCmsCore.Test.Text.unmarked()
+      |> String.contains?(text)
+    end)
+  end
+
+  # An attribute written from a formatted message (an `aria-label`, a `title`, a `placeholder`)
+  # carries the same isolates: some element `selector` matches has `attribute`, isolates taken out,
+  # equal to `value`.
+  @doc false
+  def has_attribute?(view_or_html, selector, attribute, value) do
+    view_or_html
+    |> rendered()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(selector)
+    |> LazyHTML.attribute(attribute)
+    |> Enum.any?(&(MishkaCmsCore.Test.Text.unmarked(&1) == value))
+  end
+
+  defp rendered(html) when is_binary(html), do: html
+  defp rendered(view), do: render(view)
+
   # THE ON-CLICK FORM AND NOTHING ELSE. `render(view)` is the whole editor, where `value="is-open"`
   # appears in the Attributes list too — an assertion against the whole page passes for the wrong
   # reason and keeps passing when the box it is about has gone.

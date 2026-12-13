@@ -1788,8 +1788,8 @@ defmodule MishkaCmsBuilderWeb.Live.EditorSectionsTest do
 
       render_click(view, "open_sheet", %{"sheet" => "history"})
       html = render_async(view)
-      assert html =~ "Every change to this component"
-      assert html =~ "The component itself is untouched."
+      assert unmarked(html) =~ "Every change to this component"
+      assert unmarked(html) =~ "The component itself is untouched."
     end
 
     # Its stage menu offers no Draft mode, and the Audit tab's Fix asks about the component.

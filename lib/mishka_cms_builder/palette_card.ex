@@ -63,6 +63,7 @@ defmodule MishkaCmsBuilder.PaletteCard do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaCmsBuilder.PaletteEntry
+  alias MishkaCmsCore.Localized
 
   @typedoc """
   What the Components panel's table is handed in its `path_params`: the `components`
@@ -214,11 +215,14 @@ defmodule MishkaCmsBuilder.PaletteCard do
     Ash.DataLayer.Simple.set_data(query, rows)
   end
 
-  @doc "One row for each component, in the order of their labels."
+  @doc """
+  One row for each component, in the alphabetical order of their labels in the admin's language
+  (CLDR collation, `MishkaCmsCore.Localized.sort_by/3`): `Élan` before `Zoe`.
+  """
   @spec rows([PaletteEntry.t()]) :: [Ash.Resource.Record.t()]
   def rows(components) do
     components
-    |> Enum.sort_by(& &1.label)
+    |> Localized.sort_by(& &1.label)
     |> Enum.with_index()
     |> Enum.map(fn {entry, position} ->
       struct(__MODULE__, %{

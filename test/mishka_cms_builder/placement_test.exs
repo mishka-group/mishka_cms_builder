@@ -21,6 +21,8 @@ defmodule MishkaCmsBuilder.PlacementTest do
   """
   use ExUnit.Case, async: true
 
+  import MishkaCmsCore.Test.Text
+
   alias MishkaCmsBuilder.EditorSession
   alias MishkaCmsCore.Runtime.Authoring.PageForms
   alias MishkaCmsCore.Runtime.Authoring.Tree
@@ -289,7 +291,9 @@ defmodule MishkaCmsBuilder.PlacementTest do
         EditorSession.drop_verdict(session.token, %{"template" => @form})
 
       refute accepts[id(session, "p")]
-      assert refusals[id(session, "p")] == "A <p> can only hold text and inline elements."
+
+      assert unmarked(refusals[id(session, "p")]) ==
+               "A <p> can only hold text and inline elements."
     end
 
     test "and a box that takes the drag has no reason" do
@@ -635,12 +639,14 @@ defmodule MishkaCmsBuilder.PlacementTest do
     test "is bound to that form rather than given one of its own" do
       session = with_form()
 
-      assert {:relocated, placed, "Added it to the Q form."} =
+      assert {:relocated, placed, told} =
                EditorSession.place_template(
                  session.token,
                  ~s(<input name="email" />),
                  id(session, ".form")
                )
+
+      assert unmarked(told) == "Added it to the Q form."
 
       assert [%{as: "q", fields: [%{key: :email}]}] = PageForms.declared(source(placed))
       assert Enum.count(Tree.walk(placed.tree), &(&1.tag == ".form")) == 1
@@ -704,9 +710,9 @@ defmodule MishkaCmsBuilder.PlacementTest do
 
         added = newest(session, placed)
 
-        assert note =~ "A form cannot go inside another form"
+        assert unmarked(note) =~ "A form cannot go inside another form"
 
-        assert note =~
+        assert unmarked(note) =~
                  "Placed after the #{String.capitalize(String.trim_trailing(form_id, "-form"))} form instead."
 
         assert added.parent_id == form.parent_id
@@ -741,7 +747,7 @@ defmodule MishkaCmsBuilder.PlacementTest do
                    field.id
                  )
 
-        assert note ==
+        assert unmarked(note) ==
                  "A form cannot go inside another form — browsers drop the inner one. Placed after the form instead.",
                source
       end
@@ -759,8 +765,8 @@ defmodule MishkaCmsBuilder.PlacementTest do
       assert {:relocated, placed, note} =
                EditorSession.place_template(session.token, ~s(<div class="box"></div>), field.id)
 
-      assert note =~ "Placed after the element around it instead."
-      refute note =~ ~r/after p /
+      assert unmarked(note) =~ "Placed after the element around it instead."
+      refute unmarked(note) =~ ~r/after p /
       line = Enum.find(Tree.walk(placed.tree), &(Tree.Node.attr_text(&1, "id") == "line"))
       added = newest(session, placed)
       assert Tree.index_of(placed.tree, added.id) == Tree.index_of(placed.tree, line.id) + 1

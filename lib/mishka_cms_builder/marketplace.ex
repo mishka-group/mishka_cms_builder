@@ -45,6 +45,7 @@ defmodule MishkaCmsBuilder.Marketplace do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaCmsBuilder.Marketplace.Token
+  alias MishkaCmsCore.Localized
 
   @callback tokens(String.t() | nil) :: [Token.t()]
   @callback presets(map()) :: [map()]
@@ -107,7 +108,7 @@ defmodule MishkaCmsBuilder.Marketplace do
 
     case MishkaGervaz.Helpers.exports?(adapter, :package_categories, 1) do
       true -> adapter.package_categories(filters)
-      false -> filters |> packages() |> Enum.map(& &1.category) |> Enum.uniq() |> Enum.sort()
+      false -> filters |> packages() |> Enum.map(& &1.category) |> Enum.uniq() |> Localized.sort()
     end
   end
 

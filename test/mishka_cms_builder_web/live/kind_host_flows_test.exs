@@ -220,12 +220,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
 
       html = render_hook(view, "snapshot_use", %{"ref" => "draft:d1"})
 
-      assert label(view, "fetch") == "From the draft"
-      assert html =~ "Undo brings yours back."
+      assert unmarked(label(view, "fetch")) == "From the draft"
+      assert unmarked(html) =~ "Undo brings yours back."
       assert [%{label: ~s(Opened "Before the loop")} | _rest] = stored(view).past
 
       render_hook(view, "undo", %{})
-      assert label(view, "fetch") == "Mine"
+      assert unmarked(label(view, "fetch")) == "Mine"
     end
 
     test "starting again from the live version", %{conn: conn} do
@@ -254,7 +254,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
 
       html = render_hook(view, "stage_publish", %{})
 
-      assert html =~ "Fix 1 thing first: Broken is broken."
+      assert unmarked(html) =~ "Fix 1 thing first: Broken is broken."
       assert held(view, :rail).tab == "audit"
       refute has_element?(view, "#pb-kind-window")
     end
@@ -498,21 +498,21 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       {:ok, view, _html} = live(conn, @path)
 
       render_hook(view, "snapshot_look", %{"ref" => "version:v2"})
-      assert has_element?(view, "[data-testid=kind-looking-bar]", "v2")
+      assert has_text?(view, "[data-testid=kind-looking-bar]", "v2")
       assert Graph.get(session(view).document, "fetch").label == "From v2"
 
       before = done_at(view)
       html = place(view)
-      assert html =~ "You are looking at v2. Go back to the draft to change it."
+      assert unmarked(html) =~ "You are looking at v2. Go back to the draft to change it."
       assert done_at(view) == before
-      refute label(view, "fetch") == "From v2"
+      refute unmarked(label(view, "fetch")) == "From v2"
 
       render_hook(view, "undo", %{})
       render_hook(view, "snapshot_leave", %{})
 
       refute has_element?(view, "[data-testid=kind-looking-bar]")
       assert Graph.get(session(view).document, "fetch").label == label(view, "fetch")
-      refute label(view, "fetch") == "From v2"
+      refute unmarked(label(view, "fetch")) == "From v2"
     end
 
     test "a snapshot the kind cannot open is said", %{conn: conn} do
@@ -638,14 +638,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       render_hook(view, "snapshot_look", %{"ref" => "version:v2"})
       before = label(view, "fetch")
 
-      assert {:error, "You are looking at v2. Go back to the draft to change it."} =
-               rename(view, "fetch", "From a form")
+      assert {:error, told} = rename(view, "fetch", "From a form")
+      assert unmarked(told) == "You are looking at v2. Go back to the draft to change it."
 
       assert label(view, "fetch") == before
 
       render_hook(view, "snapshot_leave", %{})
       assert {:ok, _session} = rename(view, "fetch", "From a form")
-      assert label(view, "fetch") == "From a form"
+      assert unmarked(label(view, "fetch")) == "From a form"
     end
 
     test "changes nothing while a preview runs", %{conn: conn} do
@@ -736,7 +736,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       {:ok, view, _html} = live(conn, @path)
       edit(view, "work", "Broken")
 
-      assert render_hook(view, "preview_toggle", %{}) =~ "Fix 1 thing first: Broken is broken."
+      assert unmarked(render_hook(view, "preview_toggle", %{})) =~
+               "Fix 1 thing first: Broken is broken."
+
       refute_received {:preview, :start, _params}
     end
   end

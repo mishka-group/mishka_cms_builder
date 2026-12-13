@@ -128,29 +128,31 @@ defmodule MishkaCmsBuilderWeb.Live.KindMarksTest do
 
     assert Enum.count(chips) == 1
 
-    assert has_element?(
+    assert has_text?(view, chip <> " button[aria-expanded=false]", "+1")
+
+    assert has_attribute?(
              view,
-             chip <>
-               " button[aria-expanded=false][aria-label=\"2 marks: start joins here; check joins here\"]",
-             "+1"
+             chip <> " button[aria-expanded=false]",
+             "aria-label",
+             "2 marks: start joins here; check joins here"
            )
 
-    assert has_element?(
+    assert has_text?(
              view,
              chip <> " #pb-graph-marks-fetch-list [data-mark]",
              "start joins here"
            )
 
-    assert has_element?(
+    assert has_text?(
              view,
              chip <> " #pb-graph-marks-fetch-list [data-mark]",
              "check joins here"
            )
 
     # The step's own text stays in the node, which holds no mark and is not moved by one.
-    assert has_element?(view, "#pb-graph-node-fetch", "Fetch the order")
+    assert has_text?(view, "#pb-graph-node-fetch", "Fetch the order")
     refute has_element?(view, "#pb-graph-node-fetch [data-testid=node-mark]")
-    refute has_element?(view, "#pb-graph-node-fetch", "joins here")
+    refute has_text?(view, "#pb-graph-node-fetch", "joins here")
   end
 
   test "a mark about another part is a chip that chooses that part and scrolls it into view",
@@ -158,9 +160,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindMarksTest do
     {:ok, view, _html} = live(conn, @path)
 
     chip = "#pb-graph-marks-mail[data-testid=node-mark][data-marks=\"1\"]"
-    assert has_element?(view, chip <> "[data-mark-target=fetch]", "Loops back to fetch")
-    assert attribute(view, chip, "aria-label") == "Loops back to fetch: go to it"
-    refute attribute(view, chip, "class") =~ "pointer-events-none"
+    assert has_text?(view, chip <> "[data-mark-target=fetch]", "Loops back to fetch")
+    assert unmarked(attribute(view, chip, "aria-label")) == "Loops back to fetch: go to it"
+    refute unmarked(attribute(view, chip, "class")) =~ "pointer-events-none"
     refute has_element?(view, "#pb-graph-node-fetch[data-selected]")
 
     assert [["push", %{"event" => "graph_goto", "value" => %{"id" => "fetch"}}]] =
@@ -177,8 +179,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindMarksTest do
     {:ok, view, _html} = live(conn, @path)
 
     row = "#pb-graph-marks-fetch-list [data-mark] button[data-mark-target=start]"
-    assert has_element?(view, row, "start joins here")
-    assert attribute(view, row, "aria-label") == "start joins here: go to it"
+    assert has_text?(view, row, "start joins here")
+    assert unmarked(attribute(view, row, "aria-label")) == "start joins here: go to it"
 
     assert [["push", %{"event" => "graph_goto"}], ["exec", %{"attr" => "data-close"}]] =
              ops(view, row, "phx-click")

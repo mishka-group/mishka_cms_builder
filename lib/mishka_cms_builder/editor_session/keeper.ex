@@ -46,6 +46,10 @@ defmodule MishkaCmsBuilder.EditorSession.Keeper do
   """
 
   alias MishkaCmsBuilder.EditorSession
+  alias MishkaCmsCore.Builder.Events
+  alias MishkaCmsCore.Runtime.Authoring.Drafts
+  alias MishkaCmsCore.Runtime.Authoring.Tree
+  alias MishkaCmsCore.Runtime.Authoring.Tree.Serializer
 
   @supervisor MishkaCmsCore.Runtime.TaskSupervisor
 
@@ -89,6 +93,75 @@ defmodule MishkaCmsBuilder.EditorSession.Keeper do
   @spec fetch(String.t(), module()) :: {:ok, struct()} | :error
   def fetch(token, session \\ EditorSession) when is_binary(token),
     do: :global.trans({{__MODULE__, token}, self()}, fn -> session.fetch(token) end, [node()])
+
+  @doc """
+  The write `keep/4` runs for a page editor's session: the session as stored, written into its
+  draft as a save writes it (`Tree.saved/2`, so a draft's preview draws a per-visitor block for the
+  person who looks, as the published page will), through `save_draft/7`.
+
+  `label` names the draft when the session has none yet; a draft the session already writes keeps
+  its own name. `who` is the id of the person the write is announced for.
+  """
+  @spec write_draft(EditorSession.t(), String.t(), map(), map() | nil, String.t() | nil, term()) ::
+          {:ok, struct()} | :unsupported | {:error, term()}
+  def write_draft(editor, section, record, actor, label, who) do
+    case editor.tree |> Tree.saved(editor.components || []) |> Serializer.to_heex() do
+      {:ok, heex} ->
+        save_draft(section, record, heex, actor, editor, editor.draft_label || label, who)
+
+      _unserializable ->
+        {:error, :unserializable}
+    end
+  end
+
+  @doc """
+  Writes `heex` into the draft `editor` writes to (`MishkaCmsCore.Runtime.Authoring.Drafts.autosave/8`),
+  with the element CSS the session holds beside it.
+
+  A draft is a write, so an extension gets the same say over it that it has over a save
+  (`builder:draft:before_save`, which may refuse it with a sentence) and hears about it afterwards
+  (`builder:draft:after_save`), which is what a backup or a sync integration needs.
+  """
+  @spec save_draft(
+          String.t(),
+          map(),
+          String.t(),
+          map() | nil,
+          EditorSession.t(),
+          String.t() | nil,
+          term()
+        ) ::
+          {:ok, struct()} | :unsupported | {:error, term()}
+  def save_draft(section, record, heex, actor, editor, label, who) do
+    payload = %{
+      section: section,
+      resource_id: record.id,
+      draft_id: editor.draft_id,
+      label: label,
+      serialized: heex,
+      site_id: editor.site_id,
+      actor_id: who
+    }
+
+    case Events.before_draft_save(payload) do
+      :ok ->
+        result =
+          Drafts.autosave(section, record, heex, actor, editor.draft_id, label, editor.status,
+            element_css: editor.staged_element_css
+          )
+
+        announce_draft(result, payload)
+        result
+
+      {:error, message} ->
+        {:error, message}
+    end
+  end
+
+  defp announce_draft({:ok, draft}, payload),
+    do: Events.after_draft_save(%{payload | draft_id: Map.get(draft, :id, payload.draft_id)})
+
+  defp announce_draft(_other, _payload), do: :ok
 
   # LEFT TO FINISH, not stopped. The caller is usually a LiveView on its way out and cannot wait any
   # longer; the write it asked for is the one thing that must still happen.

@@ -12,6 +12,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublishStageTest do
   """
   use ExUnit.Case, async: false
 
+  import MishkaCmsCore.Test.Text
+
   alias MishkaCmsBuilder.Test.ChromeKind
   alias MishkaCmsBuilder.Test.LiveKind
   alias MishkaCmsBuilder.Test.StageKind
@@ -51,11 +53,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublishStageTest do
       %{level: :error, message: "Key is taken."}
     ]
 
-    assert KindPublish.refusal(findings, true) ==
-             {:fix, "Fix 3 things first: URL is required, and 2 more."}
+    assert {:fix, told} = KindPublish.refusal(findings, true)
+    assert unmarked(told) == "Fix 3 things first: URL is required, and 2 more."
 
-    assert KindPublish.refusal(Enum.take(findings, 2), true) ==
-             {:fix, "Fix 1 thing first: URL is required."}
+    assert {:fix, told} = KindPublish.refusal(Enum.take(findings, 2), true)
+    assert unmarked(told) == "Fix 1 thing first: URL is required."
 
     assert KindPublish.refusal(Enum.take(findings, 1), true) == nil
   end

@@ -103,6 +103,7 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
   alias MishkaCmsBuilder.ComponentNotes
   alias MishkaCmsBuilder.PaletteEntry
   alias MishkaCmsCore.Runtime.Compilers.Helpers, as: CompilerHelpers
+  alias MishkaCmsCore.Runtime.Languages
   alias MishkaCmsCore.Runtime.LiveViewHelpers
   alias MishkaCmsCore.Runtime.Authoring.Containment
   alias MishkaCmsCore.Runtime.Authoring.Drafts
@@ -386,7 +387,7 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
       <div id="pb-page-starter-card">
         <div id="pb-page-starter-head">
           <div id="pb-page-starter-title">
-            {gettext("This %{section} is empty", section: label(@section))}
+            {gettext("This {$section} is empty", section: label(@section))}
           </div>
           <div id="pb-page-starter-hint">
             {gettext("How do you want to start? Pick a structure and begin filling it in.")}
@@ -449,7 +450,7 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
         gettext("once a draft is saved, use Preview ▸ Open in a new tab to click through it.")
 
       false ->
-        gettext("they run on the published site once this %{section} is saved.",
+        gettext("they run on the published site once this {$section} is saved.",
           section: label(section)
         )
     end
@@ -527,12 +528,26 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
 
   defp icon_names(_other), do: []
 
+  defp speak(%{language: language} = session) when is_binary(language) do
+    case Languages.speak(language) do
+      :ok -> :ok
+      :error -> Languages.speak(Languages.primary(session.site_id))
+    end
+  end
+
+  defp speak(session), do: Languages.speak(Languages.primary(session.site_id))
+
   # THE FRAME RENDERS FOR THE DOCUMENT'S SITE, so it draws that site's components and the global ones
   # and refuses another site's exactly as the published page will — see
   # `MishkaCmsCore.Runtime.LiveViewHelpers.component/1`. A site-less document, a shared layout or
   # component, renders for no site. `t/1` in the frame reads the same site's words.
+  #
+  # IT SPEAKS THE DOCUMENT'S LANGUAGE (`session.language`: the page's, or the site's first), so a
+  # page in Arabic is drawn with its Arabic words, as `MishkaCmsWeb.DraftPreviewLive` draws it. The
+  # frame is its own LiveView process, so the editor's chrome around it keeps the admin's language.
   defp assign_session(socket, session) do
     :ok = Translations.put_site(session.site_id)
+    :ok = speak(session)
 
     socket
     |> assign(:token, session.token)
@@ -560,6 +575,7 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
     |> assign(:pinned, session.pinned || MapSet.new())
     |> assign(:site_scope, session.site_name)
     |> assign(:dir, session.dir)
+    |> assign(:language, session.language)
     |> assign_new(:canvas_css, fn -> site_css(session.site_name) end)
     |> assign_new(:canvas_css_hrefs, fn -> css_hrefs(session.site_name) end)
     # WHERE THE FRAME'S LINK POINTS NOW. The root layout linked `canvas_css_hrefs`, and a root
@@ -1612,6 +1628,7 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
       id="pb-canvas-root"
       phx-hook="PbCanvas"
       dir={@dir}
+      lang={@language}
       data-token={@token}
       {%{"data-selection" => @selection, "data-selection-anchor" => @selection_anchor}}
       data-held={@held}
@@ -1639,7 +1656,7 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
       <div :if={@preview? and !@example?} id="pb-preview-bar">
         <span id="pb-preview-bar-text">
           {gettext(
-            "Preview — your unsaved %{section} as it looks. Links, paging and live components don't run here; %{hint}",
+            "Preview — your unsaved {$section} as it looks. Links, paging and live components don't run here; {$hint}",
             section: label(@section),
             hint: click_through(@section)
           )}
@@ -1655,7 +1672,7 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
             supposed to be the page as a visitor gets it. --%>
       <div :if={@tree.roots == [] and @preview?} id="pb-canvas-empty">
         <span id="pb-canvas-empty-title">
-          {gettext("This %{section} is empty", section: label(@section))}
+          {gettext("This {$section} is empty", section: label(@section))}
         </span>
       </div>
       <.pb_node
@@ -1746,7 +1763,7 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
               id={"pb-eltb-at-#{bucket}"}
               phx-click="set_bucket"
               value={bucket}
-              title={gettext("Editing at %{device}", device: label)}
+              title={gettext("Editing at {$device}", device: label)}
               data-pb-bucket={to_string(@bucket == bucket)}
             >
               {label}
@@ -1776,7 +1793,7 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
               phx-click="set_style_prop"
               phx-value-prop="gap"
               value={value}
-              title={gettext("Space between children: %{size}", size: label)}
+              title={gettext("Space between children: {$size}", size: label)}
               data-pb-chip={to_string(style_value(@tree, @selection, @bucket, "gap") == value)}
             >
               {label}
@@ -1792,7 +1809,12 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
               phx-click="set_cols"
               phx-value-name="cols"
               value={value}
-              title={ngettext("%{count} column", "%{count} columns", column_bars(value))}
+              title={
+                gettext(
+                  ".input {$count :number}\n.match $count\none {{{$count} column}}\n* {{{$count} columns}}",
+                  count: column_bars(value)
+                )
+              }
               data-pb-colbtn={column_bars(value)}
             >
               <span :for={_bar <- 1..column_bars(value)//1} data-pb-colbar="true"></span>
@@ -2076,18 +2098,18 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
 
   defp chrome_words do
     """
-    [data-pb-overlay]::before { content: #{css_content(gettext("%{name} — opens from its trigger", name: @word_marker), "data-pb-overlay")}; }
-    #{@opened}[data-pb-hollow]::after { content: #{css_content(gettext("Empty %{name} — drop something in here", name: @word_marker), "data-pb-hollow")}; }
-    #{@opened}[data-pb-hollow][data-pb-sealed]::after { content: #{css_content(gettext("%{name} — draws its own content; nothing goes in here", name: @word_marker), "data-pb-hollow")}; }
-    :is([data-pb-live]:hover, [data-pb-live][data-selected="true"])::after { content: #{css_content(gettext("Live · %{name} — runs on the published page", name: @word_marker), "data-pb-live")}; }
-    [data-pb-blank]::before { content: #{css_content(gettext("%{name} — draws nothing visible here", name: @word_marker), "data-component")}; }
-    [data-pb-blank][data-stateful]::before { content: #{css_content(gettext("Live · %{name} — draws nothing here; it fills in on the published page", name: @word_marker), "data-component")}; }
+    [data-pb-overlay]::before { content: #{css_content(gettext("{$name} — opens from its trigger", name: @word_marker), "data-pb-overlay")}; }
+    #{@opened}[data-pb-hollow]::after { content: #{css_content(gettext("Empty {$name} — drop something in here", name: @word_marker), "data-pb-hollow")}; }
+    #{@opened}[data-pb-hollow][data-pb-sealed]::after { content: #{css_content(gettext("{$name} — draws its own content; nothing goes in here", name: @word_marker), "data-pb-hollow")}; }
+    :is([data-pb-live]:hover, [data-pb-live][data-selected="true"])::after { content: #{css_content(gettext("Live · {$name} — runs on the published page", name: @word_marker), "data-pb-live")}; }
+    [data-pb-blank]::before { content: #{css_content(gettext("{$name} — draws nothing visible here", name: @word_marker), "data-component")}; }
+    [data-pb-blank][data-stateful]::before { content: #{css_content(gettext("Live · {$name} — draws nothing here; it fills in on the published page", name: @word_marker), "data-component")}; }
     """
   end
 
   defp ui_words do
     """
-    #pb-canvas-root [data-wants-media]::after { content: #{css_content(gettext("Choose %{name} — click to pick or upload", name: @word_marker), "data-wants-media")}; }
+    #pb-canvas-root [data-wants-media]::after { content: #{css_content(gettext("Choose {$name} — click to pick or upload", name: @word_marker), "data-wants-media")}; }
     """
   end
 
@@ -2624,7 +2646,7 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
       <%= case @missing do %>
         <% [needed | _rest] -> %>
           <strong>{@node.tag}</strong>
-          {gettext("needs %{fields} — click to choose %{needed}.",
+          {gettext("needs {$fields} — click to choose {$needed}.",
             fields: Enum.join(@missing, ", "),
             needed: needed
           )}
@@ -2657,7 +2679,7 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
       phx-value-prop={hd(@missing)}
     >
       <strong>{@component_name}</strong>
-      {gettext("needs %{fields} — click to choose %{needed}.",
+      {gettext("needs {$fields} — click to choose {$needed}.",
         fields: Enum.map_join(@missing, ", ", &"#{&1}"),
         needed: hd(@missing)
       )}
@@ -3287,7 +3309,7 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
     ~H"""
     <span data-render-error="true">
       <strong>{@name}</strong>
-      {gettext("could not render — %{message}", message: @message)}
+      {gettext("could not render — {$message}", message: @message)}
     </span>
     """
   end

@@ -179,7 +179,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   not from `update/2` or from a form's hook. Any of them calls `flash/3` instead, and the page shows
   the sentence as a toast:
 
-      MishkaCmsBuilderWeb.Live.KindHost.flash(:info, gettext("The step is called %{name} now.", name: name))
+      MishkaCmsBuilderWeb.Live.KindHost.flash(:info, gettext("The step is called {$name} now.", name: name))
 
   A toast about a change the admin may want back (a removal) carries an Undo button with
   `undo: true`.
@@ -223,6 +223,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   alias MishkaCmsCore.Builder.Events
   alias MishkaCmsCore.Builder.Kind
   alias MishkaCmsCore.Builder.Kind.Info
+  alias MishkaCmsCore.Localized
 
   @selectable ~w(node container edge)
 
@@ -518,7 +519,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp behind_said(reason),
     do:
       gettext(
-        "Someone saved a newer draft, and it could not be brought in beside your unsaved changes: %{reason} Saving stays refused until it is.",
+        "Someone saved a newer draft, and it could not be brought in beside your unsaved changes: {$reason} Saving stays refused until it is.",
         reason: refused(reason)
       )
 
@@ -1764,7 +1765,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
       name ->
         gettext(
-          "%{name} is editing this. You are watching: ask them to finish before you change anything.",
+          "{$name} is editing this. You are watching: ask them to finish before you change anything.",
           name: name
         )
     end
@@ -2385,7 +2386,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       assign(
         socket,
         :frozen,
-        gettext("You are looking at %{name}. Go back to the draft to change it.", name: label)
+        gettext("You are looking at {$name}. Go back to the draft to change it.", name: label)
       )
 
   defp frozen_said(%{assigns: %{preview: %{}}} = socket),
@@ -2533,7 +2534,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
            ),
          :ok <- code_gate(socket, text, :part, elem(target, 1)) do
       label =
-        gettext("Edited the code of %{part}",
+        gettext("Edited the code of {$part}",
           part: part_label(session, target) || elem(target, 1)
         )
 
@@ -2605,7 +2606,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp saved_draft(socket, {:ok, %{name: name}}) do
     socket
     |> assign(:window, nil)
-    |> put_flash(:info, gettext(~s(Saved "%{name}" as a named draft.), name: name))
+    |> put_flash(:info, gettext("Saved \"{$name}\" as a named draft.", name: name))
   end
 
   defp saved_draft(socket, {:clash, taken}),
@@ -2695,13 +2696,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   end
 
   defp opened_label(%{parsed: :live}), do: gettext("Started again from the live version")
-  defp opened_label(%{label: label}), do: gettext(~s(Opened "%{name}"), name: label)
+
+  defp opened_label(%{label: label}),
+    do: Localized.plain("default", gettext_noop("Opened \"{$name}\""), name: label)
 
   defp opened_said(%{parsed: :live}),
     do: gettext("The draft is the live version again. Undo brings yours back.")
 
   defp opened_said(%{label: label}),
-    do: gettext(~s(Opened "%{name}". Undo brings yours back.), name: label)
+    do: gettext("Opened \"{$name}\". Undo brings yours back.", name: label)
 
   defp flush(%{assigns: %{session: %{dirty?: true} = session}} = socket) do
     kept = Keeper.keep(session.token, writer(socket), @keep_patience, DocumentSession)

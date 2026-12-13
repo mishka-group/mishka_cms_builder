@@ -56,6 +56,10 @@ defmodule MishkaCmsBuilder.EditorSession.Journal do
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsCore.Localized
+
+  @isolates ~r/[\x{2066}-\x{2069}]/u
+
   alias MishkaCmsCore.Runtime.Authoring.Op
   alias MishkaCmsCore.Runtime.Authoring.Tree
   alias MishkaCmsBuilder.Document
@@ -83,7 +87,7 @@ defmodule MishkaCmsBuilder.EditorSession.Journal do
       # to be identifiable before it exists — otherwise a timeout that succeeded server-side grows a
       # duplicate on the retry.
       id: Ecto.UUID.generate(),
-      label: Op.label(op),
+      label: unmarked(Op.label(op)),
       kind: op.kind,
       node_id: op.node_id,
       # WHICH field of that node, so two edits to the same node's padding merge while padding and
@@ -157,17 +161,40 @@ defmodule MishkaCmsBuilder.EditorSession.Journal do
     }
   end
 
+  # The core's words for an op are written for a page, with bidi isolates around their values; the
+  # label is stored in History as data, so they are taken out.
+  defp unmarked(label) when is_binary(label), do: String.replace(label, @isolates, "")
+  defp unmarked(label), do: label
+
   defp step_label(0), do: gettext("Stepped back and forward again")
 
   defp step_label(n) when n < 0,
-    do: ngettext("Stepped back %{count} change", "Stepped back %{count} changes", abs(n))
+    do:
+      Localized.plain(
+        "default",
+        gettext_noop(
+          ".input {$count :number}\n.match $count\none {{Stepped back {$count} change}}\n* {{Stepped back {$count} changes}}"
+        ),
+        count: abs(n)
+      )
 
   defp step_label(n),
-    do: ngettext("Stepped forward %{count} change", "Stepped forward %{count} changes", n)
+    do:
+      Localized.plain(
+        "default",
+        gettext_noop(
+          ".input {$count :number}\n.match $count\none {{Stepped forward {$count} change}}\n* {{Stepped forward {$count} changes}}"
+        ),
+        count: n
+      )
 
   defp step_detail(0), do: gettext("net movement: none")
-  defp step_detail(n) when n < 0, do: gettext("net movement: %{count} back", count: abs(n))
-  defp step_detail(n), do: gettext("net movement: %{count} forward", count: n)
+
+  defp step_detail(n) when n < 0,
+    do: Localized.plain("default", gettext_noop("net movement: {$count} back"), count: abs(n))
+
+  defp step_detail(n),
+    do: Localized.plain("default", gettext_noop("net movement: {$count} forward"), count: n)
 
   # A RUN THAT PRODUCED THE VERY SAME TREE IS NOT AN EDIT — the same rule `record/4` has kept for
   # single ops, and it matters more here. The drawer's Apply is a delete-and-insert of whatever text
@@ -243,19 +270,24 @@ defmodule MishkaCmsBuilder.EditorSession.Journal do
   # The change itself, in the words of the thing that changed rather than the op that changed it.
   # "class = px-6" is something the person who typed it recognises; "set_attr · nyauaklow" is not.
   defp describe(%{kind: :set_attr, name: name, value_kind: :boolean}),
-    do: gettext("%{name} enabled", name: name)
+    do: Localized.plain("default", gettext_noop("{$name} enabled"), name: name)
 
   defp describe(%{kind: :set_attr, name: name, value: value}), do: "#{name} = #{shorten(value)}"
-  defp describe(%{kind: :delete_attr, name: name}), do: gettext("%{name} removed", name: name)
+
+  defp describe(%{kind: :delete_attr, name: name}),
+    do: Localized.plain("default", gettext_noop("{$name} removed"), name: name)
+
   defp describe(%{kind: :set_text, text: text}), do: "“#{shorten(text)}”"
 
   defp describe(%{kind: :set_style, prop: prop, value: value, bucket: bucket}),
     do: "#{prop}: #{shorten(value)} · #{bucket}"
 
   defp describe(%{kind: :reset_styles, bucket: bucket}),
-    do: gettext("all %{bucket} overrides cleared", bucket: bucket)
+    do:
+      Localized.plain("default", gettext_noop("all {$bucket} overrides cleared"), bucket: bucket)
 
-  defp describe(%{kind: :wrap, tag: tag}), do: gettext("new <%{tag}> around it", tag: tag)
+  defp describe(%{kind: :wrap, tag: tag}),
+    do: Localized.plain("default", gettext_noop("new <{$tag}> around it"), tag: tag)
 
   defp describe(%{kind: :insert, template: template}) when is_binary(template),
     do: shorten(template)
@@ -284,18 +316,23 @@ defmodule MishkaCmsBuilder.EditorSession.Journal do
         nil
 
       count ->
-        ngettext(
-          "%{count} nested element went with it. Undo brings them back.",
-          "%{count} nested elements went with it. Undo brings them back.",
-          count
+        Localized.plain(
+          "default",
+          gettext_noop(
+            ".input {$count :number}\n.match $count\none {{{$count} nested element went with it. Undo brings them back.}}\n* {{{$count} nested elements went with it. Undo brings them back.}}"
+          ),
+          count: count
         )
     end
   end
 
   defp note(%{kind: :reset_styles, bucket: bucket}, _before_tree),
     do:
-      gettext(
-        "Every %{bucket} override on this element is gone — it falls back to the base styles.",
+      Localized.plain(
+        "default",
+        gettext_noop(
+          "Every {$bucket} override on this element is gone — it falls back to the base styles."
+        ),
         bucket: bucket
       )
 
@@ -310,12 +347,19 @@ defmodule MishkaCmsBuilder.EditorSession.Journal do
     end
   end
 
-  @doc "The entry for a wholesale replacement of the document — a save, a draft, a revert."
-  @spec replacement_entry(map(), Tree.t(), atom(), reference()) :: map()
-  def replacement_entry(session, tree, reason, ref) do
+  @doc """
+  The entry for a wholesale replacement of the document — a save, a draft, a revert.
+
+  `by` says who made it when it was not the person whose session it is: `author_type:` and
+  `backend:`, as `record_run/5` takes them, such as an outside agent's revert.
+  """
+  @spec replacement_entry(map(), Tree.t(), atom(), reference(), keyword()) :: map()
+  def replacement_entry(session, tree, reason, ref, by \\ []) do
     {label, kind, detail} = replacement_words(reason)
 
-    %{
+    by
+    |> Map.new()
+    |> Map.merge(%{
       id: Ecto.UUID.generate(),
       label: label,
       kind: kind,
@@ -327,7 +371,7 @@ defmodule MishkaCmsBuilder.EditorSession.Journal do
       ref: EditorHistoryState.put(session.token, ref, session.tree, tree, Document.Tree),
       at: DateTime.utc_now(),
       monotonic: System.monotonic_time(:millisecond)
-    }
+    })
   end
 
   # Each replacement says what it actually was. They all used to read "Restored", so a hand-edited

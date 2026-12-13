@@ -184,14 +184,18 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
 
       assert has_element?(view, "#pb-graph-container-work[role=group][aria-label='Do the work']")
 
-      assert has_element?(
+      assert has_attribute?(
                view,
-               "[data-port=right][data-port-of=work][role=button][tabindex='0'][aria-label='Draw a line from Do the work, right side']"
+               "[data-port=right][data-port-of=work][role=button][tabindex='0']",
+               "aria-label",
+               "Draw a line from Do the work, right side"
              )
 
-      assert has_element?(
+      assert has_attribute?(
                view,
-               "[data-edge-hit=p1][role=button][tabindex='0'][aria-label='Line from Start to Do the work']"
+               "[data-edge-hit=p1][role=button][tabindex='0']",
+               "aria-label",
+               "Line from Start to Do the work"
              )
 
       refute has_element?(view, "[data-edge-end][tabindex='0']")
@@ -211,10 +215,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       {:ok, view, _html} = live(conn, @path)
 
       assert has_element?(view, "#pb-graph[data-new-name='New group']")
-      assert has_element?(view, "#pb-graph[data-say-add='Add to {name}']")
-      assert has_element?(view, "#pb-graph[data-say-nest='Put inside {name}']")
-      assert has_element?(view, "#pb-graph[data-say-splice='Insert on this connection']")
-      assert has_element?(view, "#pb-graph[data-say-refused='Can\\'t connect here: {reason}']")
+      assert has_attribute?(view, "#pb-graph", "data-say-add", "Add to {name}")
+      assert has_attribute?(view, "#pb-graph", "data-say-nest", "Put inside {name}")
+      assert has_attribute?(view, "#pb-graph", "data-say-splice", "Insert on this connection")
+      assert has_attribute?(view, "#pb-graph", "data-say-refused", "Can't connect here: {reason}")
     end
 
     test "a line drawn with Enter goes through the events a drag pushes, so the kind decides",

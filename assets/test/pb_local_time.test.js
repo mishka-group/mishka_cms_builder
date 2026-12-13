@@ -20,7 +20,7 @@ describe("a moment in the reader's own clock", () => {
   });
 
   test("the page's language writes the digits", () => {
-    expect(pbLocalTime("2026-12-01T21:48:00Z", "fa")).toMatch(/[۰-۹]/);
+    expect(pbLocalTime("2026-12-01T21:48:00Z", "ar-EG")).toMatch(/[٠-٩]/);
   });
 
   test("a value that is not a moment leaves the server's text", () => {

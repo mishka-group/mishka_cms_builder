@@ -67,9 +67,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbarTest do
       assert [crumb] = view |> query("#pb-kind-title-block a") |> Enum.to_list()
       assert LazyHTML.attribute(crumb, "href") == ["/admin/workflows"]
       assert LazyHTML.text(crumb) =~ "Workflows"
-      assert attribute(view, "#pb-kind-crumb", "title") == "Automation › Workflows"
+      assert unmarked(attribute(view, "#pb-kind-crumb", "title")) == "Automation › Workflows"
       refute view |> query("#pb-kind-title-block") |> LazyHTML.text() =~ "/"
-      assert attribute(view, "#pb-back", "title") == "Back to Workflows"
+      assert unmarked(attribute(view, "#pb-back", "title")) == "Back to Workflows"
     end
 
     test "the title is the press of the kind's title action, which leaves the bar", %{conn: conn} do

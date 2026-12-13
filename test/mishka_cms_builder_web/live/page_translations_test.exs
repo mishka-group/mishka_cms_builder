@@ -51,7 +51,7 @@ defmodule MishkaCmsBuilderWeb.Live.PageTranslationsTest do
     end)
 
     MishkaCmsCore.DataCase.forget_settings(~w(site.languages), [site.id])
-    {:ok, _} = Settings.put("site.languages", ["en", "fa", "ar"], site_id: site.id)
+    {:ok, _} = Settings.put("site.languages", ["en", "ur", "ar"], site_id: site.id)
 
     n = System.unique_integer([:positive])
     master = create_page!(site_id: site.id, name: "about-#{n}", path: "/about-#{n}")
@@ -89,17 +89,17 @@ defmodule MishkaCmsBuilderWeb.Live.PageTranslationsTest do
 
   describe "the list" do
     test "a chip opens that edition", %{conn: conn, site: site, master: master} do
-      fa = translate!(site, master, "fa")
+      ur = translate!(site, master, "ur")
       view = open_pages(conn)
 
-      view |> element(chip(fa)) |> render_click()
+      view |> element(chip(ur)) |> render_click()
       render_async(view, @await)
 
       assert has_element?(
                view,
-               ~s(#runtime-preview-modal a[href^="/admin/dashboard/runtime/builder/page/#{fa.id}?"])
+               ~s(#runtime-preview-modal a[href^="/admin/dashboard/runtime/builder/page/#{ur.id}?"])
              ),
-             "the chip did not open the Persian edition"
+             "the chip did not open the Urdu edition"
     end
   end
 

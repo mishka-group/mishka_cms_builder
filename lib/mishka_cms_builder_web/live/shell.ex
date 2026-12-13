@@ -1757,7 +1757,11 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   defp stage_title(:blocked, 0, _locked), do: gettext("Something stops a publish: open the Audit")
 
   defp stage_title(:blocked, count, _locked),
-    do: ngettext("Fix 1 thing first", "Fix %{count} things first", count)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Fix 1 thing first}}\n* {{Fix {$count} things first}}",
+        count: count
+      )
 
   defp stage_title(:changes, _problems, _locked), do: nil
 
@@ -1788,7 +1792,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         id="pb-undo-button"
         phx-click={JS.dispatch("pb:step", detail: %{step: "undo"})}
         disabled={is_nil(@undo)}
-        title={(@undo && gettext("Undo: %{change}", change: @undo)) || gettext("Nothing to undo")}
+        title={(@undo && gettext("Undo: {$change}", change: @undo)) || gettext("Nothing to undo")}
         aria-label={gettext("Undo")}
         class="grid size-[30px] place-items-center rounded-[9px] border border-(--pb-border) bg-(--pb-chrome) text-(--pb-text-2) hover:bg-(--pb-hover) disabled:cursor-not-allowed disabled:text-(--pb-text-disabled) disabled:hover:bg-(--pb-chrome)"
       >
@@ -1799,7 +1803,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         id="pb-redo-button"
         phx-click={JS.dispatch("pb:step", detail: %{step: "redo"})}
         disabled={is_nil(@redo)}
-        title={(@redo && gettext("Redo: %{change}", change: @redo)) || gettext("Nothing to redo")}
+        title={(@redo && gettext("Redo: {$change}", change: @redo)) || gettext("Nothing to redo")}
         aria-label={gettext("Redo")}
         class="grid size-[30px] place-items-center rounded-[9px] border border-(--pb-border) bg-(--pb-chrome) text-(--pb-text-2) hover:bg-(--pb-hover) disabled:cursor-not-allowed disabled:text-(--pb-text-disabled) disabled:hover:bg-(--pb-chrome)"
       >
@@ -2264,7 +2268,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
     me = Presence.name(user, user)
 
     people =
-      [{Presence.initials(user), me, gettext("%{name} (you)", name: me)}] ++
+      [{Presence.initials(user), me, gettext("{$name} (you)", name: me)}] ++
         Enum.map(Enum.take(editors, 2), &{&1.initials, &1.name, &1.name})
 
     {chips, _taken} =
@@ -2307,17 +2311,16 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   defp editor_names(user, editors) do
     me = Presence.name(user, user)
 
-    Enum.join([gettext("%{name} (you)", name: me) | Enum.map(editors, & &1.name)], ", ")
+    Enum.join([gettext("{$name} (you)", name: me) | Enum.map(editors, & &1.name)], ", ")
   end
 
   defp avatars_title([]), do: gettext("Only you are editing this")
 
   defp avatars_title(editors),
     do:
-      ngettext(
-        "You and %{count} other editing this",
-        "You and %{count} others editing this",
-        length(editors)
+      gettext(
+        ".input {$count :number}\n.match $count\none {{You and {$count} other editing this}}\n* {{You and {$count} others editing this}}",
+        count: length(editors)
       )
 
   defp translate(text) when is_binary(text), do: Gettext.gettext(MishkaCmsCore.Gettext, text)

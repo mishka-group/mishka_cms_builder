@@ -1574,7 +1574,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeControlsTest do
       view |> element("#pb-code") |> render_click()
 
       render_click(view, "source_tab", %{"tab" => "events"})
-      assert render(view) =~ "No handlers yet"
+      assert unmarked(render(view)) =~ "No handlers yet"
 
       render_click(view, "add_code", %{"tab" => "events"})
       assert has_element?(view, "#pb-code-entry-events-0")
@@ -1587,7 +1587,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeControlsTest do
           "entry" => %{"0" => %{"name" => "save", "code" => "{:noreply, socket}"}}
         })
 
-      assert html =~ "Saved to the page"
+      assert unmarked(html) =~ "Saved to the page"
       assert [%{"name" => "save"}] = fragments(view).events
     end
 
@@ -1647,7 +1647,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeControlsTest do
           "entry" => %{"0" => %{"name" => "add", "args" => "a, b", "code" => "a + b"}}
         })
 
-      assert html =~ "Saved to the page"
+      assert unmarked(html) =~ "Saved to the page"
       assert [%{"args" => "a, b"}] = fragments(view).helpers
     end
 
@@ -1693,8 +1693,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeControlsTest do
       refute has_element?(view, "#pb-source-modal")
 
       html = view |> element("#pb-code") |> render_click()
-      assert html =~ "pb-source-modal"
-      assert html =~ "Page code"
+      assert unmarked(html) =~ "pb-source-modal"
+      assert unmarked(html) =~ "Page code"
 
       {:ok, expected} =
         view
@@ -1702,7 +1702,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeControlsTest do
         |> Map.fetch!(:tree)
         |> MishkaCmsCore.Runtime.Authoring.Tree.Serializer.to_heex()
 
-      assert render(view) =~ Phoenix.HTML.html_escape(expected) |> Phoenix.HTML.safe_to_string()
+      assert unmarked(render(view)) =~
+               Phoenix.HTML.html_escape(expected) |> Phoenix.HTML.safe_to_string()
 
       # Editing it replaces the whole document, through the same call a draft restore makes.
       view
@@ -1880,7 +1881,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeControlsTest do
       refute has_element?(view, "#pb-command-input")
     end
 
-    # The toggle mirrors the PAGE, not the panels around it: an author checking a Persian or Arabic
+    # The toggle mirrors the PAGE, not the panels around it: an author checking an Arabic or Hebrew
     # layout wants the document flipped. It rides on the session, which is how it reaches the canvas
     # inside the iframe.
     # The all-breakpoints view is the whole page shown smaller — not a short window onto it. Its
@@ -2285,10 +2286,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeControlsTest do
       view |> element("#pb-pkg-install-site-chelekom-card") |> render_click()
 
       html = render(view)
-      assert html =~ "chelekom-card installed"
+      assert unmarked(html) =~ "chelekom-card installed"
 
       # `card` draws an icon, so the flash says what came with it rather than only what was clicked.
-      assert html =~ "it depends on"
+      assert unmarked(html) =~ "it depends on"
 
       names = site_component_names(site)
       assert "chelekom-card" in names
@@ -2669,19 +2670,19 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeControlsTest do
       render_click(view, "open_sheet", %{"sheet" => "history"})
 
       html = render_async(view)
-      assert html =~ "Every change to this page"
-      assert html =~ "Deleted element"
-      assert html =~ "Set gap (base)"
+      assert unmarked(html) =~ "Every change to this page"
+      assert unmarked(html) =~ "Deleted element"
+      assert unmarked(html) =~ "Set gap (base)"
 
       # The pills are the resource's own filter, so they are driven the way Gervaz drives it rather
       # than by a bespoke event — and a row keeps its own id, so nothing depends on its position.
       styled = filter_history(view, "style")
-      assert styled =~ "Set gap (base)"
-      refute styled =~ "Deleted element"
+      assert unmarked(styled) =~ "Set gap (base)"
+      refute unmarked(styled) =~ "Deleted element"
 
       content = filter_history(view, "content")
-      assert content =~ "Deleted element"
-      refute content =~ "Set gap (base)"
+      assert unmarked(content) =~ "Deleted element"
+      refute unmarked(content) =~ "Set gap (base)"
     end
 
     test "a filter that matches nothing offers nothing", %{conn: conn, page: page} do

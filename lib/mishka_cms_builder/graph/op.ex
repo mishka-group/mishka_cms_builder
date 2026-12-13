@@ -44,6 +44,8 @@ defmodule MishkaCmsBuilder.Graph.Op do
   use GuardedStruct
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsCore.Localized
+
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Container
   alias MishkaCmsBuilder.Graph.Edge
@@ -187,7 +189,7 @@ defmodule MishkaCmsBuilder.Graph.Op do
         {:ok, op}
 
       [missing | _rest] ->
-        refused(missing, gettext("%{field} is required for %{kind}", field: missing, kind: kind))
+        refused(missing, gettext("{$field} is required for {$kind}", field: missing, kind: kind))
     end
   end
 
@@ -331,7 +333,7 @@ defmodule MishkaCmsBuilder.Graph.Op do
   defp free(graph, id) do
     case Graph.get(graph, id) do
       nil -> :ok
-      _taken -> {:error, gettext("Something on the canvas already has the id %{id}.", id: id)}
+      _taken -> {:error, gettext("Something on the canvas already has the id {$id}.", id: id)}
     end
   end
 
@@ -387,7 +389,7 @@ defmodule MishkaCmsBuilder.Graph.Op do
   defp joins(graph, %Edge{from: from, to: to}) do
     case Enum.reject([from, to], &ending?(graph, &1)) do
       [] -> :ok
-      [missing | _rest] -> {:error, gettext("%{id} is not on the canvas.", id: missing)}
+      [missing | _rest] -> {:error, gettext("{$id} is not on the canvas.", id: missing)}
     end
   end
 
@@ -510,31 +512,47 @@ defmodule MishkaCmsBuilder.Graph.Op do
   def label(op, words \\ words(nil))
 
   def label(%{kind: :add_container}, w),
-    do: gettext("Added a %{container}", container: w.container)
+    do: Localized.plain("default", gettext_noop("Added a {$container}"), container: w.container)
 
-  def label(%{kind: :add_node}, w), do: gettext("Added a %{node}", node: w.node)
-  def label(%{kind: :move_node}, w), do: gettext("Moved a %{node}", node: w.node)
-  def label(%{kind: :place}, w), do: gettext("Moved a %{container}", container: w.container)
+  def label(%{kind: :add_node}, w),
+    do: Localized.plain("default", gettext_noop("Added a {$node}"), node: w.node)
+
+  def label(%{kind: :move_node}, w),
+    do: Localized.plain("default", gettext_noop("Moved a {$node}"), node: w.node)
+
+  def label(%{kind: :place}, w),
+    do: Localized.plain("default", gettext_noop("Moved a {$container}"), container: w.container)
 
   def label(%{kind: :nest, container: into}, w) when into in [nil, ""],
-    do: gettext("Took a %{container} out", container: w.container)
+    do:
+      Localized.plain("default", gettext_noop("Took a {$container} out"), container: w.container)
 
   def label(%{kind: :nest}, w),
-    do: gettext("Put a %{container} inside another", container: w.container)
+    do:
+      Localized.plain("default", gettext_noop("Put a {$container} inside another"),
+        container: w.container
+      )
 
   def label(%{kind: :rename, label: label}, _w),
-    do: gettext("Renamed to %{label}", label: label)
+    do: Localized.plain("default", gettext_noop("Renamed to {$label}"), label: label)
 
   def label(%{kind: :set_data, path: path}, _w),
-    do: gettext("Set %{path}", path: Enum.join(path, "."))
+    do: Localized.plain("default", gettext_noop("Set {$path}"), path: Enum.join(path, "."))
 
-  def label(%{kind: :remove_node}, w), do: gettext("Removed a %{node}", node: w.node)
+  def label(%{kind: :remove_node}, w),
+    do: Localized.plain("default", gettext_noop("Removed a {$node}"), node: w.node)
 
   def label(%{kind: :remove_container}, w),
-    do: gettext("Removed a %{container}", container: w.container)
+    do: Localized.plain("default", gettext_noop("Removed a {$container}"), container: w.container)
 
-  def label(%{kind: :add_edge}, w), do: gettext("Added a %{edge}", edge: w.edge)
-  def label(%{kind: :set_edge}, w), do: gettext("Changed a %{edge}", edge: w.edge)
-  def label(%{kind: :remove_edge}, w), do: gettext("Removed a %{edge}", edge: w.edge)
+  def label(%{kind: :add_edge}, w),
+    do: Localized.plain("default", gettext_noop("Added a {$edge}"), edge: w.edge)
+
+  def label(%{kind: :set_edge}, w),
+    do: Localized.plain("default", gettext_noop("Changed a {$edge}"), edge: w.edge)
+
+  def label(%{kind: :remove_edge}, w),
+    do: Localized.plain("default", gettext_noop("Removed a {$edge}"), edge: w.edge)
+
   def label(%{kind: :replace}, _w), do: gettext("Replaced the whole graph")
 end

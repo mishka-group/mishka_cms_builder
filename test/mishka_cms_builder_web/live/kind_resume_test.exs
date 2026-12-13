@@ -131,8 +131,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindResumeTest do
     render_async(a)
     assert_receive {:refused, "aba", _document}
 
-    assert a
-           |> has_element?(
+    assert has_text?(
+             a,
              "#pb-kind-saved",
              "Not saved: Someone saved a newer draft; reload to see it."
            )

@@ -376,8 +376,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
       live = %{state: :live, label: "v2 is live"}
       view = panel(conn, %{findings: [], publish_event: "stage_publish", stage: live})
 
-      assert has_element?(view, "#pb-kind-checks-title", "Nothing to fix.")
-      assert has_element?(view, "#pb-kind-checks-summary", "v2 is live, nothing new to publish.")
+      assert has_text?(view, "#pb-kind-checks-title", "Nothing to fix.")
+      assert has_text?(view, "#pb-kind-checks-summary", "v2 is live, nothing new to publish.")
       refute has_element?(view, "#pb-kind-checks-publish")
 
       changed =
@@ -460,8 +460,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
       view = panel(conn, %{findings: findings, parts: parts})
 
       assert count(view, "[data-testid=kind-finding]") == 1
-      assert has_element?(view, "[data-testid=audit-repeat]", "×2")
-      assert has_element?(view, "#pb-kind-checks-fix-empty-a", "Remove the group · all 2")
+      assert has_text?(view, "[data-testid=audit-repeat]", "×2")
+      assert has_text?(view, "#pb-kind-checks-fix-empty-a", "Remove the group · all 2")
       assert has_element?(view, ~s([phx-value-targets="container:a,container:b"]))
     end
 
@@ -479,7 +479,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
 
       second = panel(conn, %{findings: findings, parts: parts, selection: {:node, "a"}})
       assert has_element?(second, ~s([data-testid=audit-go][phx-value-id="b"]))
-      assert has_element?(second, "[data-testid=kind-finding]", "1 of 2")
+      assert has_text?(second, "[data-testid=kind-finding]", "1 of 2")
     end
 
     test "a finding with no group sits under Other, after the named ones", %{conn: conn} do
@@ -827,7 +827,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
       open_kind_audit(view)
       before = length(DocumentSession.entries(session()))
 
-      assert has_element?(view, "#pb-kind-checks-fix-twin-twin1", "Rename it · all 2")
+      assert has_text?(view, "#pb-kind-checks-fix-twin-twin1", "Rename it · all 2")
       view |> element("#pb-kind-checks-fix-twin-twin1") |> render_click()
       audit_read(view)
 

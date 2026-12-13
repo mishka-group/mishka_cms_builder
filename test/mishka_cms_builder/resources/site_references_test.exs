@@ -91,7 +91,7 @@ defmodule MishkaCmsBuilder.Resources.SiteReferencesTest do
                  note(%{site_id: context.site.id, section: :page, document_id: theirs.id})
                )
 
-      assert error[:message] == "That document is not one this site can use."
+      assert unmarked(error[:message]) == "That document is not one this site can use."
     end
 
     test "never a record of another kind than the one named", context do
@@ -172,7 +172,7 @@ defmodule MishkaCmsBuilder.Resources.SiteReferencesTest do
       theirs = create_user!(site_id: context.other.id)
 
       assert {:error, error} = check_user(context.site.id, theirs.id)
-      assert error[:message] == "That author is not one this site can use."
+      assert unmarked(error[:message]) == "That author is not one this site can use."
     end
 
     test "a record with no site names only a master", context do
@@ -224,7 +224,7 @@ defmodule MishkaCmsBuilder.Resources.SiteReferencesTest do
                    authorize?
                  )
 
-        assert Exception.message(error) =~ "document is not one this site can use"
+        assert unmarked(Exception.message(error)) =~ "document is not one this site can use"
 
         assert {:ok, row} =
                  history_row(
@@ -253,7 +253,7 @@ defmodule MishkaCmsBuilder.Resources.SiteReferencesTest do
                  context.site.id
                )
 
-      assert Exception.message(error) =~ "document is not one this site can use"
+      assert unmarked(Exception.message(error)) =~ "document is not one this site can use"
 
       assert {:error, error} =
                system_master_create(
@@ -262,7 +262,7 @@ defmodule MishkaCmsBuilder.Resources.SiteReferencesTest do
                  context.site.id
                )
 
-      assert Exception.message(error) =~ "document is not one this site can use"
+      assert unmarked(Exception.message(error)) =~ "document is not one this site can use"
 
       assert {:ok, %{site_id: nil}} =
                system_master_create(
@@ -304,7 +304,7 @@ defmodule MishkaCmsBuilder.Resources.SiteReferencesTest do
 
       for actor <- [context.star, master!()] do
         assert {:error, error} = event(context, %{source_id: theirs.id}, actor)
-        assert Exception.message(error) =~ "document is not one this site can use"
+        assert unmarked(Exception.message(error)) =~ "document is not one this site can use"
       end
 
       assert {:error, _refused} =
@@ -319,7 +319,7 @@ defmodule MishkaCmsBuilder.Resources.SiteReferencesTest do
         assert {:error, error} =
                  event(context, %{source_id: page.id, draft_id: theirs.id}, actor)
 
-        assert Exception.message(error) =~ "draft is not one this site can use"
+        assert unmarked(Exception.message(error)) =~ "draft is not one this site can use"
       end
     end
 
@@ -330,7 +330,7 @@ defmodule MishkaCmsBuilder.Resources.SiteReferencesTest do
       assert {:error, error} =
                event(context, %{source_id: page.id}, stranger, authorize?: false)
 
-      assert Exception.message(error) =~ "author is not one this site can use"
+      assert unmarked(Exception.message(error)) =~ "author is not one this site can use"
     end
 
     test "names its own site's document and draft, or a shared one", context do
@@ -401,12 +401,12 @@ defmodule MishkaCmsBuilder.Resources.SiteReferencesTest do
       attrs = %{section: :page, document_id: theirs.id}
 
       assert {:error, error} = note_as(context.star, context.site.id, attrs)
-      assert Exception.message(error) =~ "document is not one this site can use"
+      assert unmarked(Exception.message(error)) =~ "document is not one this site can use"
 
       assert {:error, error} =
                note_as(master!(), nil, Map.put(attrs, :site_id, context.site.id))
 
-      assert Exception.message(error) =~ "document is not one this site can use"
+      assert unmarked(Exception.message(error)) =~ "document is not one this site can use"
     end
 
     test "is about its own site's document or a shared one", context do
@@ -445,7 +445,7 @@ defmodule MishkaCmsBuilder.Resources.SiteReferencesTest do
       reply = Map.put(on_shared, :parent_comment_id, theirs.id)
 
       assert {:error, error} = note_as(context.star, context.site.id, reply)
-      assert Exception.message(error) =~ "note is not one this site can use"
+      assert unmarked(Exception.message(error)) =~ "note is not one this site can use"
 
       assert {:error, _refused} =
                note_as(master!(), nil, Map.put(reply, :site_id, context.site.id))
@@ -479,7 +479,7 @@ defmodule MishkaCmsBuilder.Resources.SiteReferencesTest do
                  Map.put(attrs, :author_id, create_user!(site_id: context.other.id).id)
                )
 
-      assert Exception.message(error) =~ "author is not one this site can use"
+      assert unmarked(Exception.message(error)) =~ "author is not one this site can use"
 
       assert {:error, _refused} =
                PageComment
@@ -514,7 +514,7 @@ defmodule MishkaCmsBuilder.Resources.SiteReferencesTest do
 
       for action <- [:resolve, :master_resolve] do
         assert {:error, error} = resolve.(action, create_user!(site_id: context.other.id))
-        assert Exception.message(error) =~ "resolver is not one this site can use"
+        assert unmarked(Exception.message(error)) =~ "resolver is not one this site can use"
       end
 
       assert {:ok, %{status: :resolved}} = resolve.(:resolve, context.star)
@@ -541,7 +541,7 @@ defmodule MishkaCmsBuilder.Resources.SiteReferencesTest do
       attrs = %{scope: :page, document_id: theirs.id}
 
       assert {:error, error} = snippet_as(context.star, context.site.id, attrs)
-      assert Exception.message(error) =~ "document is not one this site can use"
+      assert unmarked(Exception.message(error)) =~ "document is not one this site can use"
 
       assert {:error, _refused} =
                snippet_as(master!(), nil, Map.put(attrs, :site_id, context.site.id))
@@ -666,7 +666,10 @@ defmodule MishkaCmsBuilder.Resources.SiteReferencesTest do
       note_by(context.star, %{section: :component, document_id: component.id})
 
       assert {:error, error} = move(component, context.other.id, master)
-      assert Exception.message(error) =~ "Records outside that site #{@moved_away} component"
+
+      assert unmarked(Exception.message(error)) =~
+               "Records outside that site #{@moved_away} component"
+
       assert site_of(component) == context.site.id
 
       assert {:ok, %{site_id: nil}} = move(component, nil, master)
@@ -679,7 +682,9 @@ defmodule MishkaCmsBuilder.Resources.SiteReferencesTest do
       note_by(author, %{section: :page, document_id: create_page!(site_id: context.site.id).id})
 
       assert {:error, error} = move_account(author, context.other.id, master)
-      assert Exception.message(error) =~ "Records outside that site #{@moved_away} account"
+
+      assert unmarked(Exception.message(error)) =~
+               "Records outside that site #{@moved_away} account"
 
       assert {:error, _refused} = move_account_by_form(author, context.other.id, master)
       assert account_site(author) == context.site.id

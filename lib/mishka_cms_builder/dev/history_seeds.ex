@@ -127,7 +127,7 @@ defmodule MishkaCmsBuilder.Dev.HistorySeeds do
       {:content, :set_text, "<p>", ~s("Get in touch" → "Send us a note")},
       {:style, :set_style, "<section>", "padding: 64px · md"},
       {:style, :set_style, "<section>", "background: #ffffff → #faf9f5 · base"},
-      {:content, :set_attr, "<img>", ~s(alt "" → "Our team in the Tehran office")},
+      {:content, :set_attr, "<img>", ~s(alt "" → "Our team in the main office")},
       {:style, :set_style, "<button>", "border-radius: 8px → 12px · base"},
       {:content, :insert, "<div>", "added inside section.contact · 4 lines"},
       {:style, :set_style, "<nav>", "display: flex → grid · lg"},

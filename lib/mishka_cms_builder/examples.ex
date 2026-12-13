@@ -38,6 +38,7 @@ defmodule MishkaCmsBuilder.Examples do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaCmsCore.Builder.Events
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.Authoring.Tree
   alias MishkaCmsCore.Runtime.Authoring.Tree.Node
 
@@ -282,9 +283,10 @@ defmodule MishkaCmsBuilder.Examples do
   end
 
   defp order(examples) do
-    Enum.sort_by(examples, fn example ->
-      {(example.base? && 0) || 1, -substance(example), (example.composed? && 0) || 1,
-       example.title}
+    examples
+    |> Localized.sort_by(& &1.title)
+    |> Enum.sort_by(fn example ->
+      {(example.base? && 0) || 1, -substance(example), (example.composed? && 0) || 1}
     end)
   end
 

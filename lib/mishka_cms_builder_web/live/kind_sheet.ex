@@ -233,7 +233,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
   end
 
   defp sentence(%{label: label, target: target}) when is_binary(target) and target != "",
-    do: gettext("%{change} · %{part}", change: label, part: target)
+    do: gettext("{$change} · {$part}", change: label, part: target)
 
   defp sentence(%{label: label}), do: label
 

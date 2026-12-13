@@ -666,7 +666,7 @@ defmodule MishkaCmsBuilder.SeoSettings do
   end
 
   defp typed_schema({:ok, _not_a_list}),
-    do: {:error, gettext("Write a list of objects: [ { \"@type\": … } ].")}
+    do: {:error, gettext("Write a list of objects: [ \\{ \"@type\": … \\} ].")}
 
   defp typed_schema({:error, _reason}), do: {:error, gettext("This is not valid JSON.")}
 

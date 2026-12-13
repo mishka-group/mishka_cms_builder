@@ -186,7 +186,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindPreview do
       <div class="flex max-w-[760px] items-center gap-2.5 rounded-[12px] border border-(--pb-warning-line-2) bg-(--pb-warning-soft) py-1.5 pl-3 pr-1.5 text-(--pb-warning-2) shadow-[0_14px_40px_rgba(20,18,26,.18)]">
         <Panels.icon name={:eye} size={15} class="flex-none text-(--pb-warning-4)" />
         <span class="min-w-0 flex-1 truncate text-[12.5px] font-semibold">
-          {gettext("You are looking at %{name}. Nothing here can be changed.", name: @looking.label)}
+          {gettext("You are looking at {$name}. Nothing here can be changed.", name: @looking.label)}
         </span>
         <button
           :if={@editable?}

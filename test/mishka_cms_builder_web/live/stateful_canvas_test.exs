@@ -25,7 +25,7 @@ defmodule MishkaCmsBuilderWeb.Live.StatefulCanvasTest do
   """
   use MishkaCmsCore.ConnCase
 
-  import MishkaCmsBuilder.LiveCase, only: [autosave!: 1, token: 1]
+  import MishkaCmsBuilder.LiveCase, only: [autosave!: 1, token: 1, has_text?: 3]
 
   import Phoenix.LiveViewTest
   import MishkaCmsCore.Test.Factory
@@ -547,8 +547,8 @@ defmodule MishkaCmsBuilderWeb.Live.StatefulCanvasTest do
     test "still answers the way out, and says what it is", %{conn: conn, previewed: page} do
       {_view, canvas, _heading} = preview(conn, page)
 
-      assert has_element?(canvas, "#pb-preview-bar-text", "your unsaved page")
-      assert has_element?(canvas, "#pb-preview-bar-text", "Open in a new tab")
+      assert has_text?(canvas, "#pb-preview-bar-text", "your unsaved page")
+      assert has_text?(canvas, "#pb-preview-bar-text", "Open in a new tab")
 
       canvas |> element("#pb-preview-bar-edit") |> render_click()
 
@@ -619,12 +619,12 @@ defmodule MishkaCmsBuilderWeb.Live.StatefulCanvasTest do
         {:ok, _session} = EditorSession.set_preview(token(view), true)
         render(canvas)
 
-        assert has_element?(canvas, "#pb-preview-bar-text", "your unsaved #{noun} as it looks"),
+        assert has_text?(canvas, "#pb-preview-bar-text", "your unsaved #{noun} as it looks"),
                "#{address} is not called a #{noun}"
 
-        assert has_element?(canvas, "#pb-canvas-empty-title", "This #{noun} is empty")
+        assert has_text?(canvas, "#pb-canvas-empty-title", "This #{noun} is empty")
 
-        assert has_element?(canvas, "#pb-preview-bar-text", "Open in a new tab") == new_tab?,
+        assert has_text?(canvas, "#pb-preview-bar-text", "Open in a new tab") == new_tab?,
                "#{address} names the new tab: expected #{new_tab?}"
       end
     end
