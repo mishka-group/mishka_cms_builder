@@ -154,19 +154,17 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
   end
 
   defp step(:template, %{heex: heex, section: section} = args, call) do
-    with {:ok, _tree} <- parsed(heex) do
-      attrs = %{
-        name: args.name,
-        source: heex,
-        section: section,
-        scope: args[:scope] || :shared,
-        document_id: args[:document_id]
-      }
-
-      case template(attrs, call) do
-        {:ok, snippet} -> {:ok, %{id: snippet.id, name: snippet.name, site_id: snippet.site_id}}
-        error -> error
-      end
+    %{
+      name: args.name,
+      source: heex,
+      section: section,
+      scope: args[:scope] || :shared,
+      document_id: args[:document_id]
+    }
+    |> template(call)
+    |> case do
+      {:ok, snippet} -> {:ok, %{id: snippet.id, name: snippet.name, site_id: snippet.site_id}}
+      error -> error
     end
   end
 
@@ -180,24 +178,6 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
     Snippet
     |> Ash.Changeset.for_create(:create, attrs, actor: actor, tenant: actor.site_id)
     |> Ash.create()
-  end
-
-  defp parsed(heex) do
-    case Tree.parse(heex) do
-      {:ok, tree} ->
-        {:ok, tree}
-
-      {:error, %{message: message}} ->
-        {:error, InvalidArgument.exception(field: :heex, message: message, value: nil)}
-
-      {:error, _reason} ->
-        {:error,
-         InvalidArgument.exception(
-           field: :heex,
-           message: gettext("This markup cannot be read."),
-           value: nil
-         )}
-    end
   end
 
   defp document(source, id, %{actor: actor, tenant: tenant}) do

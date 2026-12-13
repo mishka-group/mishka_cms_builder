@@ -681,6 +681,28 @@ defmodule MishkaCmsBuilder.AgentDocumentTest do
                )
     end
 
+    test "refuses HEEx that does not compile or nests wrongly, and a :page one with no document",
+         %{admin: admin, site: site} do
+      for args <- [
+            %{heex: "<div>{@title + }</div>"},
+            %{heex: "<p><div>a block</div></p>"},
+            %{heex: "<div>x</div>", scope: "page"}
+          ] do
+        assert {:error, %Ash.Error.Invalid{} = error} =
+                 call(
+                   :create_template,
+                   Map.merge(%{name: "Broken", section: "page"}, args),
+                   admin,
+                   site.id
+                 )
+
+        refute Exception.message(error) =~ ~r/[\x{2066}-\x{2069}]/u
+      end
+
+      refute Ash.read!(Snippet, authorize?: false, tenant: site.id)
+             |> Enum.any?(&(&1.name == "Broken"))
+    end
+
     test "a master saves one for a site", %{master: master, site: site} do
       assert {:ok, %{id: id}} =
                call(

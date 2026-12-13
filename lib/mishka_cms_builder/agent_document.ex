@@ -121,7 +121,7 @@ defmodule MishkaCmsBuilder.AgentDocument do
     end
 
     action :create_template, :map do
-      description "Saves a template, a named piece of HEEx the editor offers to place again, for the editor of section. scope :shared offers it on every document of the site, :page beside document_id only."
+      description "Saves a template, a named piece of HEEx the editor offers to place again, for the editor of section. scope :shared offers it on every document of the site, :page beside document_id only (required then). The name is plain text of 2 to 120 characters, one per document per editor; the HEEx is at most 100000 characters, must hold at least one element or text, compile as HEEx and nest only what the editor allows (no block inside a <p>); a refusal names the template's source and says what to fix."
 
       argument :name, :string, allow_nil?: false, constraints: [min_length: 2, max_length: 120]
       argument :heex, :string, allow_nil?: false
