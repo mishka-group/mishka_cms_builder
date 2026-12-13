@@ -16,7 +16,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
       a new language, a word not yet saved — without touching a translation already written;
     * a document with none says how to ask for one and mounts no table;
     * the table lists a word once, its languages as chips; Translate opens it in every language,
-      the first missing one picked, and Save writes the value (Persian ZWNJ intact) and moves on to
+      the first missing one picked, and Save writes the value (a zero-width non-joiner intact) and moves on to
       the next missing one; Cancel and All words go back to the list, and Delete removes the word
       in every language;
     * who registers what: a site admin registers under their own site and never mints a global
@@ -43,9 +43,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
   @password "Password123!"
   @plain ~s(<section id="hero"><h1>Contact Us</h1><p>Reach out any time.</p></section>)
 
-  # "دسته‌بندی‌ها" spelled out, so the two zero-width non-joiners it is written with are visible in
+  # "زمرہ‌جات" spelled out, so the zero-width non-joiner it is written with is visible in
   # this file rather than trusted to survive an editor.
-  @categories_fa "دسته\u200Cبندی\u200Cها"
+  @categories_ur "زمرہ\u200Cجات"
 
   setup %{conn: conn} do
     SiteState.clear()
@@ -70,7 +70,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
     end)
 
     MishkaCmsCore.DataCase.forget_settings(~w(site.languages), [site.id])
-    {:ok, _} = Settings.put("site.languages", ["en", "fa"], site_id: site.id)
+    {:ok, _} = Settings.put("site.languages", ["en", "ur"], site_id: site.id)
 
     n = System.unique_integer([:positive])
 
@@ -274,7 +274,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
       view = conn |> open("page", page) |> open_translations()
 
       for key <- keys do
-        assert languages(rows(key)) == ["en", "fa"], "#{key} was not registered"
+        assert languages(rows(key)) == ["en", "ur"], "#{key} was not registered"
         assert has_element?(view, row_selector(word_row!(key, site.id))), "#{key} is not listed"
       end
     end
@@ -298,9 +298,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
         word = word_row!(key, site.id)
         assert has_element?(view, row_selector(word)), "#{key} is missing from the sheet"
         assert has_element?(view, chips(word), "EN")
-        assert has_element?(view, chips(word), "FA")
+        assert has_element?(view, chips(word), "UR")
 
-        refute has_element?(view, row_selector(row!(key, site.id, "fa"))),
+        refute has_element?(view, row_selector(row!(key, site.id, "ur"))),
                "#{key} is listed once per language instead of once"
       end
 
@@ -308,7 +308,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
              "a word only another page asks for is on this page's sheet"
     end
 
-    # The backfill case: a page saved while the site spoke only English has no Persian rows, and the
+    # The backfill case: a page saved while the site spoke only English has no Urdu rows, and the
     # sheet is the first place an author would notice.
     test "registers a word in a language the site gained after the page was saved", %{
       conn: conn,
@@ -320,12 +320,12 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
       page = page_asking(site, [key])
       assert languages(rows(key)) == ["en"]
 
-      {:ok, _} = Settings.put("site.languages", ["en", "fa"], site_id: site.id)
+      {:ok, _} = Settings.put("site.languages", ["en", "ur"], site_id: site.id)
       view = conn |> open("page", page) |> open_translations()
 
-      assert languages(rows(key)) == ["en", "fa"]
-      assert %Translation{value: nil} = row!(key, site.id, "fa")
-      assert has_element?(view, chips(word_row!(key, site.id)), "FA")
+      assert languages(rows(key)) == ["en", "ur"]
+      assert %Translation{value: nil} = row!(key, site.id, "ur")
+      assert has_element?(view, chips(word_row!(key, site.id)), "UR")
     end
 
     test "registers a word typed in the editor before it has been saved", %{
@@ -349,7 +349,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
 
       open_translations(view)
 
-      assert languages(rows("Typed #{n}")) == ["en", "fa"]
+      assert languages(rows("Typed #{n}")) == ["en", "ur"]
       assert Enum.all?(rows("Typed #{n}"), &(&1.site_id == site.id))
       assert has_element?(view, row_selector(word_row!("Typed #{n}", site.id)))
     end
@@ -362,11 +362,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
     } do
       key = "Categories #{n}"
       page = page_asking(site, [key])
-      translate!(row!(key, site.id, "fa"), @categories_fa)
+      translate!(row!(key, site.id, "ur"), @categories_ur)
 
       conn |> open("page", page) |> open_translations()
 
-      assert row!(key, site.id, "fa").value == @categories_fa
+      assert row!(key, site.id, "ur").value == @categories_ur
       assert row!(key, site.id, "en").value == nil
     end
   end
@@ -376,7 +376,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
       key = "Categories #{n}"
       view = conn |> open("page", page_asking(site, [key])) |> open_translations()
 
-      %{view: view, key: key, row: row!(key, site.id, "fa"), word: word_row!(key, site.id)}
+      %{view: view, key: key, row: row!(key, site.id, "ur"), word: word_row!(key, site.id)}
     end
 
     test "Translate opens the word in every language, in place of the list", %{
@@ -392,7 +392,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
 
       assert has_element?(view, "#pb-translation-group-key", key)
       assert has_element?(view, "#pb-translation-group-language-en")
-      assert has_element?(view, "#pb-translation-group-language-fa")
+      assert has_element?(view, "#pb-translation-group-language-ur")
       assert has_element?(view, ~s(#translation_form-form textarea[name="form[value]"]))
       refute has_element?(view, "#pb-translations"), "the list is still drawn under the word"
     end
@@ -406,10 +406,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
       open_word(view, row)
       assert group(view).picked == row!(key, site.id, "en").id
 
-      pick(view, "fa")
+      pick(view, "ur")
 
       assert group(view).picked == row.id
-      assert has_element?(view, "#pb-translation-group-form", "FA")
+      assert has_element?(view, "#pb-translation-group-form", "UR")
     end
 
     test "Save writes the translation, moves on to the next missing one, and serves it", %{
@@ -418,14 +418,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
       site: site,
       key: key
     } do
-      save!(view, row, @categories_fa)
+      save!(view, row, @categories_ur)
 
-      assert row!(key, site.id, "fa").value == @categories_fa
+      assert row!(key, site.id, "ur").value == @categories_ur
       assert group(view).picked == row!(key, site.id, "en").id, "the next missing one is not up"
-      assert has_element?(view, "#pb-translation-group-language-fa", @categories_fa)
+      assert has_element?(view, "#pb-translation-group-language-ur", @categories_ur)
 
       _handled = :sys.get_state(TranslationsState)
-      assert TranslationsState.lookup(site.id, "fa", key) == @categories_fa
+      assert TranslationsState.lookup(site.id, "ur", key) == @categories_ur
     end
 
     # THE TABLE REDRAWS UNDER THE NOTICE. A save is answered by reloading the sheet's table, and a
@@ -435,7 +435,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
       view: view,
       row: row
     } do
-      save!(view, row, @categories_fa)
+      save!(view, row, @categories_ur)
 
       assert has_element?(view, "#flash-info", "Translation saved.")
     end
@@ -448,14 +448,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
       site: site,
       key: key
     } do
-      view |> open_word(row) |> pick("fa")
+      view |> open_word(row) |> pick("ur")
 
       view |> element(~s(#pb-translation-group-form button[title="Cancel"])) |> render_click()
       settle(view)
 
       refute has_element?(view, "#pb-translation-group")
       assert has_element?(view, "#pb-translations")
-      assert row!(key, site.id, "fa").value == nil
+      assert row!(key, site.id, "ur").value == nil
     end
 
     test "All words goes back to the list", %{view: view, row: row} do
@@ -484,12 +484,12 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
       key = "Heard #{n}"
       view = conn |> open("page", page_asking(site, [key])) |> open_translations()
       word = word_row!(key, site.id)
-      assert has_attribute?(view, "#{chips(word)} span", "title", "FA — missing")
+      assert has_attribute?(view, "#{chips(word)} span", "title", "UR — missing")
 
-      translate!(row!(key, site.id, "fa"), "شنیده")
+      translate!(row!(key, site.id, "ur"), "سنا")
       settle(view)
 
-      assert has_attribute?(view, "#{chips(word)} span", "title", "FA — translated")
+      assert has_attribute?(view, "#{chips(word)} span", "title", "UR — translated")
     end
 
     test "a word the document does not ask for is not handed to the sheet", %{
@@ -528,7 +528,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
 
       view = conn |> open("page", page) |> open_translations()
 
-      assert languages(rows("Card word #{n}")) == ["en", "fa"]
+      assert languages(rows("Card word #{n}")) == ["en", "ur"]
       assert Enum.all?(rows("Card word #{n}"), &(&1.site_id == site.id))
       assert has_element?(view, row_selector(word_row!("Card word #{n}", site.id)))
     end
@@ -638,7 +638,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
 
       open_translations(view)
 
-      assert languages(rows("Ours #{n}")) == ["en", "fa"]
+      assert languages(rows("Ours #{n}")) == ["en", "ur"]
       assert Enum.all?(rows("Ours #{n}"), &(&1.site_id == site.id))
     end
 
