@@ -7,8 +7,8 @@ import { describe, expect, test } from "vitest";
 import { PB_SHORTCUTS } from "../js/index.js";
 
 // THE KEYBOARD ON A KEYBOARD THAT IS NOT AMERICAN. `event.key` is the CHARACTER a layout produced,
-// so every shortcut matched against `"z"` worked on a US layout and on no other: a Persian keyboard
-// sends `ز` for the key where Z is, a Russian one `я`, Dvorak `;`. The editor's entire keyboard —
+// so every shortcut matched against `"z"` worked on a US layout and on no other: an Arabic keyboard
+// sends `ئ` for the key where Z is, a Russian one `я`, Dvorak `;`. The editor's entire keyboard —
 // undo, save, copy, cut, paste, duplicate, the command palette — was dead for those authors, and
 // nothing on screen said so. Reported on the editor issue as Ctrl+Z not bringing a deleted block
 // back, while reverting from the history sheet did, because that is a click.
@@ -25,8 +25,8 @@ function press(overrides = {}) {
   };
 }
 
-// What a Persian layout actually sends for the physical Z, S, C, V and D keys.
-const PERSIAN = { z: "ز", s: "س", c: "ذ", v: "ر", d: "ی" };
+// What an Arabic layout actually sends for the physical Z, S, C, V and D keys.
+const ARABIC = { z: "ئ", s: "س", c: "ؤ", v: "ر", d: "ي" };
 
 describe("shortcuts follow the key, not the character", () => {
   test.each([
@@ -46,13 +46,13 @@ describe("shortcuts follow the key, not the character", () => {
     ["c", "copy"],
     ["v", "paste"],
     ["d", "duplicate"],
-  ])("and ⌘%s is still %s on a Persian one", (letter, action) => {
-    expect(PB_SHORTCUTS(press({ metaKey: true, key: PERSIAN[letter], code: `Key${letter.toUpperCase()}` })))
+  ])("and ⌘%s is still %s on an Arabic one", (letter, action) => {
+    expect(PB_SHORTCUTS(press({ metaKey: true, key: ARABIC[letter], code: `Key${letter.toUpperCase()}` })))
       .toBe(action);
   });
 
   test("⇧⌘Z is redo, whatever the layout calls that key", () => {
-    expect(PB_SHORTCUTS(press({ metaKey: true, shiftKey: true, key: "ز", code: "KeyZ" }))).toBe("redo");
+    expect(PB_SHORTCUTS(press({ metaKey: true, shiftKey: true, key: "ئ", code: "KeyZ" }))).toBe("redo");
   });
 
   test("and Ctrl works the same as ⌘, for the people not on a Mac", () => {
@@ -86,6 +86,6 @@ describe("shortcuts follow the key, not the character", () => {
 
   test("a bare letter is not a shortcut", () => {
     expect(PB_SHORTCUTS(press({ key: "z", code: "KeyZ" }))).toBeNull();
-    expect(PB_SHORTCUTS(press({ key: "ز", code: "KeyZ" }))).toBeNull();
+    expect(PB_SHORTCUTS(press({ key: "ئ", code: "KeyZ" }))).toBeNull();
   });
 });
