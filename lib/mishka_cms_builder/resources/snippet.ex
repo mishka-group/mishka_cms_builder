@@ -247,6 +247,7 @@ defmodule MishkaCmsBuilder.Snippet do
 
     read :read do
       primary? true
+      pagination keyset?: true, required?: false
       description "Lists the site's own snippets (tenant users)"
     end
 

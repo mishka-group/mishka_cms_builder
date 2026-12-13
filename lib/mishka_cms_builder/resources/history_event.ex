@@ -51,7 +51,7 @@ defmodule MishkaCmsBuilder.HistoryEvent do
     otp_app: :mishka_cms_builder,
     domain: MishkaCmsBuilder,
     data_layer: AshPostgres.DataLayer,
-    extensions: [MishkaGervaz.Resource],
+    extensions: [MishkaGervaz.Resource, GuardedStruct.AshResource],
     notifiers: [Ash.Notifier.PubSub],
     authorizers: [Ash.Policy.Authorizer]
 
@@ -276,6 +276,15 @@ defmodule MishkaCmsBuilder.HistoryEvent do
       do: {:cont, socket}
 
   def heard(_notification, socket), do: {:halt, socket}
+
+  # A person's summary on a row (`:annotate`), cleaned on every write: control characters out, the
+  # ends trimmed, and at most the 500 characters the column holds.
+  guardedstruct do
+    auto_wire true
+
+    field :note, :string,
+      derives: "sanitize(trim, no_control) validate(optional=[string, max_len=500])"
+  end
 
   actions do
     default_accept [

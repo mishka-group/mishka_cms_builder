@@ -48,7 +48,7 @@ defmodule MishkaCmsBuilder.PageComment do
     otp_app: :mishka_cms_builder,
     domain: MishkaCmsBuilder,
     data_layer: AshPostgres.DataLayer,
-    extensions: [MishkaGervaz.Resource],
+    extensions: [MishkaGervaz.Resource, GuardedStruct.AshResource],
     notifiers: [Ash.Notifier.PubSub, MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook],
     authorizers: [Ash.Policy.Authorizer]
 
@@ -277,8 +277,25 @@ defmodule MishkaCmsBuilder.PageComment do
     end
   end
 
+  # The words a person or an agent types, cleaned the same way on every write: control characters
+  # out, the ends trimmed, and the lengths the columns hold. A note keeps its tags as text, since a
+  # note about `<h1>` names one.
+  guardedstruct do
+    auto_wire true
+
+    field :body, :string,
+      derives: "sanitize(trim, no_control) validate(string, not_empty, max_len=4000)"
+
+    field :node_label, :string,
+      derives: "sanitize(trim, squish, no_control) validate(optional=[string, max_len=120])"
+  end
+
   actions do
-    defaults [:read]
+    read :read do
+      primary? true
+      pagination keyset?: true, required?: false
+      description "Lists the review notes of the site's documents (tenant users)"
+    end
 
     default_accept @admin_fields
 
@@ -424,6 +441,8 @@ defmodule MishkaCmsBuilder.PageComment do
                 shared?: true,
                 read_action: :related},
                before_action?: true
+
+      description "Marks a note of any site handled, recording who did it (master users)"
     end
 
     # Reopening CLEARS the resolver rather than keeping it. "Resolved by X" on an open note reads as
@@ -452,6 +471,8 @@ defmodule MishkaCmsBuilder.PageComment do
       change set_attribute(:status, :open)
       change set_attribute(:resolved_at, nil)
       change set_attribute(:resolved_by_id, nil)
+
+      description "Puts a resolved note of any site back on the pile (master users)"
     end
 
     read :master_read do
@@ -459,6 +480,8 @@ defmodule MishkaCmsBuilder.PageComment do
       pagination offset?: true, default_limit: 50, max_page_size: 200, countable: true
 
       validate {TenantContext, require_master: true}
+
+      description "Lists the review notes of every site and the shared ones (master users)"
     end
 
     read :get_any do
@@ -503,6 +526,8 @@ defmodule MishkaCmsBuilder.PageComment do
       end
 
       pagination offset?: true, default_limit: 50, max_page_size: 200, countable: true
+
+      description "The threads of one document in one editor, newest first, each with its replies; status narrows it to the open or the resolved ones"
     end
 
     destroy :destroy do
@@ -511,6 +536,8 @@ defmodule MishkaCmsBuilder.PageComment do
 
       validate {TenantContext, require_master: false}
       validate GlobalRowIsMasterOnly
+
+      description "Deletes one of the site's notes for good, with every reply to it (tenant users)"
     end
 
     destroy :master_destroy do
@@ -518,6 +545,8 @@ defmodule MishkaCmsBuilder.PageComment do
       multitenancy :bypass
 
       validate {TenantContext, require_master: true}
+
+      description "Deletes a note of any site for good, with every reply to it (master users)"
     end
   end
 

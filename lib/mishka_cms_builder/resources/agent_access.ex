@@ -65,7 +65,11 @@ defmodule MishkaCmsBuilder.AgentAccess do
   end
 
   actions do
-    defaults [:read]
+    read :read do
+      primary? true
+      pagination keyset?: true, required?: false
+      description "Lists the documents of the site agents may work on, and who turned each one on"
+    end
 
     create :turn_on do
       accept [:section, :document_id]
