@@ -30,7 +30,8 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentKindDocument do
     call = %{
       actor: context.actor,
       tenant: context.tenant,
-      agent: AgentDocument.agent(input.context)
+      agent: AgentDocument.agent(input.context),
+      via: AgentDocument.via(input.context)
     }
 
     opts[:step]
@@ -82,6 +83,8 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentKindDocument do
         |> kept(applied)
         |> Map.put(:step_id, step_id(applied, open.session, call))
 
+      did(open, label, call)
+
       {:ok, answer}
     end
   end
@@ -95,6 +98,8 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentKindDocument do
         open
         |> kept(undone)
         |> Map.put(:undone, step_id)
+
+      did(open, undone_label(open.session, step_id), call)
 
       {:ok, answer}
     end
@@ -124,9 +129,24 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentKindDocument do
          {:ok, session, page} <- session(kind, canvas, loaded, ctx, call) do
       session
       |> DocumentSession.record_key()
-      |> AgentPresence.seen(call.agent, actor)
+      |> AgentPresence.seen(call.agent, actor, call.via)
 
       {:ok, %{kind: kind, session: session, page: page, ctx: %{ctx | token: session.token}}}
+    end
+  end
+
+  # WHAT IT JUST DID, on its presence entry, for everyone with the record open: the editor's
+  # activity line reads it (`MishkaCmsBuilderWeb.Live.PageAgents.activity/2`).
+  defp did(%{session: session}, label, call) do
+    session
+    |> DocumentSession.record_key()
+    |> AgentPresence.did(call.agent, call.actor, call.via, label)
+  end
+
+  defp undone_label(%{past: past}, step_id) do
+    case Enum.find(past, &(&1.id == step_id)) do
+      %{label: label} when is_binary(label) -> gettext("Took back {$change}", change: label)
+      _gone -> gettext("Took back a change")
     end
   end
 

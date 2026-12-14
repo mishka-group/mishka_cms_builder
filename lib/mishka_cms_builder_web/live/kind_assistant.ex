@@ -25,7 +25,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
 
   `pb-agents` (`data-state` `off`, `on` or `working`), `pb-agents-more` (the row, `aria-expanded`),
   `pb-agents-status`, `pb-agents-switch`, `pb-agents-details` (`hidden` while closed),
-  `pb-agents-by`, `pb-agents-connected`, `pb-agents-connect` and `pb-agents-close`.
+  `pb-agents-by`, `pb-agents-connected`, `pb-agents-connect` and `pb-agents-close`. The activity
+  line is `pb-agents-activity`, each row `data-role="pb-activity"` with `data-kind` (`agent` or
+  `person`) and, for an agent, `data-state` (`working` or `idle`); `pb-activity-more` is its "+N".
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -41,6 +43,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
 
   attr(:current_user, :map, default: nil, doc: "who reads it")
 
+  attr(:activity, :map,
+    default: %{rows: [], more: 0},
+    doc: "the activity line's rows (`MishkaCmsBuilderWeb.Live.PageAgents.activity/2`)"
+  )
+
+  attr(:history, :map,
+    default: %{sheet: "history"},
+    doc: "the `open_sheet` value that opens this editor's History, which an agent's row presses"
+  )
+
+  attr(:now, :any, default: nil, doc: "the time the activity line's \"ago\" counts from")
+
   @doc """
   The agents banner: one slim row at the top of the Assistant tab, under the rail's tabs, with the
   agent icon, the state (`status/1`: off, on, or on with the agents here now) and the switch,
@@ -50,6 +64,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
   named "Claude Code, as Sam") and the entries other packages add, such as each agent's setup and
   the address it connects to. The details scroll on their own, so the chat under the banner keeps
   its room.
+
+  Under the row, the activity line (`activity/1`) says who is doing what here now.
   """
   def agents(assigns) do
     assigns = assign(assigns, :count, length(assigns.card.agents))
@@ -126,6 +142,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
         </button>
       </div>
 
+      <.activity activity={@activity} history={@history} now={@now} />
+
       <div
         id="pb-agents-details"
         hidden
@@ -183,6 +201,139 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
       </div>
     </section>
     """
+  end
+
+  attr(:activity, :map, required: true)
+  attr(:history, :map, required: true)
+  attr(:now, :any, required: true)
+
+  @doc """
+  The activity line: up to two rows, then "+N", which opens the banner's details. An agent's row
+  names it ("Claude Code"), the MCP it came through as a small tag ("content") and its last change
+  ("Add hero"), with "now" and a soft pulse on its tile while it is working, and how long ago once
+  it settles; pressing it opens History, where the agent's steps are the newest rows. A person's
+  row names the part they have selected. Nothing is drawn while nobody here is doing anything.
+  The pulse is a CSS animation that `prefers-reduced-motion` stills.
+  """
+  def activity(%{activity: %{rows: []}} = assigns), do: ~H""
+
+  def activity(assigns) do
+    ~H"""
+    <div
+      id="pb-agents-activity"
+      aria-live="polite"
+      class="flex flex-col gap-px px-2 pb-2 max-[640px]:gap-1"
+    >
+      <%= for row <- @activity.rows do %>
+        <button
+          :if={row.kind == :agent}
+          type="button"
+          id={"pb-activity-#{:erlang.phash2(row.id)}"}
+          data-role="pb-activity"
+          data-kind="agent"
+          data-state={(row.working? && "working") || "idle"}
+          title={agent_title(row)}
+          phx-click={JS.push("open_sheet", value: @history)}
+          class="group flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-[9px] px-1.5 py-1 text-left hover:bg-(--pb-subtle) max-[640px]:min-h-11"
+        >
+          <span class="relative grid size-[22px] flex-none place-items-center rounded-[7px] bg-(--pb-focus-soft) font-['Space_Grotesk'] text-[9px] font-bold text-(--pb-focus)">
+            {row.initials}
+            <span
+              :if={row.working?}
+              data-role="pb-activity-pulse"
+              class="absolute -top-0.5 -right-0.5 grid size-2 place-items-center"
+            >
+              <span class="absolute inset-0 rounded-full bg-(--pb-success-solid) opacity-60 motion-safe:animate-ping motion-reduce:hidden" />
+              <span class="relative size-2 rounded-full bg-(--pb-success-solid) ring-2 ring-(--pb-float)" />
+            </span>
+          </span>
+          <span class="flex min-w-0 flex-1 items-center gap-1.5 text-[11.5px] leading-[1.35]">
+            <span data-role="pb-activity-agent" class="flex-none font-bold text-(--pb-text)">
+              {row.agent}
+            </span>
+            <span
+              :if={row.via}
+              data-role="pb-activity-via"
+              class="flex-none rounded-[5px] bg-(--pb-subtle) px-1 font-['JetBrains_Mono',monospace] text-[9.5px] leading-[16px] font-medium text-(--pb-text-3) group-hover:bg-(--pb-float)"
+            >
+              {row.via}
+            </span>
+            <span
+              data-role="pb-activity-label"
+              class={[
+                "min-w-0 truncate font-medium",
+                (row.working? && "text-(--pb-text-2)") || "text-(--pb-text-3)"
+              ]}
+            >
+              {row.label || gettext("Reading the document")}
+            </span>
+          </span>
+          <span
+            :if={row.at}
+            data-role="pb-activity-when"
+            class={[
+              "flex-none text-[10.5px] font-semibold tabular-nums",
+              (row.working? && "text-(--pb-success)") || "text-(--pb-text-faint)"
+            ]}
+          >
+            {when_text(row, @now)}
+          </span>
+        </button>
+        <span
+          :if={row.kind == :person}
+          id={"pb-activity-#{:erlang.phash2(row.id)}"}
+          data-role="pb-activity"
+          data-kind="person"
+          title={row.title}
+          class="flex min-h-8 items-center gap-2 px-1.5 py-1 text-[11.5px] leading-[1.35] max-[640px]:min-h-11"
+        >
+          <span class="grid size-[22px] flex-none place-items-center rounded-full bg-(--pb-subtle) font-['Space_Grotesk'] text-[9px] font-bold text-(--pb-text-2)">
+            {row.initials}
+          </span>
+          <span class="min-w-0 flex-1 truncate font-medium text-(--pb-text-3)">
+            <span class="font-bold text-(--pb-text)">{row.title}</span>
+            {gettext("on {$part}", part: row.on)}
+          </span>
+        </span>
+      <% end %>
+      <button
+        :if={@activity.more > 0}
+        type="button"
+        id="pb-activity-more"
+        phx-click={
+          JS.remove_attribute("hidden", to: "#pb-agents-details")
+          |> JS.set_attribute({"aria-expanded", "true"}, to: "#pb-agents-more")
+        }
+        class="ml-[34px] w-fit cursor-pointer rounded-[7px] px-1.5 py-0.5 text-[10.5px] font-bold text-(--pb-text-3) hover:bg-(--pb-subtle) hover:text-(--pb-text-2) max-[640px]:min-h-11"
+      >
+        {gettext("+{$count} more", count: @activity.more)}
+      </button>
+    </div>
+    """
+  end
+
+  defp agent_title(%{via: via, label: label} = row) when is_binary(via) and is_binary(label),
+    do: gettext("{$who}, through {$mcp}: {$change}", who: row.title, mcp: via, change: label)
+
+  defp agent_title(%{via: via} = row) when is_binary(via),
+    do: gettext("{$who}, through {$mcp}", who: row.title, mcp: via)
+
+  defp agent_title(%{label: label} = row) when is_binary(label),
+    do: gettext("{$who}: {$change}", who: row.title, change: label)
+
+  defp agent_title(row), do: row.title
+
+  # SETTLED IS NEVER "now": that word is the working one, so a change under a second old reads
+  # as one second ago.
+  defp when_text(%{working?: true}, _now), do: gettext("now")
+
+  defp when_text(%{at: at}, _now) do
+    second_ago = DateTime.add(DateTime.utc_now(), -1)
+
+    case DateTime.compare(at, second_ago) do
+      :gt -> Panels.ago(second_ago)
+      _older -> Panels.ago(at)
+    end
   end
 
   defp state(%{on?: false}, _count), do: "off"

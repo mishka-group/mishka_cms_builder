@@ -14,8 +14,16 @@ defmodule MishkaCmsBuilder.AgentPresence do
   call (`config :mishka_cms_builder, :agent_presence_idle`, in milliseconds, two minutes by
   default).
 
-  `seen/3` is a cast: the agent's call never waits on this process, and a slow presence update
-  never slows an edit.
+  `seen/4` and `did/5` are casts: the agent's call never waits on this process, and a slow
+  presence update never slows an edit.
+
+  ## What it is doing
+
+  `did/5` puts the agent's last change on its entry, `last: %{label, at}`, with the label the
+  change is named by in History, and `via` says which MCP it came through. A change of either is a
+  `Phoenix.Presence` update, which reaches everyone with the document open as the presence diff
+  they already follow, so the editor's activity line (`MishkaCmsBuilderWeb.Live.PageAgents`) needs
+  no topic of its own.
   """
   use GenServer
 
@@ -27,13 +35,28 @@ defmodule MishkaCmsBuilder.AgentPresence do
   def start_link(opts \\ []), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
 
   @doc """
-  The agent `name`, working as `actor`, was just seen on the document `record_key`
-  (`MishkaCmsBuilder.Presence.record/2`). Tracks it there on the first call and keeps it another
-  `idle` on every call after.
+  The agent `name`, working as `actor` through the MCP `via` (`nil` for none), was just seen on
+  the document `record_key` (`MishkaCmsBuilder.Presence.record/2`). Tracks it there on the first
+  call and keeps it another `idle` on every call after.
   """
-  @spec seen(String.t(), String.t(), map()) :: :ok
-  def seen(record_key, name, actor) when is_binary(record_key) and is_binary(name),
-    do: GenServer.cast(__MODULE__, {:seen, record_key, Presence.agent_entry(name, actor)})
+  @spec seen(String.t(), String.t(), map(), String.t() | nil) :: :ok
+  def seen(record_key, name, actor, via \\ nil) when is_binary(record_key) and is_binary(name),
+    do: GenServer.cast(__MODULE__, {:seen, record_key, Presence.agent_entry(name, actor, via)})
+
+  @doc """
+  The agent made a change on `record_key`, named `label` (the History row's label): kept on its
+  entry as `last`, with the time, as `seen/4` keeps the agent.
+  """
+  @spec did(String.t(), String.t(), map(), String.t() | nil, String.t()) :: :ok
+  def did(record_key, name, actor, via, label)
+      when is_binary(record_key) and is_binary(name) and is_binary(label) do
+    entry =
+      name
+      |> Presence.agent_entry(actor, via)
+      |> Map.put(:last, %{label: label, at: DateTime.utc_now()})
+
+    GenServer.cast(__MODULE__, {:seen, record_key, entry})
+  end
 
   @impl true
   def init(opts),
@@ -74,18 +97,37 @@ defmodule MishkaCmsBuilder.AgentPresence do
     state
   end
 
-  defp track(%{seen: seen} = state, key, _record_key, _entry) when is_map_key(seen, key),
-    do: state
+  # THE FIRST CALL TRACKS, a later one that brings news updates: a new `via` or a new `last`. A
+  # read (no `last`) keeps the change the entry already shows, and one with nothing new sends
+  # nobody anything.
+  defp track(%{seen: seen} = state, key, record_key, entry) do
+    case Map.get(seen, key) do
+      nil ->
+        Presence.track_agent(self(), record_key, entry)
+        put_entry(state, key, entry)
 
-  defp track(state, _key, record_key, entry) do
-    Presence.track_agent(self(), record_key, entry)
-    state
+      %{entry: kept} ->
+        updated(state, key, record_key, kept, %{entry | last: entry.last || kept.last})
+    end
   end
+
+  defp updated(state, _key, _record_key, kept, %{via: via, last: last})
+       when kept.via == via and kept.last == last,
+       do: state
+
+  defp updated(state, key, record_key, kept, entry) do
+    news = %{entry | at: kept.at}
+    Presence.update_agent(self(), record_key, news)
+    put_entry(state, key, news)
+  end
+
+  defp put_entry(%{seen: seen} = state, key, entry),
+    do: %{state | seen: Map.update(seen, key, %{entry: entry}, &Map.put(&1, :entry, entry))}
 
   defp start_timer(%{seen: seen, idle: idle} = state, key) do
     ref = make_ref()
     timer = Process.send_after(self(), {:idle, key, ref}, idle)
-    %{state | seen: Map.put(seen, key, %{ref: ref, timer: timer})}
+    %{state | seen: Map.update!(seen, key, &Map.merge(&1, %{ref: ref, timer: timer}))}
   end
 
   defp idle, do: Application.get_env(:mishka_cms_builder, :agent_presence_idle, @default_idle)

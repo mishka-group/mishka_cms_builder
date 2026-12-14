@@ -50,6 +50,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   alias MishkaCmsBuilderWeb.Live.KindPreview
   alias MishkaCmsBuilderWeb.Live.KindTopbar
   alias MishkaCmsBuilderWeb.Live.KindTree
+  alias MishkaCmsBuilderWeb.Live.PageAgents
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsBuilderWeb.Live.Shell
   alias Phoenix.LiveView.JS
@@ -126,6 +127,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         session={@session}
         hold={@hold}
         editors={@editors}
+        agent_working={assigns[:agent_working] || %{}}
         current_user={@current_user}
         findings={@findings}
         keeping?={@keeping?}
@@ -383,6 +385,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             :if={@right_tab == "assistant" and is_map(assigns[:agent_card])}
             card={@agent_card}
             current_user={@current_user}
+            activity={PageAgents.activity(@editors, assigns[:agent_working] || %{})}
+            history={%{tab: "history"}}
+            now={assigns[:agent_now]}
           />
           <div class="min-h-0 flex-1 overflow-y-auto">
             <.rail_body

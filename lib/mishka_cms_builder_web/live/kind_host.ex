@@ -564,6 +564,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     })
     |> assign(:page_title, loaded.title)
     |> assign(:editors, [])
+    |> assign(agent_working: %{}, agent_seen: %{}, agent_clock?: false)
+    |> assign(:agent_now, DateTime.utc_now())
     |> assign(:findings, [])
     |> assign(:rail, %{tab: first_tab(rails.right), hidden?: rails.right == [], width: 300})
     |> assign(:command_open, false)
@@ -980,8 +982,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp editors(socket, session) do
     case connected?(socket) do
-      true -> Presence.others(record(session), socket.assigns[:current_user])
-      false -> []
+      true ->
+        Presence.others(
+          record(session),
+          socket.assigns[:current_user],
+          socket.assigns[:editors] || []
+        )
+
+      false ->
+        []
     end
   end
 
@@ -2136,6 +2145,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
     {:halt, update(socket, :hold, &%{&1 | mine?: false, idle: nil})}
   end
+
+  def handle_info({:agent_activity, _what} = message, socket),
+    do: {:halt, PageAgents.activity_message(socket, message)}
 
   def handle_info(%Phoenix.Socket.Broadcast{event: "presence_diff"}, socket) do
     editors = editors(socket, socket.assigns.session)

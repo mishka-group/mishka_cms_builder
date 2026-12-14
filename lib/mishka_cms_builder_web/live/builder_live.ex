@@ -1481,6 +1481,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     |> assign_snippets_url_state()
     |> assign_snippet_defaults()
     |> assign_snippet_source()
+    |> PageAgents.on_node(editor)
     |> draft_the_change(editor)
   end
 
@@ -2499,6 +2500,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   def handle_info(%Phoenix.Socket.Broadcast{event: "presence_diff"}, socket),
     do: {:noreply, PageAgents.assign_editors(socket, socket.assigns[:current_user])}
+
+  def handle_info({:agent_activity, _what} = message, socket),
+    do: {:noreply, PageAgents.activity_message(socket, message)}
 
   # A row action from the drafts table. Gervaz dispatches it to the table component, whose `self()`
   # is this LiveView — so the action arrives as a message and is answered by the same handlers the
@@ -8359,6 +8363,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
           back_link={@back_link}
           current_user={@current_user}
           editors={@editors}
+          agent_working={@agent_working}
           invite_url={invite_url(assigns)}
           draft={@draft}
           drafts_enabled?={@drafts_enabled?}
@@ -8477,6 +8482,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
             ai_backend={@ai_backend}
             ai_attachment={@ai_attachment}
             agent_card={@agent_card}
+            agent_activity={PageAgents.activity(@editors, @agent_working)}
+            agent_now={@agent_now}
             record={@record}
             section={@section}
             current_user={@current_user}

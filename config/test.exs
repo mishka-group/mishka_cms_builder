@@ -20,6 +20,10 @@ config :mishka_cms_builder, ecto_repos: [MishkaCmsBuilder.Repo]
 # The graph demo kind (`MishkaCmsBuilder.Dev.GraphDemo`) is on for the suite: the kind tests open it.
 config :mishka_cms_builder, graph_demo: true
 
+# An agent's change stays "working" in the editor's activity line until its settle message; the
+# tests send that message themselves, so the timer's own one never comes first on a slow run.
+config :mishka_cms_builder, agent_activity_settle: :timer.minutes(10)
+
 # The editor's own resources reach into accounts and runtime — a review note belongs to a site and is
 # written by a user — so the schema this package tests against has to include those domains, not just
 # its own. Listing them here is what makes `mix ash.codegen` emit their tables into this package's

@@ -16,6 +16,14 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
       `"builder:agent:connect"`.
     * **Another session's draft.** When a draft of the same document that this session does not
       write changes, one line says so, with a button that joins the session writing it.
+    * **Who is doing what.** The banner's activity line (`activity/2`) names each agent here, the
+      MCP it came through and its last change, read from its presence entry
+      (`MishkaCmsBuilder.AgentPresence.did/5`), and each person by the part they have selected
+      (`on_node/2`). A change counts as working for a few seconds after it lands, then settles:
+      `follow_activity/2` sends the LiveView `{:agent_activity, {:settle, id, at}}` with
+      `Process.send_after/3` (`config :mishka_cms_builder, :agent_activity_settle`, in
+      milliseconds, 4 seconds by default), and `{:agent_activity, :clock}` every 30 seconds while
+      a change is shown keeps its "ago" true. Both go to `activity_message/2`.
 
   An editor kind's page (`MishkaCmsBuilderWeb.Live.KindHost`) draws the same card for its record,
   with the section `{:kind, key}` and the record as `%{id, site_id}`: `assign_card/4`,
@@ -48,10 +56,10 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  import Phoenix.Component, only: [assign: 3]
+  import Phoenix.Component, only: [assign: 2, assign: 3]
   import Phoenix.LiveView, only: [connected?: 1, push_navigate: 2, put_flash: 3]
 
-  alias MishkaCmsBuilder.{AgentAccess, EditorSession, Presence}
+  alias MishkaCmsBuilder.{AgentAccess, Document, EditorSession, Presence}
   alias MishkaCmsBuilder.EditorSession.Keeper
   alias MishkaCmsBuilder.States.EditorSessionState
   alias MishkaCmsBuilderWeb.Paths
@@ -60,6 +68,9 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
 
   @connect_event "builder:agent:connect"
   @draft_events ["created", "updated"]
+  @default_settle 4_000
+  @clock :timer.seconds(30)
+  @shown 2
 
   @doc """
   The presence key of the editor's document: the record's, or the session's own token while the
@@ -84,6 +95,8 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
     socket
     |> assign(:presence_key, key)
     |> assign(:elsewhere, nil)
+    |> assign(agent_working: %{}, agent_seen: %{}, agent_clock?: false, presence_on: nil)
+    |> assign(:agent_now, DateTime.utc_now())
     |> assign_editors(actor)
     |> assign_card(section, record, actor)
   end
@@ -110,8 +123,11 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
   def assign_editors(socket, actor) do
     editors =
       case connected?(socket) do
-        true -> Presence.others(socket.assigns.presence_key, actor)
-        false -> []
+        true ->
+          Presence.others(socket.assigns.presence_key, actor, socket.assigns[:editors] || [])
+
+        false ->
+          []
       end
 
     socket
@@ -119,12 +135,157 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
     |> refresh_agents(editors)
   end
 
-  @doc "The card's list of agents connected now, from everyone with the document open."
+  @doc """
+  The card's list of agents connected now, from everyone with the document open, and what each
+  is doing (`follow_activity/2`).
+  """
   @spec refresh_agents(Phoenix.LiveView.Socket.t(), [map()]) :: Phoenix.LiveView.Socket.t()
-  def refresh_agents(%{assigns: %{agent_card: %{} = card}} = socket, editors),
-    do: assign(socket, :agent_card, %{card | agents: Presence.agents(editors)})
+  def refresh_agents(%{assigns: %{agent_card: %{} = card}} = socket, editors) do
+    socket
+    |> assign(:agent_card, %{card | agents: Presence.agents(editors)})
+    |> follow_activity(editors)
+  end
 
-  def refresh_agents(socket, _editors), do: socket
+  def refresh_agents(socket, editors), do: follow_activity(socket, editors)
+
+  @doc """
+  Marks as working each agent whose last change is new to this page and a few seconds old at
+  most, and asks for `{:agent_activity, {:settle, id, at}}` once that time has passed, which
+  `activity_message/2` takes to put it back to idle. An agent that left is forgotten.
+  """
+  @spec follow_activity(Phoenix.LiveView.Socket.t(), [map()]) :: Phoenix.LiveView.Socket.t()
+  def follow_activity(socket, editors) do
+    seen = Map.get(socket.assigns, :agent_seen, %{})
+    now = DateTime.utc_now()
+    lasts = for %{id: id, last: %{at: at}} <- Presence.agents(editors), into: %{}, do: {id, at}
+
+    news =
+      Map.filter(lasts, fn {id, at} ->
+        Map.get(seen, id) != at and DateTime.diff(now, at, :millisecond) < settle()
+      end)
+
+    if connected?(socket),
+      do: Enum.each(news, fn {id, at} -> send_settle(id, at, settle_in(now, at)) end)
+
+    working =
+      socket.assigns
+      |> Map.get(:agent_working, %{})
+      |> Map.merge(news)
+      |> Map.take(Map.keys(lasts))
+
+    assign(socket, agent_seen: lasts, agent_working: working, agent_now: now)
+  end
+
+  defp send_settle(id, at, after_ms),
+    do: Process.send_after(self(), {:agent_activity, {:settle, id, at}}, after_ms)
+
+  defp settle_in(now, at), do: max(settle() - DateTime.diff(now, at, :millisecond), 0)
+
+  defp settle,
+    do: Application.get_env(:mishka_cms_builder, :agent_activity_settle, @default_settle)
+
+  @doc """
+  Takes the activity line's messages: `{:agent_activity, {:settle, id, at}}` puts the agent `id`
+  back to idle when `at` is still its last change, and `{:agent_activity, :clock}` draws the
+  line again so its "ago" stays true, every 30 seconds while an agent here has a change to show.
+  """
+  @spec activity_message(Phoenix.LiveView.Socket.t(), tuple()) :: Phoenix.LiveView.Socket.t()
+  def activity_message(%{assigns: assigns} = socket, {:agent_activity, {:settle, id, at}}) do
+    working =
+      case Map.get(assigns[:agent_working] || %{}, id) do
+        ^at -> Map.delete(assigns.agent_working, id)
+        _newer -> assigns[:agent_working] || %{}
+      end
+
+    socket
+    |> assign(agent_working: working, agent_now: DateTime.utc_now())
+    |> keep_clock()
+  end
+
+  def activity_message(socket, {:agent_activity, :clock}) do
+    socket
+    |> assign(agent_clock?: false, agent_now: DateTime.utc_now())
+    |> keep_clock()
+  end
+
+  defp keep_clock(%{assigns: %{agent_clock?: true}} = socket), do: socket
+
+  defp keep_clock(socket) do
+    case socket.assigns[:agent_seen] || %{} do
+      seen when map_size(seen) == 0 ->
+        socket
+
+      _shown ->
+        Process.send_after(self(), {:agent_activity, :clock}, @clock)
+        assign(socket, :agent_clock?, true)
+    end
+  end
+
+  @doc """
+  The activity line's rows, for `MishkaCmsBuilderWeb.Live.KindAssistant.agents/1`: the agents
+  first, working ones leading and then by their last change, then the people who have a part
+  selected. At most two are shown; `:more` counts the rest.
+
+  An agent row is `%{kind: :agent, id, initials, agent, via, title, label, at, working?}`, its
+  `label` the last change's (`nil` when it has only read so far); a person's is
+  `%{kind: :person, id, initials, title, on}`.
+  """
+  @spec activity([map()], map()) :: %{rows: [map()], more: non_neg_integer()}
+  def activity(editors, working) do
+    agents =
+      editors
+      |> Presence.agents()
+      |> Enum.map(&agent_row(&1, working))
+      |> Enum.sort_by(&{not &1.working?, -unix(&1.at)})
+
+    people =
+      for %{on: on} = person <- Presence.people(editors), is_binary(on) do
+        %{kind: :person, id: person.id, initials: person.initials, title: person.name, on: on}
+      end
+
+    {shown, rest} = Enum.split(agents ++ people, @shown)
+    %{rows: shown, more: length(rest)}
+  end
+
+  defp agent_row(agent, working) do
+    last = agent[:last] || %{}
+
+    %{
+      kind: :agent,
+      id: agent.id,
+      initials: agent.initials,
+      agent: agent.agent,
+      via: agent[:via],
+      title: agent.name,
+      label: last[:label],
+      at: last[:at],
+      working?: Map.has_key?(working, agent.id)
+    }
+  end
+
+  defp unix(%DateTime{} = at), do: DateTime.to_unix(at, :millisecond)
+  defp unix(_never), do: 0
+
+  @doc """
+  Puts the part this person has selected in `editor` on their presence entry
+  (`MishkaCmsBuilder.Presence.on_node/4`), by the name a reader calls it, when it changed since
+  the last time: the others' activity line shows it.
+  """
+  @spec on_node(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def on_node(%{assigns: %{presence_key: key} = assigns} = socket, %{tree: tree, selection: id}) do
+    label = Document.Tree.label(tree, id)
+
+    case connected?(socket) and label != assigns[:presence_on] do
+      true ->
+        Presence.on_node(self(), key, assigns[:current_user], label)
+        assign(socket, :presence_on, label)
+
+      false ->
+        socket
+    end
+  end
+
+  def on_node(socket, _editor), do: socket
 
   @doc """
   The Assistant tab's card for the document: `nil` while the document is not made yet, else

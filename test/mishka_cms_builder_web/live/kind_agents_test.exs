@@ -14,7 +14,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAgentsTest do
   alias MishkaCmsBuilder.{AgentAccess, AgentKindDocument, DocumentSession, Hold, Presence}
   alias MishkaCmsBuilder.Test.{AgentKind, HeldKind}
 
-  @agent %{shared: %{hub: %{client_name: "Claude Code"}}}
+  @agent %{shared: %{hub: %{client_name: "Claude Code", group: "content"}}}
 
   setup do
     register_plugin(AgentKind.Plugin, "builder:kinds")
@@ -203,6 +203,36 @@ defmodule MishkaCmsBuilderWeb.Live.KindAgentsTest do
         assert shows?(view, "Fetch the order")
         refute shows?(view, "Fetch it")
         assert label(stored(unquote(kind), id, person), "fetch") == "Fetch the order"
+      end
+
+      test "the activity line names the agent, its MCP and its change, and opens History", %{
+        conn: conn,
+        site: site,
+        id: id
+      } do
+        {:ok, view, _html} = live(conn, path(unquote(kind), id))
+        switch_on!(view)
+        person = actor(view)
+        key = "#{unquote(kind)}:#{id}"
+        agent_id = "agent:#{person.id}:Claude Code"
+        :ok = EditorSession.subscribe(key)
+
+        {:ok, _applied} =
+          agent(:apply_ops, rename(unquote(kind), id, "Fetch it"), person, site.id)
+
+        assert_receive %Phoenix.Socket.Broadcast{
+          event: "presence_diff",
+          payload: %{joins: %{^agent_id => %{metas: [%{last: %{label: "Rename"}} | _older]}}}
+        }
+
+        row = "#pb-agents-activity [data-kind=agent][data-state=working]"
+        assert has_text?(view, row <> " [data-role=pb-activity-agent]", "Claude Code")
+        assert has_text?(view, row <> " [data-role=pb-activity-via]", "content")
+        assert has_text?(view, row <> " [data-role=pb-activity-label]", "Rename")
+        assert has_element?(view, ~s(#pb-avatars [data-working="true"]))
+
+        view |> element(row) |> render_click()
+        assert has_text?(view, "[id$=-history-1]", "Claude Code, as you")
       end
 
       test "the History sheet names the agent as the person it works for", %{

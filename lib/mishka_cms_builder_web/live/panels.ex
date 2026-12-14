@@ -695,6 +695,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   attr(:current_user, :any, default: nil)
   attr(:editors, :list, default: [])
 
+  attr(:agent_working, :map,
+    default: %{},
+    doc: "the agents changing the document now (`MishkaCmsBuilderWeb.Live.PageAgents`)"
+  )
+
   attr(:invite_url, :string,
     default: nil,
     doc: "the address that joins this editing session, or nil before there is one to join"
@@ -1334,7 +1339,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             people were here and not who: each person wears their own colour — the one their notes'
             discs wear — no two chips in the stack share one, and each is named for a screen reader and
             on hover (`MishkaCmsBuilderWeb.Live.Shell.avatars/1`). --%>
-      <Shell.avatars current_user={@current_user} editors={@editors} />
+      <Shell.avatars current_user={@current_user} editors={@editors} working={@agent_working} />
       <%!-- THE WAY A SECOND PERSON GETS INTO THIS SESSION. The avatars count who is here; this
             hands out the address that brings someone else in (`BuilderLive.share_url/1`). Opening
             the same page without it starts a session of its own, and the two editors never see each
@@ -9361,6 +9366,13 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     doc: "the Assistant tab's agents card (`MishkaCmsBuilderWeb.Live.PageAgents.assign_card/4`)"
   )
 
+  attr(:agent_activity, :map,
+    default: %{rows: [], more: 0},
+    doc: "the agents banner's activity line (`MishkaCmsBuilderWeb.Live.PageAgents.activity/2`)"
+  )
+
+  attr(:agent_now, :any, default: nil, doc: "the time the activity line's \"ago\" counts from")
+
   # `record` is read by `.audit`, which derives its findings from the document and the row, and by
   # `.layers`, whose `.interface` group is a view of two of that row's columns. `section` says which
   # kind of document this is, which is the only thing that decides whether that group exists at all.
@@ -9402,6 +9414,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         :if={@right_tab == :assistant and is_map(@agent_card)}
         card={@agent_card}
         current_user={@current_user}
+        activity={@agent_activity}
+        now={@agent_now}
       />
       <div
         :if={@right_tab == :assistant and not AiBackend.connected?()}

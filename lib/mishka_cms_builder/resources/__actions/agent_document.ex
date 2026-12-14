@@ -47,6 +47,7 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
       actor: context.actor,
       tenant: context.tenant,
       agent: agent(input.context),
+      via: via(input.context),
       shared: shared(input.context)
     }
 
@@ -91,6 +92,15 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
     do: name
 
   def agent(_context), do: gettext("Agent")
+
+  @doc """
+  The MCP the call came through, from a call's context: `shared.hub.group`, the key of the hub's
+  group the client signed in to (`"content"`, a made MCP's own key), which the hub passes beside
+  `client_name`. `nil` when there is none, such as a call made in code.
+  """
+  @spec via(map()) :: String.t() | nil
+  def via(%{shared: %{hub: %{group: group}}}) when is_binary(group) and group != "", do: group
+  def via(_context), do: nil
 
   # WHAT IT WRITES IS AN AGENT'S, whether the caller set the hub's context or not: a snippet saved
   # here is held to `AgentHeex` as one saved through `builder:snippet:create` is.
@@ -143,6 +153,8 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
              )
            ),
          {:ok, _rows} <- flushed(History.flush(applied.token, call.actor, people: :owner)) do
+      did(record, "component", label, call)
+
       applied.past
       |> entry_id(session.past)
       |> unsaved()
@@ -180,6 +192,8 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
              )
            ),
          {:ok, kept} <- written(applied.token, source, record, draft, call) do
+      did(record, source, label, call)
+
       {:ok,
        %{
          history_id: entry_id(applied.past, session.past),
@@ -195,6 +209,8 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
          {:ok, session} <- watched("component", record, call),
          {:ok, reverted} <- reverted(session.token, row, call),
          {:ok, _rows} <- flushed(History.flush(reverted.token, call.actor, people: :owner)) do
+      did(record, "component", undone_label(row), call)
+
       reverted.past
       |> entry_id(session.past)
       |> unsaved()
@@ -208,6 +224,8 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
          {:ok, session} <- session(source, record, draft, status(source, record, args), call),
          {:ok, reverted} <- reverted(session.token, row, call),
          {:ok, kept} <- written(reverted.token, source, record, draft, call) do
+      did(record, source, undone_label(row), call)
+
       {:ok,
        %{
          history_id: entry_id(reverted.past, session.past),
@@ -380,15 +398,28 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
      }}
   end
 
-  defp seen({:ok, _session} = found, section, record, %{agent: agent, actor: actor}) do
+  defp seen({:ok, _session} = found, section, record, %{agent: agent, actor: actor, via: via}) do
     section
     |> Presence.record(record.id)
-    |> AgentPresence.seen(agent, actor)
+    |> AgentPresence.seen(agent, actor, via)
 
     found
   end
 
   defp seen(refused, _section, _record, _call), do: refused
+
+  # WHAT IT JUST DID, on its presence entry, for everyone with the document open: the editor's
+  # activity line reads it (`MishkaCmsBuilderWeb.Live.PageAgents.activity/2`).
+  defp did(record, source, label, %{agent: agent, actor: actor, via: via}) do
+    source
+    |> Presence.record(record.id)
+    |> AgentPresence.did(agent, actor, via, label)
+  end
+
+  defp undone_label(%{label: label}) when is_binary(label),
+    do: gettext("Took back {$change}", change: label)
+
+  defp undone_label(_row), do: gettext("Took back a change")
 
   defp open(source, record, draft, status, %{actor: actor, tenant: tenant}) do
     with {:ok, session} <-
