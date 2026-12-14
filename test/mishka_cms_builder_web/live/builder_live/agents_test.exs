@@ -87,24 +87,44 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentsTest do
     end
 
     for who <- [:master, :site_admin] do
-      test "#{who}: closed at first, it opens and closes in the browser", context do
+      test "#{who}: the banner is closed at first, and its row opens and closes the details",
+           context do
         {:ok, view, _html} = open_builder(conn_of(context, unquote(who)), context.page)
         open_assistant(view)
 
         assert actor(view).site_id == site_of(context, unquote(who))
-        assert has_element?(view, "#pb-assistant-scroll #pb-agents-connect")
-        assert has_element?(view, ~s(#pb-agents-connect-toggle[aria-expanded="false"]))
-        assert has_element?(view, "#pb-agents-connect-body[hidden]")
+        assert has_element?(view, ~s(#pb-agents[data-state="off"]))
+        assert has_element?(view, ~s(#pb-agents-more[aria-expanded="false"]))
+        assert has_element?(view, "#pb-agents-details[hidden] #pb-agents-connect")
+        assert has_element?(view, "#pb-agents-details[hidden] #pb-agents-by")
 
         assert [
-                 {"toggle_attr", %{"attr" => ["hidden", ""], "to" => "#pb-agents-connect-body"}}
-                 | _
-               ] =
-                 click_ops(view, "#pb-agents-connect-toggle")
+                 {"toggle_attr", %{"attr" => ["hidden", ""], "to" => "#pb-agents-details"}},
+                 {"toggle_attr", %{"attr" => ["aria-expanded", "true", "false"]}}
+               ] = click_ops(view, "#pb-agents-more")
 
-        close = click_ops(view, "#pb-agents-connect-close")
+        close = click_ops(view, "#pb-agents-close")
+        assert {"set_attr", %{"attr" => ["hidden", ""], "to" => "#pb-agents-details"}} in close
 
-        assert {"set_attr", %{"attr" => ["hidden", ""], "to" => "#pb-agents-connect-body"}} in close
+        assert {"set_attr", %{"attr" => ["aria-expanded", "false"], "to" => "#pb-agents-more"}} in close
+      end
+
+      test "#{who}: the switch works from the banner and the details stay closed", context do
+        {:ok, view, _html} = open_builder(conn_of(context, unquote(who)), context.page)
+        open_assistant(view)
+
+        view |> element("#pb-agents #pb-agents-switch") |> render_click()
+
+        assert has_element?(view, ~s(#pb-agents[data-state="on"]))
+        assert has_text?(view, "#pb-agents-status", "On")
+        assert has_element?(view, "#pb-agents-details[hidden]")
+        assert has_text?(view, "#pb-agents-by", "Turned on by")
+        assert AgentAccess.on(:page, context.page.id, context.site.id)
+
+        view |> element("#pb-agents #pb-agents-switch") |> render_click()
+
+        assert has_element?(view, ~s(#pb-agents[data-state="off"]))
+        refute AgentAccess.on(:page, context.page.id, context.site.id)
       end
 
       test "#{who}: chips name every agent, the first picked, and a chip shows its full command",
@@ -211,6 +231,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentsTest do
       render(view)
       assert has_element?(view, ~s(#pb-avatars [data-agent="true"]))
       assert has_text?(view, "#pb-agents-connected [data-role=pb-agent]", "Claude Code, as")
+      assert has_element?(view, ~s(#pb-agents[data-state="working"]))
+      assert has_text?(view, "#pb-agents-status", "agent here now")
 
       render_click(view, "undo")
       assert editor_html(view) =~ "Contact Us"

@@ -336,6 +336,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     move:
       "M12 3v18M3 12h18M12 3 9.5 5.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5",
     sparkle: "M13 2 4 14h7l-1 8 9-12h-7z",
+    bot:
+      "M12 3v3M6 6h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM9 11v2M15 11v2",
     people:
       "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M2.5 20a6.5 6.5 0 0 1 13 0 M16 4.3a3.5 3.5 0 0 1 0 6.4 M18 14.5a6.5 6.5 0 0 1 3.5 5.5"
   }
@@ -9396,16 +9398,17 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         section={@section}
         current_user={@current_user}
       />
+      <KindAssistant.agents
+        :if={@right_tab == :assistant and is_map(@agent_card)}
+        card={@agent_card}
+        current_user={@current_user}
+      />
       <div
-        :if={@right_tab == :assistant}
+        :if={@right_tab == :assistant and not AiBackend.connected?()}
         id="pb-assistant-scroll"
-        class={[
-          "min-h-0 overflow-y-auto",
-          (AiBackend.connected?() && "max-h-[55%] flex-none") || "flex flex-1 flex-col"
-        ]}
+        class="flex min-h-0 flex-1 flex-col overflow-y-auto"
       >
-        <KindAssistant.agents :if={@agent_card} card={@agent_card} current_user={@current_user} />
-        <KindAssistant.empty :if={not AiBackend.connected?()} current_user={@current_user} />
+        <KindAssistant.empty current_user={@current_user} />
       </div>
       <.assistant
         :if={@right_tab == :assistant and AiBackend.connected?()}
