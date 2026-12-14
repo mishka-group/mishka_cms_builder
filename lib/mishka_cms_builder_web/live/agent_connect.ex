@@ -836,7 +836,7 @@ defmodule MishkaCmsBuilderWeb.Live.AgentConnect do
             <Panels.icon
               name={:chevron}
               size={10}
-              class="-rotate-90 transition-transform duration-200 group-aria-expanded:rotate-0 motion-reduce:transition-none"
+              class="transition-transform duration-200 group-aria-expanded:rotate-90 motion-reduce:transition-none"
             />
             {gettext("Details")}
           </button>
