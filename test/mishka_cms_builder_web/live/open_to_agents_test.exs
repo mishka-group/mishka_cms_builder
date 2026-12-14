@@ -41,13 +41,14 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgentsTest.Harness do
 end
 
 defmodule MishkaCmsBuilderWeb.Live.OpenToAgentsTest.KindDocuments do
-  @moduledoc "Answers `builder:agent:documents` for `test.agent`: one record per id, named after it."
+  @moduledoc "Answers `builder:agent:documents` for `test.agent`: one shared record per id, named after it, but none for an id that starts with `hidden-`."
   use MishkaInstaller.Event.Hook, event: "builder:agent:documents"
 
   @impl true
   def call(%{kind: "test.agent", ids: ids, documents: documents} = payload) do
     named =
       for id <- ids || [],
+          not String.starts_with?(id, "hidden-"),
           do: %{id: id, name: "Flow " <> id, site_id: nil, path: "/flows/#{id}/edit"}
 
     {:reply, %{payload | noun: "Flow", documents: documents ++ named}}
@@ -175,6 +176,24 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgentsTest do
       refute page.id in Enum.map(OpenToAgents.candidates(:page, admin), & &1.id)
     end
 
+    test "a kind's record its package does not let the person open is refused, or one of another site",
+         %{admin: admin, master: master, site: site} do
+      register_plugin(MishkaCmsBuilder.Test.AgentKind.Plugin, "builder:kinds")
+      register_plugin(KindDocuments, "builder:agent:documents")
+
+      assert {:error, _refused} =
+               AgentAccess.turn_on({:kind, "test.agent"}, %{id: "hidden-1", site_id: nil}, admin)
+
+      assert {:error, _refused} =
+               AgentAccess.turn_on(
+                 {:kind, "test.agent"},
+                 %{id: "flow-1", site_id: site.id},
+                 master
+               )
+
+      refute AgentAccess.on({:kind, "test.agent"}, "hidden-1", site.id)
+    end
+
     test "a pick of another site's document is refused before anything is saved", %{
       other_page: other_page,
       admin: admin
@@ -272,14 +291,13 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgentsTest do
     end
 
     test "a kind's record is named by the kind's package, with its editor's address", %{
-      master: master,
-      site: site
+      master: master
     } do
       register_plugin(MishkaCmsBuilder.Test.AgentKind.Plugin, "builder:kinds")
       register_plugin(KindDocuments, "builder:agent:documents")
       id = "flow-#{System.unique_integer([:positive])}"
 
-      on!({:kind, "test.agent"}, %{id: id, site_id: site.id}, master)
+      on!({:kind, "test.agent"}, %{id: id, site_id: nil}, master)
 
       [row] =
         AgentAccess

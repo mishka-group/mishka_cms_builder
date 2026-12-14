@@ -146,6 +146,21 @@ defmodule MishkaCmsBuilder.OpenToAgents do
   end
 
   @doc """
+  The record `id` of the kind `key` as `actor` may open it, asked on `"builder:agent:documents"`:
+  its `t:document/0`, `nil` when `actor` may not open it or it is gone, or `:unknown` when no
+  package answers for the kind. One answer, whatever the kind's package reads.
+  """
+  @spec record({:kind, String.t()}, String.t() | nil, map() | nil) :: document() | nil | :unknown
+  def record({:kind, key}, id, actor) when is_binary(key) and is_binary(id) do
+    case ask(key, actor, [id], nil) do
+      %{noun: nil} -> :unknown
+      %{documents: documents} -> Enum.find(documents, &(&1.id == id))
+    end
+  end
+
+  def record(_kind, _id, _actor), do: nil
+
+  @doc """
   The documents of `target` that `actor` may turn agents on for and has not yet: a site user's own
   site's (a shared component is not one a site user edits), every site's and the shared ones for a
   master. Each is `t:document/0`, sorted by name. One read of the target, one of its switches.

@@ -60,6 +60,7 @@ defmodule MishkaCmsBuilder.AgentAccess do
   alias MishkaCmsBuilder.OpenToAgents
   alias MishkaCmsBuilderWeb.Live.OpenToAgents, as: OpenToAgentsLive
   alias MishkaCmsCore.Runtime.Resources.Validations.SameSiteReference
+  alias MishkaCmsBuilder.Resources.Validations.KindRecordReachable
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   require Ash.Query
@@ -316,6 +317,8 @@ defmodule MishkaCmsBuilder.AgentAccess do
                 shared?: true},
                where: [attribute_does_not_equal(:section, :kind)]
 
+      validate KindRecordReachable, where: [attribute_equals(:section, :kind)]
+
       description "Lets agents work on one of the site's documents"
     end
 
@@ -335,6 +338,8 @@ defmodule MishkaCmsBuilder.AgentAccess do
                 label: dgettext_noop("errors", "document"),
                 shared?: true},
                where: [attribute_does_not_equal(:section, :kind)]
+
+      validate KindRecordReachable, where: [attribute_equals(:section, :kind)]
 
       description "Lets agents work on a document of any site (master users)"
     end
