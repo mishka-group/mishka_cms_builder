@@ -12,6 +12,18 @@ defmodule MishkaCmsBuilder.Presence do
 
   Tracking costs nothing here because the topic already exists: both LiveViews of a session are
   subscribed to it for document updates, so presence rides along.
+
+  ## The record, beside the session
+
+  Everyone with one document open also meets on the record's own key (`record/2`), whichever
+  session each one has, so two people who opened the same page apart see each other.
+
+  ## Agents
+
+  An agent working on the document through `MishkaCmsBuilder.AgentDocument` is an entry here too,
+  tracked by `MishkaCmsBuilder.AgentPresence` while it keeps calling (`agent_entry/2`). Its entry
+  carries `agent: name` and `person_id`, the person it works as, and is named "Claude Code, as Sam":
+  an agent's id is its own, so the person it works as sees it as well.
   """
   use Phoenix.Presence,
     otp_app: :mishka_cms_builder,
@@ -42,6 +54,76 @@ defmodule MishkaCmsBuilder.Presence do
     })
   end
 
+  @doc """
+  The key everyone with one document open meets on, whichever session each one has: the section
+  as the editing session spells it (`"page"`, `"error_page"`) and the record's id. Used where a
+  session token is, by `join/2`, `others/2` and `editors/1`.
+  """
+  @spec record(String.t() | atom(), String.t()) :: String.t()
+  def record(section, resource_id),
+    do: "#{MishkaCmsCore.Runtime.Authoring.Section.to_underscored(section)}:#{resource_id}"
+
+  @doc """
+  The presence entry of the agent `name` working as `actor` through the MCP `via`: its own id,
+  the agent's initials and name, the person it works as, the MCP's key (`nil` for none) and its
+  last change, `last: %{label, at}` (`nil` until `MishkaCmsBuilder.AgentPresence.did/6`).
+
+  `client` is what the hub says of the client beside its name
+  (`MishkaCmsBuilder.Resources.Actions.AgentDocument.client/1`):
+  `app`, the app the agent said it is ("Claude Code", shown before the key's name), and
+  `client_id`, the key or sign-in it came with, by which `MishkaCmsBuilder.AgentPresence.forget_client/1`
+  takes it away at once. `busy_at` is the time of its last call, read or change.
+  """
+  @spec agent_entry(String.t(), map(), String.t() | nil, map()) :: map()
+  def agent_entry(name, actor, via \\ nil, client \\ %{}) do
+    %{
+      id: "agent:#{actor.id}:#{name}",
+      agent: name,
+      app: client[:app],
+      client_id: client[:client_id],
+      via: via,
+      last: nil,
+      busy_at: DateTime.utc_now(),
+      person_id: actor.id,
+      master?: Helper.master_user?(actor),
+      initials: agent_initials(name),
+      at: System.system_time(:second)
+    }
+  end
+
+  @doc "Tracks an agent's entry (`agent_entry/3`) on `key` for `pid`, the process that keeps it."
+  @spec track_agent(pid(), String.t(), map()) :: {:ok, binary()} | {:error, term()}
+  def track_agent(pid, key, entry), do: track(pid, EditorSession.topic(key), entry.id, entry)
+
+  @doc "Puts `entry` in place of the agent's entry `pid` tracks on `key`, as `track_agent/3` made it."
+  @spec update_agent(pid(), String.t(), map()) :: {:ok, binary()} | {:error, term()}
+  def update_agent(pid, key, entry), do: update(pid, EditorSession.topic(key), entry.id, entry)
+
+  @doc """
+  Says which part of the document the person behind `pid` has selected, by the name a reader
+  calls it (`"Heading"`, `"Hero"`), or `nil` for none: kept on their entry as `on`, so the others
+  see it in the editor's activity line. The caller sends it only when it changed.
+  """
+  @spec on_node(pid(), String.t(), map() | nil, String.t() | nil) :: :ok
+  def on_node(pid, key, %{id: id}, label) do
+    update(pid, EditorSession.topic(key), id, &Map.put(&1, :on, label))
+    :ok
+  end
+
+  def on_node(_pid, _key, _user, _label), do: :ok
+
+  @doc "Takes an entry `pid` tracks off `key`."
+  @spec leave(pid(), String.t(), String.t()) :: :ok
+  def leave(pid, key, id), do: untrack(pid, EditorSession.topic(key), id)
+
+  @doc "The agents among `editors` (`others/2`): the entries an agent's calls keep."
+  @spec agents([map()]) :: [map()]
+  def agents(editors), do: Enum.filter(editors, &is_binary(&1[:agent]))
+
+  @doc "The people among `editors`, without the agents."
+  @spec people([map()]) :: [map()]
+  def people(editors), do: Enum.reject(editors, &is_binary(&1[:agent]))
+
   @doc "Everyone currently in the session, one entry per person however many tabs they have open."
   @spec editors(String.t()) :: [map()]
   def editors(token) do
@@ -62,28 +144,83 @@ defmodule MishkaCmsBuilder.Presence do
   byline gives (`name/2`): the address of somebody `user` may see, "Master" for a master a site user
   may not. Two people with one set of initials are told apart by it. It is read from the accounts,
   in one read for the whole session, because the entry itself carries no address.
-  """
-  @spec others(String.t(), map() | nil) :: [map()]
-  def others(token, nil), do: token |> editors() |> named(nil)
 
-  def others(token, user) do
+  An agent is named "Claude Code, as Sam" only when `user` may see Sam's account (`shown?: true`).
+  Otherwise, the agent of another site's person or of a master seen by a site user, it is "Agent,
+  as Master" with no MCP (`via: nil`): its key's name and its MCP are that person's.
+
+  `known` is what this call answered last time for the same `user`: an entry it already named
+  keeps its name, so a presence update that only says what someone is doing reads no account.
+  """
+  @spec others(String.t(), map() | nil, [map()]) :: [map()]
+  def others(token, user, known \\ [])
+  def others(token, nil, known), do: token |> editors() |> named(nil, known)
+
+  def others(token, user, known) do
     token
     |> editors()
     |> Enum.reject(&(&1.id == user.id))
-    |> named(user)
+    |> named(user, known)
   end
 
-  defp named([], _viewer), do: []
+  @named [:name, :shown?, :initials, :agent]
 
-  defp named(editors, viewer) do
-    accounts = accounts(Enum.map(editors, & &1.id))
+  defp named([], _viewer, _known), do: []
 
-    Enum.map(editors, fn editor ->
+  defp named(editors, viewer, known) do
+    kept = Map.new(known, &{&1.id, Map.take(&1, @named)})
+
+    accounts =
+      editors
+      |> Enum.reject(&Map.has_key?(kept, &1.id))
+      |> Enum.map(&person_id/1)
+      |> Enum.uniq()
+      |> accounts()
+
+    Enum.map(editors, &named_one(&1, Map.get(kept, &1.id), accounts, viewer))
+  end
+
+  defp named_one(editor, %{shown?: _shown?} = kept, _accounts, _viewer),
+    do: editor |> Map.merge(kept) |> hidden()
+
+  defp named_one(editor, _new, accounts, viewer) do
+    person = Map.get(accounts, person_id(editor))
+
+    seen =
       editor
+      |> Map.put(:shown?, shown?(editor, person, viewer))
       |> seen_by(viewer)
-      |> Map.put(:name, who(Map.get(accounts, editor.id), editor.master?, viewer))
-    end)
+      |> hidden()
+
+    Map.put(seen, :name, name_of(seen, person, viewer))
   end
+
+  defp person_id(%{person_id: id}), do: id
+  defp person_id(%{id: id}), do: id
+
+  defp shown?(%{agent: agent}, person, viewer) when is_binary(agent),
+    do: not is_nil(Helper.visible_to(person, viewer))
+
+  defp shown?(_person, _account, _viewer), do: true
+
+  defp hidden(%{agent: agent, shown?: false} = editor) when is_binary(agent),
+    do:
+      Map.merge(editor, %{
+        agent: gettext("Agent"),
+        via: nil,
+        app: nil,
+        client_id: nil,
+        initials: agent_initials(gettext("Agent"))
+      })
+
+  defp hidden(editor), do: editor
+
+  defp name_of(%{agent: agent, master?: master?}, person, viewer) when is_binary(agent),
+    do: gettext("{$agent}, as {$person}", agent: agent, person: who(person, master?, viewer))
+
+  defp name_of(editor, person, viewer), do: who(person, editor.master?, viewer)
+
+  defp accounts([]), do: %{}
 
   defp accounts(ids) do
     User
@@ -95,6 +232,8 @@ defmodule MishkaCmsBuilder.Presence do
       {:error, _reason} -> %{}
     end
   end
+
+  defp seen_by(%{agent: agent} = editor, _viewer) when is_binary(agent), do: editor
 
   defp seen_by(%{master?: true} = editor, viewer) do
     case Helper.master_user?(viewer) do
@@ -137,6 +276,15 @@ defmodule MishkaCmsBuilder.Presence do
   end
 
   def initials(_user), do: "?"
+
+  defp agent_initials(name) do
+    name
+    |> String.split(~r/[\s._\-]+/u, trim: true)
+    |> Enum.map(&String.first/1)
+    |> Enum.take(2)
+    |> Enum.map_join(&String.upcase/1)
+    |> fallback()
+  end
 
   defp fallback(""), do: "?"
   defp fallback(initials), do: initials

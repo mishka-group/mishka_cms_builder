@@ -50,6 +50,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
   attr(:session, :map, required: true, doc: "the `MishkaCmsBuilder.DocumentSession` state")
   attr(:hold, :map, required: true, doc: "`%{single?, mine?, holder}`, who holds the record")
   attr(:editors, :list, default: [], doc: "everybody else with the record open")
+
+  attr(:agent_working, :map,
+    default: %{},
+    doc: "the agents changing the record now (`MishkaCmsBuilderWeb.Live.PageAgents`)"
+  )
+
   attr(:current_user, :map, default: nil)
   attr(:findings, :list, default: [], doc: "the Audit's findings; the `:error` ones are counted")
   attr(:keeping?, :boolean, default: false, doc: "a save is running")
@@ -238,7 +244,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
         problems={@errors}
         refusal={@refusal}
       />
-      <Shell.avatars current_user={@current_user} editors={@editors} />
+      <Shell.avatars current_user={@current_user} editors={@editors} working={@agent_working} />
     </Shell.top_bar>
     """
   end

@@ -33,7 +33,13 @@ defmodule MishkaCmsBuilder.PageComment do
   ## Who wrote it
 
   `author_type` is `:human`, `:ai` or `:system`, and `author_id` is nullable, because the other two
-  have no user row. Nothing here implements AI review; what it does is make sure that when
+  have no user row.
+
+  A note written by somebody, through either create, is theirs: `author_id` is the actor and
+  `author_type` is `:human`, whatever the input says, an agent's call included. Only the system's
+  own write, `:master_create` with no actor, takes `author_type` and `author_id` from its input, so
+  an AI review or a system check can leave a note with no user behind it (`author/2`). An agent's
+  call never takes it (`MishkaCmsCore.Runtime.AgentHeex.agent?/1`): with no actor it is refused. Nothing here implements AI review; what it does is make sure that when
   something does, it is a new value in an existing column rather than a second comment system beside
   this one. `resolved_by_id` is separate from `author_id` for the same reason — the thing that
   resolves a note is often not the thing that raised it.
@@ -48,12 +54,13 @@ defmodule MishkaCmsBuilder.PageComment do
     otp_app: :mishka_cms_builder,
     domain: MishkaCmsBuilder,
     data_layer: AshPostgres.DataLayer,
-    extensions: [MishkaGervaz.Resource],
+    extensions: [MishkaGervaz.Resource, GuardedStruct.AshResource],
     notifiers: [Ash.Notifier.PubSub, MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook],
     authorizers: [Ash.Policy.Authorizer]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsCore.Runtime.AgentHeex
   alias MishkaCmsBuilder.Resources.Changes.NotifyMentions
   alias MishkaCmsBuilder.Resources.Validations.GlobalRowIsMasterOnly
   alias MishkaCmsBuilder.Resources.Validations.ParentBelongsToDocument
@@ -110,6 +117,8 @@ defmodule MishkaCmsBuilder.PageComment do
     :parent_comment_id
   ]
   @admin_fields @editable_fields ++ [:site_id, :author_id, :author_type]
+
+  @agent_author dgettext_noop("errors", "An agent's note is written as the person it acts for.")
 
   # What the Review sheet loads to name who wrote a note, who resolved it and who it mentions.
   @byline [:author, :resolved_by, :author_master?, :resolved_by_master?, :master_mentions]
@@ -277,8 +286,25 @@ defmodule MishkaCmsBuilder.PageComment do
     end
   end
 
+  # The words a person or an agent types, cleaned the same way on every write: control characters
+  # out, the ends trimmed, and the lengths the columns hold. A note keeps its tags as text, since a
+  # note about `<h1>` names one.
+  guardedstruct do
+    auto_wire true
+
+    field :body, :string,
+      derives: "sanitize(trim, no_control) validate(string, not_empty, max_len=4000)"
+
+    field :node_label, :string,
+      derives: "sanitize(trim, squish, no_control) validate(optional=[string, max_len=120])"
+  end
+
   actions do
-    defaults [:read]
+    read :read do
+      primary? true
+      pagination keyset?: true, required?: false
+      description "Lists the review notes of the site's documents (tenant users)"
+    end
 
     default_accept @admin_fields
 
@@ -364,6 +390,10 @@ defmodule MishkaCmsBuilder.PageComment do
                 label: dgettext_noop("errors", "note"),
                 shared?: true}
 
+      # THE ACTOR IS THE AUTHOR, as on `:create`. Only the system's own write, with no actor and
+      # not an agent's, names an AI's or the system's note (`author/2`).
+      change &__MODULE__.author/2
+
       validate {SameSiteReference,
                 field: :author_id,
                 resource: MishkaCmsCore.Accounts.User,
@@ -375,7 +405,7 @@ defmodule MishkaCmsBuilder.PageComment do
       # the only writer, and after the row exists because the notification links to it.
       change NotifyMentions
 
-      description "Leaves a note on a document (master users); a nil site_id is a global component"
+      description "Leaves a note on a document (master users); a nil site_id is a global component. The note's author is the actor"
     end
 
     # RESOLVING IS ITS OWN ACTION, not an update that happens to set three columns. Who resolved it
@@ -424,6 +454,8 @@ defmodule MishkaCmsBuilder.PageComment do
                 shared?: true,
                 read_action: :related},
                before_action?: true
+
+      description "Marks a note of any site handled, recording who did it (master users)"
     end
 
     # Reopening CLEARS the resolver rather than keeping it. "Resolved by X" on an open note reads as
@@ -452,6 +484,8 @@ defmodule MishkaCmsBuilder.PageComment do
       change set_attribute(:status, :open)
       change set_attribute(:resolved_at, nil)
       change set_attribute(:resolved_by_id, nil)
+
+      description "Puts a resolved note of any site back on the pile (master users)"
     end
 
     read :master_read do
@@ -459,6 +493,8 @@ defmodule MishkaCmsBuilder.PageComment do
       pagination offset?: true, default_limit: 50, max_page_size: 200, countable: true
 
       validate {TenantContext, require_master: true}
+
+      description "Lists the review notes of every site and the shared ones (master users)"
     end
 
     read :get_any do
@@ -503,6 +539,8 @@ defmodule MishkaCmsBuilder.PageComment do
       end
 
       pagination offset?: true, default_limit: 50, max_page_size: 200, countable: true
+
+      description "The threads of one document in one editor, newest first, each with its replies; status narrows it to the open or the resolved ones"
     end
 
     destroy :destroy do
@@ -511,6 +549,8 @@ defmodule MishkaCmsBuilder.PageComment do
 
       validate {TenantContext, require_master: false}
       validate GlobalRowIsMasterOnly
+
+      description "Deletes one of the site's notes for good, with every reply to it (tenant users)"
     end
 
     destroy :master_destroy do
@@ -518,6 +558,8 @@ defmodule MishkaCmsBuilder.PageComment do
       multitenancy :bypass
 
       validate {TenantContext, require_master: true}
+
+      description "Deletes a note of any site for good, with every reply to it (master users)"
     end
   end
 
@@ -752,6 +794,21 @@ defmodule MishkaCmsBuilder.PageComment do
   end
 
   @doc """
+  The author a `:master_create` stores: the actor, as `:human`; with no actor, a write of the
+  system's own keeps the `author_type` and `author_id` it was given, and an agent's is refused.
+  """
+  @spec author(Ash.Changeset.t(), map()) :: Ash.Changeset.t()
+  def author(changeset, %{actor: %{id: id}}) when is_binary(id),
+    do: Ash.Changeset.force_change_attributes(changeset, %{author_id: id, author_type: :human})
+
+  def author(changeset, _system) do
+    case AgentHeex.agent?(changeset.context) do
+      true -> Ash.Changeset.add_error(changeset, field: :author_id, message: @agent_author)
+      false -> changeset
+    end
+  end
+
+  @doc """
   Puts the editor's context onto the note the composer is about to save.
 
   The author never restates which document they are on, which element is selected, or who they are —
@@ -759,8 +816,8 @@ defmodule MishkaCmsBuilder.PageComment do
   It rides in on the form's `defaults`, which is also what makes a page-level note simply a note
   with no `node_id`.
 
-  `site_id`, `author_id` and `author_type` are written only for a master. A tenant's `:create` does
-  not accept them: it takes `site_id` from the tenant and `author_id` from the actor.
+  `site_id` is written only for a master. A tenant's `:create` does not accept it: it takes
+  `site_id` from the tenant. Both creates take the author from the actor.
   """
   @spec apply_scope(map(), map()) :: map()
   def apply_scope(%{"form" => fields} = params, state) when is_map(fields),
@@ -783,12 +840,8 @@ defmodule MishkaCmsBuilder.PageComment do
     |> put_master_fields(defaults, state)
   end
 
-  defp put_master_fields(fields, defaults, %{master_user?: true}) do
-    fields
-    |> Map.put("author_type", "human")
-    |> Map.put("author_id", Map.get(defaults, :author_id))
-    |> Map.put("site_id", Map.get(defaults, :editor_site_id))
-  end
+  defp put_master_fields(fields, defaults, %{master_user?: true}),
+    do: Map.put(fields, "site_id", Map.get(defaults, :editor_site_id))
 
   defp put_master_fields(fields, _defaults, _state), do: fields
 

@@ -336,6 +336,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     move:
       "M12 3v18M3 12h18M12 3 9.5 5.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5",
     sparkle: "M13 2 4 14h7l-1 8 9-12h-7z",
+    bot:
+      "M12 3v3M6 6h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM9 11v2M15 11v2",
     people:
       "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M2.5 20a6.5 6.5 0 0 1 13 0 M16 4.3a3.5 3.5 0 0 1 0 6.4 M18 14.5a6.5 6.5 0 0 1 3.5 5.5"
   }
@@ -692,6 +694,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   attr(:back_link, :map, required: true)
   attr(:current_user, :any, default: nil)
   attr(:editors, :list, default: [])
+
+  attr(:agent_working, :map,
+    default: %{},
+    doc: "the agents changing the document now (`MishkaCmsBuilderWeb.Live.PageAgents`)"
+  )
 
   attr(:invite_url, :string,
     default: nil,
@@ -1332,7 +1339,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             people were here and not who: each person wears their own colour — the one their notes'
             discs wear — no two chips in the stack share one, and each is named for a screen reader and
             on hover (`MishkaCmsBuilderWeb.Live.Shell.avatars/1`). --%>
-      <Shell.avatars current_user={@current_user} editors={@editors} />
+      <Shell.avatars current_user={@current_user} editors={@editors} working={@agent_working} />
       <%!-- THE WAY A SECOND PERSON GETS INTO THIS SESSION. The avatars count who is here; this
             hands out the address that brings someone else in (`BuilderLive.share_url/1`). Opening
             the same page without it starts a session of its own, and the two editors never see each
@@ -8197,6 +8204,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   attr(:resumable, :any, default: nil)
   attr(:inherited_draft, :any, default: nil)
 
+  attr(:elsewhere, :any,
+    default: nil,
+    doc: "another session's draft of this document that just changed: `%{draft_id, label}`"
+  )
+
   attr(:asset_failures, :list,
     default: [],
     doc: "the CSS and JS bundles behind this document whose last build failed"
@@ -8405,6 +8417,42 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             class="h-7 flex-none rounded-[8px] border border-[#e8d9bb] bg-white px-2.5 font-['Space_Grotesk'] text-[11px] font-bold text-[#8a5514] hover:bg-[#fdf7ec]"
           >
             {gettext("Discard")}
+          </button>
+        </div>
+
+        <%!-- ANOTHER SESSION'S DRAFT OF THIS DOCUMENT CHANGED. Two people who opened the page apart
+            edit two drafts, and the last publish wins; this says the other one moved, and the button
+            joins the session writing it, where both edit one draft and see each other's changes. --%>
+        <div
+          :if={@elsewhere}
+          id="pb-elsewhere-bar"
+          role="status"
+          class="flex flex-none flex-wrap items-center gap-2.5 border-b border-[#dcdbf5] bg-[#f2f1fc] px-4 py-[9px]"
+        >
+          <span class="grid size-[22px] flex-none place-items-center rounded-[7px] bg-[#e4e2f7] text-[#4f4bcc]">
+            <.icon name={:people} size={12} />
+          </span>
+          <span class="min-w-0 flex-1 text-[11.5px] font-semibold text-[#2e2b6b]">
+            {gettext("“{$label}”, another draft of this document, just changed.",
+              label: @elsewhere.label
+            )}
+          </span>
+          <button
+            type="button"
+            id="pb-elsewhere-join"
+            phx-click="join_elsewhere"
+            phx-value-draft={@elsewhere.draft_id}
+            class="h-7 flex-none rounded-[8px] bg-[linear-gradient(140deg,#6d69e6,#4f4bcc)] px-2.5 font-['Space_Grotesk'] text-[11px] font-bold text-white"
+          >
+            {gettext("Join that session")}
+          </button>
+          <button
+            type="button"
+            id="pb-elsewhere-dismiss"
+            phx-click="dismiss_elsewhere"
+            class="h-7 flex-none rounded-[8px] border border-[#dcdbf5] bg-white px-2.5 font-['Space_Grotesk'] text-[11px] font-bold text-[#4f4bcc] hover:bg-[#faf9fe]"
+          >
+            {gettext("Dismiss")}
           </button>
         </div>
 
@@ -9312,6 +9360,30 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   attr(:ai_prompt, :string, default: "")
   attr(:ai_backend, :any, default: nil)
   attr(:ai_attachment, :any, default: nil)
+
+  attr(:agent_card, :any,
+    default: nil,
+    doc: "the Assistant tab's agents card (`MishkaCmsBuilderWeb.Live.PageAgents.assign_card/4`)"
+  )
+
+  attr(:agent_activity, :map,
+    default: %{rows: [], shown: 2, recent: []},
+    doc: "the agents banner's activity line (`MishkaCmsBuilderWeb.Live.PageAgents.activity/2`)"
+  )
+
+  attr(:agent_about, :map,
+    default: nil,
+    doc:
+      "the details an agent's activity row opened (`MishkaCmsBuilderWeb.Live.PageAgents.about/2`)"
+  )
+
+  attr(:agent_now, :any, default: nil, doc: "the time the activity line's \"ago\" counts from")
+
+  attr(:agent_connect, :map,
+    default: nil,
+    doc: "the \"Connect an agent\" dialog's state and the document's cards (`PageAgents`)"
+  )
+
   # `record` is read by `.audit`, which derives its findings from the document and the row, and by
   # `.layers`, whose `.interface` group is a view of two of that row's columns. `section` says which
   # kind of document this is, which is the only thing that decides whether that group exists at all.
@@ -9349,10 +9421,22 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         section={@section}
         current_user={@current_user}
       />
-      <KindAssistant.empty
-        :if={@right_tab == :assistant and not AiBackend.connected?()}
+      <KindAssistant.agents
+        :if={@right_tab == :assistant and is_map(@agent_card)}
+        card={@agent_card}
         current_user={@current_user}
+        activity={@agent_activity}
+        about={@agent_about}
+        now={@agent_now}
+        connect={@agent_connect}
       />
+      <div
+        :if={@right_tab == :assistant and not AiBackend.connected?()}
+        id="pb-assistant-scroll"
+        class="flex min-h-0 flex-1 flex-col overflow-y-auto"
+      >
+        <KindAssistant.empty current_user={@current_user} />
+      </div>
       <.assistant
         :if={@right_tab == :assistant and AiBackend.connected?()}
         ai_messages={@ai_messages}
@@ -16524,11 +16608,17 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   defp blank_to_note(""), do: gettext("/* No overrides recorded for this element. */")
   defp blank_to_note(css), do: css
 
-  # Cheap, real checks over the server-side tree — the audit rail is honest from day one rather than
-  # a score ring over nothing.
-  # Real checks over the real tree, in the prototype's three groups. Each carries a severity, the
-  # sentence a reader acts on, and the node it is about, so both the title and Fix can jump there.
-  defp audit_findings(tree, record, editor) do
+  @doc """
+  The page editor's Audit over `tree`: real checks over the real tree, in the prototype's three
+  groups, the `builder:audit:checks` plugins' among them, then what passed. Each finding carries a
+  severity, the sentence a reader acts on and the node it is about, so both the title and Fix can
+  jump there. `editor` is the session the tree is edited in, `record` the document.
+
+  The Audit tab draws them, and an agent's dry run (`MishkaCmsBuilder.AgentDocument`) answers
+  them for the tree its ops would leave.
+  """
+  @spec audit_findings(Tree.t(), map() | nil, map()) :: [map()]
+  def audit_findings(tree, record, editor) do
     nodes = Tree.walk(tree)
 
     issues =

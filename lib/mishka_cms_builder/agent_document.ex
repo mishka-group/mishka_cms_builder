@@ -4,10 +4,11 @@
 
 defmodule MishkaCmsBuilder.AgentDocument do
   @moduledoc """
-  The editor's tools for an agent: read a page, a layout or a component as HEEx with node ids,
-  change a draft of it, go back to one of the agent's own changes, and save a template. Four generic
+  The editor's tools for an agent: read a page, a layout, an error page or a component as HEEx with
+  node ids, try a change on a copy, change a draft of it, go back to one of the agent's own changes, and save a template. Four generic
   actions, declared on the core's `"agent:operations"` event (`MishkaCmsBuilder.Plugins.AgentOperations`),
-  so a tool caller such as an MCP hub finds them with no dependency of the builder on it.
+  so a tool caller such as an MCP hub finds them with no dependency of the builder on it. The record
+  of an editor kind (a workflow, any kind on `builder:kinds`) is `MishkaCmsBuilder.AgentKindDocument`'s.
 
   | Action | Operation |
   |---|---|
@@ -34,11 +35,49 @@ defmodule MishkaCmsBuilder.AgentDocument do
   ## Drafts only
 
   Without `draft_id` the agent works on the live document's copy: its first change makes a draft,
-  named after the agent, and the answer carries its `draft_id` for the next call. Nothing here
-  writes the published document or publishes a draft; publishing stays a person's, or a tool that
-  asks one first. A component keeps no draft, so it is read here and changed in the editor.
+  named after the agent, and the answer carries its `draft_id` and the draft's `preview_url` for the
+  next call. Nothing here writes the published document or publishes a draft; publishing stays a
+  person's, or a tool that asks one first.
+
+  ## A component
+
+  A component keeps no draft: its editor's only save is Publish, which visitors see at once. So an
+  agent's change to one, its dry run and its undo go only into an editor a person has open on it:
+  the session of the person who turned agents on, else the one of the person the agent works as,
+  with a person in it (`MishkaCmsBuilder.Presence`). Everyone in that editor sees the change land,
+  it is one undo step there, and it is never written to the component. The answer says
+  `saved: false` with a `note` that nothing changed on the site until a person presses Publish, and
+  carries no `draft_id` or `preview_url`. With nobody in such an editor the call is refused with a
+  sentence that asks for a person to open it. The change lives in that session until a person
+  publishes it; the session's end takes it with it.
+
+  An error page holds one template per status: `status` names the entry (404, 500, `default`,
+  `offline`), the one the editor opens when it is left out.
+
+  ## Dry run
+
+  `apply_ops` with `dry_run: true` runs the same ops, checked the same way, on a copy of the tree:
+  nothing is stored, no history row is written and nobody is told. The answer holds the HEEx the
+  draft would then hold (the same HEEx a real apply stores), the nodes the ops `touched` (added,
+  changed and removed ids) and the page audit's `findings` on the result
+  (`MishkaCmsBuilderWeb.Live.Panels.audit_findings/3`).
+
+  ## The Elixir an agent may write
+
+  None of its own. Every apply, its dry run, and every template it saves is held to
+  `MishkaCmsCore.Runtime.AgentHeex`: an expression the change brings may read assigns, branch and
+  loop, and call the helpers the runtime imports into every template, and anything else, such as
+  `System.cmd/2` or `apply/3`, refuses the whole change with a sentence that names it. An
+  expression the document already held may be moved or copied. The check runs inside the change
+  (`MishkaCmsBuilder.EditorSession.apply_ops/4`'s `check:`), so a refused one leaves the session
+  as it was.
 
   ## Who may
+
+  A person has turned agents on for the document (`MishkaCmsBuilder.AgentAccess`, the switch in
+  the editor's Assistant tab); while it is off, read, apply and undo are refused with a sentence
+  that says so (`MishkaCmsBuilder.Resources.Checks.AgentsOn`). It is off for every document until a
+  person turns it on, and it is read again on every call.
 
   The editor page's permission for the section (`MishkaCmsCore.Runtime.Authoring.Section.allowed?/2`),
   and the document read as the actor the editor reads it as: a site user finds only its own site's
@@ -56,47 +95,55 @@ defmodule MishkaCmsBuilder.AgentDocument do
     authorizers: [Ash.Policy.Authorizer]
 
   alias MishkaCmsBuilder.Resources.Actions.AgentDocument, as: Run
-  alias MishkaCmsBuilder.Resources.Checks.OpensEditor
+  alias MishkaCmsBuilder.Resources.Checks.{AgentsOn, OpensEditor}
   alias MishkaCmsCore.Runtime.Authoring.Section
 
-  @sources [:page, :layout, :component]
+  @sources [:page, :layout, :error_page, :component]
 
   actions do
     action :read_document, :map do
-      description "Reads a page, layout or component as HEEx. Each element carries data-node-id, the id an op names it by, and `texts` lists the text nodes with their ids (set_text names a text node). Pass draft_id to read a draft, node_id to read one element and what it holds."
+      description "Reads a page, layout, error page or component as HEEx. Each element carries data-node-id, the id an op names it by, and `texts` lists the text nodes with their ids (set_text names a text node). Pass draft_id to read a draft, node_id to read one element and what it holds, status to read one entry of an error page."
 
       argument :source, :atom, allow_nil?: false, constraints: [one_of: @sources]
       argument :id, :uuid, allow_nil?: false
       argument :draft_id, :uuid
-      argument :node_id, :string
+      argument :node_id, :string, constraints: [max_length: 40]
+      argument :status, MishkaCmsCore.Runtime.ErrorStatus
 
       run {Run, step: :read}
     end
 
     action :apply_ops, :map do
-      description "Changes a draft of a page or layout with a list of editor ops (insert, move, delete, duplicate, set_attr, delete_attr, set_text, set_style, reset_styles, wrap, wrap_many, unwrap), as one undoable step named by label. Node ids come from the last read. Without draft_id the first change makes a new draft. Answers the history row's id and the draft's id; never changes what visitors see."
+      description "Changes a draft of a page, layout or error page, or a component's open editor, with a list of editor ops (insert, move, delete, duplicate, set_attr, delete_attr, set_text, set_style, reset_styles, wrap, wrap_many, unwrap), as one undoable step named by label. Node ids come from the last read. Without draft_id the change goes into the draft of the person who turned agents on, or makes a new one. Answers the history row's id, the draft's id and its preview_url; never changes what visitors see. A component keeps no draft: the change goes into the editor a person has open on it, the answer says saved false, and it is not done until that person presses Publish; with nobody in its editor the call is refused. With dry_run true nothing is written: it answers the HEEx the draft would hold, the nodes touched and the audit's findings. Expressions may read assigns, use :if and :for, and call t, site_path and component; any other call (System, File, apply, send) refuses the change."
 
       argument :source, :atom, allow_nil?: false, constraints: [one_of: @sources]
       argument :id, :uuid, allow_nil?: false
       argument :draft_id, :uuid
-      argument :label, :string, allow_nil?: false, constraints: [max_length: 160]
-      argument :ops, {:array, :map}, allow_nil?: false
+      argument :status, MishkaCmsCore.Runtime.ErrorStatus
+      argument :label, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 160]
+
+      argument :ops, {:array, :map},
+        allow_nil?: false,
+        constraints: [max_length: 500]
+
+      argument :dry_run, :boolean, allow_nil?: false, default: false
 
       run {Run, step: :apply}
     end
 
     action :undo, :map do
-      description "Takes the draft back to how it was before one of the caller's own changes, by the history row's id that apply answered. Answers the new history row's id and the draft's id."
+      description "Takes the draft back to how it was before one of the caller's own changes, by the history row's id that apply answered. Answers the new history row's id and the draft's id; for a component, the step taken back in its open editor, still unsaved until a person presses Publish."
 
       argument :source, :atom, allow_nil?: false, constraints: [one_of: @sources]
       argument :id, :uuid, allow_nil?: false
+      argument :status, MishkaCmsCore.Runtime.ErrorStatus
       argument :history_id, :uuid, allow_nil?: false
 
       run {Run, step: :undo}
     end
 
     action :create_template, :map do
-      description "Saves a template, a named piece of HEEx the editor offers to place again, for the editor of section. scope :shared offers it on every document of the site, :page beside document_id only."
+      description "Saves a template, a named piece of HEEx the editor offers to place again, for the editor of section. scope :shared offers it on every document of the site, :page beside document_id only (required then). The name is plain text of 2 to 120 characters, one per document per editor; the HEEx is at most 100000 characters, must hold at least one element or text, compile as HEEx and nest only what the editor allows (no block inside a <p>), and its expressions may read assigns, use :if and :for, and call t, site_path and component, nothing else; a refusal names the template's source and says what to fix."
 
       argument :name, :string, allow_nil?: false, constraints: [min_length: 2, max_length: 120]
       argument :heex, :string, allow_nil?: false
@@ -111,6 +158,11 @@ defmodule MishkaCmsBuilder.AgentDocument do
   policies do
     policy action([:read_document, :apply_ops, :undo]) do
       authorize_if {OpensEditor, argument: :source}
+    end
+
+    policy action([:read_document, :apply_ops, :undo]) do
+      error_message &AgentsOn.refusal/2
+      authorize_if {AgentsOn, section: :source, id: :id}
     end
 
     policy action(:create_template) do

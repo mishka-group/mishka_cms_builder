@@ -212,6 +212,55 @@ defmodule MishkaCmsBuilder.Resources.PageCommentTest do
     end
   end
 
+  # A master's note is the master's, as a tenant's is the tenant's: the author comes from the actor,
+  # never from input, an agent's call included. Only the system's own write, with no actor, names
+  # an AI's or the system's note.
+  describe "the master create's author" do
+    defp master_note(site, page, input, opts) do
+      PageComment
+      |> Ash.Changeset.for_create(
+        :master_create,
+        Map.merge(
+          %{
+            body: "a note",
+            type: :information,
+            section: :page,
+            document_id: page.id,
+            site_id: site.id
+          },
+          input
+        ),
+        Keyword.merge([authorize?: false], opts)
+      )
+      |> Ash.create()
+    end
+
+    test "is the actor, whatever the input names", %{site: site, page: page} do
+      master = create_user!()
+      someone = create_user!(site_id: site.id)
+
+      for planted <- [%{author_id: someone.id}, %{author_type: :ai}, %{author_type: :system}] do
+        assert {:ok, note} = master_note(site, page, planted, actor: master)
+        assert note.author_id == master.id
+        assert note.author_type == :human
+      end
+    end
+
+    test "is the person an agent acts for, never the system", %{site: site, page: page} do
+      master = create_user!()
+      agent = [context: %{shared: %{hub: %{client_name: "Claude Code"}}}]
+
+      assert {:ok, note} =
+               master_note(site, page, %{author_type: :system}, [actor: master] ++ agent)
+
+      assert note.author_id == master.id
+      assert note.author_type == :human
+
+      assert {:error, %Ash.Error.Invalid{}} =
+               master_note(site, page, %{author_type: :ai}, agent)
+    end
+  end
+
   describe "resolving" do
     setup %{site: site, page: page} do
       %{comment: note!(site, %{document_id: page.id, type: :bug}), user: create_user!()}

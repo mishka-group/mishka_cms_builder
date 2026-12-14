@@ -35,7 +35,9 @@ defmodule MishkaCmsBuilder.HistoryEvent do
   `author_id` is never accepted from input: it is set from the actor, and it is ALWAYS the human —
   including on an `:ai` row, where the human is whoever's editor ran the prompt, and on an `:agent`
   row, where the human is the person an outside agent signed in as (`MishkaCmsBuilder.AgentDocument`)
-  and `backend` is the agent's name. `author_type` says who performed the change. Rendering the pair is `MishkaCmsBuilderWeb.Templates.HistoryTimeline`'s job,
+  and `backend` is the agent's name. That person is named by the code that recorded the change
+  (the private argument `acted_as_id`), since the row may be written by another person's editor
+  open on the same session; without it the author is the actor. `author_type` says who performed the change. Rendering the pair is `MishkaCmsBuilderWeb.Templates.HistoryTimeline`'s job,
   and it must branch on `author_type` BEFORE the email-masking ladder, or an assistant's row prints
   the operator's address.
 
@@ -51,7 +53,7 @@ defmodule MishkaCmsBuilder.HistoryEvent do
     otp_app: :mishka_cms_builder,
     domain: MishkaCmsBuilder,
     data_layer: AshPostgres.DataLayer,
-    extensions: [MishkaGervaz.Resource],
+    extensions: [MishkaGervaz.Resource, GuardedStruct.AshResource],
     notifiers: [Ash.Notifier.PubSub],
     authorizers: [Ash.Policy.Authorizer]
 
@@ -277,6 +279,15 @@ defmodule MishkaCmsBuilder.HistoryEvent do
 
   def heard(_notification, socket), do: {:halt, socket}
 
+  # A person's summary on a row (`:annotate`), cleaned on every write: control characters out, the
+  # ends trimmed, and at most the 500 characters the column holds.
+  guardedstruct do
+    auto_wire true
+
+    field :note, :string,
+      derives: "sanitize(trim, no_control) validate(optional=[string, max_len=500])"
+  end
+
   actions do
     default_accept [
       :id,
@@ -350,7 +361,13 @@ defmodule MishkaCmsBuilder.HistoryEvent do
       # something a caller can claim. `set_attribute` with the actor template rather than
       # `relate_actor`: that one manages the relationship, which a `writable? false` attribute
       # refuses, and it refuses SILENTLY — every row landed with a null author.
-      change set_attribute(:author_id, actor(:id))
+      # WHOSE ROW IT IS, when that is not whoever writes it: an outside agent's change lands in a
+      # session another person may have open, and that person's editor may write the pending rows.
+      # The code that recorded the change names the person the agent acts as, never input.
+      argument :acted_as_id, :uuid, public?: false, allow_nil?: true
+
+      change set_attribute(:author_id, actor(:id)), where: [absent(:acted_as_id)]
+      change set_attribute(:author_id, arg(:acted_as_id)), where: [present(:acted_as_id)]
 
       # THE ROW'S OWN SITE, for everything it names: the document and the draft are that site's or
       # shared ones, and the author is that site's account or a master.

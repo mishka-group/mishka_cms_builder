@@ -1,9 +1,9 @@
-Crypto.WeakHash: Weak or Inappropriate Hash,lib/mishka_cms_builder_web/live/builder_live.ex:7282,ED0490
+Crypto.WeakHash: Weak or Inappropriate Hash,lib/mishka_cms_builder_web/live/builder_live.ex:7325,72AC9E6
 DOS.Decompression: Potential Resource Exhaustion in Decompression,lib/mishka_cms_builder/resources/history_snapshot.ex:103,64F8174
-DOS.ModuleConcat: Atom Creation in Dynamic Module Names,lib/mishka_cms_builder_web/live/canvas_live.ex:3300,A140CB
-XSS.Raw: XSS,lib/mishka_cms_builder_web/live/canvas_live.ex:1639,498A7F8
-XSS.Raw: XSS,lib/mishka_cms_builder_web/live/canvas_live.ex:1665,518CB3C
-XSS.Raw: XSS,lib/mishka_cms_builder_web/live/canvas_live.ex:2311,FDE28A
-XSS.Raw: XSS,lib/mishka_cms_builder_web/live/canvas_live.ex:2701,29F10D9
-XSS.Raw: XSS,lib/mishka_cms_builder_web/live/canvas_live.ex:3238,5BCA879
-XSS.Raw: XSS,lib/mishka_cms_builder_web/live/canvas_live.ex:3756,6F41329
+DOS.ModuleConcat: Atom Creation in Dynamic Module Names,lib/mishka_cms_builder_web/live/canvas_live.ex:3335,51F8A5B
+XSS.Raw: XSS,lib/mishka_cms_builder_web/live/canvas_live.ex:1669,1B75BF4
+XSS.Raw: XSS,lib/mishka_cms_builder_web/live/canvas_live.ex:1695,1A31AC8
+XSS.Raw: XSS,lib/mishka_cms_builder_web/live/canvas_live.ex:2346,A8C519
+XSS.Raw: XSS,lib/mishka_cms_builder_web/live/canvas_live.ex:2736,2F112B7
+XSS.Raw: XSS,lib/mishka_cms_builder_web/live/canvas_live.ex:3273,220F9C8
+XSS.Raw: XSS,lib/mishka_cms_builder_web/live/canvas_live.ex:3791,F5736A

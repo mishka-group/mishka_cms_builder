@@ -471,15 +471,25 @@ defmodule MishkaCmsBuilder.Resources.SiteReferencesTest do
     test "names no author of another site", context do
       page = create_page!(site_id: context.site.id)
       attrs = %{site_id: context.site.id, section: :page, document_id: page.id}
+      theirs = create_user!(site_id: context.other.id)
 
       assert {:error, error} =
-               note_as(
-                 master!(),
-                 nil,
-                 Map.put(attrs, :author_id, create_user!(site_id: context.other.id).id)
+               PageComment
+               |> Ash.Changeset.for_create(
+                 :master_create,
+                 Map.merge(%{body: "Check this", type: :bug, author_id: theirs.id}, attrs),
+                 authorize?: false
                )
+               |> Ash.create()
 
       assert unmarked(Exception.message(error)) =~ "author is not one this site can use"
+
+      master = master!()
+
+      assert {:ok, %{author_id: author_id}} =
+               note_as(master, nil, Map.put(attrs, :author_id, theirs.id))
+
+      assert author_id == master.id
 
       assert {:error, _refused} =
                PageComment

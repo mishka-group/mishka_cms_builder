@@ -205,7 +205,9 @@ defmodule MishkaCmsBuilder.EditorSession.Journal do
   Records many ops as ONE entry — a bulk action, a find-and-replace, an assistant's answer.
 
   `opts` names who made it (`:author_type`, `:prompt`, `:backend`), which is where an assistant's row
-  gets its own sentence and the model behind it. Defaulting to `:human` leaves every other caller what
+  gets its own sentence and the model behind it, and `:author_id` the person its History row is
+  written for, when that is not whoever writes the session's pending rows (an outside agent's, in a
+  session somebody else has open). Defaulting to `:human` leaves every other caller what
   it was. A run producing the very same tree is not an edit, for the reason `record/4` gives.
   """
   @spec record_run(map(), Tree.t(), String.t(), reference(), keyword()) :: map()
@@ -231,6 +233,7 @@ defmodule MishkaCmsBuilder.EditorSession.Journal do
       author_type: Keyword.get(opts, :author_type, :human),
       prompt: Keyword.get(opts, :prompt),
       backend: Keyword.get(opts, :backend),
+      author_id: Keyword.get(opts, :author_id),
       ref: EditorHistoryState.put(session.token, ref, session.tree, tree, Document.Tree),
       at: DateTime.utc_now(),
       monotonic: System.monotonic_time(:millisecond)

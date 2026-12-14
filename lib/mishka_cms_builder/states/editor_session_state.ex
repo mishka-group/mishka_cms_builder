@@ -143,10 +143,16 @@ defmodule MishkaCmsBuilder.States.EditorSessionState do
   `draft_id` `nil` is a sitting that has made no draft yet, and that one is the person's own
   (`actor_id`): two people's sittings on the live document are two documents. Only a session on the
   draft stage is answered; one on the published stage writes nowhere an agent may.
+
+  `status` is the error page's entry the session is for, `nil` for every other section, as in
+  `find/4`: a draft of an error page holds every entry, and a session on the 404 is not the one an
+  edit of the 500 goes through.
   """
-  @spec on_draft(String.t(), String.t(), String.t() | nil, String.t() | nil) ::
+  @spec on_draft(String.t(), String.t(), String.t() | nil, String.t() | nil, term()) ::
           {:ok, struct()} | :error
-  def on_draft(section, resource_id, draft_id, actor_id)
+  def on_draft(section, resource_id, draft_id, actor_id, status \\ nil)
+
+  def on_draft(section, resource_id, draft_id, actor_id, status)
       when is_binary(section) and is_binary(resource_id) do
     case :ets.whereis(@table) do
       :undefined ->
@@ -154,25 +160,32 @@ defmodule MishkaCmsBuilder.States.EditorSessionState do
 
       tid ->
         tid
-        |> :ets.select(drafting(section, resource_id, draft_id, actor_id))
+        |> :ets.select(drafting(section, resource_id, draft_id, actor_id, status))
         |> Enum.max_by(fn {_token, touched_at} -> touched_at end, fn -> nil end)
         |> newest()
     end
   end
 
-  def on_draft(_section, _resource_id, _draft_id, _actor_id), do: :error
+  def on_draft(_section, _resource_id, _draft_id, _actor_id, _status), do: :error
 
-  defp drafting(section, resource_id, draft_id, actor_id) do
+  defp drafting(section, resource_id, draft_id, actor_id, status) do
     document =
       {:andalso,
-       {:andalso, {:andalso, {:==, :"$2", section}, {:==, :"$3", resource_id}},
-        {:==, :"$4", draft_id}}, {:==, :"$6", :draft}}
+       {:andalso,
+        {:andalso, {:andalso, {:==, :"$2", section}, {:==, :"$3", resource_id}},
+         {:==, :"$4", draft_id}}, {:==, :"$6", :draft}}, {:==, :"$8", status}}
 
     [
       {
         {:"$1",
-         %{section: :"$2", resource_id: :"$3", draft_id: :"$4", actor_id: :"$5", stage: :"$6"},
-         :"$7", :_},
+         %{
+           section: :"$2",
+           resource_id: :"$3",
+           draft_id: :"$4",
+           actor_id: :"$5",
+           stage: :"$6",
+           status: :"$8"
+         }, :"$7", :_},
         [whose(document, draft_id, actor_id)],
         [{{:"$1", :"$7"}}]
       }

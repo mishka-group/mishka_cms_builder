@@ -23,6 +23,27 @@ defmodule MishkaCmsBuilder.Snippet do
 
   Blocks, byte size and the swatch tint are NOT stored — they are read off `source` by
   `MishkaCmsBuilder.Snippets`, so they cannot drift from the markup they describe.
+
+  ## What a snippet must be
+
+  Every create checks the row the same way, from the editor's Save box, an agent's
+  `builder:template:create` or a direct call (`markup/2`, in the resource's `guardedstruct`):
+
+    * `name` — plain text, its tags taken out (`MishkaCmsCore.PlainText`), spaces squeezed, 2 to
+      120 characters, and one name per document per editor;
+    * `source` — at most `source_limit/0` characters of HEEx that the editor's parser reads into at
+      least one element or text, that compiles as HEEx
+      (`MishkaCmsCore.Runtime.Authoring.CodeCheck.template/1`, inside a component call so a slot
+      entry such as `<:item>` is read where it will be placed) and that nests only what the
+      placement rules allow (`MishkaCmsCore.Runtime.Authoring.CodeCheck.placement/2`);
+    * `scope :page` names the `document_id` it sits beside, of the snippet's own `section`, on the
+      snippet's site or a shared one;
+    * an agent's snippet, and anyone's while the deployment's `:page_code` switch is off, holds only
+      the Elixir the core's `MishkaCmsCore.Runtime.AgentHeex` allows: assigns, `:if` and `:for`,
+      and the helpers the runtime imports into every template; a call such as `System.cmd/2` is
+      refused with a sentence that names it (`MishkaCmsBuilder.Resources.Validations.HeldSource`).
+
+  Where it is placed is checked again when it is inserted, as any insert is.
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -30,10 +51,13 @@ defmodule MishkaCmsBuilder.Snippet do
     otp_app: :mishka_cms_builder,
     domain: MishkaCmsBuilder,
     data_layer: AshPostgres.DataLayer,
-    extensions: [MishkaGervaz.Resource],
+    extensions: [MishkaGervaz.Resource, GuardedStruct.AshResource],
     notifiers: [Ash.Notifier.PubSub, MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook],
     authorizers: [Ash.Policy.Authorizer]
 
+  alias MishkaCmsCore.Runtime.AgentHeex
+  alias MishkaCmsBuilder.Resources.Validations.HeldSource
+  alias MishkaCmsCore.Runtime.Authoring.{CodeCheck, Tree}
   alias MishkaCmsCore.Runtime.Resources.Validations.{SameSiteReference, TenantContext}
 
   require Ash.Query
@@ -72,6 +96,10 @@ defmodule MishkaCmsBuilder.Snippet do
     component: MishkaCmsCore.Runtime.Component
   }
   @admin_fields @editable_fields ++ [:site_id]
+
+  @source_limit 100_000
+
+  @page_scope dgettext_noop("errors", "A snippet kept beside one document needs that document.")
 
   mishka_gervaz do
     table do
@@ -207,17 +235,40 @@ defmodule MishkaCmsBuilder.Snippet do
     end
   end
 
-  actions do
-    defaults [:read]
+  guardedstruct do
+    auto_wire true
 
+    field :name, :string,
+      validator: {MishkaCmsCore.PlainText, :field},
+      derives:
+        "sanitize(trim, squish, no_control) validate(string, not_empty, min_len=2, max_len=120)"
+
+    field :source, :string,
+      validator: {MishkaCmsBuilder.Snippet, :markup},
+      derives: "sanitize(trim, no_control) validate(string, not_empty)"
+  end
+
+  actions do
     default_accept @admin_fields
+
+    read :read do
+      primary? true
+      pagination keyset?: true, required?: false
+      description "Lists the site's own snippets (tenant users)"
+    end
 
     create :create do
       primary? true
       accept @editable_fields
 
       validate present([:name, :source, :section])
+
+      validate present(:document_id),
+        where: [attribute_equals(:scope, :page)],
+        message: @page_scope
+
       validate {TenantContext, require_master: false}
+      validate HeldSource
 
       # The document it was saved from is the snippet's own site's or a shared one.
       validate {SameSiteReference,
@@ -235,7 +286,13 @@ defmodule MishkaCmsBuilder.Snippet do
       multitenancy :bypass
 
       validate present([:name, :source, :section])
+
+      validate present(:document_id),
+        where: [attribute_equals(:scope, :page)],
+        message: @page_scope
+
       validate {TenantContext, require_master: true}
+      validate HeldSource
 
       # A snippet every site can insert names only a shared document.
       validate {SameSiteReference,
@@ -272,6 +329,8 @@ defmodule MishkaCmsBuilder.Snippet do
       pagination offset?: true, default_limit: 50, max_page_size: 200, countable: true
 
       validate {TenantContext, require_master: true}
+
+      description "Lists the snippets of every site and the ones every site can insert (master users)"
     end
 
     read :get_any do
@@ -321,6 +380,8 @@ defmodule MishkaCmsBuilder.Snippet do
       end
 
       pagination offset?: true, default_limit: 100, max_page_size: 200, countable: true
+
+      description "The snippets one editor offers beside one document: the site's own and the shared ones, newest first"
     end
 
     destroy :destroy do
@@ -328,6 +389,8 @@ defmodule MishkaCmsBuilder.Snippet do
       require_atomic? false
 
       validate {TenantContext, require_master: false}
+
+      description "Deletes one of the site's snippets for good (tenant users)"
     end
 
     destroy :master_destroy do
@@ -335,6 +398,8 @@ defmodule MishkaCmsBuilder.Snippet do
       multitenancy :bypass
 
       validate {TenantContext, require_master: true}
+
+      description "Deletes a snippet of any site, or one every site can insert, for good (master users)"
     end
   end
 
@@ -388,7 +453,7 @@ defmodule MishkaCmsBuilder.Snippet do
     attribute :source, :string do
       allow_nil? false
       public? true
-      constraints min_length: 1, trim?: false
+      constraints min_length: 1, max_length: @source_limit, trim?: false
       description "The HEEx the editor serialised — inserted verbatim"
     end
 
@@ -447,23 +512,71 @@ defmodule MishkaCmsBuilder.Snippet do
       blank?(Map.get(fields, "source")) ->
         gettext("There is nothing on the canvas to save.")
 
-      !parses?(Map.get(fields, "source")) ->
-        gettext("That markup does not parse, so it could not be saved.")
-
       true ->
-        nil
+        source = Map.get(fields, "source")
+        refusal(markup(:source, source)) || held(source)
+    end
+  end
+
+  # PAGE CODE OFF holds a person's snippet as it holds an agent's (`HeldSource`).
+  defp held(source) do
+    with true <- HeldSource.held?(%{}),
+         {:error, message} <- AgentHeex.check(source) do
+      message
+    else
+      _allowed -> nil
     end
   end
 
   defp blank?(value) when is_binary(value), do: String.trim(value) == ""
   defp blank?(_value), do: true
 
-  defp parses?(source) do
-    case MishkaCmsCore.Runtime.Authoring.Tree.parse(String.trim(source)) do
-      {:ok, %{roots: [_first | _rest]}} -> true
-      _other -> false
+  defp refusal({:error, :source, message}), do: message
+  defp refusal({:ok, :source, _source}), do: nil
+
+  @doc "The most characters a snippet's `source` holds."
+  @spec source_limit() :: pos_integer()
+  def source_limit, do: @source_limit
+
+  @doc """
+  The `source` field's GuardedStruct validator, and the Save box's own check: `source` as it came
+  when it is HEEx a snippet may hold (see "What a snippet must be"), or the sentence that says why
+  not. Anything but a string is left to the field's `validate(...)`.
+
+      MishkaCmsBuilder.Snippet.markup(:source, "<section><h2>Hi</h2></section>")
+      #=> {:ok, :source, "<section><h2>Hi</h2></section>"}
+
+      MishkaCmsBuilder.Snippet.markup(:source, "<p><div>x</div></p>")
+      #=> {:error, :source, "A `<p>` can only hold text and inline elements."}
+  """
+  @spec markup(atom(), term()) :: {:ok, atom(), term()} | {:error, atom(), String.t()}
+  def markup(field, source) when is_binary(source) do
+    with :ok <- within_limit(source),
+         {:ok, %{roots: [_first | _rest]}} <- Tree.parse(String.trim(source)),
+         :ok <- CodeCheck.template("<.snippet>" <> source <> "</.snippet>"),
+         :ok <- CodeCheck.placement(source) do
+      {:ok, field, source}
+    else
+      {:ok, _empty} -> {:error, field, gettext("A snippet needs some markup to save.")}
+      {:error, fault} -> {:error, field, fault_message(fault)}
     end
   end
+
+  def markup(field, source), do: {:ok, field, source}
+
+  defp within_limit(source) do
+    case String.length(source) <= @source_limit do
+      true ->
+        :ok
+
+      false ->
+        {:error,
+         gettext("A snippet holds at most {$count} characters of markup.", count: @source_limit)}
+    end
+  end
+
+  defp fault_message(message) when is_binary(message), do: message
+  defp fault_message(fault), do: CodeCheck.message(fault)
 
   # The form has no error slot — every snippet failure in this panel has always been a flash — and a
   # LiveComponent runs inside its parent, so `self()` is the LiveView that owns it.

@@ -903,11 +903,22 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   end
 
   attr(:current_user, :any, default: nil)
-  attr(:editors, :list, default: [], doc: "everybody else in the session, from `Presence`")
+
+  attr(:editors, :list,
+    default: [],
+    doc: "everybody else with the document open, people and agents, from `Presence`"
+  )
+
+  attr(:working, :map,
+    default: %{},
+    doc: "the agents changing the document now, by id (`MishkaCmsBuilderWeb.Live.PageAgents`)"
+  )
 
   @doc """
   Who is in this session: you first, then up to two others and a "+N", each disc in its person's
   own colour and named on hover. Below 1180px the stack gives way to one chip that counts everybody.
+  An agent that is changing the document now wears a soft ring that pulses (`data-working`),
+  stilled by `prefers-reduced-motion`.
   """
   def avatars(assigns) do
     ~H"""
@@ -919,13 +930,20 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       title={avatars_title(@editors)}
       class="ml-1 flex flex-none items-center max-[1180px]:hidden"
     >
+      <%!-- An agent's chip is a rounded square, a person's a circle: "Claude Code, as Sam" is not
+            a colleague, and the stack says so before the name is read. --%>
       <span
-        :for={chip <- avatars(@current_user, @editors)}
+        :for={chip <- avatars(@current_user, @editors, @working)}
         role="img"
         aria-label={chip.name}
         title={chip.name}
+        data-agent={chip.agent? && "true"}
+        data-working={chip.working? && "true"}
         class={[
-          "grid size-[26px] place-items-center rounded-full border-2 border-(--pb-chrome) font-['Space_Grotesk'] text-[10px] font-bold [&:not(:first-child)]:-ml-2",
+          "grid size-[26px] place-items-center border-2 border-(--pb-chrome) font-['Space_Grotesk'] text-[10px] font-bold [&:not(:first-child)]:-ml-2",
+          (chip.agent? && "rounded-[8px]") || "rounded-full",
+          chip.working? &&
+            "relative outline-2 outline-offset-1 outline-(--pb-success-solid) motion-safe:animate-pulse",
           chip.tone
         ]}
       >
@@ -2264,19 +2282,27 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   # of people means two can land on one, so a colour already in the stack passes to the next free
   # one — the stack is where two discs side by side have to differ, and it never holds more than
   # three people.
-  defp avatars(user, editors) do
+  defp avatars(user, editors, working) do
     me = Presence.name(user, user)
 
     people =
-      [{Presence.initials(user), me, gettext("{$name} (you)", name: me)}] ++
-        Enum.map(Enum.take(editors, 2), &{&1.initials, &1.name, &1.name})
+      [{Presence.initials(user), me, gettext("{$name} (you)", name: me), false, false}] ++
+        Enum.map(
+          Enum.take(editors, 2),
+          &{&1.initials, &1.name, &1.name, is_binary(&1[:agent]), Map.has_key?(working, &1.id)}
+        )
 
     {chips, _taken} =
-      Enum.map_reduce(people, MapSet.new(), fn {initials, name, label}, taken ->
+      Enum.map_reduce(people, MapSet.new(), fn {initials, name, label, agent?, working?}, taken ->
         colour = free_colour(avatar_colour(name), taken)
 
-        {%{initials: initials, name: label, tone: avatar_colour_class(colour) <> " text-white"},
-         MapSet.put(taken, colour)}
+        {%{
+           initials: initials,
+           name: label,
+           agent?: agent?,
+           working?: working?,
+           tone: avatar_colour_class(colour) <> " text-white"
+         }, MapSet.put(taken, colour)}
       end)
 
     chips ++ overflow(Enum.drop(editors, 2))
@@ -2303,6 +2329,8 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       %{
         initials: "+#{length(rest)}",
         name: Enum.map_join(rest, ", ", & &1.name),
+        agent?: false,
+        working?: false,
         tone: "bg-(--pb-fill) text-(--pb-text-muted)"
       }
     ]

@@ -107,7 +107,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   alias MishkaCmsBuilder.Tree.Shadow
   alias MishkaCmsCore.Runtime.Authoring.Tree.Serializer
   alias MishkaCmsCore.Sidebar
+  alias MishkaCmsBuilderWeb.Live.AgentConnect
   alias MishkaCmsBuilderWeb.Live.KindHost
+  alias MishkaCmsBuilderWeb.Live.PageAgents
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsBuilderWeb.Live.Shell
 
@@ -540,7 +542,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     # WHERE THIS EDITOR IS SERVED FROM, so the invitation the top bar hands out is an address a
     # colleague can open from a chat, not a path that only means something on this tab.
     |> assign(:origin, origin(socket.host_uri))
-    |> assign(:editors, Presence.others(editor.token, actor))
+    |> PageAgents.mount(section, record, actor, editor)
     |> keep_stage(opened, editor)
     |> assign_offers(section, params, record, actor, editor, opened, connected?(socket))
     |> assign_session_draft(section, record, actor, editor, connected?(socket))
@@ -1480,6 +1482,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     |> assign_snippets_url_state()
     |> assign_snippet_defaults()
     |> assign_snippet_source()
+    |> PageAgents.on_node(editor)
     |> draft_the_change(editor)
   end
 
@@ -2445,22 +2448,69 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     end
   end
 
-  # Somebody else's document, our own write coming back to us, or a row the forwarder has already
-  # handed to its table (`MishkaGervaz.Table.Realtime.attach/2` with `halt: false`).
-  def handle_info(%Phoenix.Socket.Broadcast{payload: %Ash.Notifier.Notification{}}, socket),
-    do: {:noreply, socket}
+  # THE SWITCH OF THIS DOCUMENT moved, here or in another editor open on it: the Assistant tab's
+  # card says so at once.
+  def handle_info(
+        %Phoenix.Socket.Broadcast{topic: topic, payload: %Ash.Notifier.Notification{}},
+        socket
+      )
+      when binary_part(topic, 0, 21) == "builder_agent_access:" do
+    new_socket =
+      case PageAgents.switch_topic?(socket, topic) do
+        true ->
+          PageAgents.assign_card(
+            socket,
+            socket.assigns.section,
+            socket.assigns.record,
+            socket.assigns[:current_user]
+          )
+
+        false ->
+          socket
+      end
+
+    {:noreply, new_socket}
+  end
+
+  # A DRAFT OF THIS DOCUMENT THAT ANOTHER SESSION WRITES CHANGED: one line, with the way into it.
+  def handle_info(
+        %Phoenix.Socket.Broadcast{
+          payload: %Ash.Notifier.Notification{
+            resource: resource,
+            action: %{type: type},
+            data: draft
+          }
+        },
+        socket
+      )
+      when type in [:create, :update] and
+             resource in [
+               MishkaCmsCore.Runtime.PageDraft,
+               MishkaCmsCore.Runtime.LayoutDraft,
+               MishkaCmsCore.Runtime.ErrorPageDraft
+             ] and is_struct(draft, resource),
+      do: {:noreply, PageAgents.draft_changed(socket, draft)}
+
+  # Somebody else's document, our own write coming back to us, a row the forwarder has already
+  # handed to its table (`MishkaGervaz.Table.Realtime.attach/2` with `halt: false`), or one of the
+  # topics the agents' guide names (`PageAgents.watched/2`, which leaves any other alone).
+  def handle_info(
+        %Phoenix.Socket.Broadcast{payload: %Ash.Notifier.Notification{}} = broadcast,
+        socket
+      ),
+      do: {:noreply, PageAgents.watched(socket, broadcast)}
 
   def handle_info({:builder_session, token, _message}, socket),
     do: {:noreply, sync_session(socket, token)}
 
-  def handle_info(%Phoenix.Socket.Broadcast{event: "presence_diff"}, socket) do
-    {:noreply,
-     assign(
-       socket,
-       :editors,
-       Presence.others(socket.assigns.token, socket.assigns[:current_user])
-     )}
-  end
+  def handle_info(%Phoenix.Socket.Broadcast{event: "presence_diff"}, socket),
+    do: {:noreply, PageAgents.assign_editors(socket, socket.assigns[:current_user])}
+
+  def handle_info({:agent_activity, _what} = message, socket),
+    do: {:noreply, PageAgents.activity_message(socket, message)}
+
+  def handle_info({:agent_card_settled, card_id}, socket),
+    do: {:noreply, PageAgents.settled(socket, card_id)}
 
   # A row action from the drafts table. Gervaz dispatches it to the table component, whose `self()`
   # is this LiveView — so the action arrives as a message and is answered by the same handlers the
@@ -3109,6 +3159,26 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   def handle_event("set_right_tab", %{"tab" => tab}, socket),
     do: {:noreply, assign(socket, :right_tab, rail_tab(socket, tab))}
 
+  def handle_event("toggle_agents", _params, socket), do: {:noreply, PageAgents.toggle(socket)}
+
+  def handle_event("agent_connect", params, socket),
+    do: {:noreply, PageAgents.connect_event(socket, params)}
+
+  def handle_event("agent_card_answer", params, socket),
+    do: {:noreply, PageAgents.answer_card(socket, params)}
+
+  def handle_event("agent_card_note", params, socket),
+    do: {:noreply, PageAgents.note_card(socket, params)}
+
+  def handle_event("agent_about", params, socket),
+    do: {:noreply, PageAgents.about(socket, params)}
+
+  def handle_event("dismiss_elsewhere", _params, socket),
+    do: {:noreply, PageAgents.dismiss(socket)}
+
+  def handle_event("join_elsewhere", %{"draft" => draft_id}, socket) when is_binary(draft_id),
+    do: {:noreply, PageAgents.join(socket, draft_id)}
+
   def handle_event("toggle_left", _params, socket),
     do: {:noreply, assign(socket, :left_hidden, !socket.assigns.left_hidden)}
 
@@ -3740,7 +3810,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     scope =
       socket.assigns
       |> Panels.review_scope()
-      |> Map.put(:editing, Enum.map(socket.assigns[:editors] || [], & &1.id))
+      |> Map.put(
+        :editing,
+        socket.assigns[:editors] |> List.wrap() |> Presence.people() |> Enum.map(& &1.id)
+      )
 
     {:noreply, assign(socket, :mentions, Mentions.candidates(scope, query))}
   end
@@ -8310,6 +8383,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
           back_link={@back_link}
           current_user={@current_user}
           editors={@editors}
+          agent_working={@agent_working}
           invite_url={invite_url(assigns)}
           draft={@draft}
           drafts_enabled?={@drafts_enabled?}
@@ -8398,6 +8472,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
             statuses={@statuses}
             resumable={@resumable}
             inherited_draft={@inherited_draft}
+            elsewhere={@elsewhere}
             asset_failures={@asset_failures}
             original_changed?={
               is_binary(@editor.draft_id) and Drafts.original_changed?(@section, @record, @draft)
@@ -8426,11 +8501,24 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
             ai_prompt={@ai_prompt}
             ai_backend={@ai_backend}
             ai_attachment={@ai_attachment}
+            agent_card={@agent_card}
+            agent_activity={
+              PageAgents.activity(@editors, %{
+                working: @agent_working,
+                idle: @agent_idle,
+                recent: @agent_recent
+              })
+            }
+            agent_about={@agent_about}
+            agent_now={@agent_now}
+            agent_connect={@agent_connect}
             record={@record}
             section={@section}
             current_user={@current_user}
           />
         </div>
+
+        <AgentConnect.dialog :if={is_map(@agent_card)} card={@agent_card} connect={@agent_connect} />
 
         <Shell.command_palette
           :if={@command_open}

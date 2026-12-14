@@ -237,6 +237,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
 
   defp sentence(%{label: label}), do: label
 
+  defp who(%{agent: agent, actor_id: id}, %{actor: %{id: id}}) when is_binary(agent),
+    do: gettext("{$agent}, as you", agent: agent)
+
+  defp who(%{agent: agent}, _ctx) when is_binary(agent), do: agent
   defp who(%{actor_id: id}, %{actor: %{id: id}}), do: gettext("You")
   defp who(_entry, _ctx), do: gettext("Someone else")
 

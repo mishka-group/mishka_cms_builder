@@ -63,6 +63,13 @@ defmodule MishkaCmsBuilder.Document do
   @doc "What kind of item `id` names in `doc` (`{:node, id}`…), or `nil` when it names nothing."
   @callback selection(doc :: term(), id :: String.t()) :: {atom(), String.t()} | nil
 
+  @doc """
+  The changes `op/1` builds, each with the fields it needs, for whoever drives a session with no
+  page of its own: `MishkaCmsBuilder.AgentKindDocument` answers them to an agent, so a kind's
+  author names no op of its own.
+  """
+  @callback ops() :: [%{kind: atom(), needs: [atom()]}]
+
   @typedoc "One change to a document: a `:kind` and the `:id` of the item it changes."
   @type op :: %{
           required(:kind) => atom(),
@@ -70,5 +77,5 @@ defmodule MishkaCmsBuilder.Document do
           optional(atom()) => term()
         }
 
-  @optional_callbacks cast: 1, dump: 1, op: 1, apply_op: 2, entry: 2, selection: 2
+  @optional_callbacks cast: 1, dump: 1, op: 1, apply_op: 2, entry: 2, selection: 2, ops: 0
 end

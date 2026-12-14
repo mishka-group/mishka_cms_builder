@@ -278,6 +278,16 @@ defmodule MishkaCmsBuilder.DocumentSession do
   ops to the document (a pipe's condition saved with its kind, tone and words) says so with
   `field: "condition"`: when every op names the same part, the run is that part's `field` edit and
   merges with the next one of the same.
+
+  `check: fun` asks `fun.(document, before)` of the document the run made and the stored one,
+  inside the change and before anything is stored; `{:error, sentence}` refuses the run and leaves
+  the session untouched. `MishkaCmsBuilder.AgentKindDocument` holds an agent's run to the core's
+  `MishkaCmsCore.Runtime.AgentHeex` with it.
+
+  `agent: name` says an agent made the run: its History row names it (`entries/1`'s `agent`), it
+  never merges with a step before or after it, so it is one undo step of its own, and it chooses
+  nothing on anyone's page. The kind's `check/3` finds the name as `ctx.agent`, so a kind holds
+  what an agent may write to its own rule.
   """
   @spec apply_ops(String.t(), [map()], String.t(), keyword()) :: {:ok, t()} | {:error, term()}
   def apply_ops(token, params_list, label, opts \\ []) when is_list(params_list) do
@@ -289,6 +299,62 @@ defmodule MishkaCmsBuilder.DocumentSession do
       end
     end)
   end
+
+  @doc """
+  The session as `apply_ops/4` would leave it, worked out on a copy: every op through the same
+  funnel (the document module's `op/1`, `builder:node:before_<kind>`, the kind's `check/3`), in
+  order, all or nothing, and `check:` asked as `apply_ops/4` asks it. Nothing is stored, nothing is
+  announced and no undo step is kept, so the answer is what an agent reads before it decides to
+  write.
+  """
+  @spec dry_run(String.t(), [map()], keyword()) :: {:ok, t()} | {:error, term()}
+  def dry_run(token, params_list, opts \\ []) when is_list(params_list) do
+    with {:ok, session} <- fetch_or_gone(token),
+         {:ok, document, _focus, _ops} <- fold(session, params_list, opts),
+         :ok <- checked(opts[:check], document, session.document) do
+      {:ok, %{session | document: document}}
+    end
+  end
+
+  @doc """
+  Writes `session`'s document with its kind's `save/2`, past `builder:save:before` (a plugin
+  refuses with a sentence) and announcing `builder:save:after` once it is written. `ctx` is the
+  kind's ctx of whoever saves; the session's token and draft stamp are put in it. Answers what
+  `save/2` answered. The editor page and an agent save through it, each in
+  `MishkaCmsBuilder.EditorSession.Keeper.keep/4`'s turn.
+  """
+  @spec save(t(), map()) :: {:ok, map()} | {:error, term()}
+  def save(%__MODULE__{kind: kind} = session, ctx) do
+    data = session.document_module.dump(session.document)
+    stamped = Map.merge(ctx, %{token: session.token, stamp: session.stamp})
+
+    with :ok <- Events.before_save(Map.put(meta(session), :document, data)),
+         {:ok, _saved} = saved <- Info.editor_document!(kind).save(data, stamped) do
+      Events.after_save(%{
+        record_id: session.resource_id,
+        section: session.section,
+        stage: :draft
+      })
+
+      saved
+    end
+  end
+
+  defp meta(session) do
+    %{
+      section: session.section,
+      resource_id: session.resource_id,
+      site_id: session.site_id,
+      actor_id: session.actor_id
+    }
+  end
+
+  @doc """
+  The key of `MishkaCmsBuilder.Presence` everyone with the session's record open meets on,
+  whichever session each one has: the kind's key and the record's id.
+  """
+  @spec record_key(t()) :: String.t()
+  def record_key(%__MODULE__{section: section, resource_id: id}), do: "#{section}:#{id}"
 
   @doc """
   Says why the calling page may not change `token`'s document (`sentence`), or that it may again
@@ -332,17 +398,27 @@ defmodule MishkaCmsBuilder.DocumentSession do
   end
 
   defp run_ops(session, params_list, label, opts, step) do
-    with {:ok, document, focus, ops} <- fold(session, params_list, opts) do
+    with {:ok, document, focus, ops} <- fold(session, params_list, opts),
+         :ok <- checked(opts[:check], document, session.document) do
       next =
         session
-        |> record(
-          document,
-          run_entry(session, params_list, label, step, opts[:field], now(opts))
-        )
-        |> focus_on(focus, Keyword.get(opts, :page, self()))
+        |> record(document, run_entry(session, params_list, label, step, opts))
+        |> focus_on(chosen_by(focus, opts), Keyword.get(opts, :page, self()))
 
       run = %{ref: step, label: label}
       {:store, next, {:op_applied, :run}, &announce_run(&1, ops, run)}
+    end
+  end
+
+  defp checked(nil, _document, _before), do: :ok
+  defp checked(check, document, before) when is_function(check, 2), do: check.(document, before)
+
+  # AN AGENT CHOOSES NOTHING: its run lands on the pages of the people watching it, and what each
+  # of them has chosen stays theirs.
+  defp chosen_by(focus, opts) do
+    case opts[:agent] do
+      nil -> focus
+      _agent -> nil
     end
   end
 
@@ -417,7 +493,8 @@ defmodule MishkaCmsBuilder.DocumentSession do
       id: session.resource_id,
       params: opts[:params] || %{},
       token: session.token,
-      catch_up: Keyword.get(opts, :catch_up, false)
+      catch_up: Keyword.get(opts, :catch_up, false),
+      agent: opts[:agent]
     }
   end
 
@@ -483,8 +560,8 @@ defmodule MishkaCmsBuilder.DocumentSession do
     }
   end
 
-  defp run_entry(session, params_list, label, ref, field, now) do
-    {node_id, field} = one_field(session, params_list, field)
+  defp run_entry(session, params_list, label, ref, opts) do
+    {node_id, field} = run_field(session, params_list, opts)
 
     %{
       id: Ecto.UUID.generate(),
@@ -494,10 +571,19 @@ defmodule MishkaCmsBuilder.DocumentSession do
       field: field,
       target: nil,
       actor_id: session.actor_id,
+      agent: opts[:agent],
       ref: ref,
       at: DateTime.utc_now(),
-      monotonic: now
+      monotonic: now(opts)
     }
+  end
+
+  # An agent's run names no field, so it never merges with the step before it or after it.
+  defp run_field(session, params_list, opts) do
+    case opts[:agent] do
+      nil -> one_field(session, params_list, opts[:field])
+      _agent -> {nil, nil}
+    end
   end
 
   defp one_field(%{document_module: module}, params_list, field) when is_binary(field) do
@@ -580,33 +666,47 @@ defmodule MishkaCmsBuilder.DocumentSession do
 
   defp valid(_session, _document, _selection), do: nil
 
-  @doc "Steps one change back. Nothing to undo leaves the session as it is."
-  @spec undo(String.t()) :: {:ok, t()} | {:error, term()}
-  def undo(token), do: locked_step(token, :undo)
+  @doc """
+  Steps one change back. Nothing to undo leaves the session as it is.
+
+  `opts[:only]` names the step to take back, by its id in `entries/1`'s rows: when another step
+  was made after it, nothing moves and the answer is `{:error, :not_newest}`. `opts[:page]` is the
+  editor page the step is made for, as `apply_op/3` takes it (see `lock/2`).
+  """
+  @spec undo(String.t(), keyword()) :: {:ok, t()} | {:error, term()}
+  def undo(token, opts \\ []), do: locked_step(token, :undo, opts)
 
   @doc "Steps one change forward."
   @spec redo(String.t()) :: {:ok, t()} | {:error, term()}
-  def redo(token), do: locked_step(token, :redo)
+  def redo(token), do: locked_step(token, :redo, [])
 
-  defp locked_step(token, direction) do
-    with :ok <- unlocked(token, []), do: step(token, direction)
+  defp locked_step(token, direction, opts) do
+    with :ok <- unlocked(token, opts), do: step(token, direction, opts[:only])
   end
 
-  defp step(token, direction) do
+  defp step(token, direction, only) do
     kept = make_ref()
 
     commit(
       token,
       fn session ->
-        case moved(session, direction, kept) do
-          :none -> {:ok, session}
-          {:dropped, next} -> {:store, next, {:history, direction}}
-          {:moved, next} -> {:store, next, {:history, direction}, &stepped(&1, direction)}
-        end
+        with true <- newest?(session, only), do: one_step(session, direction, kept)
       end,
       steps: [kept]
     )
   end
+
+  defp one_step(session, direction, kept) do
+    case moved(session, direction, kept) do
+      :none -> {:ok, session}
+      {:dropped, next} -> {:store, next, {:history, direction}}
+      {:moved, next} -> {:store, next, {:history, direction}, &stepped(&1, direction)}
+    end
+  end
+
+  defp newest?(_session, nil), do: true
+  defp newest?(%{past: [%{id: id} | _older]}, id), do: true
+  defp newest?(_session, _only), do: {:error, :not_newest}
 
   # ONE UNDO OR REDO STEP worked out on `session` in memory: the step's document is put in place and
   # the step moves to the other stack under `kept`, the reference its patch is remembered by. A step
@@ -674,8 +774,9 @@ defmodule MishkaCmsBuilder.DocumentSession do
   @typedoc """
   One row of the history list: its `index` (the oldest step is `1`; `nil` for a `note/3`), the sentence that names it
   (`label`, and `target` the name of the part it changed, when it has one), when it was made, who
-  made it, whether it is the step the document stands at now (`current?`) and whether it was
-  undone (`undone?`, a redo brings it back).
+  made it (`actor_id`, and `agent` the agent's name when an agent made it as that person), whether
+  it is the step the document stands at now (`current?`) and whether it was undone (`undone?`, a
+  redo brings it back).
   """
   @type entry :: %{
           index: pos_integer() | nil,
@@ -683,6 +784,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
           target: String.t() | nil,
           at: DateTime.t(),
           actor_id: String.t() | nil,
+          agent: String.t() | nil,
           current?: boolean(),
           undone?: boolean()
         }
@@ -726,6 +828,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
         target: note.target,
         at: note.at,
         actor_id: note.actor_id,
+        agent: nil,
         current?: false,
         undone?: false
       }
@@ -742,6 +845,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
       target: entry[:target],
       at: entry.at,
       actor_id: entry[:actor_id],
+      agent: entry[:agent],
       current?: index == done,
       undone?: index > done
     }

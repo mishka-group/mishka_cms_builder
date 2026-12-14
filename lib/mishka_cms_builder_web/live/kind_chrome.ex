@@ -42,6 +42,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaCmsBuilder.LibraryEntry
+  alias MishkaCmsBuilderWeb.Live.AgentConnect
   alias MishkaCmsBuilderWeb.Live.KindAssistant
   alias MishkaCmsBuilderWeb.Live.KindAudit
   alias MishkaCmsBuilderWeb.Live.KindCode
@@ -50,6 +51,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   alias MishkaCmsBuilderWeb.Live.KindPreview
   alias MishkaCmsBuilderWeb.Live.KindTopbar
   alias MishkaCmsBuilderWeb.Live.KindTree
+  alias MishkaCmsBuilderWeb.Live.PageAgents
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsBuilderWeb.Live.Shell
   alias Phoenix.LiveView.JS
@@ -126,6 +128,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         session={@session}
         hold={@hold}
         editors={@editors}
+        agent_working={assigns[:agent_working] || %{}}
         current_user={@current_user}
         findings={@findings}
         keeping?={@keeping?}
@@ -379,6 +382,22 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           rail_title={gettext("Show the panel")}
           class={@rail_drawer}
         >
+          <KindAssistant.agents
+            :if={@right_tab == "assistant" and is_map(assigns[:agent_card])}
+            card={@agent_card}
+            current_user={@current_user}
+            activity={
+              PageAgents.activity(@editors, %{
+                working: assigns[:agent_working],
+                idle: assigns[:agent_idle],
+                recent: assigns[:agent_recent]
+              })
+            }
+            about={assigns[:agent_about]}
+            history={%{tab: "history"}}
+            now={assigns[:agent_now]}
+            connect={assigns[:agent_connect]}
+          />
           <div class="min-h-0 flex-1 overflow-y-auto">
             <.rail_body
               :for={tab <- @kind_host.rails.right}
@@ -446,6 +465,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         current_user={@current_user}
         overlay={@overlay}
         editable?={@editable?}
+      />
+      <AgentConnect.dialog
+        :if={is_map(assigns[:agent_card]) and is_map(assigns[:agent_connect])}
+        card={@agent_card}
+        connect={@agent_connect}
       />
     </div>
     """
