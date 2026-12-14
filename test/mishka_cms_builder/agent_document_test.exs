@@ -403,6 +403,109 @@ defmodule MishkaCmsBuilder.AgentDocumentTest do
     end
   end
 
+  describe "the page's Elixir" do
+    setup %{site: site, admin: admin} do
+      {:ok, tree} = Tree.parse(~S|<div id="root"><h1>Held</h1><p>{shout(@who)}</p></div>|)
+      {:ok, template} = Serializer.to_heex(tree)
+
+      page =
+        Page
+        |> Ash.Changeset.for_create(
+          :create,
+          %{
+            name: "Coded",
+            title: "Coded",
+            path: "/coded-#{System.unique_integer([:positive])}",
+            template: template,
+            state: [%{name: "who", code: ~S|"world"|}],
+            events: [%{name: "go", code: "{:noreply, socket}"}],
+            helpers: [%{name: "shout", args: "text", code: "String.upcase(text)"}]
+          },
+          tenant: site.id,
+          context: %{page_code: :package}
+        )
+        |> Ash.create!(authorize?: false)
+
+      {:ok, _on} = AgentAccess.turn_on(:page, page, admin)
+      %{coded: page}
+    end
+
+    test "every op is an edit of the tree, so none can name a code field" do
+      assert Enum.sort(MishkaCmsCore.Runtime.Authoring.Op.kinds()) ==
+               Enum.sort([
+                 :insert,
+                 :move,
+                 :delete,
+                 :duplicate,
+                 :set_attr,
+                 :delete_attr,
+                 :set_text,
+                 :set_style,
+                 :reset_styles,
+                 :wrap,
+                 :wrap_many,
+                 :unwrap
+               ]),
+             "a new op kind must be held to the core's rule on an agent's Elixir before it is listed here"
+    end
+
+    test "an applied change leaves the draft the page's own Elixir, nothing new", %{
+      coded: page,
+      admin: admin,
+      site: site
+    } do
+      document = read!(page, admin, site.id)
+      args = %{source: "page", id: page.id, label: "Hero title", dry_run: true}
+      ops = [%{"kind" => "set_text", "node_id" => title_id(document), "text" => "Changed"}]
+
+      assert {:ok, %{dry_run: true}} = call(:apply_ops, Map.put(args, :ops, ops), admin, site.id)
+      assert Drafts.list("page", page, admin) == []
+
+      assert {:ok, %{draft_id: draft_id}} =
+               call(
+                 :apply_ops,
+                 args |> Map.delete(:dry_run) |> Map.put(:ops, ops),
+                 admin,
+                 site.id
+               )
+
+      {:ok, draft} = Drafts.get("page", draft_id, admin)
+
+      for field <- [:state, :events, :helpers] do
+        assert code(Map.fetch!(draft, field)) == code(Map.fetch!(page, field)), "#{field}"
+      end
+    end
+
+    test "Elixir or a script in an inserted part is refused, in a dry run and an apply", %{
+      coded: page,
+      admin: admin,
+      site: site
+    } do
+      document = read!(page, admin, site.id)
+      [_, div_id] = Regex.run(~r/<div[^>]* data-node-id="(n[a-z0-9]{8})"/, document.heex)
+
+      for part <- [
+            ~S|<p>{System.cmd("id", [])}</p>|,
+            ~S|<p>{shout(File.read!("/etc/passwd"))}</p>|,
+            ~S|<button onclick="alert(1)">Go</button>|,
+            ~S|<a href="javascript:alert(1)">Go</a>|
+          ],
+          dry_run <- [true, false] do
+        ops = [%{"kind" => "insert", "template" => part, "parent_id" => div_id}]
+        args = %{source: "page", id: page.id, label: "Part", ops: ops, dry_run: dry_run}
+
+        assert {:error, _refused} = call(:apply_ops, args, admin, site.id), "#{dry_run} #{part}"
+      end
+
+      assert Drafts.list("page", page, admin) == []
+    end
+  end
+
+  defp code(entries), do: Enum.map(entries, &code_of/1)
+
+  defp code_of(%{code: code}), do: code
+  defp code_of(%{"code" => code}), do: code
+
   describe "a dry run" do
     test "writes no draft, no history row and tells nobody; its HEEx is what a real apply stores",
          %{page: page, admin: admin, site: site} do
