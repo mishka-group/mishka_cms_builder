@@ -33,8 +33,9 @@ defmodule MishkaCmsBuilderWeb.Templates.HistoryTimeline do
   **Author branches on `author_type` BEFORE the masking ladder.** Every row carries a human
   `author_id`, including an assistant's — it is whoever's editor ran the prompt — so a ladder that
   matches an email-bearing author first would print the operator's address under the assistant's
-  work. See `MishkaCmsBuilder.HistoryEvent`. An outside agent's row (`:agent`) names both: the agent
-  by its name, and the person it signed in as through the same ladder.
+  work. See `MishkaCmsBuilder.HistoryEvent`. An outside agent's row (`:agent`) names both, "Claude Code, as
+  sam@site.test": the agent by its name, and the person it signed in as through the same ladder;
+  a reader who may not see that person's account reads "Agent" for the name.
   """
   use MishkaGervaz.Table.Behaviours.Template
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -373,9 +374,11 @@ defmodule MishkaCmsBuilderWeb.Templates.HistoryTimeline do
   defp author(%{author_type: :ai} = record, reader), do: assistant_label(record, reader)
   defp author(%{author_type: :system}, _reader), do: dgettext("mishka_gervaz", "System")
 
+  # THE AGENT AND THE PERSON IT ACTS AS, "Claude Code, as sam@site.test", as its avatar is named.
+  # Its name is its key's, so a reader who may not see that person's account reads "Agent".
   defp author(%{author_type: :agent} = record, reader) do
-    dgettext("mishka_gervaz", "{$agent} for {$who}",
-      agent: record.backend || dgettext("mishka_gervaz", "Agent"),
+    dgettext("mishka_gervaz", "{$agent}, as {$who}",
+      agent: agent_name(record, reader),
       who: author(%{record | author_type: :human}, reader)
     )
   end
@@ -386,6 +389,15 @@ defmodule MishkaCmsBuilderWeb.Templates.HistoryTimeline do
 
   defp author(record, reader),
     do: person(record.author, record.author_id, Map.get(record, :author_master?), reader)
+
+  defp agent_name(%{backend: name, author: author}, reader) when is_binary(name) and name != "" do
+    case Helper.visible_to(author, reader) do
+      nil -> dgettext("mishka_gervaz", "Agent")
+      _shown -> name
+    end
+  end
+
+  defp agent_name(_record, _reader), do: dgettext("mishka_gervaz", "Agent")
 
   defp assistant_label(%{note_author_id: nil}, _reader),
     do: dgettext("mishka_gervaz", "Assistant")

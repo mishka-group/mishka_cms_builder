@@ -63,14 +63,26 @@ defmodule MishkaCmsBuilder.History do
 
   The rows' notifications go out together once every row is written, so an open timeline reads the
   whole flush again in one read rather than one read a row.
+
+  Each row is the author's its entry names (`:author_id`, an outside agent's person), else the
+  actor's. `people: :owner` writes an entry that names nobody as the session's own person instead:
+  what an outside agent passes, since the person's changes it flushes from a session somebody else
+  has open are that person's, not the agent's.
   """
-  @spec flush(String.t(), map() | nil) :: {:ok, non_neg_integer()} | {:error, term()}
-  def flush(token, actor) do
+  @spec flush(String.t(), map() | nil, keyword()) :: {:ok, non_neg_integer()} | {:error, term()}
+  def flush(token, actor, opts \\ []) do
     with {:ok, entries} <- EditorSession.drain_pending(token),
          {:ok, session} <- EditorSession.fetch(token) do
-      write_all(token, session, entries, actor)
+      write_all(token, session, Enum.map(entries, &authored(&1, session, opts[:people])), actor)
     end
   end
+
+  defp authored(%{author_id: id} = entry, _session, _people) when is_binary(id), do: entry
+
+  defp authored(entry, %{actor_id: id}, :owner) when is_binary(id),
+    do: Map.put(entry, :author_id, id)
+
+  defp authored(entry, _session, _people), do: entry
 
   defp write_all(_token, _session, [], _actor), do: {:ok, 0}
 
@@ -119,7 +131,7 @@ defmodule MishkaCmsBuilder.History do
     |> Ash.Changeset.for_create(:create, attrs,
       tenant: session.site_id,
       actor: actor,
-      private_arguments: %{snapshot_id: snapshot_id}
+      private_arguments: %{snapshot_id: snapshot_id, acted_as_id: entry[:author_id]}
     )
     |> Ash.create(return_notifications?: true)
     |> case do
@@ -334,8 +346,9 @@ defmodule MishkaCmsBuilder.History do
   assistant, or last week — there is no in-memory ref to consult, and that is the whole reason
   snapshots were chosen over replaying a log of inverse operations.
 
-  `opts` say who reverts when it is not the session's own person (`author_type:`, `backend:`, as
-  `MishkaCmsBuilder.EditorSession.put_tree/3` takes them), such as an outside agent's undo.
+  `opts` say who reverts when it is not the session's own person (`author_type:`, `backend:` and
+  `author_id:`, as `MishkaCmsBuilder.EditorSession.put_tree/3` takes them), such as an outside
+  agent's undo.
   """
   @spec revert(String.t(), String.t(), map() | nil, keyword()) ::
           {:ok, term()} | {:error, :gone | :unreadable | term()}

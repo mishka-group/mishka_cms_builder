@@ -138,10 +138,11 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
              EditorSession.apply_ops(session.token, ops, label,
                author_type: :agent,
                backend: call.agent,
+               author_id: call.actor.id,
                check: @check
              )
            ),
-         {:ok, _rows} <- flushed(History.flush(applied.token, call.actor)) do
+         {:ok, _rows} <- flushed(History.flush(applied.token, call.actor, people: :owner)) do
       applied.past
       |> entry_id(session.past)
       |> unsaved()
@@ -174,6 +175,7 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
              EditorSession.apply_ops(session.token, ops, label,
                author_type: :agent,
                backend: call.agent,
+               author_id: call.actor.id,
                check: @check
              )
            ),
@@ -192,7 +194,7 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
          {:ok, row} <- own_row("component", record, history_id, call),
          {:ok, session} <- watched("component", record, call),
          {:ok, reverted} <- reverted(session.token, row, call),
-         {:ok, _rows} <- flushed(History.flush(reverted.token, call.actor)) do
+         {:ok, _rows} <- flushed(History.flush(reverted.token, call.actor, people: :owner)) do
       reverted.past
       |> entry_id(session.past)
       |> unsaved()
@@ -499,7 +501,7 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
     write = &Keeper.write_draft(&1, source, record, actor, label, actor.id)
 
     with {:ok, kept} <- token |> Keeper.keep(write) |> kept(source, actor),
-         {:ok, _rows} <- flushed(History.flush(token, actor)) do
+         {:ok, _rows} <- flushed(History.flush(token, actor, people: :owner)) do
       {:ok, kept}
     end
   end
@@ -515,7 +517,11 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
     do: {:error, gettext("The change was made, but its history could not be written.")}
 
   defp reverted(token, row, %{actor: actor, agent: agent}) do
-    case History.revert(token, row.id, actor, author_type: :agent, backend: agent) do
+    case History.revert(token, row.id, actor,
+           author_type: :agent,
+           backend: agent,
+           author_id: actor.id
+         ) do
       {:ok, session} -> {:ok, session}
       _gone -> not_found(HistoryEvent, row.id)
     end

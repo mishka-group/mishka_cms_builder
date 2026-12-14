@@ -5,12 +5,15 @@
 defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentsTest do
   @moduledoc """
   People and agents on one page: the Assistant tab's switch, an agent's change landing in the
-  editor of the person who turned agents on, the agent in the top bar, two people who opened the
-  page apart seeing each other, and the line that tells one of them the other's draft moved.
+  editor of the person who turned agents on and its History row written for the person the agent
+  acts as, the agent in the top bar, two people who opened the page apart seeing each other, and
+  the line that tells one of them the other's draft moved.
   """
   use MishkaCmsBuilder.LiveCase
 
-  alias MishkaCmsBuilder.{AgentAccess, AgentDocument, Presence}
+  alias MishkaCmsBuilder.{AgentAccess, AgentDocument, HistoryEvent, Presence}
+
+  require Ash.Query
 
   @agent %{shared: %{hub: %{client_name: "Claude Code"}}}
 
@@ -236,6 +239,39 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentsTest do
 
       render_click(view, "undo")
       assert editor_html(view) =~ "Contact Us"
+    end
+
+    test "its History row is the person's it acts as, though another person's editor writes it",
+         %{conn: conn, page: page, site: site} do
+      {:ok, view, _html} = open_builder(conn, page)
+      switch_on!(view)
+      admin = create_admin("acting.admin@example.com", site.id)
+      args = %{source: :page, id: page.id}
+
+      {:ok, document} = agent(:read_document, args, admin, site.id)
+
+      ops = [
+        %{"kind" => "set_text", "node_id" => text_id(document, "Contact Us"), "text" => "Hi"}
+      ]
+
+      assert {:ok, _applied} =
+               agent(:apply_ops, Map.merge(args, %{label: "Greeting", ops: ops}), admin, site.id)
+
+      render_async(view)
+
+      assert [row] =
+               HistoryEvent
+               |> Ash.Query.filter(source_id == ^page.id and author_type == :agent)
+               |> Ash.read!(authorize?: false)
+
+      assert row.author_id == admin.id
+      assert row.backend == "Claude Code"
+
+      render_click(view, "open_sheet", %{"sheet" => "history"})
+      render_async(view)
+
+      assert has_text?(view, "#pb-sheet", "Claude Code, as acting.admin@example.com")
+      refute has_text?(view, "#pb-sheet", "Claude Code for")
     end
 
     test "turned off from the editor, the agent's next call is refused", %{

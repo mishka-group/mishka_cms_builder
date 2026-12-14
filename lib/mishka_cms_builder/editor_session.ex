@@ -2765,7 +2765,7 @@ defmodule MishkaCmsBuilder.EditorSession do
     {:store, next, {:tree_replaced, reason}}
   end
 
-  defp by(opts), do: Keyword.take(opts, [:author_type, :backend])
+  defp by(opts), do: Keyword.take(opts, [:author_type, :backend, :author_id])
 
   # EVERY ID THE SESSION HOLDS IS STALE after a whole-document replacement. A snapshot is HEEx, and
   # parsing it back mints fresh node ids, so the element that was selected is still on screen under a
