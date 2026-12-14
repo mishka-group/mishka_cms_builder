@@ -17,7 +17,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
   On a page, a layout, an error page, a component and every kind's record, the tab also leads with
   the agents card (`agents/1`): the switch that lets agents work on the document
   (`MishkaCmsBuilder.AgentAccess`), who turned it on, the agents connected now, and what packages
-  add on `"builder:agent:connect"` (`MishkaCmsBuilderWeb.Live.PageAgents`). On a kind's page it
+  add on `"builder:agent:connect"` (`MishkaCmsBuilderWeb.Live.PageAgents`), folded under one
+  "Connect an agent" row that opens and closes in the browser. On a kind's page it
   stands above whatever body the tab has, the builder's or a plugin's.
   """
   use Phoenix.Component
@@ -25,6 +26,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
 
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsCore.Builder.Kind.Info
+  alias Phoenix.LiveView.JS
 
   attr(:card, :map,
     required: true,
@@ -109,17 +111,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
         </span>
       </div>
 
-      <dl :if={@card.entries != []} id="pb-agents-connect" class="m-0 flex flex-col gap-1.5">
-        <div :for={{entry, index} <- Enum.with_index(@card.entries)} id={"pb-agents-connect-#{index}"}>
-          <dt class="text-[10.5px] font-bold text-(--pb-text-3)">{entry.label}</dt>
-          <dd class="m-0 truncate text-[11.5px] font-semibold text-(--pb-text)">
-            <a :if={entry[:href]} href={entry.href} class="text-(--pb-focus) hover:underline">
-              {entry.value}
-            </a>
-            <span :if={!entry[:href]} class="select-all">{entry.value}</span>
-          </dd>
-        </div>
-      </dl>
+      <.connect :if={@card.entries != []} entries={@card.entries} />
     </section>
     """
   end
@@ -130,6 +122,185 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
     do: gettext("On, turned on by {$name}, {$ago}.", name: by, ago: Panels.ago(at))
 
   defp state(%{on?: true}), do: gettext("On.")
+
+  attr(:entries, :list, required: true, doc: "the `\"builder:agent:connect\"` entries, in order")
+
+  # "Connect an agent": one closed row under the switch; pressed, it opens the entries in the order
+  # they came. A picker entry draws its choices as chips, the first one picked, with the picked
+  # one's blocks under them; a plain entry draws its value whole, with Copy. Opening, closing and
+  # picking are the browser's own (`Phoenix.LiveView.JS`), so nothing is sent; Copy dispatches the
+  # core admin script's `mishka:copy`.
+  defp connect(assigns) do
+    assigns = assign(assigns, :count, Enum.sum_by(assigns.entries, &length(&1[:choices] || [])))
+
+    ~H"""
+    <div
+      id="pb-agents-connect"
+      class="overflow-hidden rounded-[10px] border border-(--pb-border) bg-(--pb-subtle)"
+    >
+      <button
+        type="button"
+        id="pb-agents-connect-toggle"
+        aria-expanded="false"
+        aria-controls="pb-agents-connect-body"
+        phx-click={
+          JS.toggle_attribute({"hidden", ""}, to: "#pb-agents-connect-body")
+          |> JS.toggle_attribute({"aria-expanded", "true", "false"})
+        }
+        class="group flex w-full cursor-pointer items-center gap-2.5 px-2.5 py-2 text-left hover:bg-(--pb-focus-soft) aria-expanded:bg-(--pb-focus-soft)"
+      >
+        <span class="grid size-6 flex-none place-items-center rounded-[7px] bg-(--pb-float) text-(--pb-focus) shadow-[0_1px_2px_rgba(0,0,0,.05)]">
+          <Panels.icon name={:link} size={13} />
+        </span>
+        <span class="min-w-0 flex-1">
+          <span class="block font-['Space_Grotesk'] text-[12px] font-bold text-(--pb-text)">
+            {gettext("Connect an agent")}
+          </span>
+          <span class="block text-[10.5px] font-medium leading-[1.4] text-(--pb-text-3)">
+            {gettext("Pick your agent and copy its setup.")}
+          </span>
+        </span>
+        <span
+          :if={@count > 0}
+          class="flex-none rounded-full bg-(--pb-float) px-1.5 py-px text-[10px] font-bold text-(--pb-text-3)"
+        >
+          {@count}
+        </span>
+        <Panels.icon
+          name={:chevron_down}
+          size={13}
+          class="flex-none text-(--pb-text-3) transition-transform group-aria-expanded:rotate-180"
+        />
+      </button>
+
+      <div
+        id="pb-agents-connect-body"
+        hidden
+        class="flex flex-col gap-3 border-t border-(--pb-border) bg-(--pb-float) p-2.5"
+      >
+        <div
+          :for={{entry, index} <- Enum.with_index(@entries)}
+          id={"pb-agents-connect-#{index}"}
+          class="flex flex-col gap-1.5"
+        >
+          <p
+            :if={entry[:choices] || entry[:href]}
+            class="m-0 text-[10.5px] font-bold uppercase tracking-[.04em] text-(--pb-text-3)"
+          >
+            {entry.label}
+          </p>
+          <.choices :if={entry[:choices]} id={"pb-agents-connect-#{index}"} choices={entry.choices} />
+          <a
+            :if={entry[:href]}
+            href={entry.href}
+            class="text-[11.5px] font-semibold break-all text-(--pb-focus) hover:underline"
+          >
+            {entry.value}
+          </a>
+          <.code :if={entry[:value] && !entry[:href]} title={entry.label} text={entry.value} />
+        </div>
+
+        <button
+          type="button"
+          id="pb-agents-connect-close"
+          phx-click={
+            JS.set_attribute({"hidden", ""}, to: "#pb-agents-connect-body")
+            |> JS.set_attribute({"aria-expanded", "false"}, to: "#pb-agents-connect-toggle")
+            |> JS.focus(to: "#pb-agents-connect-toggle")
+          }
+          class="inline-flex h-7 cursor-pointer items-center justify-center gap-1.5 self-end rounded-[8px] border border-(--pb-border) bg-(--pb-float) px-2.5 text-[11px] font-semibold text-(--pb-text-2) hover:bg-(--pb-subtle) max-[640px]:h-11 max-[640px]:self-stretch"
+        >
+          <Panels.icon name={:chevron_up} size={12} />
+          {gettext("Close")}
+        </button>
+      </div>
+    </div>
+    """
+  end
+
+  attr(:id, :string, required: true)
+  attr(:choices, :list, required: true)
+
+  defp choices(assigns) do
+    ~H"""
+    <div class="flex flex-wrap gap-1.5" role="radiogroup" aria-label={gettext("Your agent")}>
+      <button
+        :for={{choice, index} <- Enum.with_index(@choices)}
+        type="button"
+        role="radio"
+        id={"#{@id}-chip-#{choice.key}"}
+        data-role="pb-connect-chip"
+        aria-checked={to_string(index == 0)}
+        phx-click={
+          JS.set_attribute({"aria-checked", "false"}, to: "##{@id} [data-role=pb-connect-chip]")
+          |> JS.set_attribute({"aria-checked", "true"})
+          |> JS.set_attribute({"hidden", ""}, to: "##{@id} [data-role=pb-connect-choice]")
+          |> JS.remove_attribute("hidden", to: "##{@id}-choice-#{choice.key}")
+        }
+        class="cursor-pointer rounded-[8px] border border-(--pb-border) bg-(--pb-float) px-2.5 py-1 text-[11px] font-semibold text-(--pb-text-2) hover:border-(--pb-focus-line-3) aria-checked:border-(--pb-focus) aria-checked:bg-(--pb-focus-soft) aria-checked:text-(--pb-focus) max-[640px]:min-h-11 max-[640px]:px-3"
+      >
+        {choice.label}
+      </button>
+    </div>
+    <div
+      :for={{choice, index} <- Enum.with_index(@choices)}
+      id={"#{@id}-choice-#{choice.key}"}
+      data-role="pb-connect-choice"
+      data-choice={choice.key}
+      hidden={index != 0}
+      class="mt-1 flex flex-col gap-2"
+    >
+      <div :for={block <- choice.blocks} data-role="pb-connect-block">
+        <.code :if={!block[:note]} title={block[:title]} sub={block[:sub]} text={block.text} />
+        <p
+          :if={block[:note]}
+          class="m-0 rounded-[8px] bg-(--pb-subtle) px-2.5 py-2 text-[10.5px] font-medium leading-[1.55] text-(--pb-text-3)"
+        >
+          {block.text}
+        </p>
+      </div>
+    </div>
+    """
+  end
+
+  attr(:title, :string, default: nil)
+  attr(:sub, :string, default: nil)
+  attr(:text, :string, required: true)
+
+  defp code(assigns) do
+    ~H"""
+    <div class="flex flex-col gap-1">
+      <div class="flex items-center gap-2">
+        <p class="m-0 min-w-0 flex-1 text-[11px] leading-[1.4] font-bold text-(--pb-text)">
+          {@title}
+          <span :if={@sub} class="block text-[10.5px] font-medium text-(--pb-text-3)">{@sub}</span>
+        </p>
+        <button
+          type="button"
+          data-role="pb-connect-copy"
+          phx-click={
+            JS.dispatch("mishka:copy", detail: %{text: @text})
+            |> JS.transition("pb-copied", time: 1500)
+          }
+          class="group inline-flex h-6 flex-none cursor-pointer items-center gap-1 rounded-[7px] border border-(--pb-border) bg-(--pb-float) px-2 text-[10.5px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle) max-[640px]:h-11 max-[640px]:px-3"
+        >
+          <Panels.icon name={:copy} size={11} class="group-[.pb-copied]:hidden" />
+          <Panels.icon
+            name={:check}
+            size={11}
+            class="hidden text-(--pb-success) group-[.pb-copied]:inline"
+          />
+          <span class="group-[.pb-copied]:hidden">{gettext("Copy")}</span>
+          <span class="hidden text-(--pb-success) group-[.pb-copied]:inline">{gettext("Copied")}</span>
+        </button>
+      </div>
+      <pre
+        data-role="pb-connect-text"
+        class="m-0 rounded-[9px] bg-(--pb-code) px-2.5 py-2 font-['JetBrains_Mono',monospace] text-[10.5px] leading-[1.6] whitespace-pre-wrap text-(--pb-code-text) [overflow-wrap:anywhere]"
+      >{@text}</pre>
+    </div>
+    """
+  end
 
   attr(:kind, :atom,
     default: nil,
@@ -150,7 +321,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
     ~H"""
     <div
       id="pb-kind-assistant"
-      class="flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-7 py-10 text-center"
+      class="flex flex-[1_0_auto] flex-col items-center justify-center gap-2.5 px-7 py-10 text-center"
     >
       <span class="grid size-12 place-items-center rounded-[14px] border border-(--pb-border) bg-(--pb-subtle) text-(--pb-text-faint)">
         <Panels.icon name={:sparkle} size={20} />

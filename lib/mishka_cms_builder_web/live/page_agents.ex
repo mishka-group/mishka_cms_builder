@@ -24,15 +24,26 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
   ## `"builder:agent:connect"`
 
   A transform event: the payload is `%{section:, resource_id:, site_id:, actor:, on?:, entries: []}`
-  and a plugin appends entries to `entries`, each `%{label: String.t(), value: String.t()}` with
-  an optional `href`, for example the address an agent connects to. The card draws them under the
-  switch, in the order they come.
+  and a plugin appends entries to `entries`. The card folds them under one "Connect an agent" row,
+  closed until it is pressed, and draws them in the order they come. An entry is one of:
+
+    * a value, `%{label: String.t(), value: String.t()}`, drawn whole with Copy, or as a link with
+      an optional `href`: the address an agent connects to;
+    * a picker, `%{label: String.t(), choices: [choice]}`, drawn as chips with the first one picked
+      and the picked one's blocks under them. A choice is `%{key:, label:, blocks: [block]}` (`key`
+      of `[a-z0-9_]`), a block `%{text:}` with an optional `title` and `sub`, drawn as code with
+      Copy, or with `note: true` as a short note: each agent's own setup.
+
+  An entry, choice or block of another shape is dropped.
 
       defmodule MyHub.Plugins.EditorConnect do
         use MishkaInstaller.Event.Hook, event: "builder:agent:connect"
 
-        def call(%{entries: entries} = payload),
-          do: {:reply, %{payload | entries: entries ++ [%{label: "Address", value: "https://..."}]}}
+        def call(%{entries: entries} = payload) do
+          agent = %{key: "my_agent", label: "My agent", blocks: [%{title: "Add it", text: "my-agent add https://..."}]}
+          added = [%{label: "Your agent", choices: [agent]}, %{label: "Address", value: "https://..."}]
+          {:reply, %{payload | entries: entries ++ added}}
+        end
       end
   """
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -161,11 +172,32 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
     }
     |> then(&Events.transform(@connect_event, &1))
     |> Map.get(:entries, [])
-    |> Enum.filter(&entry?/1)
+    |> Enum.flat_map(&entry/1)
   end
 
-  defp entry?(%{label: label, value: value}) when is_binary(label) and is_binary(value), do: true
-  defp entry?(_entry), do: false
+  defp entry(%{label: label, choices: choices} = entry)
+       when is_binary(label) and is_list(choices) do
+    case Enum.flat_map(choices, &choice/1) do
+      [] -> []
+      kept -> [%{entry | choices: kept}]
+    end
+  end
+
+  defp entry(%{label: label, value: value} = entry) when is_binary(label) and is_binary(value),
+    do: [entry]
+
+  defp entry(_entry), do: []
+
+  defp choice(%{key: key, label: label, blocks: blocks} = choice)
+       when is_binary(key) and is_binary(label) and is_list(blocks) do
+    case {key =~ ~r/\A[a-z0-9_]+\z/,
+          Enum.filter(blocks, &match?(%{text: text} when is_binary(text), &1))} do
+      {true, [_block | _rest] = kept} -> [%{choice | blocks: kept}]
+      _refused -> []
+    end
+  end
+
+  defp choice(_choice), do: []
 
   defp section_name({:kind, key}), do: key
   defp section_name(section), do: Section.normalize(section)

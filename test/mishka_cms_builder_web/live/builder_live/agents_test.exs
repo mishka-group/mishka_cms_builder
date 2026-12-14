@@ -73,6 +73,108 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentsTest do
     end
   end
 
+  describe "the Connect an agent row" do
+    setup %{site: site} do
+      register_plugin(MishkaCmsBuilder.Test.Plugins.AgentConnectPlugin, "builder:agent:connect")
+
+      site_admin =
+        log_in(
+          build_conn_for_host(),
+          create_admin("site-#{System.unique_integer([:positive])}@example.com", site.id)
+        )
+
+      %{site_admin: site_admin}
+    end
+
+    for who <- [:master, :site_admin] do
+      test "#{who}: closed at first, it opens and closes in the browser", context do
+        {:ok, view, _html} = open_builder(conn_of(context, unquote(who)), context.page)
+        open_assistant(view)
+
+        assert actor(view).site_id == site_of(context, unquote(who))
+        assert has_element?(view, "#pb-assistant-scroll #pb-agents-connect")
+        assert has_element?(view, ~s(#pb-agents-connect-toggle[aria-expanded="false"]))
+        assert has_element?(view, "#pb-agents-connect-body[hidden]")
+
+        assert [
+                 {"toggle_attr", %{"attr" => ["hidden", ""], "to" => "#pb-agents-connect-body"}}
+                 | _
+               ] =
+                 click_ops(view, "#pb-agents-connect-toggle")
+
+        close = click_ops(view, "#pb-agents-connect-close")
+
+        assert {"set_attr", %{"attr" => ["hidden", ""], "to" => "#pb-agents-connect-body"}} in close
+      end
+
+      test "#{who}: chips name every agent, the first picked, and a chip shows its full command",
+           context do
+        {:ok, view, _html} = open_builder(conn_of(context, unquote(who)), context.page)
+        open_assistant(view)
+
+        chips = "#pb-agents-connect [data-role=pb-connect-chip]"
+        assert labels(view, chips) == ["Claude Code", "Codex"]
+        assert has_element?(view, ~s(#{chips}[aria-checked="true"]), "Claude Code")
+        assert has_element?(view, ~s([data-choice=codex][hidden]))
+
+        commands = MishkaCmsBuilder.Test.Plugins.AgentConnectPlugin.commands()
+
+        for {key, command} <- commands do
+          ops = click_ops(view, ~s(#{chips}[id$="-chip-#{key}"]))
+          assert {"remove_attr", %{"attr" => "hidden", "to" => to}} = List.last(ops)
+          assert labels(view, to <> " [data-role=pb-connect-text]") == [command]
+          assert copies(view, to) == [command]
+        end
+
+        assert has_text?(view, ~s([data-choice=claude_code]), "A browser opens on this site.")
+        refute has_element?(view, "#pb-agents-connect", "Dropped")
+      end
+
+      test "#{who}: the address is shown whole, with Copy", context do
+        {:ok, view, _html} = open_builder(conn_of(context, unquote(who)), context.page)
+        open_assistant(view)
+
+        assert has_element?(view, "#pb-agents-connect p", "Address")
+
+        assert "https://hub.example/mcp" in labels(
+                 view,
+                 "#pb-agents-connect-1 [data-role=pb-connect-text]"
+               )
+
+        assert copies(view, "#pb-agents-connect-1") == ["https://hub.example/mcp"]
+        refute has_element?(view, "#pb-agents-connect", "Broken")
+      end
+    end
+  end
+
+  defp conn_of(%{conn: conn}, :master), do: conn
+  defp conn_of(%{site_admin: conn}, :site_admin), do: conn
+
+  defp site_of(_context, :master), do: nil
+  defp site_of(%{site: site}, :site_admin), do: site.id
+
+  defp labels(view, selector) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(selector)
+    |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+  end
+
+  # What each Copy under `selector` hands the browser's `mishka:copy`.
+  defp copies(view, selector) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(selector <> " [data-role=pb-connect-copy]")
+    |> LazyHTML.attribute("phx-click")
+    |> Enum.map(fn js ->
+      js
+      |> JSON.decode!()
+      |> Enum.find_value(fn [name, args] -> name == "dispatch" && args["detail"]["text"] end)
+    end)
+  end
+
   describe "a person and an agent" do
     test "the agent's change lands in the open editor, the agent is in the top bar, and Undo takes it back",
          %{conn: conn, page: page, site: site} do

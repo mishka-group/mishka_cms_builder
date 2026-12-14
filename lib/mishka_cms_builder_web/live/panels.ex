@@ -9396,15 +9396,17 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         section={@section}
         current_user={@current_user}
       />
-      <KindAssistant.agents
-        :if={@right_tab == :assistant and @agent_card}
-        card={@agent_card}
-        current_user={@current_user}
-      />
-      <KindAssistant.empty
-        :if={@right_tab == :assistant and not AiBackend.connected?()}
-        current_user={@current_user}
-      />
+      <div
+        :if={@right_tab == :assistant}
+        id="pb-assistant-scroll"
+        class={[
+          "min-h-0 overflow-y-auto",
+          (AiBackend.connected?() && "max-h-[55%] flex-none") || "flex flex-1 flex-col"
+        ]}
+      >
+        <KindAssistant.agents :if={@agent_card} card={@agent_card} current_user={@current_user} />
+        <KindAssistant.empty :if={not AiBackend.connected?()} current_user={@current_user} />
+      </div>
       <.assistant
         :if={@right_tab == :assistant and AiBackend.connected?()}
         ai_messages={@ai_messages}

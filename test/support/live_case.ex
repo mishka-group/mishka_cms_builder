@@ -417,6 +417,20 @@ defmodule MishkaCmsBuilder.LiveCase do
     |> Enum.any?(&(MishkaCmsCore.Test.Text.unmarked(&1) == value))
   end
 
+  # A press that only the browser answers (`Phoenix.LiveView.JS` with no push): the test cannot
+  # press it, so it reads what the press would do, each op as `{name, args}`.
+  @doc false
+  def click_ops(view, selector) do
+    view
+    |> element(selector)
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.attribute("phx-click")
+    |> hd()
+    |> JSON.decode!()
+    |> Enum.map(fn [name, args] -> {name, args} end)
+  end
+
   defp rendered(html) when is_binary(html), do: html
   defp rendered(view), do: render(view)
 

@@ -87,6 +87,47 @@ defmodule MishkaCmsBuilderWeb.Live.KindAgentsTest do
     end
   end
 
+  describe "the Connect an agent row on a kind's record" do
+    for who <- [:master, :site_admin] do
+      test "#{who}: closed at first, with a chip per agent and the address whole",
+           %{conn: conn, site: site, id: id} do
+        register_plugin(MishkaCmsBuilder.Test.Plugins.AgentConnectPlugin, "builder:agent:connect")
+        AgentKind.Document.put_site(id, site.id)
+
+        conn =
+          case unquote(who) do
+            :master -> conn
+            :site_admin -> narrow_conn(site, ["*"])
+          end
+
+        {:ok, view, _html} = live(conn, path("test.agent", id))
+        render_click(view, "set_rail_tab", %{"tab" => "assistant"})
+
+        assert has_element?(view, ~s(#pb-agents-connect-toggle[aria-expanded="false"]))
+        assert has_element?(view, "#pb-agents-connect-body[hidden]")
+
+        assert has_element?(
+                 view,
+                 ~s([data-role=pb-connect-chip][aria-checked="true"]),
+                 "Claude Code"
+               )
+
+        assert has_element?(view, ~s([data-role=pb-connect-chip][aria-checked="false"]), "Codex")
+
+        for command <- Map.values(MishkaCmsBuilder.Test.Plugins.AgentConnectPlugin.commands()) do
+          assert has_text?(
+                   view,
+                   "[data-role=pb-connect-choice] [data-role=pb-connect-text]",
+                   String.replace(command, ~r/\s+/, " ")
+                 )
+        end
+
+        assert has_element?(view, "[data-role=pb-connect-text]", "https://hub.example/mcp")
+        assert has_element?(view, "#pb-agents-connect", site.id)
+      end
+    end
+  end
+
   for kind <- ["test.agent", "test.held"] do
     describe "#{kind}: the Assistant tab's switch" do
       test "is off at first; turned on it is stored, says who, and is turned off again", %{
