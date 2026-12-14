@@ -788,9 +788,10 @@ defmodule MishkaCmsBuilderWeb.Live.AgentConnect do
         <p class="m-0 text-[12.5px] leading-[1.4] font-bold text-(--pb-text)">{card.title}</p>
         <p
           :if={card.body && card.body != ""}
-          class="m-0 max-h-24 overflow-y-auto rounded-[8px] bg-(--pb-subtle) px-2 py-1.5 font-['JetBrains_Mono',monospace] text-[10.5px] leading-[1.55] whitespace-pre-wrap text-(--pb-text-2) [overflow-wrap:anywhere]"
+          data-role="pb-agent-card-body"
+          class="m-0 flex max-h-24 flex-col overflow-y-auto rounded-[8px] bg-(--pb-subtle) px-2 py-1.5 font-['JetBrains_Mono',monospace] text-[10.5px] leading-[1.55] text-(--pb-text-2) [overflow-wrap:anywhere]"
         >
-          {card.body}
+          <span :for={line <- String.split(card.body, "\n", trim: true)}>{line}</span>
         </p>
         <div class="flex items-center gap-1.5">
           <button

@@ -311,7 +311,12 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentConnectTest do
 
       AgentGuide.put(
         cards: [
-          %{id: "card-1", title: "Run builder:document:apply", agent: "Claude Code", body: "{}"},
+          %{
+            id: "card-1",
+            title: "Run builder:document:apply",
+            agent: "Claude Code",
+            body: "id: page-1\nsource: page"
+          },
           %{id: "card-2", title: "Run it again", agent: "Codex"},
           %{id: 42, title: "dropped"}
         ]
@@ -330,6 +335,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentConnectTest do
         assert_receive {:agent_cards, ^page_id}
         assert has_element?(view, "#pb-agent-cards [data-role=pb-agent-card]", "Claude Code")
         assert has_element?(view, "#pb-agent-card-card-2")
+
+        assert ["id: page-1", "source: page"] ==
+                 view
+                 |> element("#pb-agent-card-card-1 [data-role=pb-agent-card-body]")
+                 |> render()
+                 |> LazyHTML.from_fragment()
+                 |> LazyHTML.query("span")
+                 |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
 
         press(view, "#pb-agent-card-approve-card-1")
 
