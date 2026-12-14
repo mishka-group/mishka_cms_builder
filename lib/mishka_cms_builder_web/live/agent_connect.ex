@@ -761,11 +761,11 @@ defmodule MishkaCmsBuilderWeb.Live.AgentConnect do
       id="pb-agent-cards"
       aria-labelledby="pb-agent-cards-title"
       phx-remove={fold()}
-      class="flex flex-col gap-2 overflow-hidden border-b border-(--pb-border) bg-(--pb-warning-soft-2) px-3 py-2.5"
+      class="mx-3 mt-3 mb-1 flex flex-col gap-2 overflow-hidden rounded-[16px] border border-(--pb-warning-line) bg-(--pb-warning-soft-2) p-2.5"
     >
       <p
         id="pb-agent-cards-title"
-        class="m-0 flex items-center gap-1.5 text-[10.5px] font-extrabold tracking-[.04em] text-(--pb-warning) uppercase"
+        class="m-0 flex items-center gap-1.5 px-1 text-[10.5px] font-extrabold tracking-[.04em] text-(--pb-warning) uppercase"
       >
         {gettext("Waiting for you")}
         <span
@@ -990,7 +990,7 @@ defmodule MishkaCmsBuilderWeb.Live.AgentConnect do
       JS.hide(
         transition:
           {"transition-all duration-200 ease-out motion-reduce:transition-none",
-           "opacity-100 max-h-[40rem]", "opacity-0 max-h-0 py-0! my-0! border-0!"},
+           "opacity-100 max-h-[40rem]", "opacity-0 max-h-0 p-0! my-0! border-0!"},
         time: 200
       )
 

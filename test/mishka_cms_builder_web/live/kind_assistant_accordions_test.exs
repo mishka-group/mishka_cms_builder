@@ -85,4 +85,24 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistantAccordionsTest do
 
     assert String.to_integer(outer_px) >= String.to_integer(inner_px) + 242
   end
+
+  test "the decision block sits inset under the tab bar, with room above and a rounded card" do
+    connect = %{
+      cards: [
+        %{id: "c1", title: "Run it", asked_at: nil, who: "Claude Code", body: nil, tool: nil}
+      ],
+      settled: %{"c1" => %{tone: :ok, text: "Approved"}}
+    }
+
+    html =
+      render_component(&MishkaCmsBuilderWeb.Live.AgentConnect.cards/1, connect: connect)
+      |> LazyHTML.from_fragment()
+
+    classes = attr!(html, "#pb-agent-cards", "class")
+
+    for class <- ["mx-3", "mt-3", "mb-1", "rounded-[16px]", "border", "p-2.5"],
+        do: assert(classes =~ class)
+
+    refute classes =~ "border-b"
+  end
 end
