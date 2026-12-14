@@ -201,8 +201,10 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgents do
       })
 
     ~H"""
-    <span class="block text-[12.5px] font-semibold text-[#17161a]">{@name}</span>
-    <span class="block text-[11.5px] font-medium text-[#7c7a75]">{@ago}</span>
+    <span class="flex min-w-0 flex-col">
+      <span class="break-words text-[12.5px] font-semibold text-[#17161a]">{@name}</span>
+      <span class="whitespace-nowrap text-[11.5px] font-medium text-[#7c7a75]">{@ago}</span>
+    </span>
     """
   end
 
