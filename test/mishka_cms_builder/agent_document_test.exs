@@ -523,7 +523,7 @@ defmodule MishkaCmsBuilder.AgentDocumentTest do
       assert tried.heex =~ "Tried first"
       assert tried.touched.changed == [title]
       assert tried.touched.added == [] and tried.touched.removed == []
-      assert is_list(tried.findings)
+      assert tried.findings |> Enum.map(& &1.rule) |> Enum.sort() == ["og-image", "title-length"]
 
       assert Drafts.list("page", page, admin) == []
       assert history_rows(site, page) == []

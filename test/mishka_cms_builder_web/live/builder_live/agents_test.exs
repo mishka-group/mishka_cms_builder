@@ -226,7 +226,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentsTest do
                  site.id
                )
 
-      assert is_binary(history_id)
+      assert {:ok, _uuid} = Ecto.UUID.cast(history_id)
       assert_receive {:builder_session, ^token, {:op_applied, :run}}
       assert editor_html(view) =~ "<h1>Hi</h1>"
 
@@ -510,7 +510,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentsTest do
         "/admin/dashboard/runtime/builder/page/#{page.id}?session=#{token(first)}"
       )
 
-      assert is_binary(draft_id)
+      assert {:ok, _uuid} = Ecto.UUID.cast(draft_id)
     end
 
     test "the line goes when dismissed", %{first: first, second: second} do

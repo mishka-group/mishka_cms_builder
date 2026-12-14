@@ -114,7 +114,7 @@ defmodule MishkaCmsBuilder.SeoSettings do
       primary? true
       manual fn query, _data_layer_query, context -> __MODULE__.read(query, context) end
 
-      description "Reads the SEO of one page or layout, or of a draft of one, by an id of \"page:<id>\", \"layout:<id>\", \"page:draft:<id>\" or \"layout:draft:<id>\": a page's description, head tags and structured data, a layout's head tags"
+      description ~s(Reads the SEO of one page or layout, or of a draft of one, by an id of "page:<id>", "layout:<id>", "page:draft:<id>" or "layout:draft:<id>": a page's description, head tags and structured data, a layout's head tags)
     end
 
     update :update do

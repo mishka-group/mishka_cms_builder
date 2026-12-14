@@ -150,7 +150,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindAgentsTest do
 
         {:ok, view, _html} = live(conn, path("test.agent", id))
         switch_on!(view)
-        person = :sys.get_state(view.pid).socket.assigns.current_user.id
+
+        assert %AgentAccess{turned_on_by_id: person} =
+                 AgentAccess.on({:kind, "test.agent"}, id, nil)
 
         assert has_element?(view, ~s(#pb-connect[data-step="2"]))
         render_click(view, "agent_connect", %{"do" => "step", "to" => "3"})
