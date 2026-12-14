@@ -165,12 +165,15 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgents do
   def name_cell(assigns) do
     ~H"""
     <span
-      :if={@record.document}
+      :if={@record.document[:name]}
       class="block min-w-0 truncate text-[13px] font-semibold text-[#17161a]"
     >
       {@record.document.name}
     </span>
-    <span :if={!@record.document} class="block text-[12.5px] font-medium text-[#7c7a75] italic">
+    <span
+      :if={!@record.document[:name]}
+      class="block text-[12.5px] font-medium text-[#7c7a75] italic"
+    >
       {gettext("Gone or archived")}
     </span>
     """

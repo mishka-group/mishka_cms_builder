@@ -244,6 +244,7 @@ defmodule MishkaCmsBuilder.AgentAccess do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Kind") end
+            placeholder fn -> dgettext("mishka_gervaz", "Pick a kind") end
           end
         end
 

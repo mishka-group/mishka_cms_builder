@@ -309,6 +309,10 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgentsTest do
       assert %{name: "Flow " <> ^id, path: "/flows/" <> _rest, noun: "Flow"} = row.document
       assert MishkaCmsBuilderWeb.Live.OpenToAgents.editor_path(row) == "/flows/#{id}/edit"
       assert {{:kind, "test.agent"}, "Flow"} in OpenToAgents.targets(master)
+
+      gone = %AgentAccess{section: :kind, kind: "test.agent", document_id: "hidden-gone"}
+      assert [%{name: nil, noun: "Flow", path: nil}] = OpenToAgents.name_all([gone], master)
+      refute MishkaCmsBuilderWeb.Live.OpenToAgents.editor_path(%{gone | document: nil})
     end
   end
 

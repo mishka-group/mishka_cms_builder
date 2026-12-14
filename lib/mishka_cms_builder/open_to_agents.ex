@@ -116,7 +116,8 @@ defmodule MishkaCmsBuilder.OpenToAgents do
   @doc """
   The names of the documents of `switches` (rows of `MishkaCmsBuilder.AgentAccess`), as the
   `:document` calculation hands them: one `t:document/0` or `nil` per row, in order, `nil` for a
-  document that is gone or archived. Read as the system: the rows were read as `actor`, and only
+  document that is gone or archived. A kind's record that is gone keeps the kind's `noun`, with a
+  `nil` name and path. Read as the system: the rows were read as `actor`, and only
   their documents are named.
   """
   @spec name_all([struct()], map() | nil) :: [document() | nil]
@@ -134,7 +135,11 @@ defmodule MishkaCmsBuilder.OpenToAgents do
 
   defp named({:kind, key} = group, ids, actor) do
     %{noun: noun, documents: documents} = ask(key, actor, ids, nil)
-    Map.new(documents, &{{group, &1.id}, Map.put(&1, :noun, noun)})
+    gone = Map.new(ids, &{{group, &1}, %{id: &1, name: nil, site_id: nil, path: nil, noun: noun}})
+
+    documents
+    |> Map.new(&{{group, &1.id}, Map.put(&1, :noun, noun)})
+    |> then(&Map.merge(gone, &1))
   end
 
   defp named(section, ids, _actor) do
