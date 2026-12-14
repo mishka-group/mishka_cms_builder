@@ -177,7 +177,11 @@ defmodule MishkaCmsBuilder.AgentConnect do
   What the package that connects agents says of `agent` (`%{client_id, name, app, via}`) on
   `base`'s document: `%{mcp, hub, calls_today}`, each nil when it says nothing.
   """
-  @spec about(base(), map()) :: %{mcp: map() | nil, hub: map() | nil, calls_today: integer() | nil}
+  @spec about(base(), map()) :: %{
+          mcp: map() | nil,
+          hub: map() | nil,
+          calls_today: integer() | nil
+        }
   def about(base, agent) when is_map(agent) do
     about =
       base

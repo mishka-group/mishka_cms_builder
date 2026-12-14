@@ -374,6 +374,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentActivityTest do
       assert has_element?(view, "#pb-agents-activity [data-kind=agent]")
 
       AgentPresence.forget_client(client_id)
+
       assert_receive %Phoenix.Socket.Broadcast{event: "presence_diff", payload: %{leaves: leaves}}
                      when map_size(leaves) == 1
 

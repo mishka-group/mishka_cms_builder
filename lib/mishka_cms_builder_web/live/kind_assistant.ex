@@ -415,7 +415,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
         aria-expanded={to_string(@open?)}
         aria-controls={"pb-activity-about-#{:erlang.phash2(@row.id)}"}
         phx-click={
-          (@open? && close_about()) || JS.push("agent_about", value: %{do: "open", ref: :erlang.phash2(@row.id)})
+          (@open? && close_about()) ||
+            JS.push("agent_about", value: %{do: "open", ref: :erlang.phash2(@row.id)})
         }
         class="group flex min-h-8 w-full min-w-0 cursor-pointer items-center gap-2 rounded-[9px] px-1.5 py-1 text-left hover:bg-(--pb-subtle) aria-expanded:bg-(--pb-subtle) max-[640px]:min-h-11"
       >

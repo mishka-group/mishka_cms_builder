@@ -9373,7 +9373,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
 
   attr(:agent_about, :map,
     default: nil,
-    doc: "the details an agent's activity row opened (`MishkaCmsBuilderWeb.Live.PageAgents.about/2`)"
+    doc:
+      "the details an agent's activity row opened (`MishkaCmsBuilderWeb.Live.PageAgents.about/2`)"
   )
 
   attr(:agent_now, :any, default: nil, doc: "the time the activity line's \"ago\" counts from")
