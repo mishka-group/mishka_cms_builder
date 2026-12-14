@@ -327,6 +327,26 @@ defmodule MishkaCmsBuilder.Plugins.AgentActionsPolicyTest do
                )
     end
 
+    test "a head tag that could run a script is refused, a person's or an agent's", ctx do
+      layout = create_layout!(site_id: ctx.site.id)
+
+      refresh = %{
+        "tag" => "meta",
+        "attrs" => %{"http-equiv" => "refresh"},
+        "content" => "0;url=/x"
+      }
+
+      for {id, context} <- [{"page:" <> ctx.page.id, %{}}, {"layout:" <> layout.id, @agent}] do
+        assert {:error, %Ash.Error.Invalid{errors: [%{field: :tags, message: message}]}} =
+                 seo_update(id, %{tags: [refresh]}, ctx.master, ctx.site, context)
+
+        assert message =~ ~s|<meta http-equiv="refresh"> cannot be a head tag|
+      end
+
+      assert Ash.get!(MishkaCmsCore.Runtime.Layout, layout.id, authorize?: false).seo_tags ==
+               layout.seo_tags
+    end
+
     test "an agent writes a layout's SEO with no page switch; the hub asks first", ctx do
       layout = create_layout!(site_id: ctx.site.id)
 

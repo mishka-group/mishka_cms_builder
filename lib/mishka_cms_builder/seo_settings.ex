@@ -37,6 +37,12 @@ defmodule MishkaCmsBuilder.SeoSettings do
   Every one of them may name a variable, `{{post.title}}`; a plugin on
   `MishkaCmsCore.Runtime.Seo.event/0` fills what the page leaves empty. A layout stores tags only.
 
+  ## A tag that could run a script
+
+  The head never draws a tag that could run a script or send the visitor to another page, so Save
+  refuses one with a sentence that names it, before the document is written
+  (`MishkaCmsCore.Runtime.Resources.Validations.SeoTags`, which the document's own write runs too).
+
   ## An agent
 
   An agent writes a page's SEO, or a draft's, only while a person has turned agents on for that
@@ -117,6 +123,7 @@ defmodule MishkaCmsBuilder.SeoSettings do
       require_atomic? false
 
       validate fn changeset, context -> __MODULE__.agents_on(changeset, context) end
+      validate {MishkaCmsCore.Runtime.Resources.Validations.SeoTags, attribute: :tags}
 
       manual fn changeset, context -> __MODULE__.save(changeset, context) end
 

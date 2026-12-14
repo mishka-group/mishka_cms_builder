@@ -841,6 +841,34 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       assert stored_tag(saved, "property", "fb:app_id").content == "123"
     end
 
+    test "a custom tag that could run a script is refused on Save with a sentence naming it", %{
+      conn: conn,
+      page: page
+    } do
+      {:ok, view, _html} = open_builder(conn, page)
+      open_seo(view)
+
+      seo_change(view, %{"add" => "custom"}, ["add"])
+
+      seo_change(
+        view,
+        %{
+          "custom_kind" => "rel",
+          "custom_key" => "stylesheet",
+          "add_value" => "javascript:alert(1)"
+        },
+        ["add_value"]
+      )
+
+      view |> element("#pb-seo-add-confirm") |> render_click()
+      seo_save(view)
+
+      assert seo_text(view, "#pb-seo-errors") =~
+               ~s|<link href="javascript:alert(1)"> cannot be a head tag|
+
+      refute reread!(MishkaCmsCore.Runtime.Page, page.id) |> stored_tag("rel", "stylesheet")
+    end
+
     test "an enumerated tag offers its values, and robots its directives", %{
       conn: conn,
       page: page
