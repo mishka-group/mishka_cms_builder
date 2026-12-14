@@ -188,11 +188,15 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgents do
     """
   end
 
-  @doc "The Turned on cell: who turned agents on, as `viewer` may see them, and when."
+  @doc """
+  The Turned on cell: who turned agents on, as `viewer` may see them, and when. An account the
+  viewer's read did not return is a master's (a site admin reads every account of its own site),
+  so it reads Master, as the editor's banner says.
+  """
   def by_cell(assigns) do
     assigns =
       Map.merge(assigns, %{
-        name: Presence.name(assigns.record.turned_on_by, assigns.viewer),
+        name: by_name(assigns.record, assigns.viewer),
         ago: Panels.ago(assigns.record.inserted_at)
       })
 
@@ -201,4 +205,9 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgents do
     <span class="block text-[11.5px] font-medium text-[#7c7a75]">{@ago}</span>
     """
   end
+
+  defp by_name(%{turned_on_by: nil, turned_on_by_id: id}, _viewer) when is_binary(id),
+    do: MishkaCmsCore.Accounts.Helper.label(:master)
+
+  defp by_name(%{turned_on_by: user}, viewer), do: Presence.name(user, viewer)
 end

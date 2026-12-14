@@ -129,6 +129,12 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgentsTest do
       assert text =~ page.name
       assert text =~ shared.name
       refute text =~ "Other site"
+      refute text =~ master.email |> to_string()
+      assert text =~ "Master"
+
+      assert view
+             |> element("#open-to-agents-table [phx-value-action=\"turn_off\"]")
+             |> has_element?()
     end
   end
 
@@ -277,6 +283,18 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgentsTest do
       view
       |> element("#open-to-agents-form-form")
       |> render_change(%{"form" => %{"target" => "page"}})
+
+      render_async(view)
+
+      assert [{_label, id}] =
+               MishkaCmsBuilder.OpenToAgents.candidate_options(%{
+                 current_user: admin,
+                 form: %Phoenix.HTML.Form{params: %{"target" => "page"}}
+               })
+               |> Enum.filter(&match?({_label, id} when id == page.id, &1))
+
+      assert id == page.id
+      assert [] == MishkaCmsBuilder.OpenToAgents.candidate_options(%{current_user: admin})
 
       view
       |> element("#open-to-agents-form-form")

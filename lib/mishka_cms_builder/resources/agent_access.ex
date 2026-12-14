@@ -248,9 +248,8 @@ defmodule MishkaCmsBuilder.AgentAccess do
           end
         end
 
-        field :document_id, :relation do
+        field :document_id, :select do
           required true
-          depends_on :target
           mode :search
           page_size 15
           options fn state -> OpenToAgents.candidate_options(state) end

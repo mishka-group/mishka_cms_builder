@@ -281,8 +281,9 @@ defmodule MishkaCmsBuilder.OpenToAgents do
     do: Enum.map(targets(actor), fn {target, label} -> {label, target_value(target)} end)
 
   @doc """
-  The form's document picker: the `candidates/2` of the kind picked in it, as `{label, id}`, a
-  master's under the name of each document's site (Shared for a shared one).
+  The form's document picker: the `candidates/2` of the kind picked in it (the form's own params, so
+  the list follows a new pick), as `{label, id}`, a master's under the name of each document's site
+  (Shared for a shared one). None before a kind is picked.
   """
   @spec candidate_options(map()) :: list()
   def candidate_options(%{current_user: actor} = state) do
@@ -320,10 +321,10 @@ defmodule MishkaCmsBuilder.OpenToAgents do
     end
   end
 
-  defp picked(state, field) do
-    values = Map.get(state, :field_values) || %{}
-    Map.get(values, field) || Map.get(values, Atom.to_string(field))
-  end
+  defp picked(%{form: %Phoenix.HTML.Form{params: params}}, field) when is_map(params),
+    do: Map.get(params, Atom.to_string(field))
+
+  defp picked(_state, _field), do: nil
 
   @doc """
   The form's params as the action takes them: the picked kind becomes the switch's `section` (and
