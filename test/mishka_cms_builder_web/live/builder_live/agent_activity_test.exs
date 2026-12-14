@@ -24,8 +24,6 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentActivityTest do
     end)
   end
 
-  defp hub(name, group), do: %{shared: %{hub: %{client_name: name, group: group}}}
-
   defp hub(name, group, app, client_id),
     do: %{
       shared: %{
