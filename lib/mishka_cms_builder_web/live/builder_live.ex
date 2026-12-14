@@ -107,6 +107,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   alias MishkaCmsBuilder.Tree.Shadow
   alias MishkaCmsCore.Runtime.Authoring.Tree.Serializer
   alias MishkaCmsCore.Sidebar
+  alias MishkaCmsBuilderWeb.Live.AgentConnect
   alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsBuilderWeb.Live.PageAgents
   alias MishkaCmsBuilderWeb.Live.Panels
@@ -2490,10 +2491,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
              ] and is_struct(draft, resource),
       do: {:noreply, PageAgents.draft_changed(socket, draft)}
 
-  # Somebody else's document, our own write coming back to us, or a row the forwarder has already
-  # handed to its table (`MishkaGervaz.Table.Realtime.attach/2` with `halt: false`).
-  def handle_info(%Phoenix.Socket.Broadcast{payload: %Ash.Notifier.Notification{}}, socket),
-    do: {:noreply, socket}
+  # Somebody else's document, our own write coming back to us, a row the forwarder has already
+  # handed to its table (`MishkaGervaz.Table.Realtime.attach/2` with `halt: false`), or one of the
+  # topics the agents' guide names (`PageAgents.watched/2`, which leaves any other alone).
+  def handle_info(
+        %Phoenix.Socket.Broadcast{payload: %Ash.Notifier.Notification{}} = broadcast,
+        socket
+      ),
+      do: {:noreply, PageAgents.watched(socket, broadcast)}
 
   def handle_info({:builder_session, token, _message}, socket),
     do: {:noreply, sync_session(socket, token)}
@@ -3152,6 +3157,15 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     do: {:noreply, assign(socket, :right_tab, rail_tab(socket, tab))}
 
   def handle_event("toggle_agents", _params, socket), do: {:noreply, PageAgents.toggle(socket)}
+
+  def handle_event("agent_connect", params, socket),
+    do: {:noreply, PageAgents.connect_event(socket, params)}
+
+  def handle_event("agent_card_answer", params, socket),
+    do: {:noreply, PageAgents.answer_card(socket, params)}
+
+  def handle_event("agent_card_note", params, socket),
+    do: {:noreply, PageAgents.note_card(socket, params)}
 
   def handle_event("dismiss_elsewhere", _params, socket),
     do: {:noreply, PageAgents.dismiss(socket)}
@@ -8484,11 +8498,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
             agent_card={@agent_card}
             agent_activity={PageAgents.activity(@editors, @agent_working)}
             agent_now={@agent_now}
+            agent_connect={@agent_connect}
             record={@record}
             section={@section}
             current_user={@current_user}
           />
         </div>
+
+        <AgentConnect.dialog :if={is_map(@agent_card)} card={@agent_card} connect={@agent_connect} />
 
         <Shell.command_palette
           :if={@command_open}

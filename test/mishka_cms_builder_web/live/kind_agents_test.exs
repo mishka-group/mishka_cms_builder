@@ -13,6 +13,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAgentsTest do
 
   alias MishkaCmsBuilder.{AgentAccess, AgentKindDocument, DocumentSession, Hold, Presence}
   alias MishkaCmsBuilder.Test.{AgentKind, HeldKind}
+  alias MishkaCmsBuilder.Test.Plugins.AgentGuide
 
   @agent %{shared: %{hub: %{client_name: "Claude Code", group: "content"}}}
 
@@ -104,7 +105,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAgentsTest do
         render_click(view, "set_rail_tab", %{"tab" => "assistant"})
 
         assert has_element?(view, ~s(#pb-agents-more[aria-expanded="false"]))
-        assert has_element?(view, "#pb-agents-details[hidden] #pb-agents-connect")
+        assert has_element?(view, "#pb-agents-details[inert] #pb-agents-connect")
 
         assert has_element?(
                  view,
@@ -125,6 +126,68 @@ defmodule MishkaCmsBuilderWeb.Live.KindAgentsTest do
         assert has_element?(view, "[data-role=pb-connect-text]", "https://hub.example/mcp")
         assert has_element?(view, "#pb-agents-connect", site.id)
       end
+    end
+  end
+
+  describe "the Connect an agent dialog on a kind's record" do
+    setup %{site: site, id: id} do
+      AgentGuide.put(test: self(), cards: [%{id: "card-1", title: "Run workflows.apply"}])
+      on_exit(&AgentGuide.forget/0)
+
+      Enum.each(AgentGuide.plugins(), fn {module, event} -> register_plugin(module, event) end)
+      AgentKind.Document.put_site(id, site.id)
+      :ok
+    end
+
+    for who <- [:master, :site_admin] do
+      test "#{who}: opens on the first switch, makes a key, and answers a card in place",
+           %{conn: conn, site: site, id: id} do
+        conn =
+          case unquote(who) do
+            :master -> conn
+            :site_admin -> narrow_conn(site, ["*"])
+          end
+
+        {:ok, view, _html} = live(conn, path("test.agent", id))
+        switch_on!(view)
+        person = :sys.get_state(view.pid).socket.assigns.current_user.id
+
+        assert has_element?(view, ~s(#pb-connect[data-step="2"]))
+        render_click(view, "agent_connect", %{"do" => "step", "to" => "3"})
+        view |> element("#pb-connect-way-key") |> render_click()
+        view |> element("#pb-connect-make-key") |> render_click()
+
+        assert_receive {:agent_key, ^person, "claude_code"}
+        assert has_text?(view, "#pb-connect-key-token", "mhub_test_claude_code")
+
+        assert_receive {:agent_cards, ^id}
+        view |> element("#pb-agent-card-approve-card-1") |> render_click()
+
+        assert_receive {:agent_answer, %{card_id: "card-1", answer: :approve, context: %{}}}
+        refute has_element?(view, "#pb-agent-card-card-1")
+      end
+    end
+
+    test "a card broadcast on the guide's topic is read in the kind's editor", %{
+      conn: conn,
+      site: site,
+      id: id
+    } do
+      {:ok, view, _html} = live(conn, path("test.agent", id))
+      switch_on!(view)
+      assert_receive {:agent_cards, ^id}
+
+      AgentGuide.put(cards: [%{id: "card-2", title: "Another"}])
+
+      send(view.pid, %Phoenix.Socket.Broadcast{
+        topic: AgentGuide.topic(:cards, site.id),
+        event: "changed",
+        payload: %Ash.Notifier.Notification{data: %{id: "card-2"}}
+      })
+
+      render(view)
+      assert has_element?(view, "#pb-agent-card-card-2")
+      refute has_element?(view, "#pb-agent-card-card-1")
     end
   end
 

@@ -9373,6 +9373,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
 
   attr(:agent_now, :any, default: nil, doc: "the time the activity line's \"ago\" counts from")
 
+  attr(:agent_connect, :map,
+    default: nil,
+    doc: "the \"Connect an agent\" dialog's state and the document's cards (`PageAgents`)"
+  )
+
   # `record` is read by `.audit`, which derives its findings from the document and the row, and by
   # `.layers`, whose `.interface` group is a view of two of that row's columns. `section` says which
   # kind of document this is, which is the only thing that decides whether that group exists at all.
@@ -9416,6 +9421,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         current_user={@current_user}
         activity={@agent_activity}
         now={@agent_now}
+        connect={@agent_connect}
       />
       <div
         :if={@right_tab == :assistant and not AiBackend.connected?()}

@@ -25,6 +25,23 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
       milliseconds, 4 seconds by default), and `{:agent_activity, :clock}` every 30 seconds while
       a change is shown keeps its "ago" true. Both go to `activity_message/2`.
 
+  ## Connecting an agent and its decisions
+
+  The "Connect an agent" dialog (`MishkaCmsBuilderWeb.Live.AgentConnect`) walks a person through
+  turning agents on, picking their agent, signing in or making a key, copying the setup and
+  testing it, all here; the package that connects agents answers it through
+  `MishkaCmsBuilder.AgentConnect`'s events. Its state is the `:agent_connect` assign
+  (`connect_event/2` takes the dialog's presses as `"agent_connect"` with a `"do"`). It opens by
+  itself, once, on its second step, when the person turns agents on from the banner with none of
+  their agents here yet and a package fills the guide.
+
+  While agents are on, the document's waiting decision cards the person may answer are drawn in
+  the Assistant tab with Approve and Reject (`answer_card/2`, `"agent_card_answer"`), read again
+  on each broadcast of the guide's `cards` topics. While the dialog's test waits, the guide's
+  `connect` topics are followed too, and the test turns "Connected" on what
+  `"builder:agent:status"` says of a broadcast, or when one of the person's agents reaches the
+  document's presence. `watched/2` takes those broadcasts.
+
   An editor kind's page (`MishkaCmsBuilderWeb.Live.KindHost`) draws the same card for its record,
   with the section `{:kind, key}` and the record as `%{id, site_id}`: `assign_card/4`,
   `refresh_agents/2` and `toggle/3` serve it.
@@ -56,10 +73,10 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  import Phoenix.Component, only: [assign: 2, assign: 3]
+  import Phoenix.Component, only: [assign: 2, assign: 3, assign_new: 3]
   import Phoenix.LiveView, only: [connected?: 1, push_navigate: 2, put_flash: 3]
 
-  alias MishkaCmsBuilder.{AgentAccess, Document, EditorSession, Presence}
+  alias MishkaCmsBuilder.{AgentAccess, AgentConnect, Document, EditorSession, Presence}
   alias MishkaCmsBuilder.EditorSession.Keeper
   alias MishkaCmsBuilder.States.EditorSessionState
   alias MishkaCmsBuilderWeb.Paths
@@ -144,6 +161,7 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
     socket
     |> assign(:agent_card, %{card | agents: Presence.agents(editors)})
     |> follow_activity(editors)
+    |> present(editors)
   end
 
   def refresh_agents(socket, editors), do: follow_activity(socket, editors)
@@ -294,21 +312,50 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
   """
   @spec assign_card(Phoenix.LiveView.Socket.t(), AgentAccess.section(), map() | nil, map() | nil) ::
           Phoenix.LiveView.Socket.t()
-  def assign_card(socket, _section, nil, _actor), do: assign(socket, :agent_card, nil)
+  def assign_card(socket, _section, nil, _actor) do
+    socket
+    |> assign(:agent_card, nil)
+    |> assign_new(:agent_connect, &closed/0)
+  end
 
   def assign_card(socket, section, record, actor) do
     access = AgentAccess.on(section, record.id, site(actor, record))
+    on? = not is_nil(access)
+    {entries, guide} = entries(section, record, actor, on?)
 
     card = %{
-      on?: not is_nil(access),
+      on?: on?,
       by: by(access, actor),
       at: access && access.inserted_at,
       agents: Presence.agents(socket.assigns[:editors] || []),
-      entries: entries(section, record, actor, not is_nil(access))
+      entries: entries,
+      guide: guide,
+      section: section_name(section),
+      base: %{section: section_name(section), resource_id: record.id, site_id: record.site_id}
     }
 
-    assign(socket, :agent_card, card)
+    socket
+    |> assign(:agent_card, card)
+    |> assign_new(:agent_connect, &closed/0)
+    |> assign_new(:agent_watch, fn -> MapSet.new() end)
+    |> follow_cards(card)
   end
+
+  defp closed,
+    do: %{
+      open?: false,
+      step: 1,
+      agent: nil,
+      way: :browser,
+      key: nil,
+      key_error: nil,
+      test: nil,
+      opened?: false,
+      cards: [],
+      reasons: [],
+      card_said: nil,
+      noted: MapSet.new()
+    }
 
   defp site(%{site_id: site_id}, _record) when is_binary(site_id), do: site_id
   defp site(_actor, record), do: record.site_id
@@ -323,17 +370,19 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
   end
 
   defp entries(section, record, actor, on?) do
-    %{
-      section: section_name(section),
-      resource_id: record.id,
-      site_id: record.site_id,
-      actor: actor,
-      on?: on?,
-      entries: []
-    }
-    |> then(&Events.transform(@connect_event, &1))
-    |> Map.get(:entries, [])
-    |> Enum.flat_map(&entry/1)
+    answer =
+      Events.transform(@connect_event, %{
+        section: section_name(section),
+        resource_id: record.id,
+        site_id: record.site_id,
+        actor: actor,
+        on?: on?,
+        entries: [],
+        guide: nil
+      })
+
+    {answer |> Map.get(:entries, []) |> Enum.flat_map(&entry/1),
+     AgentConnect.guide(Map.get(answer, :guide))}
   end
 
   defp entry(%{label: label, choices: choices} = entry)
@@ -380,10 +429,33 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
     actor = assigns[:current_user]
 
     case switch(card, section, record, actor) do
-      :ok -> assign_card(socket, section, record, actor)
-      {:error, _reason} -> put_flash(socket, :error, refused())
+      :ok ->
+        socket
+        |> assign_card(section, record, actor)
+        |> first_open(card)
+
+      {:error, _reason} ->
+        put_flash(socket, :error, refused())
     end
   end
+
+  # THE FIRST TIME AGENTS GO ON HERE, the dialog opens on its second step by itself, unless the
+  # person's own agent is already on the document, or nobody connects agents on this site.
+  defp first_open(%{assigns: %{agent_card: %{on?: true, guide: %{}}} = assigns} = socket, %{
+         on?: false
+       }) do
+    mine? = Enum.any?(assigns.agent_card.agents, &(&1[:person_id] == actor_id(assigns)))
+
+    case assigns.agent_connect do
+      %{opened?: false, open?: false} when not mine? -> open(socket, 2)
+      _seen -> socket
+    end
+  end
+
+  defp first_open(socket, _before), do: socket
+
+  defp actor_id(%{current_user: %{id: id}}), do: id
+  defp actor_id(_assigns), do: nil
 
   defp switch(%{on?: true}, section, record, actor),
     do: AgentAccess.turn_off(section, record, actor)
@@ -454,6 +526,253 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
   @doc "Puts the other session's line away."
   @spec dismiss(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
   def dismiss(socket), do: assign(socket, :elsewhere, nil)
+
+  @doc """
+  Takes a press in the "Connect an agent" dialog, `"agent_connect"` with its `"do"`: `open`,
+  `close`, `step` (`"to"`), `agent` (`"key"`), `way` (`"way"`: `browser` or `key`), `key` (makes a
+  key on `"builder:agent:key"`), `test` (waits for the agent's first call) and `stop`.
+  """
+  @spec connect_event(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def connect_event(%{assigns: %{agent_card: %{}}} = socket, %{"do" => what} = params),
+    do: connect(socket, what, params)
+
+  def connect_event(socket, _params), do: socket
+
+  defp connect(socket, "open", _params) do
+    case socket.assigns.agent_card do
+      %{on?: true} -> open(socket, 2)
+      _off -> open(socket, 1)
+    end
+  end
+
+  defp connect(socket, "close", _params) do
+    socket
+    |> stop_test()
+    |> update_connect(&%{&1 | open?: false, key: nil, key_error: nil, test: nil})
+  end
+
+  defp connect(socket, "step", %{"to" => to}) when to in 1..4,
+    do: update_connect(socket, &%{&1 | step: to})
+
+  defp connect(socket, "step", %{"to" => to}) when is_binary(to) do
+    case Integer.parse(to) do
+      {step, ""} -> connect(socket, "step", %{"to" => step})
+      _other -> socket
+    end
+  end
+
+  defp connect(socket, "agent", %{"key" => key}) do
+    case Enum.any?(guide_agents(socket), &(&1.key == key)) do
+      true -> update_connect(socket, &%{&1 | agent: key})
+      false -> socket
+    end
+  end
+
+  defp connect(socket, "way", %{"way" => way}) when way in ["browser", "key"],
+    do: update_connect(socket, &%{&1 | way: String.to_existing_atom(way)})
+
+  defp connect(%{assigns: %{agent_connect: %{key: nil} = state}} = socket, "key", _params) do
+    case AgentConnect.key(base(socket), state.agent || first_agent(socket)) do
+      {:ok, key} -> update_connect(socket, &%{&1 | key: key, key_error: nil, way: :key})
+      {:error, sentence} -> update_connect(socket, &%{&1 | key_error: sentence})
+      nil -> update_connect(socket, &%{&1 | key_error: nobody()})
+    end
+  end
+
+  defp connect(socket, "test", _params) do
+    socket
+    |> update_connect(&%{&1 | test: %{since: DateTime.utc_now(), status: nil}})
+    |> subscribe(connect_topics(socket))
+    |> present(socket.assigns[:editors] || [])
+  end
+
+  defp connect(socket, "stop", _params),
+    do: socket |> stop_test() |> update_connect(&%{&1 | test: nil})
+
+  defp connect(socket, _what, _params), do: socket
+
+  defp open(socket, step) do
+    update_connect(socket, fn state ->
+      %{state | open?: true, opened?: true, step: step, agent: state.agent || first_agent(socket)}
+    end)
+  end
+
+  defp update_connect(socket, fun),
+    do: assign(socket, :agent_connect, fun.(socket.assigns[:agent_connect] || closed()))
+
+  defp guide_agents(%{assigns: %{agent_card: %{guide: %{agents: agents}}}}), do: agents
+  defp guide_agents(_socket), do: []
+
+  defp first_agent(socket) do
+    case guide_agents(socket) do
+      [%{key: key} | _rest] -> key
+      [] -> nil
+    end
+  end
+
+  defp base(%{assigns: %{agent_card: %{base: base}} = assigns}),
+    do: Map.put(base, :actor, assigns[:current_user])
+
+  defp nobody, do: gettext("Nothing on this site can make a key.")
+
+  @doc """
+  Answers a decision card of this document as the person at the editor, `"agent_card_answer"`
+  with `"card"`, `"answer"` (`approve` or `reject`) and, for a refusal, `"reason_kind"` and
+  `"note"`. The cards are read again after it, and the answer's sentence is shown by them.
+  """
+  @spec answer_card(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def answer_card(
+        %{assigns: %{agent_card: %{base: _base}}} = socket,
+        %{"card" => card_id, "answer" => answer} = params
+      )
+      when answer in ["approve", "reject"] do
+    said =
+      AgentConnect.answer(base(socket), %{
+        card_id: card_id,
+        answer: String.to_existing_atom(answer),
+        reason_kind: params["reason_kind"],
+        note: params["note"]
+      })
+
+    socket
+    |> read_cards(nil)
+    |> update_connect(
+      &%{&1 | card_said: card_said(card_id, said), noted: MapSet.delete(&1.noted, card_id)}
+    )
+  end
+
+  def answer_card(socket, _params), do: socket
+
+  @doc """
+  Follows a refusal being written, `"agent_card_note"` with `"card"` and `"note"`: its Reject
+  waits for words, since a refusal tells the agent why.
+  """
+  @spec note_card(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def note_card(socket, %{"card" => card_id, "note" => note})
+      when is_binary(card_id) and is_binary(note) do
+    noted? = String.trim(note) != ""
+
+    update_connect(socket, fn %{noted: noted} = state ->
+      %{state | noted: (noted? && MapSet.put(noted, card_id)) || MapSet.delete(noted, card_id)}
+    end)
+  end
+
+  def note_card(socket, _params), do: socket
+
+  defp card_said(id, {:ok, sentence}), do: %{id: id, tone: :ok, text: sentence}
+  defp card_said(id, {:error, sentence}), do: %{id: id, tone: :bad, text: sentence}
+  defp card_said(id, nil), do: %{id: id, tone: :bad, text: nobody_answers()}
+
+  defp nobody_answers, do: gettext("Nothing on this site answers decision cards.")
+
+  @doc """
+  Takes a broadcast on one of the guide's topics: on a `cards` topic the document's cards are read
+  again (`"builder:agent:cards"`, which may say nothing changed), and while the dialog's test waits,
+  one on a `connect` topic is asked of `"builder:agent:status"`. Any other is left alone.
+  """
+  @spec watched(Phoenix.LiveView.Socket.t(), Phoenix.Socket.Broadcast.t()) ::
+          Phoenix.LiveView.Socket.t()
+  def watched(%{assigns: %{agent_card: %{guide: %{watch: watch}}}} = socket, %{
+        topic: topic,
+        payload: payload
+      }) do
+    cond do
+      topic in watch.cards -> read_cards(socket, payload)
+      topic in watch.connect -> tested(socket, payload)
+      true -> socket
+    end
+  end
+
+  def watched(socket, _broadcast), do: socket
+
+  defp tested(
+         %{assigns: %{agent_connect: %{test: %{since: since, status: nil}} = state}} = socket,
+         payload
+       ) do
+    key_id = state.key && state.key.id
+
+    case AgentConnect.status(base(socket), %{since: since, key_id: key_id, message: payload}) do
+      nil -> socket
+      status -> connected(socket, status)
+    end
+  end
+
+  defp tested(socket, _payload), do: socket
+
+  # The dialog's test is over once its agent is seen: the connect topics are left at once.
+  defp connected(socket, status) do
+    socket
+    |> stop_test()
+    |> update_connect(&put_in(&1, [:test, :status], status))
+  end
+
+  # ONE OF THE PERSON'S AGENTS ON THE DOCUMENT is the test's answer too, whichever way it came in.
+  defp present(
+         %{assigns: %{agent_connect: %{test: %{status: %{state: :working}}}}} = socket,
+         _editors
+       ),
+       do: socket
+
+  defp present(%{assigns: %{agent_connect: %{test: %{}}} = assigns} = socket, editors) do
+    me = actor_id(assigns)
+
+    case Enum.find(Presence.agents(editors), &(&1[:person_id] == me)) do
+      nil -> socket
+      agent -> connected(socket, %{state: :working, name: agent.agent, at: DateTime.utc_now()})
+    end
+  end
+
+  defp present(socket, _editors), do: socket
+
+  defp follow_cards(socket, %{on?: true, guide: %{watch: %{cards: topics}}}) do
+    case connected?(socket) do
+      true -> socket |> subscribe(topics) |> read_cards(nil)
+      false -> socket
+    end
+  end
+
+  defp follow_cards(socket, _card), do: update_connect(socket, &%{&1 | cards: []})
+
+  defp read_cards(%{assigns: %{agent_card: %{on?: true, base: _base}}} = socket, message) do
+    case AgentConnect.cards(base(socket), message) do
+      :unchanged -> socket
+      {cards, reasons} -> update_connect(socket, &%{&1 | cards: cards, reasons: reasons})
+    end
+  end
+
+  defp read_cards(socket, _message), do: socket
+
+  defp connect_topics(%{assigns: %{agent_card: %{guide: %{watch: %{connect: topics}}}}}),
+    do: topics
+
+  defp connect_topics(_socket), do: []
+
+  defp subscribe(socket, topics) do
+    watching = socket.assigns[:agent_watch] || MapSet.new()
+
+    case connected?(socket) do
+      true ->
+        topics
+        |> Enum.reject(&MapSet.member?(watching, &1))
+        |> Enum.each(&Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
+
+        assign(socket, :agent_watch, MapSet.union(watching, MapSet.new(topics)))
+
+      false ->
+        socket
+    end
+  end
+
+  defp stop_test(socket) do
+    topics = connect_topics(socket)
+    Enum.each(topics, &Phoenix.PubSub.unsubscribe(MishkaCmsCore.PubSub, &1))
+
+    assign(
+      socket,
+      :agent_watch,
+      MapSet.difference(socket.assigns[:agent_watch] || MapSet.new(), MapSet.new(topics))
+    )
+  end
 
   @doc "Whether `topic` is the switch's topic of the open document."
   @spec switch_topic?(Phoenix.LiveView.Socket.t(), String.t()) :: boolean()

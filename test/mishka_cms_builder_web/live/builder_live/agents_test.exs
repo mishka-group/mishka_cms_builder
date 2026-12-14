@@ -98,16 +98,19 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentsTest do
         assert actor(view).site_id == site_of(context, unquote(who))
         assert has_element?(view, ~s(#pb-agents[data-state="off"]))
         assert has_element?(view, ~s(#pb-agents-more[aria-expanded="false"]))
-        assert has_element?(view, "#pb-agents-details[hidden] #pb-agents-connect")
-        assert has_element?(view, "#pb-agents-details[hidden] #pb-agents-by")
+        assert has_element?(view, "#pb-agents-details[inert] #pb-agents-connect")
+        assert has_element?(view, "#pb-agents-details[inert] #pb-agents-by")
+        refute has_element?(view, "#pb-agents-details[data-open]")
 
         assert [
-                 {"toggle_attr", %{"attr" => ["hidden", ""], "to" => "#pb-agents-details"}},
+                 {"toggle_attr", %{"attr" => ["data-open", ""], "to" => "#pb-agents-details"}},
+                 {"toggle_attr", %{"attr" => ["inert", ""], "to" => "#pb-agents-details"}},
                  {"toggle_attr", %{"attr" => ["aria-expanded", "true", "false"]}}
                ] = click_ops(view, "#pb-agents-more")
 
         close = click_ops(view, "#pb-agents-close")
-        assert {"set_attr", %{"attr" => ["hidden", ""], "to" => "#pb-agents-details"}} in close
+        assert {"remove_attr", %{"attr" => "data-open", "to" => "#pb-agents-details"}} in close
+        assert {"set_attr", %{"attr" => ["inert", ""], "to" => "#pb-agents-details"}} in close
 
         assert {"set_attr", %{"attr" => ["aria-expanded", "false"], "to" => "#pb-agents-more"}} in close
       end
@@ -120,7 +123,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentsTest do
 
         assert has_element?(view, ~s(#pb-agents[data-state="on"]))
         assert has_text?(view, "#pb-agents-status", "On")
-        assert has_element?(view, "#pb-agents-details[hidden]")
+        assert has_element?(view, "#pb-agents-details[inert]")
         assert has_text?(view, "#pb-agents-by", "Turned on by")
         assert AgentAccess.on(:page, context.page.id, context.site.id)
 

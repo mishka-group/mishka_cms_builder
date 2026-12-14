@@ -1241,6 +1241,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_event("toggle_agents", _params, %{assigns: %{session: session}} = socket),
     do: {:halt, PageAgents.toggle(socket, agent_section(session), agent_record(session))}
 
+  def handle_event("agent_connect", params, socket),
+    do: {:halt, PageAgents.connect_event(socket, params)}
+
+  def handle_event("agent_card_answer", params, socket),
+    do: {:halt, PageAgents.answer_card(socket, params)}
+
+  def handle_event("agent_card_note", params, socket),
+    do: {:halt, PageAgents.note_card(socket, params)}
+
   def handle_event(event, _params, %{assigns: %{hold: %{mine?: false}}} = socket)
       when event in ~w(pick_entry add_entry),
       do: {:halt, watching(socket)}
@@ -2173,6 +2182,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       )
 
     {:halt, new_socket}
+  end
+
+  def handle_info(
+        %Phoenix.Socket.Broadcast{payload: %Ash.Notifier.Notification{}} = broadcast,
+        %{assigns: %{agent_card: %{guide: %{watch: watch}}}} = socket
+      )
+      when is_map(watch) do
+    case broadcast.topic in watch.cards or broadcast.topic in watch.connect do
+      true -> {:halt, PageAgents.watched(socket, broadcast)}
+      false -> {:halt, overlaid(socket, broadcast)}
+    end
   end
 
   def handle_info({:form_saved, :create, %MishkaCmsBuilder.KindDraftName{name: name}}, socket),

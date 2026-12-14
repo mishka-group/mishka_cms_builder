@@ -42,6 +42,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaCmsBuilder.LibraryEntry
+  alias MishkaCmsBuilderWeb.Live.AgentConnect
   alias MishkaCmsBuilderWeb.Live.KindAssistant
   alias MishkaCmsBuilderWeb.Live.KindAudit
   alias MishkaCmsBuilderWeb.Live.KindCode
@@ -388,6 +389,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             activity={PageAgents.activity(@editors, assigns[:agent_working] || %{})}
             history={%{tab: "history"}}
             now={assigns[:agent_now]}
+            connect={assigns[:agent_connect]}
           />
           <div class="min-h-0 flex-1 overflow-y-auto">
             <.rail_body
@@ -456,6 +458,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         current_user={@current_user}
         overlay={@overlay}
         editable?={@editable?}
+      />
+      <AgentConnect.dialog
+        :if={is_map(assigns[:agent_card]) and is_map(assigns[:agent_connect])}
+        card={@agent_card}
+        connect={@agent_connect}
       />
     </div>
     """

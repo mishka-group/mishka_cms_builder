@@ -24,15 +24,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
   ## Test ids
 
   `pb-agents` (`data-state` `off`, `on` or `working`), `pb-agents-more` (the row, `aria-expanded`),
-  `pb-agents-status`, `pb-agents-switch`, `pb-agents-details` (`hidden` while closed),
-  `pb-agents-by`, `pb-agents-connected`, `pb-agents-connect` and `pb-agents-close`. The activity
+  `pb-agents-status`, `pb-agents-switch`, `pb-agents-details` (`inert` while closed, `data-open`
+  while open, its height animated),
+  `pb-agents-by`, `pb-agents-connected`, `pb-agents-connect-more` (the "Connect an agent"
+  accordion's row, `aria-expanded`), `pb-agents-connect-body` (`inert` while closed),
+  `pb-agents-connect`, `pb-agents-connect-start` (opens the dialog) and `pb-agents-close`. The
+  decision cards above the row are `MishkaCmsBuilderWeb.Live.AgentConnect.cards/1`'s. The activity
   line is `pb-agents-activity`, each row `data-role="pb-activity"` with `data-kind` (`agent` or
   `person`) and, for an agent, `data-state` (`working` or `idle`); `pb-activity-more` is its "+N".
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaCmsBuilderWeb.Live.Panels
+  alias MishkaCmsBuilderWeb.Live.{AgentConnect, Panels}
   alias MishkaCmsCore.Builder.Kind.Info
   alias Phoenix.LiveView.JS
 
@@ -54,6 +58,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
   )
 
   attr(:now, :any, default: nil, doc: "the time the activity line's \"ago\" counts from")
+
+  attr(:connect, :map,
+    default: nil,
+    doc:
+      "the \"Connect an agent\" dialog's state, with this document's decision cards (`MishkaCmsBuilderWeb.Live.PageAgents`'s `:agent_connect`)"
+  )
 
   @doc """
   The agents banner: one slim row at the top of the Assistant tab, under the rail's tabs, with the
@@ -77,6 +87,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
       data-state={state(@card, @count)}
       class="flex flex-none flex-col border-b border-(--pb-border) bg-(--pb-float)"
     >
+      <AgentConnect.cards :if={@connect} connect={@connect} />
       <div class="flex items-center gap-2 py-2 pr-3 pl-2">
         <button
           type="button"
@@ -84,7 +95,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
           aria-expanded="false"
           aria-controls="pb-agents-details"
           phx-click={
-            JS.toggle_attribute({"hidden", ""}, to: "#pb-agents-details")
+            JS.toggle_attribute({"data-open", ""}, to: "#pb-agents-details")
+            |> JS.toggle_attribute({"inert", ""}, to: "#pb-agents-details")
             |> JS.toggle_attribute({"aria-expanded", "true", "false"})
           }
           class="group flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-[10px] px-1.5 py-1 text-left hover:bg-(--pb-subtle) aria-expanded:bg-(--pb-subtle) max-[640px]:min-h-11"
@@ -118,7 +130,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
           <Panels.icon
             name={:chevron_down}
             size={13}
-            class="flex-none text-(--pb-text-3) transition-transform group-aria-expanded:rotate-180"
+            class="flex-none text-(--pb-text-3) transition-transform duration-200 group-aria-expanded:rotate-180 motion-reduce:transition-none"
           />
         </button>
         <button
@@ -146,58 +158,69 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
 
       <div
         id="pb-agents-details"
-        hidden
-        class="flex max-h-[min(55vh,440px)] flex-col gap-3 overflow-y-auto border-t border-(--pb-border) px-3 pt-2.5 pb-3"
+        inert
+        class={[
+          "grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
+          "data-open:grid-rows-[1fr] data-open:opacity-100"
+        ]}
       >
-        <p class="m-0 text-[11px] font-medium leading-[1.55] text-(--pb-text-muted-3)">
-          {gettext(
-            "An agent such as Claude Code changes a draft through this editor: everyone here sees each change land, and each one is an undo step in History."
-          )}
-        </p>
+        <div class="min-h-0 overflow-hidden">
+          <div class="flex max-h-[min(55vh,440px)] flex-col gap-3 overflow-y-auto border-t border-(--pb-border) px-3 pt-2.5 pb-3">
+            <p class="m-0 text-[11px] font-medium leading-[1.55] text-(--pb-text-muted-3)">
+              {gettext(
+                "An agent such as Claude Code changes a draft through this editor: everyone here sees each change land, and each one is an undo step in History."
+              )}
+            </p>
 
-        <p id="pb-agents-by" class="m-0 text-[11.5px] font-semibold leading-[1.45] text-(--pb-text-2)">
-          {by(@card)}
-        </p>
+            <p
+              id="pb-agents-by"
+              class="m-0 text-[11.5px] font-semibold leading-[1.45] text-(--pb-text-2)"
+            >
+              {by(@card)}
+            </p>
 
-        <div :if={@card.on?} id="pb-agents-connected" class="flex flex-col gap-1">
-          <p class="m-0 text-[10.5px] font-bold uppercase tracking-[.04em] text-(--pb-text-3)">
-            {gettext("Connected now")}
-          </p>
-          <p
-            :if={@card.agents == []}
-            id="pb-agents-none"
-            class="m-0 text-[11.5px] font-medium text-(--pb-text-3)"
-          >
-            {gettext("No agent is working on this now.")}
-          </p>
-          <span
-            :for={agent <- @card.agents}
-            id={"pb-agent-#{:erlang.phash2(agent.id)}"}
-            data-role="pb-agent"
-            class="flex items-center gap-2 text-[11.5px] font-semibold text-(--pb-text)"
-          >
-            <span class="grid size-5 flex-none place-items-center rounded-[6px] bg-(--pb-focus-soft) font-['Space_Grotesk'] text-[9px] font-bold text-(--pb-focus)">
-              {agent.initials}
-            </span>
-            <span class="min-w-0 truncate">{agent.name}</span>
-          </span>
+            <div :if={@card.on?} id="pb-agents-connected" class="flex flex-col gap-1">
+              <p class="m-0 text-[10.5px] font-bold uppercase tracking-[.04em] text-(--pb-text-3)">
+                {gettext("Connected now")}
+              </p>
+              <p
+                :if={@card.agents == []}
+                id="pb-agents-none"
+                class="m-0 text-[11.5px] font-medium text-(--pb-text-3)"
+              >
+                {gettext("No agent is working on this now.")}
+              </p>
+              <span
+                :for={agent <- @card.agents}
+                id={"pb-agent-#{:erlang.phash2(agent.id)}"}
+                data-role="pb-agent"
+                class="flex items-center gap-2 text-[11.5px] font-semibold text-(--pb-text)"
+              >
+                <span class="grid size-5 flex-none place-items-center rounded-[6px] bg-(--pb-focus-soft) font-['Space_Grotesk'] text-[9px] font-bold text-(--pb-focus)">
+                  {agent.initials}
+                </span>
+                <span class="min-w-0 truncate">{agent.name}</span>
+              </span>
+            </div>
+
+            <.connect entries={@card.entries} />
+
+            <button
+              type="button"
+              id="pb-agents-close"
+              phx-click={
+                JS.remove_attribute("data-open", to: "#pb-agents-details")
+                |> JS.set_attribute({"inert", ""}, to: "#pb-agents-details")
+                |> JS.set_attribute({"aria-expanded", "false"}, to: "#pb-agents-more")
+                |> JS.focus(to: "#pb-agents-more")
+              }
+              class="inline-flex h-7 cursor-pointer items-center justify-center gap-1.5 self-end rounded-[8px] border border-(--pb-border) bg-(--pb-float) px-2.5 text-[11px] font-semibold text-(--pb-text-2) hover:bg-(--pb-subtle) max-[640px]:h-11 max-[640px]:self-stretch"
+            >
+              <Panels.icon name={:chevron_up} size={12} />
+              {gettext("Close")}
+            </button>
+          </div>
         </div>
-
-        <.connect :if={@card.entries != []} entries={@card.entries} />
-
-        <button
-          type="button"
-          id="pb-agents-close"
-          phx-click={
-            JS.set_attribute({"hidden", ""}, to: "#pb-agents-details")
-            |> JS.set_attribute({"aria-expanded", "false"}, to: "#pb-agents-more")
-            |> JS.focus(to: "#pb-agents-more")
-          }
-          class="inline-flex h-7 cursor-pointer items-center justify-center gap-1.5 self-end rounded-[8px] border border-(--pb-border) bg-(--pb-float) px-2.5 text-[11px] font-semibold text-(--pb-text-2) hover:bg-(--pb-subtle) max-[640px]:h-11 max-[640px]:self-stretch"
-        >
-          <Panels.icon name={:chevron_up} size={12} />
-          {gettext("Close")}
-        </button>
       </div>
     </section>
     """
@@ -301,7 +324,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
         type="button"
         id="pb-activity-more"
         phx-click={
-          JS.remove_attribute("hidden", to: "#pb-agents-details")
+          JS.set_attribute({"data-open", ""}, to: "#pb-agents-details")
+          |> JS.remove_attribute("inert", to: "#pb-agents-details")
           |> JS.set_attribute({"aria-expanded", "true"}, to: "#pb-agents-more")
         }
         class="ml-[34px] w-fit cursor-pointer rounded-[7px] px-1.5 py-0.5 text-[10.5px] font-bold text-(--pb-text-3) hover:bg-(--pb-subtle) hover:text-(--pb-text-2) max-[640px]:min-h-11"
@@ -365,17 +389,27 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
 
   attr(:entries, :list, required: true, doc: "the `\"builder:agent:connect\"` entries, in order")
 
-  # "Connect an agent" inside the details: the entries in the order they came. A picker entry draws
-  # its choices as chips, the first one picked, with the picked one's blocks under them; a plain
-  # entry draws its value whole, with Copy. Picking is the browser's own (`Phoenix.LiveView.JS`);
-  # Copy dispatches the core admin script's `mishka:copy`.
+  # "Connect an agent" inside the details: its own accordion, closed at first and opened in the
+  # browser with a short transition. It leads with the button that opens the guided dialog
+  # (`MishkaCmsBuilderWeb.Live.AgentConnect`), then the entries in the order they came. A picker
+  # entry draws its choices as chips, the first one picked, with the picked one's blocks under them;
+  # a plain entry draws its value whole, with Copy. Picking is the browser's own
+  # (`Phoenix.LiveView.JS`); Copy dispatches the core admin script's `mishka:copy`.
   defp connect(assigns) do
     ~H"""
-    <div
-      id="pb-agents-connect"
-      class="flex flex-col gap-3 rounded-[10px] border border-(--pb-border) bg-(--pb-subtle) p-2.5"
-    >
-      <div class="flex items-center gap-2.5">
+    <div class="rounded-[10px] border border-(--pb-border) bg-(--pb-subtle)">
+      <button
+        type="button"
+        id="pb-agents-connect-more"
+        aria-expanded="false"
+        aria-controls="pb-agents-connect-body"
+        phx-click={
+          JS.toggle_attribute({"data-open", ""}, to: "#pb-agents-connect-body")
+          |> JS.toggle_attribute({"inert", ""}, to: "#pb-agents-connect-body")
+          |> JS.toggle_attribute({"aria-expanded", "true", "false"})
+        }
+        class="group flex w-full cursor-pointer items-center gap-2.5 rounded-[10px] p-2.5 text-left max-[640px]:min-h-11"
+      >
         <span class="grid size-6 flex-none place-items-center rounded-[7px] bg-(--pb-float) text-(--pb-focus) shadow-[0_1px_2px_rgba(0,0,0,.05)]">
           <Panels.icon name={:link} size={13} />
         </span>
@@ -384,30 +418,67 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
             {gettext("Connect an agent")}
           </span>
           <span class="block text-[10.5px] font-medium leading-[1.4] text-(--pb-text-3)">
-            {gettext("Pick your agent and copy its setup.")}
+            {gettext("A guided setup, about two minutes.")}
           </span>
         </span>
-      </div>
+        <Panels.icon
+          name={:chevron_down}
+          size={13}
+          class="flex-none text-(--pb-text-3) transition-transform duration-200 group-aria-expanded:rotate-180 motion-reduce:transition-none"
+        />
+      </button>
       <div
-        :for={{entry, index} <- Enum.with_index(@entries)}
-        id={"pb-agents-connect-#{index}"}
-        class="flex flex-col gap-1.5"
+        id="pb-agents-connect-body"
+        inert
+        class="grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity] duration-200 ease-out data-open:grid-rows-[1fr] data-open:opacity-100 motion-reduce:transition-none"
       >
-        <p
-          :if={entry[:choices] || entry[:href]}
-          class="m-0 text-[10.5px] font-bold uppercase tracking-[.04em] text-(--pb-text-3)"
-        >
-          {entry.label}
-        </p>
-        <.choices :if={entry[:choices]} id={"pb-agents-connect-#{index}"} choices={entry.choices} />
-        <a
-          :if={entry[:href]}
-          href={entry.href}
-          class="text-[11.5px] font-semibold break-all text-(--pb-focus) hover:underline"
-        >
-          {entry.value}
-        </a>
-        <.code :if={entry[:value] && !entry[:href]} title={entry.label} text={entry.value} />
+        <div class="min-h-0 overflow-hidden">
+          <div id="pb-agents-connect" class="flex flex-col gap-3 px-2.5 pb-2.5">
+            <div class="flex items-center gap-2.5 rounded-[10px] border border-(--pb-focus-line) bg-(--pb-focus-soft) p-2.5">
+              <span class="min-w-0 flex-1">
+                <span class="block text-[12px] font-extrabold text-(--pb-focus-ink)">
+                  {gettext("Set it up step by step")}
+                </span>
+                <span class="block text-[10.5px] font-medium leading-[1.4] text-(--pb-text-2)">
+                  {gettext("Pick your agent, sign in, copy one line, test it.")}
+                </span>
+              </span>
+              <button
+                type="button"
+                id="pb-agents-connect-start"
+                phx-click={JS.push("agent_connect", value: %{do: "open"})}
+                class="inline-flex h-7 flex-none cursor-pointer items-center rounded-[9px] bg-(--pb-focus) px-2.5 text-[11.5px] font-bold text-white max-[640px]:h-11"
+              >
+                {gettext("Start")}
+              </button>
+            </div>
+            <div
+              :for={{entry, index} <- Enum.with_index(@entries)}
+              id={"pb-agents-connect-#{index}"}
+              class="flex flex-col gap-1.5"
+            >
+              <p
+                :if={entry[:choices] || entry[:href]}
+                class="m-0 text-[10.5px] font-bold uppercase tracking-[.04em] text-(--pb-text-3)"
+              >
+                {entry.label}
+              </p>
+              <.choices
+                :if={entry[:choices]}
+                id={"pb-agents-connect-#{index}"}
+                choices={entry.choices}
+              />
+              <a
+                :if={entry[:href]}
+                href={entry.href}
+                class="text-[11.5px] font-semibold break-all text-(--pb-focus) hover:underline"
+              >
+                {entry.value}
+              </a>
+              <.code :if={entry[:value] && !entry[:href]} title={entry.label} text={entry.value} />
+            </div>
+          </div>
+        </div>
       </div>
     </div>
     """
@@ -462,7 +533,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
   attr(:sub, :string, default: nil)
   attr(:text, :string, required: true)
 
-  defp code(assigns) do
+  @doc "One block of an agent's setup: its title, the lines as code, and Copy."
+  def code(assigns) do
     ~H"""
     <div class="flex flex-col gap-1">
       <div class="flex items-center gap-2">
