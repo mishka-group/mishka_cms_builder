@@ -2509,6 +2509,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   def handle_info({:agent_activity, _what} = message, socket),
     do: {:noreply, PageAgents.activity_message(socket, message)}
 
+  def handle_info({:agent_card_settled, card_id}, socket),
+    do: {:noreply, PageAgents.settled(socket, card_id)}
+
   # A row action from the drafts table. Gervaz dispatches it to the table component, whose `self()`
   # is this LiveView — so the action arrives as a message and is answered by the same handlers the
   # rest of the editor uses. One implementation, whichever control was clicked.
@@ -3166,6 +3169,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   def handle_event("agent_card_note", params, socket),
     do: {:noreply, PageAgents.note_card(socket, params)}
+
+  def handle_event("agent_about", params, socket),
+    do: {:noreply, PageAgents.about(socket, params)}
 
   def handle_event("dismiss_elsewhere", _params, socket),
     do: {:noreply, PageAgents.dismiss(socket)}
@@ -8496,7 +8502,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
             ai_backend={@ai_backend}
             ai_attachment={@ai_attachment}
             agent_card={@agent_card}
-            agent_activity={PageAgents.activity(@editors, @agent_working)}
+            agent_activity={
+              PageAgents.activity(@editors, %{
+                working: @agent_working,
+                idle: @agent_idle,
+                recent: @agent_recent
+              })
+            }
+            agent_about={@agent_about}
             agent_now={@agent_now}
             agent_connect={@agent_connect}
             record={@record}

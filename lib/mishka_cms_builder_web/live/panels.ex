@@ -9367,8 +9367,13 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   )
 
   attr(:agent_activity, :map,
-    default: %{rows: [], more: 0},
+    default: %{rows: [], shown: 2, recent: []},
     doc: "the agents banner's activity line (`MishkaCmsBuilderWeb.Live.PageAgents.activity/2`)"
+  )
+
+  attr(:agent_about, :map,
+    default: nil,
+    doc: "the details an agent's activity row opened (`MishkaCmsBuilderWeb.Live.PageAgents.about/2`)"
   )
 
   attr(:agent_now, :any, default: nil, doc: "the time the activity line's \"ago\" counts from")
@@ -9420,6 +9425,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         card={@agent_card}
         current_user={@current_user}
         activity={@agent_activity}
+        about={@agent_about}
         now={@agent_now}
         connect={@agent_connect}
       />

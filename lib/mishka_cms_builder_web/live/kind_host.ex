@@ -565,6 +565,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> assign(:page_title, loaded.title)
     |> assign(:editors, [])
     |> assign(agent_working: %{}, agent_seen: %{}, agent_clock?: false)
+    |> assign(agent_idle: %{}, agent_recent: [], agent_about: nil)
     |> assign(:agent_now, DateTime.utc_now())
     |> assign(:findings, [])
     |> assign(:rail, %{tab: first_tab(rails.right), hidden?: rails.right == [], width: 300})
@@ -1249,6 +1250,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_event("agent_card_note", params, socket),
     do: {:halt, PageAgents.note_card(socket, params)}
+
+  def handle_event("agent_about", params, socket),
+    do: {:halt, PageAgents.about(socket, params)}
 
   def handle_event(event, _params, %{assigns: %{hold: %{mine?: false}}} = socket)
       when event in ~w(pick_entry add_entry),
@@ -2157,6 +2161,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_info({:agent_activity, _what} = message, socket),
     do: {:halt, PageAgents.activity_message(socket, message)}
+
+  def handle_info({:agent_card_settled, card_id}, socket),
+    do: {:halt, PageAgents.settled(socket, card_id)}
 
   def handle_info(%Phoenix.Socket.Broadcast{event: "presence_diff"}, socket) do
     editors = editors(socket, socket.assigns.session)

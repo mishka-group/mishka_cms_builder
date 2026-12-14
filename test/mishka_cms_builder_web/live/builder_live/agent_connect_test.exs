@@ -14,6 +14,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentConnectTest do
 
   alias MishkaCmsBuilder.Presence
   alias MishkaCmsBuilder.Test.Plugins.AgentGuide
+  alias MishkaCmsBuilderWeb.Live.PageAgents
 
   setup %{site: site} do
     on_exit(fn ->
@@ -314,8 +315,16 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentConnectTest do
           %{
             id: "card-1",
             title: "Run builder:document:apply",
-            agent: "Claude Code",
-            body: "id: page-1\nsource: page"
+            said: "Claude Code wants to change this draft: Add hero",
+            who: "Claude Code · key claude-code-builder-9f71",
+            agent: "claude-code-builder-9f71",
+            tool: "builder:document:apply",
+            body: "id: page-1\nsource: page",
+            asked_at: DateTime.add(DateTime.utc_now(), -120, :second),
+            open: %{
+              href: "/admin/dashboard/automation/decisions?card=card-1",
+              label: "Open in Decisions"
+            }
           },
           %{id: "card-2", title: "Run it again", agent: "Codex"},
           %{id: 42, title: "dropped"}
@@ -333,10 +342,39 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentConnectTest do
         page_id = context.page.id
 
         assert_receive {:agent_cards, ^page_id}
-        assert has_element?(view, "#pb-agent-cards [data-role=pb-agent-card]", "Claude Code")
-        assert has_element?(view, "#pb-agent-card-card-2")
 
-        assert ["id: page-1", "source: page"] ==
+        assert has_element?(
+                 view,
+                 "#pb-agent-card-card-1 [data-role=pb-agent-card-said]",
+                 "Claude Code wants to change this draft: Add hero"
+               )
+
+        assert has_element?(
+                 view,
+                 "#pb-agent-card-card-1 [data-role=pb-agent-card-who]",
+                 "Claude Code · key claude-code-builder-9f71"
+               )
+
+        assert has_element?(view, "#pb-agent-card-card-1 [data-role=pb-agent-card-asked]")
+
+        assert has_element?(
+                 view,
+                 "#pb-agent-card-card-2 [data-role=pb-agent-card-said]",
+                 "Run it again"
+               )
+
+        assert has_element?(view, "#pb-agent-card-card-2 [data-role=pb-agent-card-who]", "Codex")
+
+        assert has_element?(
+                 view,
+                 ~s(#pb-agent-card-open-card-1[target="_blank"][aria-label="Open in Decisions"][href="/admin/dashboard/automation/decisions?card=card-1"])
+               )
+
+        refute has_element?(view, "#pb-agent-card-open-card-2")
+        assert has_element?(view, "#pb-agent-card-details-card-1[inert]:not([data-open])")
+        assert has_element?(view, ~s(#pb-agent-card-details-more-card-1[aria-expanded="false"]))
+
+        assert ["tool: builder:document:apply", "id: page-1", "source: page"] ==
                  view
                  |> element("#pb-agent-card-card-1 [data-role=pb-agent-card-body]")
                  |> render()
@@ -355,9 +393,58 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentConnectTest do
                         }}
 
         assert context == %{}
+
+        assert has_element?(
+                 view,
+                 ~s(#pb-agent-card-card-1[data-state="answered"] #pb-agent-card-said-card-1[data-tone="ok"]),
+                 "Answered."
+               )
+
+        refute has_element?(view, "#pb-agent-card-approve-card-1")
+        assert has_element?(view, "#pb-agent-cards-title span", "1")
+
+        send(view.pid, {:agent_card_settled, "card-1"})
         refute has_element?(view, "#pb-agent-card-card-1")
-        assert has_element?(view, ~s(#pb-agent-card-said[data-tone="ok"]), "Answered.")
+        assert has_element?(view, "#pb-agent-card-card-2")
       end
+    end
+
+    test "the last answered card takes the whole block with it when it settles", %{
+      conn: conn,
+      page: page
+    } do
+      AgentGuide.put(cards: [%{id: "card-1", title: "Run it"}])
+      {:ok, view, _html} = open_builder(conn, page)
+      switch_on!(view)
+
+      assert has_element?(view, "#pb-agent-cards[phx-remove]")
+      assert has_element?(view, "#pb-agent-card-card-1[phx-remove]")
+      press(view, "#pb-agent-card-approve-card-1")
+      assert has_element?(view, "#pb-agent-card-said-card-1", "Answered.")
+      refute has_element?(view, "#pb-agent-cards-title span")
+
+      send(view.pid, {:agent_card_settled, "someone-else"})
+      assert has_element?(view, "#pb-agent-card-card-1")
+
+      send(view.pid, {:agent_card_settled, "card-1"})
+      refute has_element?(view, "#pb-agent-cards")
+      assert PageAgents.settle_ms() == 3_000
+    end
+
+    test "a card's own page that would leave the site is not linked", %{conn: conn, page: page} do
+      AgentGuide.put(
+        cards: [
+          %{id: "card-1", title: "One", open: %{href: "//evil.example/x", label: "Open"}},
+          %{id: "card-2", title: "Two", open: %{href: "https://evil.example", label: "Open"}},
+          %{id: "card-3", title: "Three", open: %{href: "/\\evil.example", label: "Open"}}
+        ]
+      )
+
+      {:ok, view, _html} = open_builder(conn, page)
+      switch_on!(view)
+
+      assert has_element?(view, "#pb-agent-card-card-3")
+      refute has_element?(view, "[id^=pb-agent-card-open-]")
     end
 
     test "Reject sends the reason and the person's words", %{conn: conn, page: page} do
@@ -374,10 +461,16 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentConnectTest do
       assert has_element?(view, "#pb-agent-card-refuse-card-2[disabled]")
 
       view
-      |> form("#pb-agent-card-refusal-card-2", %{"note" => "Later"})
+      |> form("#pb-agent-card-refusal-card-2", %{"reason_kind" => "not_now", "note" => "L"})
+      |> render_change()
+
+      view
+      |> form("#pb-agent-card-refusal-card-2", %{"reason_kind" => "not_now", "note" => "Later"})
       |> render_change()
 
       refute has_element?(view, "#pb-agent-card-refuse-card-2[disabled]")
+      assert has_element?(view, ~s(#pb-agent-card-refusal-card-2 input[value="not_now"][checked]))
+      refute has_element?(view, ~s(#pb-agent-card-refusal-card-2 input[value="wrong"][checked]))
 
       view
       |> form("#pb-agent-card-refusal-card-2", %{"reason_kind" => "not_now", "note" => "Later"})
@@ -386,6 +479,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentConnectTest do
       assert_receive {:agent_answer,
                       %{card_id: "card-2", answer: :reject, reason_kind: "not_now", note: "Later"}}
 
+      assert has_element?(view, ~s(#pb-agent-card-card-2[data-state="answered"]))
+      send(view.pid, {:agent_card_settled, "card-2"})
       refute has_element?(view, "#pb-agent-card-card-2")
     end
 
@@ -396,8 +491,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentConnectTest do
 
       press(view, "#pb-agent-card-approve-card-1")
 
-      assert has_element?(view, ~s(#pb-agent-card-said[data-tone="bad"]), "answered or gone")
-      assert has_element?(view, "#pb-agent-card-card-1")
+      assert has_element?(
+               view,
+               ~s(#pb-agent-card-said-card-1[data-tone="bad"]),
+               "answered or gone"
+             )
+
+      send(view.pid, {:agent_card_settled, "card-1"})
+      assert has_element?(view, "#pb-agent-card-approve-card-1")
     end
 
     test "a card broadcast reads them again, unless the package says nothing changed", %{

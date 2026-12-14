@@ -164,6 +164,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindAgentsTest do
         view |> element("#pb-agent-card-approve-card-1") |> render_click()
 
         assert_receive {:agent_answer, %{card_id: "card-1", answer: :approve, context: %{}}}
+        assert has_element?(view, ~s(#pb-agent-card-card-1[data-state="answered"]))
+        send(view.pid, {:agent_card_settled, "card-1"})
         refute has_element?(view, "#pb-agent-card-card-1")
       end
     end
@@ -294,7 +296,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindAgentsTest do
         assert has_text?(view, row <> " [data-role=pb-activity-label]", "Rename")
         assert has_element?(view, ~s(#pb-avatars [data-working="true"]))
 
-        view |> element(row) |> render_click()
+        view |> element(row <> " [id^=pb-activity-open-]") |> render_click()
+        view |> element("[id^=pb-activity-history-]") |> render_click()
         assert has_text?(view, "[id$=-history-1]", "Claude Code, as you")
       end
 

@@ -16,14 +16,23 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
       `"builder:agent:connect"`.
     * **Another session's draft.** When a draft of the same document that this session does not
       write changes, one line says so, with a button that joins the session writing it.
-    * **Who is doing what.** The banner's activity line (`activity/2`) names each agent here, the
+    * **Who is doing what.** The banner's activity line (`activity/2`) lists only the agents
+      working now or active in the last minute, each by the app it said it is, then its key, the
       MCP it came through and its last change, read from its presence entry
-      (`MishkaCmsBuilder.AgentPresence.did/5`), and each person by the part they have selected
-      (`on_node/2`). A change counts as working for a few seconds after it lands, then settles:
+      (`MishkaCmsBuilder.AgentPresence.did/6`), and each person by the part they have selected
+      (`on_node/2`). A change or a read counts as working for a few seconds, then settles:
       `follow_activity/2` sends the LiveView `{:agent_activity, {:settle, id, at}}` with
       `Process.send_after/3` (`config :mishka_cms_builder, :agent_activity_settle`, in
-      milliseconds, 4 seconds by default), and `{:agent_activity, :clock}` every 30 seconds while
-      a change is shown keeps its "ago" true. Both go to `activity_message/2`.
+      milliseconds, 4 seconds by default). A minute after it was last active
+      (`{:agent_activity, {:expire, id, at}}`, `live_for/0`) the row folds away, and an agent
+      that left the document's presence, or whose key was revoked, goes at once. `{:agent_activity,
+      :clock}` every 30 seconds while a change is shown keeps its "ago" true. All go to
+      `activity_message/2`. Under the rows, Recent (Earlier when none is live) folds out the last
+      four agent changes on this document, from History, each opening the History sheet.
+    * **An agent's details.** Pressing a row opens a small card (`about/2`, `"agent_about"`) with
+      its app and key, the person it acts as, when it connected and its last changes here; what
+      the package that connects agents answers on `"builder:agent:about"` adds the MCP and its
+      address, its page on the hub and its calls today. A press outside or Escape closes it.
 
   ## Connecting an agent and its decisions
 
@@ -37,7 +46,10 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
 
   While agents are on, the document's waiting decision cards the person may answer are drawn in
   the Assistant tab with Approve and Reject (`answer_card/2`, `"agent_card_answer"`), read again
-  on each broadcast of the guide's `cards` topics. While the dialog's test waits, the guide's
+  on each broadcast of the guide's `cards` topics. A card leads with its sentence and who asks,
+  its arguments under a closed Details; once answered it shows the answer for `settle_ms/0` and
+  folds away (`{:agent_card_settled, id}`, `settled/2`). A Reject's picked reason stays picked
+  while the note is typed (`note_card/2`). While the dialog's test waits, the guide's
   `connect` topics are followed too, and the test turns "Connected" on what
   `"builder:agent:status"` says of a broadcast, or when one of the person's agents reaches the
   document's presence. `watched/2` takes those broadcasts.
@@ -73,10 +85,14 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
+
   import Phoenix.Component, only: [assign: 2, assign: 3, assign_new: 3]
   import Phoenix.LiveView, only: [connected?: 1, push_navigate: 2, put_flash: 3]
 
-  alias MishkaCmsBuilder.{AgentAccess, AgentConnect, Document, EditorSession, Presence}
+  alias MishkaCmsBuilder.{AgentAccess, AgentConnect, Document, DocumentSession, EditorSession}
+  alias MishkaCmsBuilder.{HistoryEvent, Presence}
+  alias MishkaCmsCore.Accounts.Helper
   alias MishkaCmsBuilder.EditorSession.Keeper
   alias MishkaCmsBuilder.States.EditorSessionState
   alias MishkaCmsBuilderWeb.Paths
@@ -88,6 +104,9 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
   @default_settle 4_000
   @clock :timer.seconds(30)
   @shown 2
+  @settle_ms 3_000
+  @live_for 60_000
+  @recent 4
 
   @doc """
   The presence key of the editor's document: the record's, or the session's own token while the
@@ -113,6 +132,7 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
     |> assign(:presence_key, key)
     |> assign(:elsewhere, nil)
     |> assign(agent_working: %{}, agent_seen: %{}, agent_clock?: false, presence_on: nil)
+    |> assign(agent_idle: %{}, agent_recent: [], agent_about: nil)
     |> assign(:agent_now, DateTime.utc_now())
     |> assign_editors(actor)
     |> assign_card(section, record, actor)
@@ -167,23 +187,30 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
   def refresh_agents(socket, editors), do: follow_activity(socket, editors)
 
   @doc """
-  Marks as working each agent whose last change is new to this page and a few seconds old at
-  most, and asks for `{:agent_activity, {:settle, id, at}}` once that time has passed, which
-  `activity_message/2` takes to put it back to idle. An agent that left is forgotten.
+  Marks as working each agent whose last call (`busy_at`) or change (`last.at`) is new to this
+  page and a few seconds old at most, and asks for `{:agent_activity, {:settle, id, at}}` once that
+  time has passed, which `activity_message/2` takes to put it back to idle. An agent that left is
+  forgotten.
+
+  An agent with nothing new for `live_for/0` leaves the live rows: `{:agent_activity, {:expire,
+  id, at}}` is asked for then, and one already that old (a reload) leaves at once. A new change
+  also leads the "Recent" list, so it needs no read.
   """
   @spec follow_activity(Phoenix.LiveView.Socket.t(), [map()]) :: Phoenix.LiveView.Socket.t()
   def follow_activity(socket, editors) do
     seen = Map.get(socket.assigns, :agent_seen, %{})
     now = DateTime.utc_now()
-    lasts = for %{id: id, last: %{at: at}} <- Presence.agents(editors), into: %{}, do: {id, at}
+    agents = Presence.agents(editors)
+    lasts = for agent <- agents, at = active_at(agent), into: %{}, do: {agent.id, at}
+    fresh = Map.filter(lasts, fn {id, at} -> Map.get(seen, id) != at end)
 
-    news =
-      Map.filter(lasts, fn {id, at} ->
-        Map.get(seen, id) != at and DateTime.diff(now, at, :millisecond) < settle()
-      end)
+    news = Map.filter(fresh, fn {_id, at} -> DateTime.diff(now, at, :millisecond) < settle() end)
+    {gone, live} = Map.split_with(fresh, fn {_id, at} -> age(now, at) >= @live_for end)
 
-    if connected?(socket),
-      do: Enum.each(news, fn {id, at} -> send_settle(id, at, settle_in(now, at)) end)
+    if connected?(socket) do
+      Enum.each(news, fn {id, at} -> send_settle(id, at, settle_in(now, at)) end)
+      Enum.each(live, fn {id, at} -> send_expire(id, at, @live_for - age(now, at)) end)
+    end
 
     working =
       socket.assigns
@@ -191,7 +218,110 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
       |> Map.merge(news)
       |> Map.take(Map.keys(lasts))
 
-    assign(socket, agent_seen: lasts, agent_working: working, agent_now: now)
+    idle =
+      socket.assigns
+      |> Map.get(:agent_idle, %{})
+      |> Map.merge(gone)
+      |> Map.filter(fn {id, at} -> Map.get(lasts, id) == at end)
+
+    socket
+    |> assign(agent_seen: lasts, agent_working: working, agent_idle: idle, agent_now: now)
+    |> recent_news(agents, seen)
+  end
+
+  @doc """
+  The details an agent's activity row opens, `"agent_about"` with `"do"`: `"open"` and the row's
+  `"ref"` (`:erlang.phash2/1` of its presence id, which names the key and so never reaches a page
+  that may not read it) reads them, `"close"` (pressing outside it, or Escape) closes them. They are what its
+  presence entry knows (the agent, its key, the MCP, the person it acts as, when it connected),
+  its last changes here from "Recent", and what `"builder:agent:about"` adds (the MCP's address,
+  its page on the hub, how many calls it made today). An agent whose person the reader may not
+  see asks nothing of that event.
+  """
+  @spec about(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def about(socket, %{"do" => "open", "ref" => ref}) when is_integer(ref) do
+    socket.assigns
+    |> Map.get(:editors, [])
+    |> Presence.agents()
+    |> Enum.find(&(:erlang.phash2(&1.id) == ref))
+    |> case do
+      nil -> assign(socket, :agent_about, nil)
+      agent -> assign(socket, :agent_about, about_of(socket, agent))
+    end
+  end
+
+  def about(socket, _params), do: assign(socket, :agent_about, nil)
+
+  defp about_of(socket, agent) do
+    row = agent_row(agent, socket.assigns[:agent_working] || %{})
+    said = said_about(socket, agent)
+
+    Map.merge(row, %{
+      changes: Enum.filter(socket.assigns[:agent_recent] || [], &(&1.agent == agent.agent)),
+      mcp: said.mcp,
+      hub: said.hub,
+      calls_today: said.calls_today
+    })
+  end
+
+  defp said_about(%{assigns: %{agent_card: %{base: _base}}} = socket, agent)
+       when agent.shown? != false do
+    AgentConnect.about(base(socket), %{
+      client_id: agent[:client_id],
+      name: agent.agent,
+      app: agent[:app],
+      via: agent[:via]
+    })
+  end
+
+  defp said_about(_socket, _agent), do: %{mcp: nil, hub: nil, calls_today: nil}
+
+  @doc "How long an agent with nothing new stays in the live rows: 60 seconds."
+  @spec live_for() :: pos_integer()
+  def live_for, do: @live_for
+
+  defp active_at(agent) do
+    [agent[:busy_at], get_in(agent, [:last, :at])]
+    |> Enum.filter(&match?(%DateTime{}, &1))
+    |> Enum.max(DateTime, fn -> nil end)
+  end
+
+  defp age(now, at), do: DateTime.diff(now, at, :millisecond)
+
+  defp send_expire(id, at, after_ms),
+    do: Process.send_after(self(), {:agent_activity, {:expire, id, at}}, max(after_ms, 0))
+
+  # A change this page has not shown yet leads "Recent", newest first.
+  defp recent_news(socket, agents, seen) do
+    news =
+      for %{last: %{label: label, at: at}} = agent <- agents,
+          Map.get(seen, agent.id) != active_at(agent),
+          not Enum.any?(
+            socket.assigns[:agent_recent] || [],
+            &(&1.at == at and &1.agent == agent.agent)
+          ) do
+        %{
+          id: "#{agent.id}:#{DateTime.to_unix(at, :microsecond)}",
+          agent: agent.agent,
+          app: agent[:app],
+          via: agent[:via],
+          label: label,
+          at: at
+        }
+      end
+
+    case news do
+      [] ->
+        socket
+
+      news ->
+        recent =
+          (news ++ (socket.assigns[:agent_recent] || []))
+          |> Enum.sort_by(&DateTime.to_unix(&1.at, :microsecond), :desc)
+          |> Enum.take(@recent)
+
+        assign(socket, :agent_recent, recent)
+    end
   end
 
   defp send_settle(id, at, after_ms),
@@ -204,7 +334,8 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
 
   @doc """
   Takes the activity line's messages: `{:agent_activity, {:settle, id, at}}` puts the agent `id`
-  back to idle when `at` is still its last change, and `{:agent_activity, :clock}` draws the
+  back to idle when `at` is still its last change, `{:agent_activity, {:expire, id, at}}` takes it
+  out of the live rows when `at` is still its last call or change, and `{:agent_activity, :clock}` draws the
   line again so its "ago" stays true, every 30 seconds while an agent here has a change to show.
   """
   @spec activity_message(Phoenix.LiveView.Socket.t(), tuple()) :: Phoenix.LiveView.Socket.t()
@@ -218,6 +349,13 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
     socket
     |> assign(agent_working: working, agent_now: DateTime.utc_now())
     |> keep_clock()
+  end
+
+  def activity_message(%{assigns: assigns} = socket, {:agent_activity, {:expire, id, at}}) do
+    case Map.get(assigns[:agent_seen] || %{}, id) do
+      ^at -> assign(socket, :agent_idle, Map.put(assigns[:agent_idle] || %{}, id, at))
+      _newer -> socket
+    end
   end
 
   def activity_message(socket, {:agent_activity, :clock}) do
@@ -240,46 +378,67 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
   end
 
   @doc """
-  The activity line's rows, for `MishkaCmsBuilderWeb.Live.KindAssistant.agents/1`: the agents
-  first, working ones leading and then by their last change, then the people who have a part
-  selected. At most two are shown; `:more` counts the rest.
+  The activity line, for `MishkaCmsBuilderWeb.Live.KindAssistant.agents/1`.
 
-  An agent row is `%{kind: :agent, id, initials, agent, via, title, label, at, working?}`, its
-  `label` the last change's (`nil` when it has only read so far); a person's is
-  `%{kind: :person, id, initials, title, on}`.
+  `rows` are the live ones: the agents working now or active within `live_for/0` (not in
+  `state.idle`), working ones leading and then by their last call or change, then the people who
+  have a part selected. The first `shown` are drawn, and the rest fold under "+N more". `recent`
+  is the last few agent changes on the document (`state.recent`), drawn under "Recent" (or
+  "Earlier" with no live row), closed at first.
+
+  An agent row is `%{kind: :agent, id, initials, agent, app, via, title, label, at, working?,
+  reading?, connected_at, client_id}`, its `label` the last change's (`nil` when it has only read
+  so far); a person's is `%{kind: :person, id, initials, title, on}`.
   """
-  @spec activity([map()], map()) :: %{rows: [map()], more: non_neg_integer()}
-  def activity(editors, working) do
+  @spec activity([map()], map()) :: %{rows: [map()], shown: pos_integer(), recent: [map()]}
+  def activity(editors, state) do
+    working = state[:working] || %{}
+    idle = state[:idle] || %{}
+
     agents =
       editors
       |> Presence.agents()
+      |> Enum.reject(&is_map_key(idle, &1.id))
       |> Enum.map(&agent_row(&1, working))
-      |> Enum.sort_by(&{not &1.working?, -unix(&1.at)})
+      |> Enum.sort_by(&{not &1.working?, -unix(&1.busy)})
 
     people =
       for %{on: on} = person <- Presence.people(editors), is_binary(on) do
         %{kind: :person, id: person.id, initials: person.initials, title: person.name, on: on}
       end
 
-    {shown, rest} = Enum.split(agents ++ people, @shown)
-    %{rows: shown, more: length(rest)}
+    %{rows: agents ++ people, shown: @shown, recent: state[:recent] || []}
   end
 
   defp agent_row(agent, working) do
     last = agent[:last] || %{}
+    busy = active_at(agent)
 
     %{
       kind: :agent,
       id: agent.id,
       initials: agent.initials,
       agent: agent.agent,
+      app: agent[:app],
       via: agent[:via],
       title: agent.name,
       label: last[:label],
-      at: last[:at],
-      working?: Map.has_key?(working, agent.id)
+      at: last[:at] || busy,
+      busy: busy,
+      working?: Map.has_key?(working, agent.id),
+      reading?: reading?(busy, last[:at]),
+      connected_at: connected_at(agent[:at]),
+      client_id: agent[:client_id]
     }
   end
+
+  # Its last call came after its last change: what it is doing now is reading.
+  defp reading?(%DateTime{} = busy, %DateTime{} = changed), do: DateTime.after?(busy, changed)
+  defp reading?(%DateTime{}, nil), do: true
+  defp reading?(_busy, _changed), do: false
+
+  defp connected_at(seconds) when is_integer(seconds), do: DateTime.from_unix!(seconds)
+  defp connected_at(_none), do: nil
 
   defp unix(%DateTime{} = at), do: DateTime.to_unix(at, :millisecond)
   defp unix(_never), do: 0
@@ -339,7 +498,80 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
     |> assign_new(:agent_connect, &closed/0)
     |> assign_new(:agent_watch, fn -> MapSet.new() end)
     |> follow_cards(card)
+    |> load_recent(section, record, actor)
   end
+
+  # THE "RECENT" LIST STARTS FROM HISTORY, in one read while agents are on: a document's last agent
+  # rows (`MishkaCmsBuilder.HistoryEvent`), or a kind's from its session's own steps, which cost no
+  # read. An agent is named only to a reader who may see the person it acted as, as History does.
+  defp load_recent(%{assigns: %{agent_card: %{on?: true}}} = socket, section, record, actor) do
+    case connected?(socket) do
+      true -> assign(socket, :agent_recent, recent(section, record, actor, socket.assigns))
+      false -> socket
+    end
+  end
+
+  defp load_recent(socket, _section, _record, _actor), do: socket
+
+  defp recent({:kind, _key}, _record, actor, %{session: %DocumentSession{} = session}) do
+    session
+    |> DocumentSession.entries()
+    |> Enum.filter(&(is_binary(&1.agent) and not &1.undone?))
+    |> Enum.take(@recent)
+    |> Enum.map(fn entry ->
+      %{
+        id: "step:#{entry.index}",
+        agent: kind_agent(entry, actor),
+        app: nil,
+        via: nil,
+        label: entry.label,
+        at: entry.at
+      }
+    end)
+  end
+
+  defp recent({:kind, _key}, _record, _actor, _assigns), do: []
+
+  defp recent(section, record, actor, _assigns) do
+    HistoryEvent
+    |> Ash.Query.filter(
+      source_type == ^Section.to_atom!(Section.normalize(section)) and source_id == ^record.id and
+        author_type == :agent
+    )
+    |> Ash.Query.sort(inserted_at: :desc)
+    |> Ash.Query.limit(@recent)
+    |> Ash.Query.select([:id, :label, :backend, :inserted_at, :author_id])
+    |> Ash.Query.load(:author)
+    |> Ash.read(actor: actor, tenant: record.site_id)
+    |> case do
+      {:ok, rows} -> Enum.map(rows, &recent_row(&1, actor))
+      {:error, _refused} -> []
+    end
+  end
+
+  defp recent_row(row, actor) do
+    %{
+      id: row.id,
+      agent: (author_shown?(row, actor) && row.backend) || gettext("Agent"),
+      app: nil,
+      via: nil,
+      label: row.label,
+      at: row.inserted_at
+    }
+  end
+
+  # A master reads every author, anyone their own; else the author must be one they may see.
+  defp author_shown?(_row, %{site_id: nil}), do: true
+  defp author_shown?(%{author_id: id}, %{id: id}), do: true
+
+  defp author_shown?(%{author: %{} = author}, actor),
+    do: not is_nil(Helper.visible_to(author, actor))
+
+  defp author_shown?(_row, _actor), do: false
+
+  defp kind_agent(entry, %{site_id: nil}), do: entry.agent
+  defp kind_agent(%{actor_id: id} = entry, %{id: id}), do: entry.agent
+  defp kind_agent(_entry, _actor), do: gettext("Agent")
 
   defp closed,
     do: %{
@@ -353,8 +585,9 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
       opened?: false,
       cards: [],
       reasons: [],
-      card_said: nil,
-      noted: MapSet.new()
+      settled: %{},
+      noted: MapSet.new(),
+      picked: %{}
     }
 
   defp site(%{site_id: site_id}, _record) when is_binary(site_id), do: site_id
@@ -618,7 +851,11 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
   @doc """
   Answers a decision card of this document as the person at the editor, `"agent_card_answer"`
   with `"card"`, `"answer"` (`approve` or `reject`) and, for a refusal, `"reason_kind"` and
-  `"note"`. The cards are read again after it, and the answer's sentence is shown by them.
+  `"note"`.
+
+  The card stays in its place with the answer's sentence instead of its buttons for
+  `settle_ms/0`, then `settled/2` takes it away (the page sends itself `{:agent_card_settled,
+  id}`), and the card, and the whole "Waiting for you" block when it was the last, fold away.
   """
   @spec answer_card(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def answer_card(
@@ -634,34 +871,78 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
         note: params["note"]
       })
 
-    socket
-    |> read_cards(nil)
-    |> update_connect(
-      &%{&1 | card_said: card_said(card_id, said), noted: MapSet.delete(&1.noted, card_id)}
-    )
+    Process.send_after(self(), {:agent_card_settled, card_id}, @settle_ms)
+
+    update_connect(socket, fn state ->
+      %{
+        state
+        | settled: Map.put(state.settled, card_id, card_said(said)),
+          noted: MapSet.delete(state.noted, card_id),
+          picked: Map.delete(state.picked, card_id)
+      }
+    end)
   end
 
   def answer_card(socket, _params), do: socket
 
   @doc """
-  Follows a refusal being written, `"agent_card_note"` with `"card"` and `"note"`: its Reject
-  waits for words, since a refusal tells the agent why.
+  Follows a refusal being written, `"agent_card_note"` with `"card"`, `"note"` and the picked
+  `"reason_kind"`: its Reject waits for words, since a refusal tells the agent why, and the
+  picked reason is kept, so the page draws it picked again however often it is drawn.
   """
   @spec note_card(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
-  def note_card(socket, %{"card" => card_id, "note" => note})
+  def note_card(socket, %{"card" => card_id, "note" => note} = params)
       when is_binary(card_id) and is_binary(note) do
     noted? = String.trim(note) != ""
 
     update_connect(socket, fn %{noted: noted} = state ->
-      %{state | noted: (noted? && MapSet.put(noted, card_id)) || MapSet.delete(noted, card_id)}
+      %{
+        state
+        | noted: (noted? && MapSet.put(noted, card_id)) || MapSet.delete(noted, card_id),
+          picked: picked(state, card_id, params["reason_kind"])
+      }
     end)
   end
 
   def note_card(socket, _params), do: socket
 
-  defp card_said(id, {:ok, sentence}), do: %{id: id, tone: :ok, text: sentence}
-  defp card_said(id, {:error, sentence}), do: %{id: id, tone: :bad, text: sentence}
-  defp card_said(id, nil), do: %{id: id, tone: :bad, text: nobody_answers()}
+  defp picked(%{picked: picked, reasons: reasons}, card_id, "" <> key) do
+    case Enum.any?(reasons, &(&1.key == key)) do
+      true -> Map.put(picked, card_id, key)
+      false -> picked
+    end
+  end
+
+  defp picked(%{picked: picked}, _card_id, _none), do: picked
+
+  @doc "How long an answered card shows its answer before it folds away: 3 seconds."
+  @spec settle_ms() :: pos_integer()
+  def settle_ms, do: @settle_ms
+
+  @doc """
+  Takes an answered card away, `{:agent_card_settled, id}` from `answer_card/2`: it leaves the
+  list and the cards are read again, so one whose answer failed and still waits comes back with
+  its buttons.
+  """
+  @spec settled(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
+  def settled(%{assigns: %{agent_connect: %{settled: settled}}} = socket, card_id)
+      when is_map_key(settled, card_id) do
+    socket
+    |> update_connect(fn state ->
+      %{
+        state
+        | settled: Map.delete(state.settled, card_id),
+          cards: Enum.reject(state.cards, &(&1.id == card_id))
+      }
+    end)
+    |> read_cards(nil)
+  end
+
+  def settled(socket, _card_id), do: socket
+
+  defp card_said({:ok, sentence}), do: %{tone: :ok, text: sentence}
+  defp card_said({:error, sentence}), do: %{tone: :bad, text: sentence}
+  defp card_said(nil), do: %{tone: :bad, text: nobody_answers()}
 
   defp nobody_answers, do: gettext("Nothing on this site answers decision cards.")
 
@@ -735,12 +1016,29 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
 
   defp read_cards(%{assigns: %{agent_card: %{on?: true, base: _base}}} = socket, message) do
     case AgentConnect.cards(base(socket), message) do
-      :unchanged -> socket
-      {cards, reasons} -> update_connect(socket, &%{&1 | cards: cards, reasons: reasons})
+      :unchanged ->
+        socket
+
+      {cards, reasons} ->
+        update_connect(socket, &%{&1 | cards: kept_cards(&1, cards), reasons: reasons})
     end
   end
 
   defp read_cards(socket, _message), do: socket
+
+  # An answered card keeps its place until it folds away (`settled/2`), whatever a read says; the
+  # others take the read's, and a new one comes in after them.
+  defp kept_cards(%{cards: old, settled: settled}, fresh) do
+    by_id = Map.new(fresh, &{&1.id, &1})
+
+    kept =
+      for card <- old,
+          is_map_key(by_id, card.id) or is_map_key(settled, card.id),
+          do: Map.get(by_id, card.id, card)
+
+    ids = MapSet.new(kept, & &1.id)
+    kept ++ Enum.reject(fresh, &MapSet.member?(ids, &1.id))
+  end
 
   defp connect_topics(%{assigns: %{agent_card: %{guide: %{watch: %{connect: topics}}}}}),
     do: topics

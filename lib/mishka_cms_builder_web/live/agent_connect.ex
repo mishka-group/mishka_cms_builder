@@ -736,156 +736,263 @@ defmodule MishkaCmsBuilderWeb.Live.AgentConnect do
   attr(:connect, :map, required: true, doc: "the dialog's state, which holds the cards")
 
   @doc """
-  The decision cards agents raised on this document that the person may answer, each with Approve
-  and Reject; Reject opens the refusal in place (the kind of reason and the person's words, which a
-  refusal needs), opened and closed in the browser. Drawn while there is a card, or an answer to
-  say.
+  The decision cards agents raised on this document that the person may answer.
+
+  Each opens with a plain sentence ("Claude Code wants to read this page"), then who asks and
+  when, an icon to its own page in a new tab when the answering package gives one, and the call's
+  raw arguments in a "Details" disclosure, closed at first. Approve answers at once; Reject opens
+  the refusal in place (the kind of reason and the person's words, which a refusal needs). An
+  answered card keeps its place and shows the answer for `MishkaCmsBuilderWeb.Live.PageAgents.settle_ms/0`,
+  then folds away, and the whole block with the last one (`phx-remove`, 200 ms, none under
+  reduced motion). Drawn while there is a card.
   """
-  def cards(%{connect: %{cards: [], card_said: nil}} = assigns), do: ~H""
+  def cards(%{connect: %{cards: []}} = assigns), do: ~H""
 
   def cards(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :waiting,
+        Enum.count(assigns.connect.cards, &(not settled?(assigns.connect, &1)))
+      )
+
     ~H"""
     <section
       id="pb-agent-cards"
       aria-labelledby="pb-agent-cards-title"
-      class="flex flex-col gap-2 border-b border-(--pb-border) bg-(--pb-warning-soft-2) px-3 py-2.5"
+      phx-remove={fold()}
+      class="flex flex-col gap-2 overflow-hidden border-b border-(--pb-border) bg-(--pb-warning-soft-2) px-3 py-2.5"
     >
       <p
-        :if={@connect.cards != []}
         id="pb-agent-cards-title"
         class="m-0 flex items-center gap-1.5 text-[10.5px] font-extrabold tracking-[.04em] text-(--pb-warning) uppercase"
       >
         {gettext("Waiting for you")}
-        <span class="rounded-full bg-(--pb-warning-solid) px-1.5 text-[10px] tracking-normal text-white">
-          {length(@connect.cards)}
+        <span
+          :if={@waiting > 0}
+          class="rounded-full bg-(--pb-warning-solid) px-1.5 text-[10px] tracking-normal text-white"
+        >
+          {@waiting}
         </span>
-      </p>
-      <p
-        :if={@connect.card_said}
-        id="pb-agent-card-said"
-        role="status"
-        data-tone={@connect.card_said.tone}
-        class={[
-          "m-0 rounded-[9px] px-2.5 py-1.5 text-[11px] font-semibold",
-          (@connect.card_said.tone == :ok && "bg-(--pb-success-soft) text-(--pb-success)") ||
-            "bg-(--pb-danger-soft) text-(--pb-danger)"
-        ]}
-      >
-        {@connect.card_said.text}
       </p>
       <article
         :for={card <- @connect.cards}
         id={"pb-agent-card-#{card.id}"}
         data-role="pb-agent-card"
-        class="flex flex-col gap-1.5 rounded-[12px] border border-(--pb-warning-line) bg-(--pb-float) p-2.5"
+        data-state={(settled?(@connect, card) && "answered") || "waiting"}
+        phx-remove={fold()}
+        class="flex flex-col gap-1.5 overflow-hidden rounded-[12px] border border-(--pb-warning-line) bg-(--pb-float) p-2.5"
       >
-        <p class="m-0 flex items-center gap-1.5 text-[11px] font-semibold text-(--pb-text-3)">
+        <div class="flex items-start gap-1.5">
           <span class="grid size-5 flex-none place-items-center rounded-[6px] bg-(--pb-focus-soft) font-['Space_Grotesk'] text-[9px] font-bold text-(--pb-focus)">
-            {initials(card.agent || gettext("Agent"))}
+            {initials(card.who || card.agent || gettext("Agent"))}
           </span>
-          <span class="min-w-0 truncate">{card.agent || gettext("An agent")}</span>
-        </p>
-        <p class="m-0 text-[12.5px] leading-[1.4] font-bold text-(--pb-text)">{card.title}</p>
-        <p
-          :if={card.body && card.body != ""}
-          data-role="pb-agent-card-body"
-          class="m-0 flex max-h-24 flex-col overflow-y-auto rounded-[8px] bg-(--pb-subtle) px-2 py-1.5 font-['JetBrains_Mono',monospace] text-[10.5px] leading-[1.55] text-(--pb-text-2) [overflow-wrap:anywhere]"
-        >
-          <span :for={line <- String.split(card.body, "\n", trim: true)}>{line}</span>
-        </p>
-        <div class="flex items-center gap-1.5">
-          <button
-            type="button"
-            id={"pb-agent-card-approve-#{card.id}"}
-            phx-click={JS.push("agent_card_answer", value: %{card: card.id, answer: "approve"})}
-            phx-disable-with={gettext("Approving…")}
-            class="inline-flex h-7 cursor-pointer items-center rounded-[9px] bg-(--pb-success-solid) px-2.5 text-[11.5px] font-bold text-white max-[640px]:h-11"
+          <p class="m-0 min-w-0 flex-1 text-[11px] leading-5 font-semibold text-(--pb-text-3)">
+            <span data-role="pb-agent-card-who" class="[overflow-wrap:anywhere]">
+              {card.who || card.agent || gettext("An agent")}
+            </span>
+            <span :if={Panels.ago(card.asked_at) != ""} aria-hidden="true"> · </span>
+            <time
+              :if={Panels.ago(card.asked_at) != ""}
+              data-role="pb-agent-card-asked"
+              datetime={DateTime.to_iso8601(card.asked_at)}
+              class="whitespace-nowrap"
+            >
+              {Panels.ago(card.asked_at)}
+            </time>
+          </p>
+          <a
+            :if={card[:open]}
+            id={"pb-agent-card-open-#{card.id}"}
+            href={card.open.href}
+            target="_blank"
+            rel="noopener"
+            aria-label={card.open.label}
+            title={card.open.label}
+            class="grid size-6 flex-none place-items-center rounded-[7px] text-(--pb-text-3) hover:bg-(--pb-subtle) hover:text-(--pb-text) max-[640px]:size-11"
           >
-            {gettext("Approve")}
-          </button>
+            <Panels.icon name={:external} size={12} />
+          </a>
+        </div>
+        <p
+          data-role="pb-agent-card-said"
+          class="m-0 text-[12.5px] leading-[1.4] font-bold text-(--pb-text)"
+        >
+          {card[:said] || card.title}
+        </p>
+        <div :if={(card.body && card.body != "") || card.tool} class="flex flex-col">
           <button
             type="button"
-            id={"pb-agent-card-reject-#{card.id}"}
+            id={"pb-agent-card-details-more-#{card.id}"}
             aria-expanded="false"
-            aria-controls={"pb-agent-card-refusal-#{card.id}"}
+            aria-controls={"pb-agent-card-details-#{card.id}"}
             phx-click={
-              JS.toggle(
-                to: "#pb-agent-card-refusal-#{card.id}",
-                display: "flex",
-                in: {moves(), "opacity-0 -translate-y-1", "opacity-100 translate-y-0"},
-                out: {moves(), "opacity-100", "opacity-0"},
-                time: 200
-              )
+              JS.toggle_attribute({"data-open", ""}, to: "#pb-agent-card-details-#{card.id}")
+              |> JS.toggle_attribute({"inert", ""}, to: "#pb-agent-card-details-#{card.id}")
               |> JS.toggle_attribute({"aria-expanded", "true", "false"})
             }
-            class="inline-flex h-7 cursor-pointer items-center rounded-[9px] border border-(--pb-border) bg-(--pb-float) px-2.5 text-[11.5px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle) max-[640px]:h-11"
+            class="group inline-flex w-fit cursor-pointer items-center gap-1 rounded-[6px] text-[10.5px] font-bold text-(--pb-text-3) hover:text-(--pb-text) max-[640px]:min-h-11"
           >
-            {gettext("Reject")}
+            <Panels.icon
+              name={:chevron}
+              size={10}
+              class="-rotate-90 transition-transform duration-200 group-aria-expanded:rotate-0 motion-reduce:transition-none"
+            />
+            {gettext("Details")}
           </button>
-        </div>
-        <p class="m-0 text-[10.5px] font-medium text-(--pb-text-3)">
-          {gettext("Approved, it runs once, the next time the agent asks.")}
-        </p>
-        <form
-          id={"pb-agent-card-refusal-#{card.id}"}
-          phx-change="agent_card_note"
-          phx-submit="agent_card_answer"
-          class="hidden flex-col gap-1.5 border-t border-dashed border-(--pb-border-dashed) pt-2"
-        >
-          <input type="hidden" name="card" value={card.id} />
-          <input type="hidden" name="answer" value="reject" />
-          <fieldset class="m-0 flex flex-wrap gap-1.5 border-0 p-0">
-            <legend class="mb-1 text-[11px] font-bold text-(--pb-text)">{gettext("Why not?")}</legend>
-            <label
-              :for={{reason, index} <- Enum.with_index(@connect.reasons)}
-              class="cursor-pointer rounded-[8px] border border-(--pb-border) bg-(--pb-float) px-2 py-1 text-[10.5px] font-bold text-(--pb-text-2) has-checked:border-(--pb-danger) has-checked:bg-(--pb-danger-soft) has-checked:text-(--pb-danger) max-[640px]:min-h-11 max-[640px]:content-center"
-            >
-              <input
-                type="radio"
-                name="reason_kind"
-                value={reason.key}
-                checked={index == 0}
-                class="sr-only"
-              />
-              {reason.label}
-            </label>
-          </fieldset>
-          <textarea
-            name="note"
-            rows="2"
-            required
-            maxlength="2000"
-            aria-label={gettext("Why, in a few words")}
-            placeholder={gettext("Why, in a few words. The agent reads it.")}
-            class="rounded-[9px] border border-(--pb-border) bg-(--pb-float) px-2.5 py-1.5 text-[11.5px] text-(--pb-text)"
-          ></textarea>
-          <div class="flex items-center gap-1.5">
-            <button
-              type="submit"
-              id={"pb-agent-card-refuse-#{card.id}"}
-              disabled={not MapSet.member?(@connect.noted, card.id)}
-              class="inline-flex h-7 cursor-pointer items-center rounded-[9px] bg-(--pb-danger-solid) px-2.5 text-[11.5px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-50 max-[640px]:h-11"
-            >
-              {gettext("Reject")}
-            </button>
-            <button
-              type="button"
-              phx-click={
-                JS.hide(to: "#pb-agent-card-refusal-#{card.id}")
-                |> JS.set_attribute({"aria-expanded", "false"},
-                  to: "#pb-agent-card-reject-#{card.id}"
-                )
-              }
-              class="inline-flex h-7 cursor-pointer items-center rounded-[9px] px-2.5 text-[11.5px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle) max-[640px]:h-11"
-            >
-              {gettext("Cancel")}
-            </button>
+          <div
+            id={"pb-agent-card-details-#{card.id}"}
+            inert
+            class="grid grid-rows-[0fr] opacity-0 transition-all duration-200 ease-out data-open:grid-rows-[1fr] data-open:opacity-100 motion-reduce:transition-none"
+          >
+            <div class="min-h-0 overflow-hidden">
+              <p
+                data-role="pb-agent-card-body"
+                class="m-0 mt-1 flex max-h-24 flex-col overflow-y-auto rounded-[8px] bg-(--pb-subtle) px-2 py-1.5 font-['JetBrains_Mono',monospace] text-[10.5px] leading-[1.55] text-(--pb-text-2) [overflow-wrap:anywhere]"
+              >
+                <span :if={card.tool}>{"tool: " <> card.tool}</span>
+                <span :for={line <- String.split(card.body || "", "\n", trim: true)}>{line}</span>
+              </p>
+            </div>
           </div>
-        </form>
+        </div>
+        <p
+          :if={settled?(@connect, card)}
+          id={"pb-agent-card-said-#{card.id}"}
+          role="status"
+          data-tone={@connect.settled[card.id].tone}
+          class={[
+            "m-0 rounded-[9px] px-2.5 py-1.5 text-[11px] font-semibold transition-opacity duration-200 starting:opacity-0 motion-reduce:transition-none",
+            (@connect.settled[card.id].tone == :ok && "bg-(--pb-success-soft) text-(--pb-success)") ||
+              "bg-(--pb-danger-soft) text-(--pb-danger)"
+          ]}
+        >
+          {@connect.settled[card.id].text}
+        </p>
+        <.card_answer :if={not settled?(@connect, card)} card={card} connect={@connect} />
       </article>
     </section>
     """
   end
+
+  attr(:card, :map, required: true)
+  attr(:connect, :map, required: true)
+
+  defp card_answer(assigns) do
+    ~H"""
+    <div class="flex items-center gap-1.5">
+      <button
+        type="button"
+        id={"pb-agent-card-approve-#{@card.id}"}
+        phx-click={JS.push("agent_card_answer", value: %{card: @card.id, answer: "approve"})}
+        phx-disable-with={gettext("Approving…")}
+        class="inline-flex h-7 cursor-pointer items-center rounded-[9px] bg-(--pb-success-solid) px-2.5 text-[11.5px] font-bold text-white max-[640px]:h-11"
+      >
+        {gettext("Approve")}
+      </button>
+      <button
+        type="button"
+        id={"pb-agent-card-reject-#{@card.id}"}
+        aria-expanded="false"
+        aria-controls={"pb-agent-card-refusal-#{@card.id}"}
+        phx-click={
+          JS.toggle(
+            to: "#pb-agent-card-refusal-#{@card.id}",
+            display: "flex",
+            in: {moves(), "opacity-0 -translate-y-1", "opacity-100 translate-y-0"},
+            out: {moves(), "opacity-100", "opacity-0"},
+            time: 200
+          )
+          |> JS.toggle_attribute({"aria-expanded", "true", "false"})
+        }
+        class="inline-flex h-7 cursor-pointer items-center rounded-[9px] border border-(--pb-border) bg-(--pb-float) px-2.5 text-[11.5px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle) max-[640px]:h-11"
+      >
+        {gettext("Reject")}
+      </button>
+    </div>
+    <p class="m-0 text-[10.5px] font-medium text-(--pb-text-3)">
+      {gettext("Approved, it runs once, the next time the agent asks.")}
+    </p>
+    <form
+      id={"pb-agent-card-refusal-#{@card.id}"}
+      phx-change="agent_card_note"
+      phx-submit="agent_card_answer"
+      class="hidden flex-col gap-1.5 border-t border-dashed border-(--pb-border-dashed) pt-2"
+    >
+      <input type="hidden" name="card" value={@card.id} />
+      <input type="hidden" name="answer" value="reject" />
+      <fieldset class="m-0 flex flex-wrap gap-1.5 border-0 p-0">
+        <legend class="mb-1 text-[11px] font-bold text-(--pb-text)">{gettext("Why not?")}</legend>
+        <label
+          :for={{reason, index} <- Enum.with_index(@connect.reasons)}
+          class="cursor-pointer rounded-[8px] border border-(--pb-border) bg-(--pb-float) px-2 py-1 text-[10.5px] font-bold text-(--pb-text-2) has-checked:border-(--pb-danger) has-checked:bg-(--pb-danger-soft) has-checked:text-(--pb-danger) max-[640px]:min-h-11 max-[640px]:content-center"
+        >
+          <input
+            type="radio"
+            name="reason_kind"
+            value={reason.key}
+            checked={picked?(@connect, @card.id, reason.key, index)}
+            class="sr-only"
+          />
+          {reason.label}
+        </label>
+      </fieldset>
+      <textarea
+        name="note"
+        rows="2"
+        required
+        maxlength="2000"
+        aria-label={gettext("Why, in a few words")}
+        placeholder={gettext("Why, in a few words. The agent reads it.")}
+        class="rounded-[9px] border border-(--pb-border) bg-(--pb-float) px-2.5 py-1.5 text-[11.5px] text-(--pb-text)"
+      ></textarea>
+      <div class="flex items-center gap-1.5">
+        <button
+          type="submit"
+          id={"pb-agent-card-refuse-#{@card.id}"}
+          disabled={not MapSet.member?(@connect.noted, @card.id)}
+          class="inline-flex h-7 cursor-pointer items-center rounded-[9px] bg-(--pb-danger-solid) px-2.5 text-[11.5px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-50 max-[640px]:h-11"
+        >
+          {gettext("Reject")}
+        </button>
+        <button
+          type="button"
+          phx-click={
+            JS.hide(to: "#pb-agent-card-refusal-#{@card.id}")
+            |> JS.set_attribute({"aria-expanded", "false"},
+              to: "#pb-agent-card-reject-#{@card.id}"
+            )
+          }
+          class="inline-flex h-7 cursor-pointer items-center rounded-[9px] px-2.5 text-[11.5px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle) max-[640px]:h-11"
+        >
+          {gettext("Cancel")}
+        </button>
+      </div>
+    </form>
+    """
+  end
+
+  defp settled?(%{settled: settled}, %{id: id}), do: is_map_key(settled, id)
+
+  # The reason the person picked stays picked through every redraw; the first one is picked at
+  # first.
+  defp picked?(connect, card_id, key, index) do
+    case Map.get(connect[:picked] || %{}, card_id) do
+      nil -> index == 0
+      picked -> picked == key
+    end
+  end
+
+  # An answered card, or the whole block with the last one, fades and folds as the page takes it
+  # away; under reduced motion it goes at once.
+  defp fold,
+    do:
+      JS.hide(
+        transition:
+          {"transition-all duration-200 ease-out motion-reduce:transition-none",
+           "opacity-100 max-h-[40rem]", "opacity-0 max-h-0 py-0! my-0! border-0!"},
+        time: 200
+      )
 
   defp agent(%{agents: agents}, key),
     do: Enum.find(agents, &(&1.key == key)) || List.first(agents)

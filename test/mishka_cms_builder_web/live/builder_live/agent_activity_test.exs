@@ -12,15 +12,26 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentActivityTest do
   use MishkaCmsBuilder.LiveCase
 
   alias MishkaCmsBuilder.{AgentDocument, AgentPresence, Presence}
+  alias MishkaCmsBuilder.Test.Plugins.AgentGuide
+  alias MishkaCmsBuilderWeb.Live.PageAgents
 
   setup do
     on_exit(fn ->
+      AgentGuide.forget()
+
       for token <- MishkaCmsBuilder.States.EditorSessionState.tokens(),
           do: EditorSession.close(token)
     end)
   end
 
   defp hub(name, group), do: %{shared: %{hub: %{client_name: name, group: group}}}
+
+  defp hub(name, group, app, client_id),
+    do: %{
+      shared: %{
+        hub: %{client_name: name, group: group, client_app: app, client_id: client_id}
+      }
+    }
 
   defp agent(action, args, actor, tenant, context) do
     AgentDocument
@@ -41,8 +52,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentActivityTest do
 
   # One change by the agent `name` through the MCP `group`, then the presence diff that carries
   # it: the page has heard that diff once the test has, so a render after it draws the change.
-  defp change!(page, person, site, {name, group}, label) do
-    context = hub(name, group)
+  defp change!(page, person, site, agent, label)
+
+  defp change!(page, person, site, {name, group}, label),
+    do: change!(page, person, site, {name, group, nil, nil}, label)
+
+  defp change!(page, person, site, {name, group, app, client_id}, label) do
+    context = hub(name, group, app, client_id)
 
     {:ok, document} =
       agent(:read_document, %{source: :page, id: page.id}, person, site.id, context)
@@ -106,7 +122,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentActivityTest do
     } do
       change!(page, person, site, {"Claude Code", "content"}, "Add hero")
 
-      view |> element("#pb-agents-activity [data-kind=agent]") |> render_click()
+      view
+      |> element("#pb-agents-activity [data-kind=agent] [id^=pb-activity-open-]")
+      |> render_click()
+
+      view |> element("[id^=pb-activity-history-]") |> render_click()
       render_async(view)
 
       assert has_text?(view, "#pb-sheet", "Add hero")
@@ -167,9 +187,16 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentActivityTest do
       change!(page, person, site, {"Cursor", "content"}, "Add footer")
       render(view)
 
-      assert length(rows(view)) == 2
+      assert [_first, _second, _third] = rows(view)
       assert hd(rows(view)) =~ "Cursor"
-      assert has_text?(view, "#pb-activity-more", "+1")
+      assert [_hidden] = rows(view, "#pb-activity-rest[inert] [data-role=pb-activity]")
+      assert has_text?(view, "#pb-activity-more", "+1 more")
+      assert has_text?(view, "#pb-activity-more", "Show less")
+
+      assert has_element?(
+               view,
+               ~s(#pb-activity-more[aria-expanded="false"][aria-controls="pb-activity-rest"])
+             )
     end
   end
 
@@ -264,5 +291,196 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentActivityTest do
 
     assert [%{name: "kept from before", last: %{label: "Add hero"}}] =
              Presence.others(key, %{person | id: Ecto.UUID.generate()}, [renamed])
+  end
+
+  describe "the live rows" do
+    setup %{conn: conn, page: page} do
+      :ok = EditorSession.subscribe(Presence.record("page", page.id))
+      {:ok, view, _html} = open_builder(conn, page)
+      switch_on!(view)
+      %{view: view, person: actor(view)}
+    end
+
+    test "say the app first, the key's name after it, then what it does, working", %{
+      view: view,
+      person: person,
+      page: page,
+      site: site
+    } do
+      client_id = Ecto.UUID.generate()
+      key = {"claude-code-builder-8e86", "content", "Claude Code", client_id}
+      change!(page, person, site, key, "Add hero")
+      render(view)
+
+      row = "#pb-agents-activity [data-kind=agent][data-state=working]"
+      assert has_text?(view, row <> " [data-role=pb-activity-agent]", "Claude Code")
+      assert has_text?(view, row <> " [data-role=pb-activity-key]", "claude-code-builder-8e86")
+      assert has_text?(view, row <> " [data-role=pb-activity-working]", "working…")
+      assert has_element?(view, row <> " [data-role=pb-activity-pulse]")
+
+      [%{id: id, last: %{at: at}}] =
+        "page" |> Presence.record(page.id) |> Presence.editors() |> Presence.agents()
+
+      send(view.pid, {:agent_activity, {:settle, id, at}})
+      refute has_element?(view, "[data-role=pb-activity-working]")
+      refute has_element?(view, "[data-role=pb-activity-pulse]")
+    end
+
+    test "fold away after a minute with nothing new, and the change waits under Earlier", %{
+      view: view,
+      person: person,
+      page: page,
+      site: site
+    } do
+      change!(page, person, site, {"Claude Code", "content"}, "Add hero")
+      render(view)
+      assert has_element?(view, "#pb-agents-activity [data-kind=agent][phx-remove]")
+      assert has_text?(view, "#pb-activity-recent-more", "Recent")
+
+      [%{id: id} = agent] =
+        "page" |> Presence.record(page.id) |> Presence.editors() |> Presence.agents()
+
+      at = Enum.max([agent.busy_at, agent.last.at], DateTime)
+      send(view.pid, {:agent_activity, {:expire, id, ~U[2026-01-01 00:00:00Z]}})
+      assert has_element?(view, "#pb-agents-activity [data-kind=agent]")
+
+      send(view.pid, {:agent_activity, {:expire, id, at}})
+      refute has_element?(view, "#pb-agents-activity [data-kind=agent]")
+      assert has_text?(view, "#pb-agents-status", "1 agent here now")
+
+      assert has_text?(view, "#pb-activity-recent-more", "Earlier")
+      assert has_text?(view, "#pb-activity-recent-more", "Show less")
+
+      assert has_element?(
+               view,
+               ~s(#pb-activity-recent-more[aria-expanded="false"][aria-controls="pb-activity-recent"])
+             )
+
+      assert has_element?(view, "#pb-activity-recent[inert]")
+      assert [line] = rows(view, "[data-role=pb-activity-recent]")
+      assert line =~ "Claude Code" and line =~ "content" and line =~ "Add hero"
+      assert PageAgents.live_for() == 60_000
+    end
+
+    test "a revoked key's agent goes at once", %{
+      view: view,
+      person: person,
+      page: page,
+      site: site
+    } do
+      client_id = Ecto.UUID.generate()
+      change!(page, person, site, {"key-one", "content", "Claude Code", client_id}, "Add hero")
+      render(view)
+      assert has_element?(view, "#pb-agents-activity [data-kind=agent]")
+
+      AgentPresence.forget_client(client_id)
+      assert_receive %Phoenix.Socket.Broadcast{event: "presence_diff", payload: %{leaves: leaves}}
+                     when map_size(leaves) == 1
+
+      refute has_element?(view, "#pb-agents-activity [data-kind=agent]")
+      refute has_text?(view, "#pb-agents-status", "agent here now")
+    end
+
+    test "pressing a row opens its details, and pressing it again closes them", %{
+      view: view,
+      person: person,
+      page: page,
+      site: site
+    } do
+      AgentGuide.put(test: self())
+      register_plugin(AgentGuide.About, "builder:agent:about")
+      client_id = Ecto.UUID.generate()
+      change!(page, person, site, {"key-one", "content", "Claude Code", client_id}, "Add hero")
+      render(view)
+
+      open = "#pb-agents-activity [id^=pb-activity-open-]"
+      refute render(view) =~ "agent:#{person.id}"
+      view |> element(open) |> render_click()
+      assert_receive {:agent_about, %{client_id: ^client_id, name: "key-one", app: "Claude Code"}}
+
+      about = "[id^=pb-activity-about-][role=dialog]"
+      assert has_text?(view, about, "Key key-one")
+      assert has_text?(view, about <> " [data-role=pb-activity-about-mcp]", "Content")
+      assert has_text?(view, about, "https://site.test/mcp/content")
+      assert has_text?(view, about <> " [data-role=pb-activity-about-calls]", "7 calls")
+      assert has_text?(view, about, "Add hero")
+
+      assert has_element?(
+               view,
+               ~s([id^=pb-activity-hub-][target="_blank"][aria-label="Open on the hub"][href="/admin/hub/clients/#{client_id}"])
+             )
+
+      wrapper = "#pb-agents-activity [data-kind=agent]"
+      assert has_element?(view, wrapper <> "[phx-click-away][phx-window-keydown][phx-key=Escape]")
+      assert has_element?(view, open <> ~s([aria-expanded="true"]))
+
+      view |> element(open) |> render_click()
+      refute has_element?(view, about)
+      refute has_element?(view, wrapper <> "[phx-click-away]")
+    end
+
+    test "with no package the details say what presence knows", %{
+      view: view,
+      person: person,
+      page: page,
+      site: site
+    } do
+      change!(page, person, site, {"Claude Code", "content"}, "Add hero")
+      view |> element("#pb-agents-activity [id^=pb-activity-open-]") |> render_click()
+
+      about = "[id^=pb-activity-about-][role=dialog]"
+      assert has_text?(view, about <> " [data-role=pb-activity-about-mcp]", "content")
+      assert has_text?(view, about, "Claude Code")
+      refute has_element?(view, "[id^=pb-activity-hub-]")
+      refute has_element?(view, "[data-role=pb-activity-about-calls]")
+
+      render_click(view, "agent_about", %{"do" => "close"})
+      refute has_element?(view, about)
+    end
+  end
+
+  describe "on a reload" do
+    test "an agent idle for over a minute shows no live row, and History fills Recent", %{
+      conn: conn,
+      page: page,
+      site: site
+    } do
+      :ok = EditorSession.subscribe(Presence.record("page", page.id))
+      {:ok, view, _html} = open_builder(conn, page)
+      switch_on!(view)
+      person = actor(view)
+      change!(page, person, site, {"Claude Code", "content"}, "Add hero")
+
+      old = DateTime.add(DateTime.utc_now(), -120, :second)
+      key = Presence.record("page", page.id)
+
+      stale =
+        "Old Key"
+        |> Presence.agent_entry(person, "content")
+        |> Map.merge(%{busy_at: old, last: %{label: "Old change", at: old}})
+
+      {:ok, _ref} = Presence.track_agent(self(), key, stale)
+      assert_receive %Phoenix.Socket.Broadcast{event: "presence_diff"}
+
+      {:ok, again, _html} = open_builder(conn, page)
+      open_assistant(again)
+
+      assert [live] = rows(again)
+      assert live =~ "Claude Code"
+      refute live =~ "Old Key"
+      assert has_text?(again, "#pb-agents-status", "2 agents here now")
+
+      assert [recent] = rows(again, "[data-role=pb-activity-recent]")
+      assert recent =~ "Claude Code" and recent =~ "Add hero", recent
+    end
+
+    test "nothing is drawn when nobody is active and nothing is recent", %{
+      conn: conn,
+      page: page
+    } do
+      {:ok, view, _html} = open_builder(conn, page)
+      switch_on!(view)
+      refute has_element?(view, "#pb-agents-activity")
+    end
   end
 end

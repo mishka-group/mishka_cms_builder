@@ -48,6 +48,7 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
       tenant: context.tenant,
       agent: agent(input.context),
       via: via(input.context),
+      client: client(input.context),
       shared: shared(input.context)
     }
 
@@ -101,6 +102,20 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
   @spec via(map()) :: String.t() | nil
   def via(%{shared: %{hub: %{group: group}}}) when is_binary(group) and group != "", do: group
   def via(_context), do: nil
+
+  @doc """
+  What the hub says of the client beside its name, from a call's context: `app`
+  (`shared.hub.client_app`, the app the agent said it is, "Claude Code") and `client_id`
+  (`shared.hub.client_id`, its key or sign-in), each nil when the hub gives none.
+  """
+  @spec client(map()) :: %{app: String.t() | nil, client_id: String.t() | nil}
+  def client(%{shared: %{hub: %{} = hub}}),
+    do: %{app: text(hub[:client_app]), client_id: text(hub[:client_id])}
+
+  def client(_context), do: %{app: nil, client_id: nil}
+
+  defp text("" <> text) when text != "", do: text
+  defp text(_none), do: nil
 
   # WHAT IT WRITES IS AN AGENT'S, whether the caller set the hub's context or not: a snippet saved
   # here is held to `AgentHeex` as one saved through `builder:snippet:create` is.
@@ -398,10 +413,10 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
      }}
   end
 
-  defp seen({:ok, _session} = found, section, record, %{agent: agent, actor: actor, via: via}) do
+  defp seen({:ok, _session} = found, section, record, %{agent: agent, actor: actor} = call) do
     section
     |> Presence.record(record.id)
-    |> AgentPresence.seen(agent, actor, via)
+    |> AgentPresence.seen(agent, actor, call.via, call.client)
 
     found
   end
@@ -410,10 +425,10 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
 
   # WHAT IT JUST DID, on its presence entry, for everyone with the document open: the editor's
   # activity line reads it (`MishkaCmsBuilderWeb.Live.PageAgents.activity/2`).
-  defp did(record, source, label, %{agent: agent, actor: actor, via: via}) do
+  defp did(record, source, label, %{agent: agent, actor: actor} = call) do
     source
     |> Presence.record(record.id)
-    |> AgentPresence.did(agent, actor, via, label)
+    |> AgentPresence.did(agent, actor, call.via, label, call.client)
   end
 
   defp undone_label(%{label: label}) when is_binary(label),

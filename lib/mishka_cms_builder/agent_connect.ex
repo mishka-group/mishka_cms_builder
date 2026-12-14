@@ -46,7 +46,10 @@ defmodule MishkaCmsBuilder.AgentConnect do
       or `{:error, sentence}`.
     * `builder:agent:cards` answers the document's waiting decision cards the person may answer,
       each `%{id, title, agent, tool, body, asked_at, ends_at}`, and the `reasons` a refusal gives,
-      each `%{key, label}`; `cards: :unchanged` when `message` changes nothing.
+      each `%{key, label}`; `cards: :unchanged` when `message` changes nothing. A card may also
+      carry `said`, the plain sentence it opens with here ("Claude Code wants to read this
+      page"), `who`, the line of who asks, and `open`, `%{href, label}`, a page of its own that
+      opens in a new tab (only an address on this site is kept).
     * `builder:agent:answer` answers one, as the person (`answer` `:approve` or `:reject`, a refusal
       with its `reason_kind` and `note`): `result` is `{:ok, sentence}` or `{:error, sentence}`.
       The payload's `context` is the editor's, never an agent's, so the answering package can
@@ -54,6 +57,11 @@ defmodule MishkaCmsBuilder.AgentConnect do
     * `builder:agent:status` says whether `message` is this person's agent showing up since `since`
       (through the key `key_id`, nil for a browser sign-in): `status` is
       `%{state: :signed_in | :called, name, at}` or nil.
+    * `builder:agent:about` says more of one agent here, for the details its activity row opens:
+      the payload carries `agent`, `%{client_id, name, app, via}` from its presence entry, and
+      `about: nil`, which the answer sets to `%{mcp: %{label, address}, hub: %{href, label},
+      calls_today}`, each part optional (`hub.href` only an address on this site). With no
+      plugin the details show what presence knows.
   """
 
   alias MishkaCmsCore.Builder.Events
@@ -165,6 +173,32 @@ defmodule MishkaCmsBuilder.AgentConnect do
     end
   end
 
+  @doc """
+  What the package that connects agents says of `agent` (`%{client_id, name, app, via}`) on
+  `base`'s document: `%{mcp, hub, calls_today}`, each nil when it says nothing.
+  """
+  @spec about(base(), map()) :: %{mcp: map() | nil, hub: map() | nil, calls_today: integer() | nil}
+  def about(base, agent) when is_map(agent) do
+    about =
+      base
+      |> Map.merge(%{agent: agent, about: nil})
+      |> fire("builder:agent:about")
+      |> Map.get(:about)
+
+    about = if is_map(about), do: about, else: %{}
+
+    %{
+      mcp: mcp(about[:mcp]),
+      hub: open(about[:hub]),
+      calls_today: if(is_integer(about[:calls_today]), do: about[:calls_today])
+    }
+  end
+
+  defp mcp(%{label: label} = mcp) when is_binary(label),
+    do: %{label: label, address: text(mcp[:address])}
+
+  defp mcp(_none), do: nil
+
   defp fire(payload, event), do: Events.transform(event, payload)
 
   defp agent(%{key: key, label: label, browser: blocks})
@@ -220,11 +254,14 @@ defmodule MishkaCmsBuilder.AgentConnect do
       %{
         id: id,
         title: title,
+        said: text(card[:said]),
+        who: text(card[:who]),
         agent: text(card[:agent]),
         tool: text(card[:tool]),
         body: text(card[:body]),
         asked_at: card[:asked_at],
-        ends_at: card[:ends_at]
+        ends_at: card[:ends_at],
+        open: open(card[:open])
       }
     ]
   end
@@ -239,6 +276,17 @@ defmodule MishkaCmsBuilder.AgentConnect do
   defp said({:ok, sentence}) when is_binary(sentence), do: {:ok, sentence}
   defp said({:error, sentence}) when is_binary(sentence), do: {:error, sentence}
   defp said(_nobody), do: nil
+
+  # A local address only: one starting `//` or `/\\` would leave the site.
+  defp open(%{href: "/" <> rest = href, label: label})
+       when is_binary(label) and rest != "" do
+    case String.starts_with?(rest, ["/", "\\"]) do
+      true -> nil
+      false -> %{href: href, label: label}
+    end
+  end
+
+  defp open(_none), do: nil
 
   defp text(text) when is_binary(text), do: text
   defp text(_none), do: nil

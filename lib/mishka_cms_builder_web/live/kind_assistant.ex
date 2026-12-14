@@ -48,8 +48,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
   attr(:current_user, :map, default: nil, doc: "who reads it")
 
   attr(:activity, :map,
-    default: %{rows: [], more: 0},
+    default: %{rows: [], shown: 2, recent: []},
     doc: "the activity line's rows (`MishkaCmsBuilderWeb.Live.PageAgents.activity/2`)"
+  )
+
+  attr(:about, :map,
+    default: nil,
+    doc: "the details an agent's row opened (`MishkaCmsBuilderWeb.Live.PageAgents.about/2`)"
   )
 
   attr(:history, :map,
@@ -154,7 +159,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
         </button>
       </div>
 
-      <.activity activity={@activity} history={@history} now={@now} />
+      <.activity activity={@activity} about={@about} history={@history} now={@now} />
 
       <div
         id="pb-agents-details"
@@ -227,114 +232,376 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
   end
 
   attr(:activity, :map, required: true)
+  attr(:about, :map, default: nil)
   attr(:history, :map, required: true)
   attr(:now, :any, required: true)
 
   @doc """
-  The activity line: up to two rows, then "+N", which opens the banner's details. An agent's row
-  names it ("Claude Code"), the MCP it came through as a small tag ("content") and its last change
-  ("Add hero"), with "now" and a soft pulse on its tile while it is working, and how long ago once
-  it settles; pressing it opens History, where the agent's steps are the newest rows. A person's
-  row names the part they have selected. Nothing is drawn while nobody here is doing anything.
-  The pulse is a CSS animation that `prefers-reduced-motion` stills.
+  The activity line: who is doing what here now, and what agents did here lately.
+
+  The live rows are the agents working now or active within the last minute and the people with
+  a part selected (`MishkaCmsBuilderWeb.Live.PageAgents.activity/2`): two show, the rest fold
+  under "+N more", which turns into "Show less" and back. An agent's row says its app first
+  ("Claude Code"), its key's name after it, muted, and the MCP it came through, then on a second
+  line what it does, with "working…" and moving dots while it works, and when. A row that goes
+  idle or whose agent leaves folds away. Pressing an agent's row opens its details under it
+  (`agent_details/1`), which pressing outside or Escape closes.
+
+  Under them, "Recent" (or "Earlier" when no row is live) opens the last agent changes on this
+  document, each opening History. Nothing is drawn when nobody is active and nothing is recent.
+  Every move is 200 ms, none under reduced motion.
   """
-  def activity(%{activity: %{rows: []}} = assigns), do: ~H""
+  def activity(%{activity: %{rows: [], recent: []}} = assigns), do: ~H""
 
   def activity(assigns) do
+    {shown, rest} = Enum.split(assigns.activity.rows, assigns.activity.shown)
+    assigns = assign(assigns, shown: shown, rest: rest)
+
     ~H"""
     <div
       id="pb-agents-activity"
       aria-live="polite"
-      class="flex flex-col gap-px px-2 pb-2 max-[640px]:gap-1"
+      class="flex min-w-0 flex-col gap-px overflow-hidden px-2 pb-2 max-[640px]:gap-1"
     >
-      <%= for row <- @activity.rows do %>
-        <button
-          :if={row.kind == :agent}
-          type="button"
-          id={"pb-activity-#{:erlang.phash2(row.id)}"}
-          data-role="pb-activity"
-          data-kind="agent"
-          data-state={(row.working? && "working") || "idle"}
-          title={agent_title(row)}
-          phx-click={JS.push("open_sheet", value: @history)}
-          class="group flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-[9px] px-1.5 py-1 text-left hover:bg-(--pb-subtle) max-[640px]:min-h-11"
+      <.activity_row :for={row <- @shown} row={row} about={@about} history={@history} now={@now} />
+      <div :if={@rest != []} class="flex min-w-0 flex-col">
+        <div
+          id="pb-activity-rest"
+          inert
+          class="grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity] duration-200 ease-out data-open:grid-rows-[1fr] data-open:opacity-100 motion-reduce:transition-none"
         >
-          <span class="relative grid size-[22px] flex-none place-items-center rounded-[7px] bg-(--pb-focus-soft) font-['Space_Grotesk'] text-[9px] font-bold text-(--pb-focus)">
-            {row.initials}
-            <span
-              :if={row.working?}
-              data-role="pb-activity-pulse"
-              class="absolute -top-0.5 -right-0.5 grid size-2 place-items-center"
-            >
-              <span class="absolute inset-0 rounded-full bg-(--pb-success-solid) opacity-60 motion-safe:animate-ping motion-reduce:hidden" />
-              <span class="relative size-2 rounded-full bg-(--pb-success-solid) ring-2 ring-(--pb-float)" />
-            </span>
+          <div class="flex min-h-0 min-w-0 flex-col gap-px overflow-hidden">
+            <.activity_row
+              :for={row <- @rest}
+              row={row}
+              about={@about}
+              history={@history}
+              now={@now}
+            />
+          </div>
+        </div>
+        <.fold_toggle
+          id="pb-activity-more"
+          controls="pb-activity-rest"
+          closed={gettext("+{$count} more", count: length(@rest))}
+        />
+      </div>
+      <div :if={@activity.recent != []} class="flex min-w-0 flex-col">
+        <.fold_toggle
+          id="pb-activity-recent-more"
+          controls="pb-activity-recent"
+          closed={(@activity.rows == [] && gettext("Earlier")) || gettext("Recent")}
+        />
+        <div
+          id="pb-activity-recent"
+          inert
+          class="grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity] duration-200 ease-out data-open:grid-rows-[1fr] data-open:opacity-100 motion-reduce:transition-none"
+        >
+          <ul class="m-0 flex min-h-0 min-w-0 list-none flex-col gap-px overflow-hidden p-0">
+            <li :for={change <- @activity.recent} class="min-w-0">
+              <button
+                type="button"
+                id={"pb-activity-recent-#{:erlang.phash2(change.id)}"}
+                data-role="pb-activity-recent"
+                phx-click={JS.push("open_sheet", value: @history)}
+                class="flex min-h-7 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-[8px] px-1.5 py-1 text-left text-[11px] leading-[1.35] hover:bg-(--pb-subtle) max-[640px]:min-h-11"
+              >
+                <span
+                  class="min-w-0 shrink truncate font-bold text-(--pb-text-2)"
+                  title={change.app || change.agent}
+                >
+                  {change.app || change.agent}
+                </span>
+                <span
+                  :if={change.via}
+                  class="flex-none rounded-[5px] bg-(--pb-subtle) px-1 font-['JetBrains_Mono',monospace] text-[9.5px] leading-[16px] text-(--pb-text-3)"
+                >
+                  {change.via}
+                </span>
+                <span
+                  class="min-w-0 flex-1 truncate font-medium text-(--pb-text-3)"
+                  title={change.label}
+                >
+                  {change.label}
+                </span>
+                <span class="flex-none text-[10.5px] font-semibold text-(--pb-text-faint) tabular-nums">
+                  {Panels.ago(change.at)}
+                </span>
+              </button>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  attr(:id, :string, required: true)
+  attr(:controls, :string, required: true)
+  attr(:closed, :string, required: true)
+
+  # A real toggle: pressed again it closes, and the browser keeps its state through the page's
+  # updates (the attributes `JS` sets are kept).
+  defp fold_toggle(assigns) do
+    ~H"""
+    <button
+      type="button"
+      id={@id}
+      aria-expanded="false"
+      aria-controls={@controls}
+      phx-click={
+        JS.toggle_attribute({"data-open", ""}, to: "#" <> @controls)
+        |> JS.toggle_attribute({"inert", ""}, to: "#" <> @controls)
+        |> JS.toggle_attribute({"aria-expanded", "true", "false"})
+      }
+      class="group ml-[34px] inline-flex w-fit cursor-pointer items-center gap-1 rounded-[7px] px-1.5 py-0.5 text-[10.5px] font-bold text-(--pb-text-3) hover:bg-(--pb-subtle) hover:text-(--pb-text-2) max-[640px]:min-h-11"
+    >
+      <span class="group-aria-expanded:hidden">{@closed}</span>
+      <span class="hidden group-aria-expanded:inline">{gettext("Show less")}</span>
+      <Panels.icon
+        name={:chevron_down}
+        size={11}
+        class="transition-transform duration-200 group-aria-expanded:rotate-180 motion-reduce:transition-none"
+      />
+    </button>
+    """
+  end
+
+  attr(:row, :map, required: true)
+  attr(:about, :map, default: nil)
+  attr(:history, :map, required: true)
+  attr(:now, :any, required: true)
+
+  defp activity_row(%{row: %{kind: :person}} = assigns) do
+    ~H"""
+    <span
+      id={"pb-activity-#{:erlang.phash2(@row.id)}"}
+      data-role="pb-activity"
+      data-kind="person"
+      title={@row.title}
+      phx-remove={fold()}
+      class="flex min-h-8 min-w-0 items-center gap-2 overflow-hidden px-1.5 py-1 text-[11.5px] leading-[1.35] max-[640px]:min-h-11"
+    >
+      <span class="grid size-[22px] flex-none place-items-center rounded-full bg-(--pb-subtle) font-['Space_Grotesk'] text-[9px] font-bold text-(--pb-text-2)">
+        {@row.initials}
+      </span>
+      <span class="min-w-0 flex-1 truncate font-medium text-(--pb-text-3)">
+        <span class="font-bold text-(--pb-text)">{@row.title}</span>
+        {gettext("on {$part}", part: @row.on)}
+      </span>
+    </span>
+    """
+  end
+
+  defp activity_row(assigns) do
+    assigns = assign(assigns, :open?, match?(%{id: id} when id == assigns.row.id, assigns.about))
+
+    ~H"""
+    <div
+      id={"pb-activity-#{:erlang.phash2(@row.id)}"}
+      data-role="pb-activity"
+      data-kind="agent"
+      data-state={(@row.working? && "working") || "idle"}
+      phx-remove={fold()}
+      phx-click-away={@open? && close_about()}
+      phx-window-keydown={@open? && close_about()}
+      phx-key={@open? && "Escape"}
+      class="flex min-w-0 flex-col overflow-hidden"
+    >
+      <button
+        type="button"
+        id={"pb-activity-open-#{:erlang.phash2(@row.id)}"}
+        title={agent_title(@row)}
+        aria-expanded={to_string(@open?)}
+        aria-controls={"pb-activity-about-#{:erlang.phash2(@row.id)}"}
+        phx-click={
+          (@open? && close_about()) || JS.push("agent_about", value: %{do: "open", ref: :erlang.phash2(@row.id)})
+        }
+        class="group flex min-h-8 w-full min-w-0 cursor-pointer items-center gap-2 rounded-[9px] px-1.5 py-1 text-left hover:bg-(--pb-subtle) aria-expanded:bg-(--pb-subtle) max-[640px]:min-h-11"
+      >
+        <span class="relative grid size-[22px] flex-none place-items-center rounded-[7px] bg-(--pb-focus-soft) font-['Space_Grotesk'] text-[9px] font-bold text-(--pb-focus)">
+          {@row.initials}
+          <span
+            :if={@row.working?}
+            data-role="pb-activity-pulse"
+            class="absolute -top-0.5 -right-0.5 grid size-2 place-items-center"
+          >
+            <span class="absolute inset-0 rounded-full bg-(--pb-success-solid) opacity-60 motion-safe:animate-ping motion-reduce:hidden" />
+            <span class="relative size-2 rounded-full bg-(--pb-success-solid) ring-2 ring-(--pb-float)" />
           </span>
-          <span class="flex min-w-0 flex-1 items-center gap-1.5 text-[11.5px] leading-[1.35]">
-            <span data-role="pb-activity-agent" class="flex-none font-bold text-(--pb-text)">
-              {row.agent}
+        </span>
+        <span class="flex min-w-0 flex-1 flex-col text-[11.5px] leading-[1.35]">
+          <span class="flex min-w-0 items-center gap-1.5">
+            <span
+              data-role="pb-activity-agent"
+              class="min-w-0 shrink truncate font-bold text-(--pb-text)"
+            >
+              {@row.app || @row.agent}
             </span>
             <span
-              :if={row.via}
+              :if={@row.app}
+              data-role="pb-activity-key"
+              class="min-w-0 shrink-[2] truncate text-[10.5px] font-medium text-(--pb-text-faint)"
+            >
+              {@row.agent}
+            </span>
+            <span
+              :if={@row.via}
               data-role="pb-activity-via"
               class="flex-none rounded-[5px] bg-(--pb-subtle) px-1 font-['JetBrains_Mono',monospace] text-[9.5px] leading-[16px] font-medium text-(--pb-text-3) group-hover:bg-(--pb-float)"
             >
-              {row.via}
+              {@row.via}
+            </span>
+          </span>
+          <span class="flex min-w-0 items-center gap-1.5">
+            <span
+              :if={@row.working?}
+              data-role="pb-activity-working"
+              class="inline-flex flex-none items-center gap-1 font-semibold text-(--pb-success)"
+            >
+              <span class="inline-flex items-end gap-[2px]" aria-hidden="true">
+                <span class="size-[3px] rounded-full bg-current motion-safe:animate-bounce" />
+                <span class="size-[3px] rounded-full bg-current motion-safe:animate-bounce motion-safe:[animation-delay:150ms]" />
+                <span class="size-[3px] rounded-full bg-current motion-safe:animate-bounce motion-safe:[animation-delay:300ms]" />
+              </span>
+              {gettext("working…")}
             </span>
             <span
               data-role="pb-activity-label"
               class={[
-                "min-w-0 truncate font-medium",
-                (row.working? && "text-(--pb-text-2)") || "text-(--pb-text-3)"
+                "min-w-0 flex-1 truncate font-medium",
+                (@row.working? && "text-(--pb-text-2)") || "text-(--pb-text-3)"
               ]}
             >
-              {row.label || gettext("Reading the document")}
+              {action(@row)}
+            </span>
+            <span
+              :if={@row.at}
+              data-role="pb-activity-when"
+              class={[
+                "flex-none text-[10.5px] font-semibold tabular-nums",
+                (@row.working? && "text-(--pb-success)") || "text-(--pb-text-faint)"
+              ]}
+            >
+              {when_text(@row, @now)}
             </span>
           </span>
-          <span
-            :if={row.at}
-            data-role="pb-activity-when"
-            class={[
-              "flex-none text-[10.5px] font-semibold tabular-nums",
-              (row.working? && "text-(--pb-success)") || "text-(--pb-text-faint)"
-            ]}
-          >
-            {when_text(row, @now)}
-          </span>
-        </button>
-        <span
-          :if={row.kind == :person}
-          id={"pb-activity-#{:erlang.phash2(row.id)}"}
-          data-role="pb-activity"
-          data-kind="person"
-          title={row.title}
-          class="flex min-h-8 items-center gap-2 px-1.5 py-1 text-[11.5px] leading-[1.35] max-[640px]:min-h-11"
-        >
-          <span class="grid size-[22px] flex-none place-items-center rounded-full bg-(--pb-subtle) font-['Space_Grotesk'] text-[9px] font-bold text-(--pb-text-2)">
-            {row.initials}
-          </span>
-          <span class="min-w-0 flex-1 truncate font-medium text-(--pb-text-3)">
-            <span class="font-bold text-(--pb-text)">{row.title}</span>
-            {gettext("on {$part}", part: row.on)}
-          </span>
         </span>
-      <% end %>
+      </button>
+      <.agent_details :if={@open?} about={@about} history={@history} />
+    </div>
+    """
+  end
+
+  attr(:about, :map, required: true)
+  attr(:history, :map, required: true)
+
+  @doc """
+  The details an agent's activity row opens, under it: the agent and its key, the MCP and its
+  address, the person it acts as, when it connected, how many calls it made today, and its last
+  changes here, with "Open History" and an icon to its page on the hub in a new tab. What the
+  package that connects agents does not say is left out.
+  """
+  def agent_details(assigns) do
+    ~H"""
+    <div
+      id={"pb-activity-about-#{:erlang.phash2(@about.id)}"}
+      role="dialog"
+      aria-label={@about.app || @about.agent}
+      class="mx-1 mt-1 mb-1.5 flex min-w-0 flex-col gap-2 rounded-[11px] border border-(--pb-border) bg-(--pb-float) p-2.5 text-[11px] leading-[1.45] shadow-[0_6px_18px_rgba(20,18,30,0.10)] transition-opacity duration-200 starting:opacity-0 motion-reduce:transition-none"
+    >
+      <div class="flex min-w-0 items-start gap-2">
+        <div class="min-w-0 flex-1">
+          <p
+            class="m-0 truncate text-[12px] font-bold text-(--pb-text)"
+            title={@about.app || @about.agent}
+          >
+            {@about.app || @about.agent}
+          </p>
+          <p :if={@about.app} class="m-0 truncate font-medium text-(--pb-text-3)" title={@about.agent}>
+            {gettext("Key {$name}", name: @about.agent)}
+          </p>
+        </div>
+        <a
+          :if={@about.hub}
+          id={"pb-activity-hub-#{:erlang.phash2(@about.id)}"}
+          href={@about.hub.href}
+          target="_blank"
+          rel="noopener"
+          aria-label={@about.hub.label}
+          title={@about.hub.label}
+          class="grid size-6 flex-none place-items-center rounded-[7px] text-(--pb-text-3) hover:bg-(--pb-subtle) hover:text-(--pb-text) max-[640px]:size-11"
+        >
+          <Panels.icon name={:external} size={12} />
+        </a>
+      </div>
+      <dl class="m-0 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1">
+        <dt :if={@about.via || @about.mcp} class="font-semibold text-(--pb-text-3)">
+          {gettext("MCP")}
+        </dt>
+        <dd :if={@about.via || @about.mcp} class="m-0 min-w-0" data-role="pb-activity-about-mcp">
+          <span class="font-semibold text-(--pb-text)">{(@about.mcp && @about.mcp.label) || @about.via}</span>
+          <span
+            :if={@about.mcp && @about.mcp.address}
+            class="block truncate font-['JetBrains_Mono',monospace] text-[10px] text-(--pb-text-3)"
+            title={@about.mcp.address}
+          >
+            {@about.mcp.address}
+          </span>
+        </dd>
+        <dt class="font-semibold text-(--pb-text-3)">{gettext("Acts as")}</dt>
+        <dd class="m-0 min-w-0 truncate text-(--pb-text)" title={@about.title}>{@about.title}</dd>
+        <dt :if={@about.connected_at} class="font-semibold text-(--pb-text-3)">
+          {gettext("Connected")}
+        </dt>
+        <dd :if={@about.connected_at} class="m-0 text-(--pb-text)">
+          {Panels.ago(@about.connected_at)}
+        </dd>
+        <dt :if={@about.calls_today} class="font-semibold text-(--pb-text-3)">{gettext("Today")}</dt>
+        <dd :if={@about.calls_today} class="m-0 text-(--pb-text)" data-role="pb-activity-about-calls">
+          {gettext(
+            ".input {$count :number}\n.match $count\none {{{$count} call}}\n* {{{$count} calls}}",
+            count: @about.calls_today
+          )}
+        </dd>
+      </dl>
+      <div :if={@about.changes != []} class="flex min-w-0 flex-col gap-0.5">
+        <p class="m-0 text-[10px] font-bold tracking-[.04em] text-(--pb-text-3) uppercase">
+          {gettext("Its last changes here")}
+        </p>
+        <p :for={change <- Enum.take(@about.changes, 3)} class="m-0 flex min-w-0 gap-1.5">
+          <span class="min-w-0 flex-1 truncate text-(--pb-text)">{change.label}</span>
+          <span class="flex-none text-(--pb-text-faint)">{Panels.ago(change.at)}</span>
+        </p>
+      </div>
       <button
-        :if={@activity.more > 0}
         type="button"
-        id="pb-activity-more"
-        phx-click={
-          JS.set_attribute({"data-open", ""}, to: "#pb-agents-details")
-          |> JS.remove_attribute("inert", to: "#pb-agents-details")
-          |> JS.set_attribute({"aria-expanded", "true"}, to: "#pb-agents-more")
-        }
-        class="ml-[34px] w-fit cursor-pointer rounded-[7px] px-1.5 py-0.5 text-[10.5px] font-bold text-(--pb-text-3) hover:bg-(--pb-subtle) hover:text-(--pb-text-2) max-[640px]:min-h-11"
+        id={"pb-activity-history-#{:erlang.phash2(@about.id)}"}
+        phx-click={close_about() |> JS.push("open_sheet", value: @history)}
+        class="inline-flex h-7 w-fit cursor-pointer items-center gap-1.5 rounded-[8px] border border-(--pb-border) bg-(--pb-float) px-2.5 text-[11px] font-semibold text-(--pb-text-2) hover:bg-(--pb-subtle) max-[640px]:h-11"
       >
-        {gettext("+{$count} more", count: @activity.more)}
+        <Panels.icon name={:history} size={12} />
+        {gettext("Open History")}
       </button>
     </div>
     """
   end
+
+  defp close_about, do: JS.push("agent_about", value: %{do: "close"})
+
+  # A row that goes away fades and folds, in 200 ms; under reduced motion it goes at once.
+  defp fold,
+    do:
+      JS.hide(
+        transition:
+          {"transition-all duration-200 ease-out motion-reduce:transition-none",
+           "opacity-100 max-h-40", "opacity-0 max-h-0"},
+        time: 200
+      )
+
+  defp action(%{working?: true, reading?: true}), do: gettext("Reading the document")
+  defp action(%{label: "" <> label}), do: label
+  defp action(_row), do: gettext("Reading the document")
 
   defp agent_title(%{via: via, label: label} = row) when is_binary(via) and is_binary(label),
     do: gettext("{$who}, through {$mcp}: {$change}", who: row.title, mcp: via, change: label)

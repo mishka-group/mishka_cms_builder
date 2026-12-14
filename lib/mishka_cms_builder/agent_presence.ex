@@ -14,22 +14,29 @@ defmodule MishkaCmsBuilder.AgentPresence do
   call (`config :mishka_cms_builder, :agent_presence_idle`, in milliseconds, two minutes by
   default).
 
-  `seen/4` and `did/5` are casts: the agent's call never waits on this process, and a slow
+  `seen/5` and `did/6` are casts: the agent's call never waits on this process, and a slow
   presence update never slows an edit.
 
   ## What it is doing
 
-  `did/5` puts the agent's last change on its entry, `last: %{label, at}`, with the label the
+  `did/6` puts the agent's last change on its entry, `last: %{label, at}`, with the label the
   change is named by in History, and `via` says which MCP it came through. A change of either is a
   `Phoenix.Presence` update, which reaches everyone with the document open as the presence diff
   they already follow, so the editor's activity line (`MishkaCmsBuilderWeb.Live.PageAgents`) needs
-  no topic of its own.
+  no topic of its own. A read changes nothing but `busy_at`, the time of the last call, which is
+  sent on at most every `busy_every/0` so the line can say the agent is working while it reads.
+
+  ## Taken away at once
+
+  `forget_client/1` takes every entry of one key or sign-in off every document now, such as when
+  the key is revoked: nobody waits for `idle` to see it go.
   """
   use GenServer
 
   alias MishkaCmsBuilder.Presence
 
   @default_idle :timer.minutes(2)
+  @busy_every 3_000
 
   @doc false
   def start_link(opts \\ []), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
@@ -39,24 +46,41 @@ defmodule MishkaCmsBuilder.AgentPresence do
   the document `record_key` (`MishkaCmsBuilder.Presence.record/2`). Tracks it there on the first
   call and keeps it another `idle` on every call after.
   """
-  @spec seen(String.t(), String.t(), map(), String.t() | nil) :: :ok
-  def seen(record_key, name, actor, via \\ nil) when is_binary(record_key) and is_binary(name),
-    do: GenServer.cast(__MODULE__, {:seen, record_key, Presence.agent_entry(name, actor, via)})
+  @spec seen(String.t(), String.t(), map(), String.t() | nil, map()) :: :ok
+  def seen(record_key, name, actor, via \\ nil, client \\ %{})
+      when is_binary(record_key) and is_binary(name),
+      do:
+        GenServer.cast(
+          __MODULE__,
+          {:seen, record_key, Presence.agent_entry(name, actor, via, client)}
+        )
 
   @doc """
   The agent made a change on `record_key`, named `label` (the History row's label): kept on its
   entry as `last`, with the time, as `seen/4` keeps the agent.
   """
-  @spec did(String.t(), String.t(), map(), String.t() | nil, String.t()) :: :ok
-  def did(record_key, name, actor, via, label)
+  @spec did(String.t(), String.t(), map(), String.t() | nil, String.t(), map()) :: :ok
+  def did(record_key, name, actor, via, label, client \\ %{})
       when is_binary(record_key) and is_binary(name) and is_binary(label) do
     entry =
       name
-      |> Presence.agent_entry(actor, via)
+      |> Presence.agent_entry(actor, via, client)
       |> Map.put(:last, %{label: label, at: DateTime.utc_now()})
 
     GenServer.cast(__MODULE__, {:seen, record_key, entry})
   end
+
+  @doc """
+  Takes every entry of the key or sign-in `client_id` (`MishkaCmsBuilder.Presence.agent_entry/4`'s
+  `client_id`) off every document at once.
+  """
+  @spec forget_client(String.t()) :: :ok
+  def forget_client(client_id) when is_binary(client_id),
+    do: GenServer.cast(__MODULE__, {:forget_client, client_id})
+
+  @doc "How often at most a read's `busy_at` is sent on, in milliseconds."
+  @spec busy_every() :: pos_integer()
+  def busy_every, do: @busy_every
 
   @impl true
   def init(opts),
@@ -75,6 +99,17 @@ defmodule MishkaCmsBuilder.AgentPresence do
     {:noreply, new_state}
   end
 
+  def handle_cast({:forget_client, client_id}, %{seen: seen} = state) do
+    gone = for {key, %{entry: %{client_id: ^client_id}}} <- seen, do: key
+
+    Enum.each(gone, fn {record_key, id} = key ->
+      seen |> Map.fetch!(key) |> Map.get(:timer) |> cancel()
+      Presence.leave(self(), record_key, id)
+    end)
+
+    {:noreply, %{state | seen: Map.drop(seen, gone)}}
+  end
+
   @impl true
   def handle_info({:idle, key, ref}, %{seen: seen} = state) do
     case Map.get(seen, key) do
@@ -88,6 +123,9 @@ defmodule MishkaCmsBuilder.AgentPresence do
     end
   end
 
+  defp cancel(nil), do: :ok
+  defp cancel(timer), do: Process.cancel_timer(timer)
+
   defp forget_timer(%{seen: seen} = state, key) do
     case Map.get(seen, key) do
       %{timer: timer} -> Process.cancel_timer(timer)
@@ -99,7 +137,7 @@ defmodule MishkaCmsBuilder.AgentPresence do
 
   # THE FIRST CALL TRACKS, a later one that brings news updates: a new `via` or a new `last`. A
   # read (no `last`) keeps the change the entry already shows, and one with nothing new sends
-  # nobody anything.
+  # nobody anything, unless its `busy_at` is `busy_every/0` newer than the one sent.
   defp track(%{seen: seen} = state, key, record_key, entry) do
     case Map.get(seen, key) do
       nil ->
@@ -111,11 +149,17 @@ defmodule MishkaCmsBuilder.AgentPresence do
     end
   end
 
-  defp updated(state, _key, _record_key, kept, %{via: via, last: last})
-       when kept.via == via and kept.last == last,
-       do: state
+  defp updated(state, key, record_key, kept, %{via: via, last: last} = entry)
+       when kept.via == via and kept.last == last do
+    case DateTime.diff(entry.busy_at, kept.busy_at, :millisecond) >= @busy_every do
+      true -> sent(state, key, record_key, kept, entry)
+      false -> state
+    end
+  end
 
-  defp updated(state, key, record_key, kept, entry) do
+  defp updated(state, key, record_key, kept, entry), do: sent(state, key, record_key, kept, entry)
+
+  defp sent(state, key, record_key, kept, entry) do
     news = %{entry | at: kept.at}
     Presence.update_agent(self(), record_key, news)
     put_entry(state, key, news)

@@ -386,7 +386,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             :if={@right_tab == "assistant" and is_map(assigns[:agent_card])}
             card={@agent_card}
             current_user={@current_user}
-            activity={PageAgents.activity(@editors, assigns[:agent_working] || %{})}
+            activity={
+              PageAgents.activity(@editors, %{
+                working: assigns[:agent_working],
+                idle: assigns[:agent_idle],
+                recent: assigns[:agent_recent]
+              })
+            }
+            about={assigns[:agent_about]}
             history={%{tab: "history"}}
             now={assigns[:agent_now]}
             connect={assigns[:agent_connect]}

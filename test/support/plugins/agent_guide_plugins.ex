@@ -15,7 +15,9 @@ defmodule MishkaCmsBuilder.Test.Plugins.AgentGuide do
     * `Cards` answers the cards put with `cards: [...]`, `:unchanged` for a message of `:skip`;
     * `Answer` answers a card, `{:agent_answer, payload}`, taking it out of the cards, or refuses
       it with `answer: {:error, sentence}`;
-    * `Status` says `:called` for a message whose `data` names the person.
+    * `Status` says `:called` for a message whose `data` names the person;
+    * `About` tells `{:agent_about, agent}` and answers the MCP, the hub page and the calls of
+      today.
   """
 
   @doc "The plugins and their events, for `register_plugin/2`."
@@ -26,7 +28,8 @@ defmodule MishkaCmsBuilder.Test.Plugins.AgentGuide do
       {__MODULE__.Key, "builder:agent:key"},
       {__MODULE__.Cards, "builder:agent:cards"},
       {__MODULE__.Answer, "builder:agent:answer"},
-      {__MODULE__.Status, "builder:agent:status"}
+      {__MODULE__.Status, "builder:agent:status"},
+      {__MODULE__.About, "builder:agent:about"}
     ]
 
   @doc "Puts what the plugins answer with, over what was put before."
@@ -182,5 +185,25 @@ defmodule MishkaCmsBuilder.Test.Plugins.AgentGuide do
       do: {:reply, %{payload | status: %{state: :called, name: nil, at: DateTime.utc_now()}}}
 
     def call(payload), do: {:reply, payload}
+  end
+
+  defmodule About do
+    @moduledoc false
+    use MishkaInstaller.Event.Hook, event: "builder:agent:about"
+
+    alias MishkaCmsBuilder.Test.Plugins.AgentGuide
+
+    @impl true
+    def call(%{agent: agent} = payload) do
+      AgentGuide.tell({:agent_about, agent})
+
+      about = %{
+        mcp: %{label: "Content", address: "https://site.test/mcp/content"},
+        hub: %{href: "/admin/hub/clients/#{agent.client_id}", label: "Open on the hub"},
+        calls_today: 7
+      }
+
+      {:reply, %{payload | about: about}}
+    end
   end
 end

@@ -66,15 +66,24 @@ defmodule MishkaCmsBuilder.Presence do
   @doc """
   The presence entry of the agent `name` working as `actor` through the MCP `via`: its own id,
   the agent's initials and name, the person it works as, the MCP's key (`nil` for none) and its
-  last change, `last: %{label, at}` (`nil` until `MishkaCmsBuilder.AgentPresence.did/5`).
+  last change, `last: %{label, at}` (`nil` until `MishkaCmsBuilder.AgentPresence.did/6`).
+
+  `client` is what the hub says of the client beside its name
+  (`MishkaCmsBuilder.Resources.Actions.AgentDocument.client/1`):
+  `app`, the app the agent said it is ("Claude Code", shown before the key's name), and
+  `client_id`, the key or sign-in it came with, by which `MishkaCmsBuilder.AgentPresence.forget_client/1`
+  takes it away at once. `busy_at` is the time of its last call, read or change.
   """
-  @spec agent_entry(String.t(), map(), String.t() | nil) :: map()
-  def agent_entry(name, actor, via \\ nil) do
+  @spec agent_entry(String.t(), map(), String.t() | nil, map()) :: map()
+  def agent_entry(name, actor, via \\ nil, client \\ %{}) do
     %{
       id: "agent:#{actor.id}:#{name}",
       agent: name,
+      app: client[:app],
+      client_id: client[:client_id],
       via: via,
       last: nil,
+      busy_at: DateTime.utc_now(),
       person_id: actor.id,
       master?: Helper.master_user?(actor),
       initials: agent_initials(name),
@@ -195,7 +204,14 @@ defmodule MishkaCmsBuilder.Presence do
   defp shown?(_person, _account, _viewer), do: true
 
   defp hidden(%{agent: agent, shown?: false} = editor) when is_binary(agent),
-    do: %{editor | agent: gettext("Agent"), via: nil, initials: agent_initials(gettext("Agent"))}
+    do:
+      Map.merge(editor, %{
+        agent: gettext("Agent"),
+        via: nil,
+        app: nil,
+        client_id: nil,
+        initials: agent_initials(gettext("Agent"))
+      })
 
   defp hidden(editor), do: editor
 

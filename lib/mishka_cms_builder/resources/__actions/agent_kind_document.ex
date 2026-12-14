@@ -31,7 +31,8 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentKindDocument do
       actor: context.actor,
       tenant: context.tenant,
       agent: AgentDocument.agent(input.context),
-      via: AgentDocument.via(input.context)
+      via: AgentDocument.via(input.context),
+      client: AgentDocument.client(input.context)
     }
 
     opts[:step]
@@ -129,7 +130,7 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentKindDocument do
          {:ok, session, page} <- session(kind, canvas, loaded, ctx, call) do
       session
       |> DocumentSession.record_key()
-      |> AgentPresence.seen(call.agent, actor, call.via)
+      |> AgentPresence.seen(call.agent, actor, call.via, call.client)
 
       {:ok, %{kind: kind, session: session, page: page, ctx: %{ctx | token: session.token}}}
     end
@@ -140,7 +141,7 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentKindDocument do
   defp did(%{session: session}, label, call) do
     session
     |> DocumentSession.record_key()
-    |> AgentPresence.did(call.agent, call.actor, call.via, label)
+    |> AgentPresence.did(call.agent, call.actor, call.via, label, call.client)
   end
 
   defp undone_label(%{past: past}, step_id) do
