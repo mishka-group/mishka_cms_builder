@@ -2667,6 +2667,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeControlsTest do
         "value" => "8px"
       })
 
+      _flushed = render_async(view)
+
       render_click(view, "open_sheet", %{"sheet" => "history"})
 
       html = render_async(view)
