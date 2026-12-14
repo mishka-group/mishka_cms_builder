@@ -67,6 +67,26 @@ defmodule MishkaCmsBuilderWeb.Live.KindAgentsTest do
       ops: [%{"kind" => "rename", "id" => "fetch", "label" => label}]
     }
 
+  describe "a master on another site's record" do
+    test "the switch is stored on the record's site and the connect entries are that site's",
+         %{conn: conn, id: id} do
+      register_plugin(MishkaCmsBuilder.Test.Plugins.AgentConnectPlugin, "builder:agent:connect")
+      store = create_site!(host: "store#{System.unique_integer([:positive])}.test")
+      AgentKind.Document.put_site(id, store.id)
+
+      {:ok, view, _html} = live(conn, path("test.agent", id))
+      render_click(view, "set_rail_tab", %{"tab" => "assistant"})
+      assert has_element?(view, "#pb-agents-connect", store.id)
+
+      view |> element("#pb-agents-switch") |> render_click()
+
+      assert has_element?(view, ~s(#pb-agents-switch[aria-checked="true"]))
+      assert %AgentAccess{site_id: site_id} = AgentAccess.on({:kind, "test.agent"}, id, nil)
+      assert site_id == store.id
+      assert has_element?(view, "#pb-agents-connect", store.id)
+    end
+  end
+
   for kind <- ["test.agent", "test.held"] do
     describe "#{kind}: the Assistant tab's switch" do
       test "is off at first; turned on it is stored, says who, and is turned off again", %{

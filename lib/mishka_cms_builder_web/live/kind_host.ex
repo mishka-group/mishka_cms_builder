@@ -623,7 +623,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   end
 
   # THE ASSISTANT TAB'S SWITCH for the record (`MishkaCmsBuilder.AgentAccess`), redrawn when anyone
-  # turns it, and the agents connected now among everyone with the record open.
+  # turns it, and the agents connected now among everyone with the record open. The record's site is
+  # the one the kind's `load/1` names in its meta, so a master on another site's record turns the
+  # switch on for that site and reads that site's connect entries.
   defp agents(%{assigns: %{session: session}} = socket, actor) do
     if connected?(socket),
       do: Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, AgentAccess.topic(session.resource_id))
@@ -632,7 +634,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   end
 
   defp agent_section(session), do: {:kind, session.section}
-  defp agent_record(session), do: %{id: session.resource_id, site_id: session.site_id}
+  defp agent_record(session), do: %{id: session.resource_id, site_id: record_site(session)}
+
+  defp record_site(session), do: session.meta[:site_id] || session.site_id
 
   # The kind's own topics, and the first overlay message once the page is connected.
   defp follow(kind, ctx) do
@@ -1501,7 +1505,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     do: %{
       user_id: assigns[:current_user] && assigns.current_user.id,
       kind: session.section,
-      site_id: session.meta[:site_id] || session.site_id
+      site_id: record_site(session)
     }
 
   defp kept_clip(socket, token) do
