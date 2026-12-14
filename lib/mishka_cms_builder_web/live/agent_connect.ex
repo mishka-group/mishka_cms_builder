@@ -740,7 +740,9 @@ defmodule MishkaCmsBuilderWeb.Live.AgentConnect do
 
   Each opens with a plain sentence ("Claude Code wants to read this page"), then who asks and
   when, an icon to its own page in a new tab when the answering package gives one, and the call's
-  raw arguments in a "Details" disclosure, closed at first. Approve answers at once; Reject opens
+  raw arguments in a "Details" disclosure, closed at first. A card with a `locked` sentence (the
+  person may not answer it) shows that sentence with a small lock instead of Approve, Reject and
+  the refusal form, and still counts in "Waiting for you". Approve answers at once; Reject opens
   the refusal in place (the kind of reason and the person's words, which a refusal needs). An
   answered card keeps its place and shows the answer for `MishkaCmsBuilderWeb.Live.PageAgents.settle_ms/0`,
   then folds away, and the whole block with the last one (`phx-remove`, 200 ms, none under
@@ -869,7 +871,20 @@ defmodule MishkaCmsBuilderWeb.Live.AgentConnect do
         >
           {@connect.settled[card.id].text}
         </p>
-        <.card_answer :if={not settled?(@connect, card)} card={card} connect={@connect} />
+        <p
+          :if={card[:locked] && not settled?(@connect, card)}
+          id={"pb-agent-card-locked-#{card.id}"}
+          data-role="pb-agent-card-locked"
+          class="m-0 flex items-start gap-1.5 text-[11px] leading-[1.45] font-medium text-(--pb-text-3)"
+        >
+          <Panels.icon name={:lock} size={12} class="mt-0.5 flex-none" />
+          <span class="[overflow-wrap:anywhere]">{card.locked}</span>
+        </p>
+        <.card_answer
+          :if={is_nil(card[:locked]) and not settled?(@connect, card)}
+          card={card}
+          connect={@connect}
+        />
       </article>
     </section>
     """

@@ -14,7 +14,8 @@ defmodule MishkaCmsBuilder.Test.Plugins.AgentGuide do
       `{:agent_key, actor_id, agent}`, or refuses one with `make: :refused`;
     * `Cards` answers the cards put with `cards: [...]`, `:unchanged` for a message of `:skip`;
     * `Answer` answers a card, `{:agent_answer, payload}`, taking it out of the cards, or refuses
-      it with `answer: {:error, sentence}`;
+      it with `answer: {:error, sentence}`, and refuses a card that carries `locked` with that
+      sentence, as the package does when the person may not answer it;
     * `Status` says `:called` for a message whose `data` names the person;
     * `About` tells `{:agent_about, agent}` and answers the MCP, the hub page and the calls of
       today.
@@ -162,9 +163,15 @@ defmodule MishkaCmsBuilder.Test.Plugins.AgentGuide do
     def call(%{card_id: id} = payload) do
       AgentGuide.tell({:agent_answer, payload})
 
+      cards = AgentGuide.get()[:cards] || []
+      locked = Enum.find_value(cards, &(&1.id == id && Map.get(&1, :locked)))
+
       result =
-        case AgentGuide.get()[:answer] do
-          {:error, sentence} ->
+        case {AgentGuide.get()[:answer], locked} do
+          {{:error, sentence}, _locked} ->
+            {:error, sentence}
+
+          {_answer, sentence} when is_binary(sentence) ->
             {:error, sentence}
 
           _yes ->

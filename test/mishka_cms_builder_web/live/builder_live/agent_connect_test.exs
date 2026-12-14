@@ -501,6 +501,68 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentConnectTest do
       assert has_element?(view, "#pb-agent-card-approve-card-1")
     end
 
+    test "a locked card shows its sentence and no buttons, and still counts as waiting", %{
+      conn: conn,
+      page: page
+    } do
+      AgentGuide.put(
+        cards: [
+          %{
+            id: "card-1",
+            title: "Run it",
+            locked: "Only a master can answer this one.",
+            open: %{href: "/admin/dashboard/automation/decisions?card=card-1", label: "Open"}
+          },
+          %{id: "card-2", title: "Run it again", locked: ""}
+        ]
+      )
+
+      {:ok, view, _html} = open_builder(conn, page)
+      switch_on!(view)
+
+      assert has_element?(
+               view,
+               "#pb-agent-card-locked-card-1",
+               "Only a master can answer this one."
+             )
+
+      assert has_element?(view, "#pb-agent-card-locked-card-1 svg")
+
+      refute has_element?(view, "#pb-agent-card-approve-card-1")
+      refute has_element?(view, "#pb-agent-card-reject-card-1")
+      refute has_element?(view, "#pb-agent-card-refusal-card-1")
+      assert has_element?(view, "#pb-agent-card-open-card-1")
+      assert has_element?(view, "#pb-agent-cards-title", "2")
+
+      refute has_element?(view, "#pb-agent-card-locked-card-2")
+      assert has_element?(view, "#pb-agent-card-approve-card-2")
+    end
+
+    test "a forced answer on a locked card shows the refusal and keeps the card", %{
+      conn: conn,
+      page: page
+    } do
+      AgentGuide.put(
+        cards: [%{id: "card-1", title: "Run it", locked: "Only a master can answer this one."}]
+      )
+
+      {:ok, view, _html} = open_builder(conn, page)
+      switch_on!(view)
+
+      render_click(view, "agent_card_answer", %{"card" => "card-1", "answer" => "approve"})
+
+      assert has_element?(
+               view,
+               ~s(#pb-agent-card-said-card-1[data-tone="bad"]),
+               "Only a master"
+             )
+
+      send(view.pid, {:agent_card_settled, "card-1"})
+
+      assert has_element?(view, "#pb-agent-card-locked-card-1")
+      refute has_element?(view, "#pb-agent-card-approve-card-1")
+    end
+
     test "a card broadcast reads them again, unless the package says nothing changed", %{
       conn: conn,
       page: page

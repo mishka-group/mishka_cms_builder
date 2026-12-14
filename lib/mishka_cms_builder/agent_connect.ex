@@ -48,8 +48,10 @@ defmodule MishkaCmsBuilder.AgentConnect do
       each `%{id, title, agent, tool, body, asked_at, ends_at}`, and the `reasons` a refusal gives,
       each `%{key, label}`; `cards: :unchanged` when `message` changes nothing. A card may also
       carry `said`, the plain sentence it opens with here ("Claude Code wants to read this
-      page"), `who`, the line of who asks, and `open`, `%{href, label}`, a page of its own that
-      opens in a new tab (only an address on this site is kept).
+      page"), `who`, the line of who asks, `open`, `%{href, label}`, a page of its own that
+      opens in a new tab (only an address on this site is kept), and `locked`, the sentence that
+      says why this person may not answer it ("Only a master can answer this one."): the card
+      still counts as waiting, but is drawn without Approve and Reject.
     * `builder:agent:answer` answers one, as the person (`answer` `:approve` or `:reject`, a refusal
       with its `reason_kind` and `note`): `result` is `{:ok, sentence}` or `{:error, sentence}`.
       The payload's `context` is the editor's, never an agent's, so the answering package can
@@ -265,7 +267,8 @@ defmodule MishkaCmsBuilder.AgentConnect do
         body: text(card[:body]),
         asked_at: card[:asked_at],
         ends_at: card[:ends_at],
-        open: open(card[:open])
+        open: open(card[:open]),
+        locked: locked(card[:locked])
       }
     ]
   end
@@ -291,6 +294,9 @@ defmodule MishkaCmsBuilder.AgentConnect do
   end
 
   defp open(_none), do: nil
+
+  defp locked(sentence) when is_binary(sentence) and sentence != "", do: sentence
+  defp locked(_none), do: nil
 
   defp text(text) when is_binary(text), do: text
   defp text(_none), do: nil
