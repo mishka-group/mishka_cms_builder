@@ -165,7 +165,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
         ]}
       >
         <div class="min-h-0 overflow-hidden">
-          <div class="flex max-h-[min(55vh,440px)] flex-col gap-3 overflow-y-auto border-t border-(--pb-border) px-3 pt-2.5 pb-3">
+          <div class="flex max-h-[min(70vh,560px)] flex-col gap-3 overflow-y-auto border-t border-(--pb-border) px-3 pt-2.5 pb-3">
             <p class="m-0 text-[11px] font-medium leading-[1.55] text-(--pb-text-muted-3)">
               {gettext(
                 "An agent such as Claude Code changes a draft through this editor: everyone here sees each change land, and each one is an undo step in History."
@@ -433,7 +433,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
         class="grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity] duration-200 ease-out data-open:grid-rows-[1fr] data-open:opacity-100 motion-reduce:transition-none"
       >
         <div class="min-h-0 overflow-hidden">
-          <div id="pb-agents-connect" class="flex flex-col gap-3 px-2.5 pb-2.5">
+          <div
+            id="pb-agents-connect"
+            class="flex max-h-[min(36vh,300px)] flex-col gap-3 overflow-y-auto px-2.5 pb-2.5"
+          >
             <div class="flex items-center gap-2.5 rounded-[10px] border border-(--pb-focus-line) bg-(--pb-focus-soft) p-2.5">
               <span class="min-w-0 flex-1">
                 <span class="block text-[12px] font-extrabold text-(--pb-focus-ink)">
