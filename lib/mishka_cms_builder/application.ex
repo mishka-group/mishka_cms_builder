@@ -41,7 +41,8 @@ defmodule MishkaCmsBuilder.Application do
   # (`runtime:provision:snippets`); `Activity.EditorHistory` merges the editor's history into the
   # activity log (`activity:sources`); `Settings` registers the `cms_builder.` keys and the mention
   # notification (`settings:register`); `AgentOperations` and `AgentActions` declare the editor's
-  # tools and actions for an agent (`agent:operations`, `agent:actions`); the six
+  # tools and actions for an agent (`agent:operations`, `agent:actions`); `HubOpenToAgents` adds the
+  # documents open to agents to the MCP hub (`dashboard:page_parts`); the six
   # `ReleaseDraftHistory` modules release a deleted draft's history on the draft's destroy events.
   @plugins [
     MishkaCmsBuilder.Plugins.CardPreviewInvalidator,
@@ -52,6 +53,7 @@ defmodule MishkaCmsBuilder.Application do
     MishkaCmsBuilder.Plugins.Settings,
     MishkaCmsBuilder.Plugins.AgentOperations,
     MishkaCmsBuilder.Plugins.AgentActions,
+    MishkaCmsBuilder.Plugins.HubOpenToAgents,
     MishkaCmsBuilder.Plugins.ReleaseDraftHistory.PageDraftDestroy,
     MishkaCmsBuilder.Plugins.ReleaseDraftHistory.PageDraftMasterDestroy,
     MishkaCmsBuilder.Plugins.ReleaseDraftHistory.LayoutDraftDestroy,

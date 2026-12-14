@@ -32,17 +32,33 @@ defmodule MishkaCmsBuilder.AgentAccess do
 
   Each change is published on `"builder_agent_access:<document_id>"`, so every editor open on the
   document redraws its switch, and an agent's next call meets the new state at once: the check
-  reads the row on every call.
+  reads the row on every call. It is published again on `"builder_agent_access:created"` and
+  `"builder_agent_access:destroyed"`, and the same with the site between
+  (`"builder_agent_access:<site_id>:created"`), so the list of every switch
+  (`MishkaCmsBuilderWeb.Live.OpenToAgents`, this resource's gervaz table) follows them as they move,
+  wherever they are turned.
+
+  ## The list of switches
+
+  `:listed` reads the switches the reader may reach, newest first, a page at a time: a site user
+  its own site's and the shared ones a master turned on for a shared component, a master every
+  site's. `:document` names each row's document (`MishkaCmsBuilder.OpenToAgents.name_all/2`), one
+  read per section on the page. The table turns one off through `:turn_off` or `:master_turn_off`,
+  and its form turns one on through `:turn_on` or `:master_turn_on`: the same actions, and so the
+  same policy, as the editor's switch.
   """
   use Ash.Resource,
     otp_app: :mishka_cms_builder,
     domain: MishkaCmsBuilder,
     data_layer: AshPostgres.DataLayer,
+    extensions: [MishkaGervaz.Resource],
     notifiers: [Ash.Notifier.PubSub],
     authorizers: [Ash.Policy.Authorizer]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsBuilder.OpenToAgents
+  alias MishkaCmsBuilderWeb.Live.OpenToAgents, as: OpenToAgentsLive
   alias MishkaCmsCore.Runtime.Resources.Validations.SameSiteReference
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
@@ -71,11 +87,216 @@ defmodule MishkaCmsBuilder.AgentAccess do
     end
   end
 
+  mishka_gervaz do
+    table do
+      identity do
+        name :open_to_agents
+        route "/admin/dashboard/runtime/builder"
+        stream_name :open_to_agents
+      end
+
+      source do
+        actions do
+          read :listed
+          get :get_listed
+          destroy {:master_turn_off, :turn_off}
+        end
+
+        preload do
+          always [:site, :turned_on_by, :document]
+        end
+      end
+
+      columns do
+        default_sort [{:inserted_at, :desc}]
+
+        column :what do
+          static true
+          requires [:section, :kind, :document]
+          label fn -> dgettext("mishka_gervaz", "Kind") end
+          position :first
+          render fn record -> OpenToAgentsLive.kind_cell(%{record: record}) end
+        end
+
+        column :document_name do
+          static true
+          requires [:document_id, :document]
+          label fn -> dgettext("mishka_gervaz", "Name") end
+
+          ui do
+            width "minmax(220px,2fr)"
+          end
+
+          render fn record -> OpenToAgentsLive.name_cell(%{record: record}) end
+        end
+
+        column :site_info do
+          static true
+          requires [:site_id, :site]
+          label fn -> dgettext("mishka_gervaz", "Site") end
+          visible fn state -> state.master_user? end
+          render fn record -> OpenToAgentsLive.site_cell(%{record: record}) end
+        end
+
+        column :turned_on do
+          static true
+          requires [:turned_on_by_id, :turned_on_by, :inserted_at]
+          label fn -> dgettext("mishka_gervaz", "Turned on") end
+          sortable true
+          sort_field [:inserted_at]
+
+          render fn record, state ->
+            OpenToAgentsLive.by_cell(%{record: record, viewer: state.current_user})
+          end
+        end
+      end
+
+      filters do
+        filter :search, :text do
+          virtual true
+          apply fn query, value, context -> OpenToAgents.searched(query, value, context) end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Search by name") end
+          end
+        end
+
+        filter :target, :select do
+          virtual true
+          options fn state -> OpenToAgents.target_options(state.current_user) end
+          apply fn query, value, _context -> OpenToAgents.of_target(query, value) end
+
+          ui do
+            prompt dgettext_noop("mishka_gervaz", "Every kind")
+            label fn -> dgettext("mishka_gervaz", "Kind") end
+          end
+        end
+      end
+
+      row_actions do
+        action :open do
+          type :link
+          path fn record -> OpenToAgentsLive.editor_path(record) end
+          visible fn record, _state -> is_binary(OpenToAgentsLive.editor_path(record)) end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Open in its editor") end
+            icon "hero-arrow-top-right-on-square"
+          end
+        end
+
+        action :turn_off do
+          type :destroy
+
+          confirm fn _record ->
+            dgettext("mishka_gervaz", "Turn agents off for this document?")
+          end
+
+          visible fn record, state -> OpenToAgents.switchable?(record, state.current_user) end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Turn off") end
+            icon "hero-power"
+          end
+        end
+      end
+
+      pagination do
+        page_size 20
+      end
+
+      realtime do
+        prefix "builder_agent_access"
+
+        visible fn record, user ->
+          is_nil(user.site_id) or is_nil(record.site_id) or record.site_id == user.site_id
+        end
+      end
+
+      url_sync do
+        enabled false
+      end
+
+      empty_state message: dgettext_noop("mishka_gervaz", "No document is open to agents"),
+                  icon: "hero-sparkles"
+    end
+
+    form do
+      identity do
+        name :open_to_agents_form
+        route "/admin/dashboard/runtime/builder"
+      end
+
+      source do
+        actions do
+          create {:master_turn_on, :turn_on}
+        end
+
+        access :update, false
+      end
+
+      fields do
+        field :target, :select do
+          virtual true
+          required true
+          options fn state -> OpenToAgents.target_options(state.current_user) end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Kind") end
+          end
+        end
+
+        field :document_id, :relation do
+          required true
+          depends_on :target
+          mode :search
+          page_size 15
+          options fn state -> OpenToAgents.candidate_options(state) end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Document") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search by name") end
+
+            empty_text fn ->
+              dgettext("mishka_gervaz", "Pick a kind first, or none is left to open")
+            end
+          end
+        end
+      end
+
+      hooks do
+        before_save fn params, state -> OpenToAgents.form_params(params, state) end
+
+        js do
+          after_save fn _id -> OpenToAgentsLive.saved() end
+        end
+      end
+    end
+  end
+
   actions do
     read :read do
       primary? true
       pagination keyset?: true, required?: false
       description "Lists the documents of the site agents may work on, and who turned each one on"
+    end
+
+    read :listed do
+      multitenancy :bypass
+
+      pagination offset?: true,
+                 countable: true,
+                 default_limit: 20,
+                 max_page_size: 100,
+                 required?: false
+
+      description "Lists the documents open to agents the person may reach: their site's and the shared ones, every site's for a master"
+    end
+
+    read :get_listed do
+      get? true
+      multitenancy :bypass
+      description "Reads one document open to agents the person may reach"
     end
 
     create :turn_on do
@@ -150,6 +371,11 @@ defmodule MishkaCmsBuilder.AgentAccess do
     publish :master_turn_on, [:document_id]
     publish :turn_off, [:document_id]
     publish :master_turn_off, [:document_id]
+
+    publish :turn_on, [[nil, :site_id], "created"]
+    publish :master_turn_on, [[nil, :site_id], "created"]
+    publish :turn_off, [[nil, :site_id], "destroyed"]
+    publish :master_turn_off, [[nil, :site_id], "destroyed"]
   end
 
   validations do
@@ -206,6 +432,16 @@ defmodule MishkaCmsBuilder.AgentAccess do
       public? true
       domain MishkaCmsCore.Accounts
       description "The person who turned agents on"
+    end
+  end
+
+  calculations do
+    calculate :document,
+              :map,
+              fn switches, context -> OpenToAgents.name_all(switches, context.actor) end do
+      load [:section, :kind, :document_id]
+
+      description "The document's name and, for a kind's record, its editor's address; nil once it is gone"
     end
   end
 
