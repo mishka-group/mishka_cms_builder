@@ -291,7 +291,7 @@ defmodule MishkaCmsBuilder.AgentAccess do
                  max_page_size: 100,
                  required?: false
 
-      description "Lists the documents open to agents the person may reach: their site's and the shared ones, every site's for a master"
+      description "Lists the documents open to agents the person may reach, a page at a time: their site's and the shared ones"
     end
 
     read :get_listed do
