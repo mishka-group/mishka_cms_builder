@@ -54,7 +54,7 @@ defmodule MishkaCmsBuilder.GraphTest do
       assert Graph.builder(Graph.dump(graph)) == {:ok, graph}
     end
 
-    test "keeps an edge tone a plugin names as its string, and refuses one that is no name" do
+    test "keeps an edge tone a plugin names as its string or a hex colour, and refuses any other" do
       {:ok, graph} =
         Graph.builder(%{
           containers: [%{id: "a", label: "A"}, %{id: "b", label: "B"}],
@@ -67,7 +67,15 @@ defmodule MishkaCmsBuilder.GraphTest do
       moved = run(graph, %{"kind" => "set_edge", "id" => "late", "item" => %{"tone" => "loop"}})
       assert Graph.get(moved, "late").tone == :loop
 
-      for wrong <- ["Not a name", "", :violet, 3] do
+      coloured =
+        run(graph, %{"kind" => "set_edge", "id" => "late", "item" => %{"tone" => "#E5A50A"}})
+
+      assert Graph.get(coloured, "late").tone == "#e5a50a"
+      assert Graph.builder(Graph.dump(coloured)) == {:ok, coloured}
+      assert Graph.Edge.hex?("#e5a50a")
+      refute Graph.Edge.hex?("on_timeout")
+
+      for wrong <- ["Not a name", "", :violet, 3, "#fff", "#e5a50g", "#e5a50a;x", "#e5a50a\"x"] do
         assert {:error, _errors} =
                  Graph.builder(%{
                    containers: [%{id: "a", label: "A"}, %{id: "b", label: "B"}],

@@ -101,4 +101,24 @@ defmodule MishkaCmsBuilderWeb.Live.KindPartsTest do
     open_audit(view)
     assert view |> has_element?("#pb-kind-checks", "Nothing to fix.")
   end
+
+  test "a line of a colour of its own is drawn in it, with the words that read best on it" do
+    tones = %{plain: %{line: "#8a877f", fill: "#f4f3ef", border: "#dcd9d1", ink: "#5f5c55"}}
+
+    assert KindParts.edge_colours(tones, :plain) == tones.plain
+    assert KindParts.edge_colours(tones, "on_timeout") == tones.plain
+
+    assert KindParts.edge_colours(tones, "#f5d90a") ==
+             %{line: "#f5d90a", fill: "#f5d90a", border: "#f5d90a", ink: "#000000"}
+
+    for {colour, ink} <- [
+          {"#ffffff", "#000000"},
+          {"#000000", "#ffffff"},
+          {"#1d3a8a", "#ffffff"},
+          {"#30a46c", "#000000"},
+          {"#e5484d", "#000000"},
+          {"#8e4ec6", "#ffffff"}
+        ],
+        do: assert(KindParts.ink_on(colour) == ink, colour)
+  end
 end

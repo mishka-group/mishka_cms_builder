@@ -40,6 +40,11 @@
 //   * An item whose choices are colours (`as: "dots"`) is a row of dots under its words, each a
 //     radio item named by its choice, the `picked` one checked with a mark; Up and Down reach the
 //     row once, Left and Right go along it, and a press runs the item with that `choice`.
+//   * An item that is a text field (`as: "field"`) names the line: Enter runs it with the words
+//     as `name`, its choices are chips under it that run it with theirs, and on a line just drawn
+//     (`fresh`) the focus starts in it. An item that picks a colour (`as: "colour"`) turns into
+//     a colour field and a `#rrggbb` field; a pick, or Enter on a hex value, runs it with
+//     `colour`. A colour of the line's own shows as one more dot in a row of dots.
 //   * Escape, a press outside or a pick closes the menu; Escape and a pick give the focus back to
 //     the line, the badge or the part it was opened from (a line pressed gives it to the line's
 //     stop in its source card). Until the server's items come, Enter, Space and the arrow keys
@@ -74,22 +79,33 @@ function pruned(entries) {
   );
 }
 
-// The items the arrow keys go through: those that can be pressed, a row of dots once, by its
-// checked dot or its first.
+// The items the arrow keys go through: those that can be pressed, a menu's text field, and a
+// row (of dots or of chips) once, by its checked button or its first.
 function menuButtons(pop) {
   return Array.from(
-    pop.querySelectorAll("[data-graph-menu-item]:not([disabled]), [data-graph-menu-dots]"),
-  ).map((stop) =>
-    stop.matches("[data-graph-menu-dots]")
-      ? stop.querySelector("[aria-checked=true]") || stop.querySelector("[data-graph-menu-dot]")
-      : stop,
-  );
+    pop.querySelectorAll(
+      "[data-graph-menu-item]:not([disabled]), [data-graph-menu-field]:not([disabled]), [data-graph-menu-row]",
+    ),
+  )
+    .map((stop) =>
+      stop.matches("[data-graph-menu-row]")
+        ? stop.querySelector("[aria-checked=true]") || stop.querySelector("button:not([disabled])")
+        : stop,
+    )
+    .filter(Boolean);
 }
 
-// Where `element` is among the menu's stops: a dot stands for its whole row.
+// Where `element` is among the menu's stops: a dot or a chip stands for its whole row.
 function stopAt(stops, element) {
-  const row = element?.closest?.("[data-graph-menu-dots]");
+  const row = element?.closest?.("[data-graph-menu-row]");
   return stops.findIndex((stop) => stop === element || (row && row.contains(stop)));
+}
+
+// A colour typed as `#rrggbb` (or without its `#`), in lower case; `null` for anything else.
+function hexOf(text) {
+  const value = String(text || "").trim().toLowerCase();
+  const hex = value.startsWith("#") ? value : `#${value}`;
+  return /^#[0-9a-f]{6}$/.test(hex) ? hex : null;
 }
 
 // The choices of an open submenu the search leaves shown.
@@ -172,10 +188,10 @@ export const Menu = {
 
   // `x`, `y` is where the menu's corner goes; it flips left of `x`, and above `above` (or `y`),
   // when it would leave the window, and scrolls inside itself past its max height.
-  async openMenu(x, y, target, point, above = y, from = null) {
+  async openMenu(x, y, target, point, above = y, from = null, fresh = false) {
     const pop = this.el.querySelector("[data-graph-menu]");
     if (!pop) return;
-    const menu = { target, point, pop, client: [x, y], from };
+    const menu = { target, point, pop, client: [x, y], from, fresh };
     this.menu = menu;
     pop.replaceChildren();
     pop.hidden = false;
@@ -197,6 +213,11 @@ export const Menu = {
     const chosen = buttons.find((button) =>
       button.matches("[data-graph-menu-item][role=menuitemradio][aria-checked=true]"),
     );
+    const field = fresh && pop.querySelector("[data-graph-menu-field]:not([disabled])");
+    if (field) {
+      field.focus({ preventScroll: true });
+      return field.select();
+    }
     (chosen || buttons[0])?.focus({ preventScroll: true });
   },
 
@@ -273,6 +294,8 @@ export const Menu = {
 
     if (entry.as === "dots" && Array.isArray(entry.choices) && entry.choices.length > 0)
       return this.menuDots(menu, entry, check);
+    if (entry.as === "field") return this.menuField(menu, entry);
+    if (entry.as === "colour") return this.menuColour(menu, entry);
 
     const danger = entry.tone === "danger" || entry.danger;
     const button = document.createElement("button");
@@ -368,6 +391,7 @@ export const Menu = {
     row.setAttribute("role", "group");
     row.setAttribute("aria-labelledby", title.id);
     row.dataset.graphMenuDots = entry.key;
+    row.dataset.graphMenuRow = "";
     row.className = "flex flex-wrap items-center gap-1.5";
     for (const choice of entry.choices) {
       const picked = choice.id === entry.picked;
@@ -382,6 +406,7 @@ export const Menu = {
       dot.className =
         "grid size-6 place-items-center rounded-full border-2 border-(--pb-float) text-white outline-none ring-offset-1 ring-offset-(--pb-float) hover:ring-2 hover:ring-(--pb-border-hover) focus-visible:ring-2 focus-visible:ring-(--pb-focus) aria-checked:ring-2 aria-checked:ring-(--pb-text-3) disabled:opacity-45";
       dot.style.backgroundColor = choice.colour || "var(--pb-text-muted-3)";
+      if (choice.ink) dot.style.color = choice.ink;
       if (picked) dot.append(glyph(check, "grid size-3.5 place-items-center"));
       dot.addEventListener("click", () => {
         if (!entry.disabled) this.pickMenu(menu, entry.key, choice.id);
@@ -390,6 +415,153 @@ export const Menu = {
     }
     block.append(title, row);
     return block;
+  },
+
+  // An item that is a text field (`as: "field"`): its words name the field, which opens with
+  // `picked`; Enter runs the item with the words as `name`, and its choices are chips under it
+  // that run it with their own words at once. Empty words run nothing and mark the field.
+  menuField(menu, entry) {
+    const block = document.createElement("div");
+    block.setAttribute("role", "none");
+    block.className = "flex flex-col gap-1.5 px-2 pb-1.5 pt-1";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.dataset.graphMenuField = entry.key;
+    input.value = entry.picked || "";
+    input.placeholder = entry.placeholder || "";
+    input.maxLength = 200;
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.setAttribute("aria-label", entry.label);
+    if (entry.disabled) input.disabled = true;
+    input.className =
+      "h-8 w-full rounded-[9px] border border-(--pb-border) bg-(--pb-float) px-2.5 text-[12px] text-(--pb-text) outline-none placeholder:text-(--pb-text-faint) focus:border-(--pb-focus) aria-invalid:border-(--pb-danger-solid-2)";
+    const run = (words) => {
+      const name = String(words).trim();
+      if (name === "" || entry.disabled) return input.setAttribute("aria-invalid", "true");
+      this.pickMenu(menu, entry.key, null, { name });
+    };
+    input.addEventListener("input", () => input.removeAttribute("aria-invalid"));
+    input.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      run(input.value);
+    });
+    block.append(input);
+
+    const chips = Array.isArray(entry.choices) ? entry.choices : [];
+    if (chips.length > 0) {
+      const row = document.createElement("div");
+      row.setAttribute("role", "group");
+      row.setAttribute("aria-label", entry.label);
+      row.dataset.graphMenuRow = "";
+      row.className = "flex flex-wrap gap-1";
+      for (const choice of chips) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.setAttribute("role", "menuitem");
+        chip.dataset.graphMenuChip = choice.id;
+        if (entry.disabled) chip.disabled = true;
+        chip.className =
+          "inline-flex h-6 items-center gap-1.5 rounded-full border border-(--pb-border) bg-(--pb-subtle) px-2 text-[11px] font-semibold text-(--pb-text-2) outline-none hover:border-(--pb-focus) focus-visible:ring-2 focus-visible:ring-(--pb-focus) disabled:opacity-45";
+        if (choice.colour) {
+          const swatch = document.createElement("span");
+          swatch.setAttribute("aria-hidden", "true");
+          swatch.className = "size-2 flex-none rounded-full";
+          swatch.style.backgroundColor = choice.colour;
+          chip.append(swatch);
+        }
+        chip.append(choice.label);
+        chip.addEventListener("click", () => run(choice.label));
+        row.append(chip);
+      }
+      block.append(row);
+    }
+    return block;
+  },
+
+  // An item that picks a colour of its own (`as: "colour"`): a press turns it into a colour
+  // field and a `#rrggbb` field, opening with `picked`. A pick in the colour field, or Enter on
+  // a hex value, runs the item with that `colour`; a value that is no colour runs nothing and
+  // marks the field. The colours reach the page only through `element.style`, never as markup.
+  menuColour(menu, entry) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("role", "menuitem");
+    button.dataset.graphMenuItem = entry.key;
+    if (entry.disabled) {
+      button.disabled = true;
+      button.setAttribute("aria-disabled", "true");
+    }
+    button.className =
+      "flex w-full items-center gap-2.5 rounded-[8px] px-2 py-[6px] text-left text-[12px] font-semibold text-(--pb-text-2) outline-none hover:bg-(--pb-focus-soft) hover:text-(--pb-focus) focus-visible:bg-(--pb-focus-soft) focus-visible:text-(--pb-focus) disabled:opacity-45";
+    const swatch = document.createElement("span");
+    swatch.setAttribute("aria-hidden", "true");
+    swatch.className =
+      "size-4 flex-none rounded-full border border-(--pb-border) bg-[conic-gradient(#e5484d,#f5a524,#30a46c,#0090ff,#8e4ec6,#e5484d)]";
+    const own = hexOf(entry.picked);
+    if (own) swatch.style.background = own;
+    const label = document.createElement("span");
+    label.className = "min-w-0 flex-1 truncate";
+    label.textContent = entry.label;
+    button.append(swatch, label);
+    button.addEventListener("click", () => {
+      if (!entry.disabled) button.replaceWith(this.colourField(menu, entry, own));
+    });
+    return button;
+  },
+
+  colourField(menu, entry, own) {
+    const row = document.createElement("div");
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", entry.label);
+    row.dataset.graphMenuColourEdit = entry.key;
+    row.className = "flex items-center gap-2 px-2 py-1";
+    const wheel = document.createElement("input");
+    wheel.type = "color";
+    wheel.dataset.graphMenuColour = entry.key;
+    wheel.value = own || "#8b87ea";
+    wheel.setAttribute("aria-label", entry.label);
+    wheel.className =
+      "size-8 flex-none cursor-pointer rounded-[8px] border border-(--pb-border) bg-transparent p-0.5";
+    const hex = document.createElement("input");
+    hex.type = "text";
+    hex.dataset.graphMenuField = entry.key;
+    hex.dataset.graphMenuHex = "";
+    hex.value = wheel.value;
+    hex.maxLength = 7;
+    hex.autocomplete = "off";
+    hex.spellcheck = false;
+    hex.placeholder = "#rrggbb";
+    hex.setAttribute("aria-label", `${entry.label} (#rrggbb)`);
+    hex.className =
+      "h-8 min-w-0 flex-1 rounded-[9px] border border-(--pb-border) bg-(--pb-float) px-2.5 font-mono text-[12px] text-(--pb-text) outline-none focus:border-(--pb-focus) aria-invalid:border-(--pb-danger-solid-2)";
+    const run = (value) => {
+      const colour = hexOf(value);
+      if (!colour) return hex.setAttribute("aria-invalid", "true");
+      this.pickMenu(menu, entry.key, null, { colour });
+    };
+    wheel.addEventListener("input", () => {
+      hex.value = wheel.value;
+      hex.removeAttribute("aria-invalid");
+    });
+    wheel.addEventListener("change", () => run(wheel.value));
+    hex.addEventListener("input", () => {
+      hex.removeAttribute("aria-invalid");
+      const colour = hexOf(hex.value);
+      if (colour) wheel.value = colour;
+    });
+    hex.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      run(hex.value);
+    });
+    row.append(wheel, hex);
+    queueMicrotask(() => {
+      hex.focus({ preventScroll: true });
+      hex.select();
+    });
+    return row;
   },
 
   // The submenu of an item with several choices, beside it: one item a choice, a search field
@@ -545,16 +717,16 @@ export const Menu = {
   // The menu of the line `id` where its badge is, else at the middle of its line: for the
   // keyboard and for a line just drawn. `from` is the element the focus goes back to on Escape
   // and after a pick, the line's own stop when none is named.
-  lineMenuAt(id, from = this.lineStop(id)) {
+  lineMenuAt(id, from = this.lineStop(id), fresh = false) {
     const badge = this.label(id);
     const rect = (badge || this.hit(id))?.getBoundingClientRect();
     if (!rect) return;
     const x = rect.left + rect.width / 2;
     const y = rect.top + rect.height / 2;
-    this.openLine(id, badge ? rect.left : x, badge ? rect.bottom + 6 : y + 8, from, x, y);
+    this.openLine(id, badge ? rect.left : x, badge ? rect.bottom + 6 : y + 8, from, x, y, fresh);
   },
 
-  openLine(id, x, y, from = null, atX = x, atY = y) {
+  openLine(id, x, y, from = null, atX = x, atY = y, fresh = false) {
     this.closeMenu();
     this.closeQuick?.();
     const at = this.stagePoint(atX, atY);
@@ -565,6 +737,7 @@ export const Menu = {
       { x: Math.max(8, Math.round(at.x)), y: Math.max(8, Math.round(at.y)) },
       y - 12,
       from,
+      fresh,
     );
   },
 
@@ -633,7 +806,7 @@ export const Menu = {
     return answer;
   },
 
-  pickMenu(menu, action, choice) {
+  pickMenu(menu, action, choice, more = {}) {
     const { target, point, from } = menu;
     if (action === "rename") return this.renameIn(menu);
     this.closeMenu();
@@ -664,6 +837,7 @@ export const Menu = {
         const params = { action, ...point };
         if (target.id) Object.assign(params, { type: target.type, id: target.id });
         if (choice) params.choice = choice;
+        Object.assign(params, more);
         return this.pushEvent("ctx", params);
       }
     }
@@ -743,10 +917,12 @@ export const Menu = {
     if (!this.menu) return;
     if (this.menu.sub?.el.contains(document.activeElement))
       return this.subKey(event, this.menu.sub);
-    const row = document.activeElement?.closest?.("[data-graph-menu-dots]");
+    const typing = TEXT_FIELD.test(document.activeElement?.tagName || "");
+    if (typing && ["Home", "End", " ", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
+    const row = document.activeElement?.closest?.("[data-graph-menu-row]");
     if (row && (event.key === "ArrowRight" || event.key === "ArrowLeft")) {
       event.preventDefault();
-      const dots = Array.from(row.querySelectorAll("[data-graph-menu-dot]:not([disabled])"));
+      const dots = Array.from(row.querySelectorAll("button:not([disabled])"));
       const at = dots.indexOf(document.activeElement);
       const step = event.key === "ArrowRight" ? 1 : dots.length - 1;
       return dots[(at + step) % dots.length]?.focus();

@@ -230,7 +230,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
               class="flex min-w-0 items-center gap-[9px]"
               style={"color:#{edge_ink(@tones, row[:tone])}"}
             >
-              <span class="grid size-7 flex-none place-items-center">
+              <span class="grid size-7 flex-none place-items-center" style={arrow_colour(row[:tone])}>
                 <Panels.icon name={:arrow_right} size={13} />
               </span>
               <span class="flex min-w-0 flex-col">
@@ -292,6 +292,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
 
   defp edge_ink(tones, tone),
     do: (tones[tone] || tones[:plain] || %{ink: "var(--pb-text-muted)"}).ink
+
+  # A pipe of a colour of its own shows it on its arrow; its words keep the plain ink, so a pale
+  # colour never makes them hard to read.
+  defp arrow_colour(tone) do
+    case MishkaCmsBuilder.Graph.Edge.hex?(tone) do
+      true -> "color:#{tone}"
+      false -> nil
+    end
+  end
 
   defp edge_text("→ " <> text), do: text
   defp edge_text(text), do: text

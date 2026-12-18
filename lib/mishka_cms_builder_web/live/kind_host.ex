@@ -69,11 +69,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   `tree_select` `{type, id}` chooses a part from the Layers tab as a press on the canvas does;
   `tree_filter` `{value}` and `tree_toggle` `{id}` keep the tab's filter and folded rows in
   `@tree`. `tree_rename` and `tree_drop`, like every `graph_*` event, go to the canvas
-  (`MishkaCmsBuilderWeb.Canvas.event/5`). `ctx` `{action, type, id, choice}` runs a right-press
+  (`MishkaCmsBuilderWeb.Canvas.event/5`). `ctx` `{action, type, id, choice, name, colour}` runs a right-press
   menu item (`kind_host.context_actions`, `KindParts.context_actions/2`): a plugin's `run` is
-  called with `%{action, target, choice, document, ctx}` (`action` the pressed item's key, so one
-  `run` serves several items; `choice` the id picked from its submenu, or `nil`, refused unless
-  the item offers it there, `KindParts.choices/2`) and its answer made: `{:ops, ops, label}` as one undo step, `{:window, module}` or
+  called with `%{action, target, choice, name, colour, document, ctx}` (`action` the pressed
+  item's key, so one `run` serves several items; `choice` the id picked from its submenu, or
+  `nil`, refused unless the item offers it there, `KindParts.choices/2`; `name` the words typed
+  in its text field, trimmed, 1 to 200 characters; `colour` the `"#rrggbb"` picked in its colour
+  field, in lower case; either `nil` when not sent, and the run refused when sent but not so) and its answer made: `{:ops, ops, label}` as one undo step, `{:window, module}` or
   `{:window, module, params}` (the window opened with `params`, as a line drawn by hand opens
   one on its two ends), `{:select, {type, id}}` to choose a part, `{:inspect, {type, id}, field}` to choose it and
   open the Inspector with the focus in the field whose DOM id is `field` (a plain id, through
@@ -1570,15 +1572,42 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   # A PRESS RUNS ONLY WHAT THE MENU OFFERED THERE: the item shows on that kind of part
   # (`KindParts.on?/2`) and its `config.shown` lets it (`KindParts.shown_for?/2`), asked again
   # here, so a made-up press never runs an item where its menu hides it.
-  # Whether the item shows on the part pressed, and offers there the `choice` the page sent.
+  # Whether the item shows on the part pressed, offers there the `choice` the page sent, and the
+  # `name` or `colour` the page sent is one it may run with.
   defp offered?(socket, action, params) do
     session = socket.assigns.session
     {where, id} = pressed_on(params)
     target = %{type: where, id: id, document: plain(session), ctx: session_ctx(socket, session)}
 
     KindParts.on?(action, where) and KindParts.shown_for?(action, target) and
-      chosen?(action, target, params)
+      chosen?(action, target, params) and typed?(params)
   end
+
+  # Words typed into a menu's text field are 1 to 200 characters once trimmed, and a colour
+  # picked in its colour field is a `"#rrggbb"` hex value; anything else runs nothing.
+  defp typed?(params) do
+    Enum.all?([{"name", &named/1}, {"colour", &coloured/1}], fn {key, valid} ->
+      not is_map_key(params, key) or valid.(params[key]) != nil
+    end)
+  end
+
+  defp named(name) when is_binary(name) do
+    case String.trim(name) do
+      "" -> nil
+      trimmed -> (String.length(trimmed) <= 200 && trimmed) || nil
+    end
+  end
+
+  defp named(_name), do: nil
+
+  defp coloured(colour) when is_binary(colour) do
+    case MishkaCmsBuilder.Graph.Edge.hex?(String.downcase(colour)) do
+      true -> String.downcase(colour)
+      false -> nil
+    end
+  end
+
+  defp coloured(_colour), do: nil
 
   defp chosen?(action, target, %{"choice" => choice}),
     do: Enum.any?(KindParts.choices(action, target), &(&1.id == choice))
@@ -1599,6 +1628,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
           action: params["action"],
           target: target(params),
           choice: params["choice"],
+          name: named(params["name"]),
+          colour: coloured(params["colour"]),
           document: plain(session),
           ctx: session_ctx(socket, session)
         }

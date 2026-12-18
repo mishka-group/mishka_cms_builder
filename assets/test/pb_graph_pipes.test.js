@@ -821,6 +821,168 @@ describe("a menu item whose choices are colour dots", () => {
   });
 });
 
+describe("a line named and coloured from its menu", () => {
+  const replies = (picked = { name: "", colour: null, dots: "ok" }) => ({
+    graph_ctx_menu: () => ({
+      items: [
+        {
+          key: "pipe_name",
+          label: "Name this path",
+          as: "field",
+          picked: picked.name,
+          placeholder: "Success, Reject…",
+          choices: [
+            { id: "success", label: "Success", colour: "var(--pb-success-solid)" },
+            { id: "reject", label: "Reject", colour: "var(--pb-danger-solid-2)" },
+            { id: "otherwise", label: "Otherwise", colour: null },
+          ],
+        },
+        {
+          key: "pipe_colour",
+          label: "Colour",
+          as: "dots",
+          picked: picked.dots,
+          choices: [
+            { id: "plain", label: "Grey", colour: "var(--pb-text-muted-3)" },
+            { id: "ok", label: "Green", colour: "var(--pb-success-solid)" },
+            ...(picked.colour
+              ? [{ id: picked.colour, label: picked.colour, colour: picked.colour, ink: "#000000" }]
+              : []),
+          ],
+        },
+        { key: "pipe_custom", label: "Custom colour…", as: "colour", picked: picked.colour },
+        { key: "remove", label: "Remove" },
+      ],
+      check: [["path", { d: "M5 12l5 5 9-9" }]],
+    }),
+  });
+  const key = (name) => {
+    const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true });
+    document.activeElement.dispatchEvent(event);
+    return event;
+  };
+  const field = () => document.querySelector("[data-graph-menu-field=pipe_name]");
+  const typeIn = (input, text) => {
+    input.value = text;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+
+  it("on a line just drawn the focus starts in the name field, and Enter runs the item with the words", async () => {
+    const { pushed, handlers } = mount(markup(), replies());
+    handlers["pb:graph-line-menu"]({ id: "p1", fresh: true });
+    await settle();
+
+    expect(document.activeElement).toBe(field());
+    expect(field().getAttribute("aria-label")).toBe("Name this path");
+    expect(field().placeholder).toBe("Success, Reject…");
+
+    typeIn(field(), "  Paid  ");
+    expect(key("Home").defaultPrevented).toBe(false);
+    expect(key("ArrowLeft").defaultPrevented).toBe(false);
+    expect(key(" ").defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(field());
+    key("Enter");
+
+    expect(named(pushed, "ctx")).toEqual([
+      ["ctx", expect.objectContaining({ action: "pipe_name", type: "edge", id: "p1", name: "Paid" })],
+    ]);
+    expect(menu().hidden).toBe(true);
+  });
+
+  it("a line's menu opened again starts on its first item, its field holding its name", async () => {
+    const { handlers } = mount(markup(), replies({ name: "Paid", colour: null, dots: "ok" }));
+    handlers["pb:graph-line-menu"]({ id: "p1" });
+    await settle();
+
+    expect(field().value).toBe("Paid");
+    expect(document.activeElement).toBe(field());
+    key("ArrowDown");
+    expect(document.activeElement.dataset.graphMenuChip).toBe("success");
+    key("ArrowRight");
+    expect(document.activeElement.dataset.graphMenuChip).toBe("reject");
+    key("ArrowDown");
+    expect(document.activeElement.dataset.graphMenuDot).toBe("ok");
+  });
+
+  it("a chip runs the item with its own words; empty words run nothing; Escape closes", async () => {
+    const { pushed, handlers } = mount(markup(), replies());
+    handlers["pb:graph-line-menu"]({ id: "p1", fresh: true });
+    await settle();
+
+    typeIn(field(), "   ");
+    key("Enter");
+    expect(named(pushed, "ctx")).toEqual([]);
+    expect(field().getAttribute("aria-invalid")).toBe("true");
+
+    const chips = [...document.querySelectorAll("[data-graph-menu-chip]")];
+    expect(chips.map((chip) => chip.textContent)).toEqual(["Success", "Reject", "Otherwise"]);
+    expect(chips.every((chip) => chip.getAttribute("role") === "menuitem")).toBe(true);
+    chips[1].click();
+    expect(named(pushed, "ctx")).toEqual([
+      ["ctx", expect.objectContaining({ action: "pipe_name", id: "p1", name: "Reject" })],
+    ]);
+
+    handlers["pb:graph-line-menu"]({ id: "p1", fresh: true });
+    await settle();
+    key("Escape");
+    expect(menu().hidden).toBe(true);
+    expect(named(pushed, "ctx")).toHaveLength(1);
+  });
+
+  it("Custom colour turns into a colour field and a hex field; a pick or a hex value runs it with that colour", async () => {
+    const { pushed } = mount(markup(), replies());
+    $("badge").click();
+    await settle();
+
+    document.querySelector("[data-graph-menu-item=pipe_custom]").click();
+    await settle();
+    const wheel = document.querySelector("input[type=color][data-graph-menu-colour]");
+    const hex = document.querySelector("[data-graph-menu-hex]");
+    expect(document.activeElement).toBe(hex);
+    expect(wheel.getAttribute("aria-label")).toBe("Custom colour…");
+
+    hex.value = "nope";
+    hex.dispatchEvent(new Event("input", { bubbles: true }));
+    key("Enter");
+    expect(named(pushed, "ctx")).toEqual([]);
+    expect(hex.getAttribute("aria-invalid")).toBe("true");
+
+    hex.value = "E5A50A";
+    hex.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(wheel.value).toBe("#e5a50a");
+    key("Enter");
+    expect(named(pushed, "ctx")).toEqual([
+      ["ctx", expect.objectContaining({ action: "pipe_custom", id: "p1", colour: "#e5a50a" })],
+    ]);
+
+    $("badge").click();
+    await settle();
+    document.querySelector("[data-graph-menu-item=pipe_custom]").click();
+    const again = document.querySelector("input[type=color][data-graph-menu-colour]");
+    again.value = "#336699";
+    again.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(named(pushed, "ctx").at(-1)).toEqual([
+      "ctx",
+      expect.objectContaining({ action: "pipe_custom", colour: "#336699" }),
+    ]);
+  });
+
+  it("a line of a colour of its own shows it as one more dot, checked, its mark in the ink that reads on it", async () => {
+    mount(markup(), replies({ name: "", colour: "#f5d90a", dots: "#f5d90a" }));
+    $("badge").click();
+    await settle();
+
+    const own = document.querySelector('[data-graph-menu-dot="#f5d90a"]');
+    expect(own.getAttribute("aria-checked")).toBe("true");
+    expect(own.getAttribute("aria-label")).toBe("#f5d90a");
+    expect(own.style.backgroundColor).toBe("rgb(245, 217, 10)");
+    expect(own.style.color).toBe("rgb(0, 0, 0)");
+    expect(own.querySelector("svg")).not.toBeNull();
+    const swatch = document.querySelector("[data-graph-menu-item=pipe_custom] span");
+    expect(swatch.style.background).toContain("rgb(245, 217, 10)");
+  });
+});
+
 describe("the canvas opening in a view laid out late", () => {
   it("opens on its cards again on each resize until the person presses anywhere", () => {
     const { hook } = mount(markup());

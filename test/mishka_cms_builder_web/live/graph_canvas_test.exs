@@ -100,6 +100,72 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
     |> List.first()
   end
 
+  describe "a line of a colour of its own" do
+    test "is drawn in it: line, arrowhead, glow and badge, the badge's words black or white",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      {:ok, _session} =
+        DocumentSession.apply_op(session().token, %{
+          "kind" => "set_edge",
+          "id" => "p2",
+          "item" => %{"tone" => "#F5D90A", "label" => "Paid"}
+        })
+
+      {:ok, _session} =
+        DocumentSession.apply_op(session().token, %{
+          "kind" => "set_edge",
+          "id" => "p3",
+          "item" => %{"tone" => "#1d3a8a", "label" => "Late"}
+        })
+
+      render_click(view, "select", %{"type" => "edge", "id" => "p2"})
+
+      assert attribute(view, "#pb-graph-edge-p2", "stroke") == "#f5d90a"
+
+      assert attribute(view, "#pb-graph-edge-p2", "marker-end") ==
+               "url(#pb-graph-arrow-hex-f5d90a)"
+
+      assert attribute(view, "#pb-graph-arrow-hex-f5d90a path", "fill") == "#f5d90a"
+      assert attribute(view, "#pb-graph-edge-halo-p2", "stroke") == "#f5d90a"
+      assert attribute(view, "#pb-graph-edge-halo-p2", "stroke-opacity") == ".34"
+
+      paid = attribute(view, "[data-label-for=p2]", "style")
+      assert paid =~ "color:#000000"
+      assert paid =~ "background-color:#f5d90a"
+      assert attribute(view, "[data-label-for=p3]", "style") =~ "color:#ffffff"
+
+      assert attribute(view, "#pb-graph-edge-p1", "marker-end") =~
+               ~r/^url\(#pb-graph-arrow-[a-z_]+\)$/
+    end
+
+    test "a tone that is no colour and no name is refused, the line kept as it was",
+         %{conn: conn} do
+      {:ok, _view, _html} = live(conn, @path)
+      before = Enum.find(graph().edges, &(&1.id == "p2")).tone
+
+      for tone <- ["#f5d90a\" onload=\"x", "#fff", "red;background:url(x)"] do
+        assert {:error, _reason} =
+                 DocumentSession.apply_op(session().token, %{
+                   "kind" => "set_edge",
+                   "id" => "p2",
+                   "item" => %{"tone" => tone}
+                 })
+      end
+
+      assert Enum.find(graph().edges, &(&1.id == "p2")).tone == before
+    end
+
+    test "a line just drawn opens its menu as fresh, so its name field takes the focus",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      hook(view, "graph_connect", %{"from" => "start", "to" => "done"})
+
+      assert_push_event(view, "pb:graph-line-menu", %{id: id, fresh: true})
+      assert Enum.any?(graph().edges, &(&1.id == id))
+    end
+  end
+
   describe "a step put on an arrow" do
     test "the arrow's \"+\" is drawn with it, for an editor only", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)

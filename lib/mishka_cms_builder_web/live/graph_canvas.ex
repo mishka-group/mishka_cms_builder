@@ -91,6 +91,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Clipboard
   alias MishkaCmsBuilder.Graph.Container
+  alias MishkaCmsBuilder.Graph.Edge
   alias MishkaCmsBuilder.Graph.Layout
   alias MishkaCmsBuilder.Graph.Op
   alias MishkaCmsBuilder.Graph.Route
@@ -266,7 +267,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       reason, for the drop pill;
     * `graph_connect` — the line let go on the card `to`: the edge the kind's `new_edge/4` makes
       (a plain `%{from, to}` when it has none, never one from a card to itself), chosen and its
-      menu opened at once (`pb:graph-line-menu`, `id`), its ops, the window it opens with
+      menu opened at once (`pb:graph-line-menu`, `id`, `fresh`: the focus starts in a text
+      field item there, to name the line), its ops, the window it opens with
       `%{from, to}`, or its refusal;
     * `graph_place_many` — several containers let go together, `places` a list of `id`, `x`, `y`:
       one undo step; an id that is no container is left out;
@@ -302,8 +304,13 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       `"default"` or `"danger"`, `colour`, the line colour of the edge tone its `config.tone`
       names, `checked`, `choice`, `choices` (`id`, `label`, from `config.choices`, see
       `MishkaCmsBuilderWeb.Live.KindParts.choices/2`, each with the `colour` of the edge tone it
-      names), `as` (`"dots"` when `config.choices_as` is `:dots`, else `"items"`), `picked`
-      (`KindParts.picked/2`), `disabled`), `"heading"` (`label`) and
+      names), `as` (`"field"` when `config.input` is `:text`: a text field opening with `picked`,
+      `placeholder`, its `choices` as chips that fill it, Enter runs the item with `name`;
+      `"colour"` when it is `:colour`: a colour field opening with `picked`, a pick runs it with
+      `colour`, `"#rrggbb"`; `"dots"` when `config.choices_as` is `:dots`, a row of colour dots,
+      with one more for a line of a colour of its own; else `"items"`), `picked`
+      (`KindParts.picked/2`), `placeholder` (`config.placeholder`), `disabled`), `"heading"`
+      (`label`) and
       `"separator"`, one section per item `group`, and the `check` mark's shapes; an edge's
       menu opens with a `"title"` (`label`, "From A to B"), and leaves out "Reset the route"
       while the line has no route drawn by hand. `choice` marks one of a set (a line's kinds):
@@ -775,7 +782,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   defp pasted({:error, sentence}), do: {:error, sentence}
 
   defp menu_item(action, where, target, tones) do
-    %{
+    own_colour(%{
       kind: "item",
       key: action.key,
       label: translate(action.label),
@@ -787,12 +794,34 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       checked: KindParts.flag?(action, :checked, target),
       choice: choice?(action),
       choices: menu_choices(action, target, tones),
-      as: (action.config[:choices_as] == :dots && "dots") || "items",
+      as: drawn_as(action.config),
       picked: KindParts.picked(action, target),
+      placeholder: translate(action.config[:placeholder]),
       disabled: KindParts.flag?(action, :disabled, target),
       section: menu_section(action, where)
-    }
+    })
   end
+
+  # How the menu draws an item: a row of colour dots, a text field over its choices as chips, a
+  # colour field, or a plain item (a submenu when it has several choices).
+  defp drawn_as(%{input: :text}), do: "field"
+  defp drawn_as(%{input: :colour}), do: "colour"
+  defp drawn_as(%{choices_as: :dots}), do: "dots"
+  defp drawn_as(_config), do: "items"
+
+  # A row of dots on a line of a colour of its own shows that colour as one more dot, picked.
+  defp own_colour(%{as: "dots", picked: picked, choices: choices} = item) do
+    case Edge.hex?(picked) and not Enum.any?(choices, &(&1.id == picked)) do
+      true ->
+        own = %{id: picked, label: picked, colour: picked, ink: KindParts.ink_on(picked)}
+        %{item | choices: choices ++ [own]}
+
+      false ->
+        item
+    end
+  end
+
+  defp own_colour(item), do: item
 
   # One of a set of choices (a line's kinds): an item whose `config` asks whether it is checked,
   # unless it says otherwise with `choice`. Every one shows checked or not, so a screen reader
@@ -833,7 +862,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   defp menu_title(_where, _id, _session), do: []
 
   # The line colour of the edge tone an item names (`config.tone`, as a string or as one of the
-  # kind's own tones), so an item that makes a line of that tone shows it; `nil` for any other.
+  # kind's own tones, or a `"#rrggbb"` colour itself), so an item that makes a line of that tone
+  # shows it; `nil` for any other.
   defp menu_choices(action, target, tones) do
     for %{tone: tone} = choice <- KindParts.choices(action, target),
         do: choice |> Map.delete(:tone) |> Map.put(:colour, menu_colour(tones, tone))
@@ -842,9 +872,15 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   defp menu_colour(_tones, nil), do: nil
 
   defp menu_colour(tones, tone) do
-    Enum.find_value(tones, fn {name, colours} ->
-      to_string(name) == to_string(tone) && colours.line
-    end)
+    case Edge.hex?(tone) do
+      true ->
+        tone
+
+      false ->
+        Enum.find_value(tones, fn {name, colours} ->
+          to_string(name) == to_string(tone) && colours.line
+        end)
+    end
   end
 
   # On the bare canvas Paste adds, so it sits with Add a group.
@@ -1156,7 +1192,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
        [
          {:apply, %{kind: :add_edge, item: item}},
          {:select, {:edge, id}},
-         {:push, "pb:graph-line-menu", %{id: id}}
+         {:push, "pb:graph-line-menu", %{id: id, fresh: true}}
        ]}
 
   defp new_edge(session, from, to, ctx) do
@@ -1835,6 +1871,18 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 >
                   <path d="M0 0 L8 4 L0 8 z" fill={colours.line} />
                 </marker>
+                <marker
+                  :for={hex <- hex_tones(@routes)}
+                  id={arrow_id(hex)}
+                  viewBox="0 0 8 8"
+                  refX="7"
+                  refY="4"
+                  markerWidth="7"
+                  markerHeight="7"
+                  orient="auto"
+                >
+                  <path d="M0 0 L8 4 L0 8 z" fill={hex} />
+                </marker>
               </defs>
               <path
                 :for={{edge, route} <- @routes}
@@ -1845,7 +1893,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 d={route.d}
                 aria-hidden="true"
                 fill="none"
-                stroke="rgba(139,135,234,.38)"
+                stroke={halo_stroke(edge)}
+                stroke-opacity={halo_opacity(edge)}
                 stroke-width="16"
                 stroke-linecap="round"
                 stroke-linejoin="round"
@@ -1867,7 +1916,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 stroke={tone(@tones, edge.tone).line}
                 stroke-width={stroke(@line[:width], selected?(@selection, :edge, edge.id))}
                 stroke-dasharray={if edge.tone == :loop, do: "5 4"}
-                marker-end={@line[:ends] == :arrow && "url(#pb-graph-arrow-#{edge.tone})"}
+                marker-end={@line[:ends] == :arrow && "url(##{arrow_id(edge.tone)})"}
                 style={"--pb-edge-w:#{@line[:width]}px"}
                 class="transition-[stroke-width,opacity] data-[splice]:[stroke-width:calc(var(--pb-edge-w)+2.25px)] data-[splice]:stroke-(--pb-focus) data-[splice]:[filter:drop-shadow(0_0_1.5px_var(--pb-focus-glow))_drop-shadow(0_0_3px_var(--pb-focus-glow))] data-[walked=yes]:[stroke-width:calc(var(--pb-edge-w)+1.25px)] data-[walked=no]:opacity-55"
               />
@@ -3072,9 +3121,26 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     |> Map.new(&{Map.fetch!(&1, on), &1})
   end
 
-  # The four colours of an edge's tone (`line`, `fill`, `border`, `ink`), from the kind's
-  # `edge_colours` (`MishkaCmsCore.Builder.Kind.Info.edge_tones/1`).
-  defp tone(tones, tone), do: Map.get(tones, tone, tones.plain)
+  defp tone(tones, tone), do: KindParts.edge_colours(tones, tone)
+
+  # The id of the arrowhead an edge's tone ends in: its name, or `hex-rrggbb` for its own colour.
+  defp arrow_id("#" <> digits), do: "pb-graph-arrow-hex-" <> digits
+  defp arrow_id(tone), do: "pb-graph-arrow-#{tone}"
+
+  # The colours of their own the edges are drawn in, one arrowhead each.
+  defp hex_tones(routes),
+    do: for({edge, _route} <- routes, Edge.hex?(edge.tone), uniq: true, do: edge.tone)
+
+  # The glow under the chosen line: violet, or the line's own colour, a third as strong, when it
+  # has one.
+  defp halo_stroke(%{tone: tone}) do
+    case Edge.hex?(tone) do
+      true -> tone
+      false -> "rgba(139,135,234,.38)"
+    end
+  end
+
+  defp halo_opacity(%{tone: tone}), do: Edge.hex?(tone) && ".34"
 
   # A line's width, one more when it is chosen, never thinner than 3 px then.
   defp stroke(width, true), do: max(width + 1, 3)
