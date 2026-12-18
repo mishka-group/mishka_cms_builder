@@ -34,6 +34,7 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgents do
   alias MishkaCmsBuilder.{AgentAccess, Presence}
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsBuilderWeb.Paths
+  alias MishkaCmsCore.Accounts.Helper
   alias MishkaCmsCore.Runtime.Authoring.Section
   alias Phoenix.LiveView.JS
 
@@ -189,9 +190,11 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgents do
   end
 
   @doc """
-  The Turned on cell: who turned agents on, as `viewer` may see them, and when. An account the
-  viewer's read did not return is a master's (a site admin reads every account of its own site),
-  so it reads Master, as the editor's banner says.
+  The Turned on cell: who turned agents on, as `viewer` may see them, and when. The viewer's own
+  switch reads You. An account the viewer's read did not return is a master's, so it reads Master,
+  as the editor's banner says. An account of the viewer's site whose address the viewer may not
+  read (a site admin without the user area, under the core's field policy) reads "Another admin of
+  this site"; anyone else reads their address.
   """
   def by_cell(assigns) do
     assigns =
@@ -208,8 +211,17 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgents do
     """
   end
 
-  defp by_name(%{turned_on_by: nil, turned_on_by_id: id}, _viewer) when is_binary(id),
-    do: MishkaCmsCore.Accounts.Helper.label(:master)
+  defp by_name(%{turned_on_by_id: id}, %{id: id}) when is_binary(id), do: gettext("You")
 
-  defp by_name(%{turned_on_by: user}, viewer), do: Presence.name(user, viewer)
+  defp by_name(%{turned_on_by: nil, turned_on_by_id: id}, _viewer) when is_binary(id),
+    do: Helper.label(:master)
+
+  defp by_name(%{turned_on_by: user}, viewer) do
+    with nil <- Helper.visible_to(user, viewer),
+         false <- Helper.master_user?(user) do
+      gettext("Another admin of this site")
+    else
+      _named -> Presence.name(user, viewer)
+    end
+  end
 end
