@@ -143,5 +143,23 @@ defmodule MishkaCmsBuilder.Resources.SiteWithGlobalsScopeTest do
       assert MapSet.member?(notes, context.note.id)
       assert MapSet.member?(snippets, context.snippet.id)
     end
+
+    for resource <- [PageComment, Snippet] do
+      test "#{inspect(resource)} with no section is refused as required, with no warning",
+           context do
+        {answer, warned} =
+          ExUnit.CaptureIO.with_io(:stderr, fn ->
+            unquote(resource)
+            |> Ash.Query.for_read(:for_editor, %{site_id: context.site_b.id},
+              actor: context.master
+            )
+            |> Ash.read(actor: context.master)
+          end)
+
+        assert {:error, %Ash.Error.Invalid{errors: errors}} = answer
+        assert Enum.any?(errors, &match?(%{field: :section}, &1))
+        refute warned =~ "nil"
+      end
+    end
   end
 end

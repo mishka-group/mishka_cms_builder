@@ -528,7 +528,7 @@ defmodule MishkaCmsBuilder.PageComment do
 
       prepare fn query, _context ->
         query
-        |> Ash.Query.filter(section == ^Ash.Query.get_argument(query, :section))
+        |> scope_to_section(Ash.Query.get_argument(query, :section))
         |> scope_to_document(Ash.Query.get_argument(query, :document_id))
         |> scope_to_status(Ash.Query.get_argument(query, :status))
         # TOP-LEVEL NOTES ONLY. Replies are rendered under the note they answer, so returning them
@@ -893,6 +893,10 @@ defmodule MishkaCmsBuilder.PageComment do
     MishkaGervaz.Table.Web.Live.touch(socket.assigns.id, [parent_id])
     {:halt, socket}
   end
+
+  # A missing `section` is already refused as required, so it adds no filter of its own.
+  defp scope_to_section(query, nil), do: query
+  defp scope_to_section(query, section), do: Ash.Query.filter(query, section == ^section)
 
   # A note always belongs to a document. Without one there is nothing to show, and returning every
   # document's notes would be worse than returning none.
