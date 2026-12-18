@@ -300,7 +300,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       (`MishkaCmsBuilderWeb.Live.KindParts.shown_for?/2`), as `items`: entries of `kind`
       `"item"` (`key`, `label`, `icon` as `Panels.icon_shapes/1`, `shortcut`, `meta`, `tone`
       `"default"` or `"danger"`, `colour`, the line colour of the edge tone its `config.tone`
-      names, `checked`, `choice`, `disabled`), `"heading"` (`label`) and
+      names, `checked`, `choice`, `choices` (`id`, `label`, from `config.choices`, see
+      `MishkaCmsBuilderWeb.Live.KindParts.choices/2`), `disabled`), `"heading"` (`label`) and
       `"separator"`, one section per item `group`, and the `check` mark's shapes; an edge's
       menu opens with a `"title"` (`label`, "From A to B"), and leaves out "Reset the route"
       while the line has no route drawn by hand. `choice` marks one of a set (a line's kinds):
@@ -783,6 +784,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       tone: (action.group == "danger" && "danger") || "default",
       checked: KindParts.flag?(action, :checked, target),
       choice: choice?(action),
+      choices: KindParts.choices(action, target),
       disabled: KindParts.flag?(action, :disabled, target),
       section: menu_section(action, where)
     }
@@ -874,7 +876,11 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   # Whether an item asks a function of the pressed part: whether it shows, is checked or is off.
   defp asks?(%{config: config}) when is_map(config),
-    do: Enum.any?([:shown, :checked, :disabled], &match?({_module, _function}, config[&1]))
+    do:
+      Enum.any?(
+        [:shown, :checked, :disabled, :choices],
+        &match?({_module, _function}, config[&1])
+      )
 
   defp asks?(_action), do: false
 
@@ -1691,6 +1697,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       data-say-refused={gettext("Can't connect here: {$reason}", reason: "{reason}")}
       data-say-refused-why={gettext("it does not take this line")}
       data-note-press-only={gettext("This is not dragged: press it to use it.")}
+      data-say-find={gettext("Search…")}
       data-note-wire-start={
         gettext("Drawing a line: the arrow keys choose where it goes, Enter joins, Escape stops.")
       }

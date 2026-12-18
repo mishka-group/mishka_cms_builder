@@ -74,6 +74,54 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest.Plugin do
   defp opened(_target), do: :ok
 end
 
+defmodule MishkaCmsBuilderWeb.Live.KindFrameTest.ChoicePlugin do
+  @moduledoc false
+  use MishkaInstaller.Event.Hook, event: "builder:context:actions"
+
+  alias MishkaCmsCore.Builder.Descriptor
+
+  @impl MishkaInstaller.Event.Hook
+  def call(%{actions: actions} = payload) do
+    {:ok, entry} =
+      Descriptor.builder(%{
+        key: "probe-loop",
+        kind: :context_action,
+        label: "Make it a loop",
+        priority: 901,
+        run: {__MODULE__, :run},
+        config: %{on: [:edge], choices: {__MODULE__, :choices}},
+        editors: ["builder.graph_demo"]
+      })
+
+    {:reply, %{payload | actions: actions ++ [entry]}}
+  end
+
+  @doc """
+  The groups a line may loop back to: its source first, then every other group before it, read
+  from the document it is handed; `p2` has one and `p4` none.
+  """
+  def choices(%{action: "probe-loop", id: "p4"}), do: []
+
+  def choices(%{action: "probe-loop", id: id, document: %{edges: edges, containers: groups}}) do
+    from = Enum.find_value(edges, &(&1.id == id && &1.from))
+    names = Map.new(groups, &{&1.id, &1.label})
+
+    case id do
+      "p2" ->
+        [{from, names[from]}]
+
+      _many ->
+        [{from, names[from]} | for(group <- ["start"], group != from, do: {group, names[group]})]
+    end
+  end
+
+  @doc "Tells the waiting test which line and which choice it ran with."
+  def run(%{action: action, target: target, choice: choice}) do
+    if pid = Process.whereis(__MODULE__), do: send(pid, {__MODULE__, action, target, choice})
+    :ok
+  end
+end
+
 defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
   @moduledoc """
   The frame the workflow editor's second pass builds on: an editor kind's views, History sheet
@@ -87,6 +135,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
   alias MishkaCmsBuilder.Dev.GraphDemo
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilderWeb.Live.KindCode
+  alias MishkaCmsBuilderWeb.Live.KindFrameTest.ChoicePlugin
   alias MishkaCmsBuilderWeb.Live.KindFrameTest.Plugin
   alias MishkaCmsBuilderWeb.Live.KindParts
   alias MishkaCmsBuilderWeb.Live.KindSheet
@@ -286,6 +335,53 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
 
       assert_patch(view, @builder <> "?node=save&view=canvas")
       assert has_element?(view, "#pb-graph-node-save.ring-2")
+    end
+  end
+
+  describe "a context action with choices" do
+    setup do
+      register!(ChoicePlugin, "builder:context:actions")
+      Process.register(self(), ChoicePlugin)
+      :ok
+    end
+
+    defp loop_item(view, id) do
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_ctx_menu", %{"type" => "edge", "id" => id})
+
+      assert_reply(view, %{items: items})
+      Enum.find(items, &(&1[:key] == "probe-loop"))
+    end
+
+    test "the line's menu carries the choices its function gives, source group first",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @builder)
+
+      assert %{choices: [%{id: "work", label: "Do the work"}, %{id: "start", label: "Start"}]} =
+               loop_item(view, "p3")
+
+      assert %{choices: [%{id: "work"}]} = loop_item(view, "p2")
+      assert %{choices: []} = loop_item(view, "p4")
+      assert KindParts.choices(%{key: "insert", config: %{on: [:edge]}}, %{}) == []
+    end
+
+    test "a pick runs the item with that choice; one it does not offer there runs nothing",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @builder)
+
+      press =
+        &render_hook(view, "ctx", Map.merge(%{"action" => "probe-loop", "type" => "edge"}, &1))
+
+      press.(%{"id" => "p3", "choice" => "start"})
+      assert_receive {ChoicePlugin, "probe-loop", {:edge, "p3"}, "start"}
+
+      press.(%{"id" => "p3", "choice" => "done"})
+      press.(%{"id" => "p2", "choice" => "start"})
+      refute_received {ChoicePlugin, _action, _target, _choice}
+
+      press.(%{"id" => "p4"})
+      assert_receive {ChoicePlugin, "probe-loop", {:edge, "p4"}, nil}
     end
   end
 

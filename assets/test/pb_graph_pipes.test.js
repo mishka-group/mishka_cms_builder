@@ -629,6 +629,115 @@ describe("the focus after a line's menu", () => {
   });
 });
 
+describe("a menu item with choices", () => {
+  const groups = (count) =>
+    Array.from({ length: count }, (_, at) => ({ id: `g${at}`, label: at === 0 ? "Ask first" : `Group ${at}` }));
+  const replies = (choices) => ({
+    graph_ctx_menu: () => ({
+      items: [
+        { key: "pipe_kind:failure", label: "Make it the failure path" },
+        { key: "loop", label: "Make it a loop", choices },
+      ],
+    }),
+  });
+  const key = (name) => {
+    const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true });
+    document.activeElement.dispatchEvent(event);
+    return event;
+  };
+  const item = (name) => document.querySelector(`[data-graph-menu-item="${name}"]`);
+  const sub = () => document.querySelector("[data-graph-submenu]");
+  const open = async (choices) => {
+    const mounted = mount(markup(), replies(choices));
+    $("badge").click();
+    await settle();
+    return mounted;
+  };
+
+  it("with several, reads as an item with a submenu, opens it on a press, and a pick runs it with that choice", async () => {
+    const { pushed } = await open(groups(3));
+
+    expect(item("loop").getAttribute("role")).toBe("menuitem");
+    expect(item("loop").getAttribute("aria-haspopup")).toBe("menu");
+    expect(item("loop").getAttribute("aria-expanded")).toBe("false");
+    expect(item("loop").textContent).toContain("›");
+
+    item("loop").click();
+    expect(item("loop").getAttribute("aria-expanded")).toBe("true");
+    expect(sub().getAttribute("role")).toBe("menu");
+    const choices = [...sub().querySelectorAll("[data-graph-submenu-item]")];
+    expect(choices.map((choice) => choice.textContent)).toEqual(["Ask first", "Group 1", "Group 2"]);
+    expect(choices.every((choice) => choice.getAttribute("role") === "menuitem")).toBe(true);
+    expect(document.activeElement).toBe(choices[0]);
+    expect(sub().querySelector("input")).toBeNull();
+
+    key("ArrowDown");
+    expect(document.activeElement).toBe(choices[1]);
+    key("End");
+    expect(document.activeElement).toBe(choices[2]);
+    document.activeElement.click();
+
+    expect(named(pushed, "ctx")).toEqual([
+      ["ctx", expect.objectContaining({ action: "loop", type: "edge", id: "p1", choice: "g2" })],
+    ]);
+    expect(menu().hidden).toBe(true);
+    expect(document.activeElement).toBe($("badge"));
+  });
+
+  it("Right opens the submenu, Left and Escape close it and give the focus back to the item", async () => {
+    const { pushed } = await open(groups(3));
+
+    key("ArrowDown");
+    expect(document.activeElement).toBe(item("loop"));
+    key("ArrowRight");
+    expect(document.activeElement.dataset.graphSubmenuItem).toBe("g0");
+
+    key("ArrowLeft");
+    expect(sub()).toBeNull();
+    expect(document.activeElement).toBe(item("loop"));
+    expect(item("loop").getAttribute("aria-expanded")).toBe("false");
+
+    key("ArrowRight");
+    key("Escape");
+    expect(sub()).toBeNull();
+    expect(menu().hidden).toBe(false);
+    expect(document.activeElement).toBe(item("loop"));
+    expect(named(pushed, "ctx")).toEqual([]);
+  });
+
+  it("past eight choices has a search field that keeps the ones it matches", async () => {
+    await open(groups(12));
+
+    item("loop").click();
+    const field = sub().querySelector("[data-graph-submenu-search]");
+    expect(document.activeElement).toBe(field);
+
+    field.value = "group 1";
+    field.dispatchEvent(new Event("input"));
+    const shown = [...sub().querySelectorAll("[data-graph-submenu-item]:not([hidden])")];
+    expect(shown.map((choice) => choice.dataset.graphSubmenuItem)).toEqual(["g1", "g10", "g11"]);
+
+    key("ArrowDown");
+    expect(document.activeElement.dataset.graphSubmenuItem).toBe("g1");
+    key("ArrowUp");
+    expect(document.activeElement.dataset.graphSubmenuItem).toBe("g11");
+  });
+
+  it("with one choice runs at once with it, and with none as a plain item", async () => {
+    const one = await open(groups(1));
+    expect(item("loop").getAttribute("aria-haspopup")).toBeNull();
+    item("loop").click();
+    expect(sub()).toBeNull();
+    expect(named(one.pushed, "ctx")).toEqual([["ctx", expect.objectContaining({ action: "loop", choice: "g0" })]]);
+
+    for (const hook of live.splice(0)) hook.destroyed();
+    const none = await open([]);
+    item("loop").click();
+    expect(named(none.pushed, "ctx")).toHaveLength(1);
+    expect(named(none.pushed, "ctx")[0][1]).not.toHaveProperty("choice");
+  });
+});
+
 describe("the canvas opening in a view laid out late", () => {
   it("opens on its cards again on each resize until the person presses anywhere", () => {
     const { hook } = mount(markup());

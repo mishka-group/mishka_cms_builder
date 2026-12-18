@@ -33,6 +33,10 @@
 //     checked or not. The focus starts on the checked choice, else the first item; the arrow
 //     keys, Home and End go through the items that can be pressed, Enter presses one. The menu
 //     flips left or above when it would leave the window and scrolls inside itself.
+//   * An item with several choices (`choices`, `id` and `label`) reads "Label ›" and opens a
+//     submenu of them beside it, by a press, Enter or Right; past eight it has a search field.
+//     Up, Down, Home and End go through its choices, Left or Escape closes it, and a pick runs the
+//     item with that `choice`. An item with one choice runs with it at once.
 //   * Escape, a press outside or a pick closes the menu; Escape and a pick give the focus back to
 //     the line, the badge or the part it was opened from (a line pressed gives it to the line's
 //     stop in its source card). Until the server's items come, Enter, Space and the arrow keys
@@ -44,6 +48,9 @@ const TEXT_FIELD = /^(INPUT|TEXTAREA|SELECT)$/;
 // The keys a menu still asking the server for its items takes, so they never reopen it or press
 // what is under it.
 const LOADING_KEYS = ["Enter", " ", "ArrowDown", "ArrowUp", "Home", "End"];
+
+// Past this many choices a submenu gets a search field.
+const SEARCH_PAST = 8;
 
 // How long a finger stays on a line before its menu opens, and how far it may move meanwhile.
 const HOLD_MS = 500;
@@ -67,6 +74,21 @@ function pruned(entries) {
 // The items the arrow keys go through: those that can be pressed.
 function menuButtons(pop) {
   return Array.from(pop.querySelectorAll("[data-graph-menu-item]:not([disabled])"));
+}
+
+// The choices of an open submenu the search leaves shown.
+function subButtons(sub) {
+  return Array.from(sub.querySelectorAll("[data-graph-submenu-item]:not([hidden])"));
+}
+
+// The next item the arrow keys, Home or End go to among `items`, from the one at `at`.
+function stepped(items, at, key) {
+  return {
+    ArrowDown: (at + 1) % items.length,
+    ArrowUp: (at + items.length - 1) % items.length,
+    Home: 0,
+    End: items.length - 1,
+  }[key];
 }
 
 // A builder icon from its shapes (`[tag, attrs]` pairs on a 24 px grid), in its own room, or the
@@ -237,7 +259,12 @@ export const Menu = {
     const button = document.createElement("button");
     button.type = "button";
     button.dataset.graphMenuItem = entry.key;
-    if (entry.choice) {
+    const nested = Array.isArray(entry.choices) && entry.choices.length > 1;
+    if (nested) {
+      button.setAttribute("role", "menuitem");
+      button.setAttribute("aria-haspopup", "menu");
+      button.setAttribute("aria-expanded", "false");
+    } else if (entry.choice) {
       button.setAttribute("role", "menuitemradio");
       button.setAttribute("aria-checked", entry.checked ? "true" : "false");
     } else if (entry.checked) {
@@ -282,7 +309,8 @@ export const Menu = {
       meta.textContent = entry.meta;
       button.append(meta);
     }
-    if (entry.checked) button.append(glyph(check, "grid size-4 flex-none place-items-center"));
+    if (entry.checked && !nested)
+      button.append(glyph(check, "grid size-4 flex-none place-items-center"));
     if (entry.shortcut) {
       const keys = document.createElement("kbd");
       keys.className =
@@ -290,10 +318,110 @@ export const Menu = {
       keys.textContent = entry.shortcut;
       button.append(keys);
     }
+    if (nested) {
+      const more = document.createElement("span");
+      more.setAttribute("aria-hidden", "true");
+      more.dataset.graphMenuMore = "";
+      more.className = "flex-none text-[13px] leading-none text-(--pb-text-faint)";
+      more.textContent = "›";
+      button.append(more);
+    }
     button.addEventListener("click", () => {
-      if (!entry.disabled) this.pickMenu(menu, entry.key);
+      if (entry.disabled) return;
+      if (nested) return this.openSub(menu, button, entry);
+      this.pickMenu(menu, entry.key, entry.choices?.[0]?.id);
     });
     return button;
+  },
+
+  // The submenu of an item with several choices, beside it: one item a choice, a search field
+  // over them past `SEARCH_PAST`, the focus on the field or the first choice. A pick runs the
+  // item with that `choice`; Left or Escape closes it and gives the focus back to the item.
+  openSub(menu, button, entry) {
+    if (menu.sub?.button === button) return menu.sub.first();
+    this.closeSub(menu);
+    const sub = document.createElement("div");
+    sub.dataset.graphSubmenu = entry.key;
+    sub.setAttribute("role", "menu");
+    sub.setAttribute("aria-label", entry.label);
+    sub.className =
+      "fixed z-[96] max-h-[min(60vh,360px)] w-[220px] overflow-y-auto overscroll-contain rounded-[13px] border border-(--pb-border) bg-(--pb-float) p-1.5 shadow-[0_18px_46px_rgba(20,18,26,.22)]";
+
+    const field = entry.choices.length > SEARCH_PAST && document.createElement("input");
+    if (field) {
+      field.type = "search";
+      field.dataset.graphSubmenuSearch = "";
+      field.setAttribute("aria-label", this.el.dataset.sayFind || entry.label);
+      field.placeholder = this.el.dataset.sayFind || "";
+      field.autocomplete = "off";
+      field.className =
+        "mb-1 h-8 w-full rounded-[9px] border border-(--pb-border) bg-(--pb-subtle) px-2.5 text-[12px] text-(--pb-text) outline-none focus:border-(--pb-focus-glow)";
+      field.addEventListener("input", () => {
+        const needle = field.value.trim().toLowerCase();
+        for (const item of sub.querySelectorAll("[data-graph-submenu-item]"))
+          item.hidden = needle !== "" && !item.textContent.toLowerCase().includes(needle);
+      });
+      sub.append(field);
+    }
+
+    for (const choice of entry.choices) {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.setAttribute("role", "menuitem");
+      item.dataset.graphSubmenuItem = choice.id;
+      item.className =
+        "flex w-full items-center rounded-[8px] px-2 py-[6px] text-left text-[12px] font-semibold text-(--pb-text-2) outline-none hover:bg-(--pb-focus-soft) hover:text-(--pb-focus) focus-visible:bg-(--pb-focus-soft) focus-visible:text-(--pb-focus)";
+      const label = document.createElement("span");
+      label.className = "min-w-0 flex-1 truncate";
+      label.textContent = choice.label;
+      item.title = choice.label;
+      item.append(label);
+      item.addEventListener("click", () => this.pickMenu(menu, entry.key, choice.id));
+      sub.append(item);
+    }
+
+    menu.pop.append(sub);
+    button.setAttribute("aria-expanded", "true");
+    const rect = button.getBoundingClientRect();
+    const width = sub.getBoundingClientRect().width || 220;
+    const right = rect.right + 4 + width <= window.innerWidth - 6;
+    sub.style.left = `${Math.round(Math.max(6, right ? rect.right + 4 : rect.left - 4 - width))}px`;
+    sub.style.top = `${Math.round(Math.max(6, Math.min(rect.top - 6, window.innerHeight - 366)))}px`;
+
+    menu.sub = {
+      button,
+      el: sub,
+      field,
+      first: () => (field || subButtons(sub)[0])?.focus({ preventScroll: true }),
+    };
+    menu.sub.first();
+  },
+
+  closeSub(menu) {
+    const sub = menu?.sub;
+    if (!sub) return;
+    menu.sub = null;
+    sub.el.remove();
+    sub.button.setAttribute("aria-expanded", "false");
+    sub.button.focus({ preventScroll: true });
+  },
+
+  // The keys inside a submenu: Up, Down, Home and End through its choices (Down from the search
+  // field to the first), Left or Escape back to its item; the rest is the field's or the item's.
+  subKey(event, sub) {
+    const key = event.key;
+    if (key === "Escape" || (key === "ArrowLeft" && document.activeElement !== sub.field)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return this.closeSub(this.menu);
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(key)) return;
+    if (document.activeElement === sub.field && (key === "Home" || key === "End")) return;
+    const items = subButtons(sub.el);
+    event.preventDefault();
+    if (items.length === 0) return;
+    const at = items.indexOf(document.activeElement);
+    items[at < 0 && key === "ArrowUp" ? items.length - 1 : stepped(items, at, key)].focus();
   },
 
   // A press on an arrow's badge opens the arrow's menu under the badge: the same items a right
@@ -447,7 +575,7 @@ export const Menu = {
     return answer;
   },
 
-  pickMenu(menu, action) {
+  pickMenu(menu, action, choice) {
     const { target, point, from } = menu;
     if (action === "rename") return this.renameIn(menu);
     this.closeMenu();
@@ -477,6 +605,7 @@ export const Menu = {
       default: {
         const params = { action, ...point };
         if (target.id) Object.assign(params, { type: target.type, id: target.id });
+        if (choice) params.choice = choice;
         return this.pushEvent("ctx", params);
       }
     }
@@ -554,6 +683,13 @@ export const Menu = {
 
   menuKey(event) {
     if (!this.menu) return;
+    if (this.menu.sub?.el.contains(document.activeElement))
+      return this.subKey(event, this.menu.sub);
+    const open = document.activeElement?.closest?.("[aria-haspopup=menu][data-graph-menu-item]");
+    if (event.key === "ArrowRight" && open && this.menu.pop.contains(open)) {
+      event.preventDefault();
+      return open.click();
+    }
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -571,14 +707,8 @@ export const Menu = {
     const items = menuButtons(this.menu.pop);
     if (items.length === 0) return;
     event.preventDefault();
-    const at = items.indexOf(document.activeElement);
-    const next = {
-      ArrowDown: (at + 1) % items.length,
-      ArrowUp: (at + items.length - 1) % items.length,
-      Home: 0,
-      End: items.length - 1,
-    }[event.key];
-    items[next].focus();
+    this.closeSub(this.menu);
+    items[stepped(items, items.indexOf(document.activeElement), event.key)].focus();
   },
 
   // The server keeps the parts; the page keeps only the id it answered and the counts.

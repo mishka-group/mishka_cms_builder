@@ -69,10 +69,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   `tree_select` `{type, id}` chooses a part from the Layers tab as a press on the canvas does;
   `tree_filter` `{value}` and `tree_toggle` `{id}` keep the tab's filter and folded rows in
   `@tree`. `tree_rename` and `tree_drop`, like every `graph_*` event, go to the canvas
-  (`MishkaCmsBuilderWeb.Canvas.event/5`). `ctx` `{action, type, id}` runs a right-press menu item
-  (`kind_host.context_actions`, `KindParts.context_actions/2`): a plugin's `run` is called with
-  `%{action, target, document, ctx}` (`action` the pressed item's key, so one `run` serves several
-  items) and its answer made: `{:ops, ops, label}` as one undo step, `{:window, module}` or
+  (`MishkaCmsBuilderWeb.Canvas.event/5`). `ctx` `{action, type, id, choice}` runs a right-press
+  menu item (`kind_host.context_actions`, `KindParts.context_actions/2`): a plugin's `run` is
+  called with `%{action, target, choice, document, ctx}` (`action` the pressed item's key, so one
+  `run` serves several items; `choice` the id picked from its submenu, or `nil`, refused unless
+  the item offers it there, `KindParts.choices/2`) and its answer made: `{:ops, ops, label}` as one undo step, `{:window, module}` or
   `{:window, module, params}` (the window opened with `params`, as a line drawn by hand opens
   one on its two ends), `{:select, {type, id}}` to choose a part, `{:error, sentence}`; a
   builder's own item goes to the canvas as a `ctx` event.
@@ -1566,18 +1567,20 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   # A PRESS RUNS ONLY WHAT THE MENU OFFERED THERE: the item shows on that kind of part
   # (`KindParts.on?/2`) and its `config.shown` lets it (`KindParts.shown_for?/2`), asked again
   # here, so a made-up press never runs an item where its menu hides it.
+  # Whether the item shows on the part pressed, and offers there the `choice` the page sent.
   defp offered?(socket, action, params) do
     session = socket.assigns.session
     {where, id} = pressed_on(params)
+    target = %{type: where, id: id, document: plain(session), ctx: session_ctx(socket, session)}
 
-    KindParts.on?(action, where) and
-      KindParts.shown_for?(action, %{
-        type: where,
-        id: id,
-        document: plain(session),
-        ctx: session_ctx(socket, session)
-      })
+    KindParts.on?(action, where) and KindParts.shown_for?(action, target) and
+      chosen?(action, target, params)
   end
+
+  defp chosen?(action, target, %{"choice" => choice}),
+    do: Enum.any?(KindParts.choices(action, target), &(&1.id == choice))
+
+  defp chosen?(_action, _target, _params), do: true
 
   defp pressed_on(%{"type" => type, "id" => id}) when type in @selectable,
     do: {String.to_existing_atom(type), id}
@@ -1592,6 +1595,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         %{
           action: params["action"],
           target: target(params),
+          choice: params["choice"],
           document: plain(session),
           ctx: session_ctx(socket, session)
         }
