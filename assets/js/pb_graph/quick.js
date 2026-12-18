@@ -182,17 +182,18 @@ export const Quick = {
     return true;
   },
 
-  // Only with the canvas in hand (nothing focused, or a card on it), so Tab still moves focus.
+  // Only with the canvas in hand (nothing focused, or a card or a step on it), so Tab still
+  // moves focus from a line, a port, a handle or a field.
   quickTab(event) {
     if (event.key !== "Tab" || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey)
       return;
     if (this.quick || this.el.dataset.editable !== "true") return;
     const active = document.activeElement;
-    const inCanvas =
-      !active ||
-      active === document.body ||
-      (this.viewport()?.contains(active) && !/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName));
-    if (!inCanvas) return;
+    const onCard =
+      this.viewport()?.contains(active?.closest?.("[data-card], [data-graph-node]")) &&
+      !active.closest("[data-port]") &&
+      !/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
+    if (active && active !== document.body && !onCard) return;
     event.preventDefault();
 
     const chosen =

@@ -402,3 +402,141 @@ describe("Delete on several chosen groups", () => {
     expect(hook.chosen.size).toBe(2);
   });
 });
+
+describe("a line's menu, made plain", () => {
+  const kinds = [
+    { kind: "title", label: "From Work to Done" },
+    { kind: "heading", label: "Pipe kind" },
+    { key: "pipe_kind:always", label: "Make it always", choice: true, checked: false },
+    {
+      key: "pipe_kind:success",
+      label: "Make it the success path",
+      colour: "#15803d",
+      choice: true,
+      checked: true,
+    },
+    {
+      key: "pipe_kind:failure",
+      label: "Make it the failure path",
+      colour: "#dc2626",
+      choice: true,
+      checked: false,
+    },
+    { kind: "separator" },
+    { key: "condition", label: "Edit settings" },
+    { kind: "separator" },
+    { key: "remove", label: "Remove", tone: "danger" },
+  ];
+  const replies = { graph_ctx_menu: () => ({ items: kinds }) };
+  const item = (key) => menu().querySelector(`[data-graph-menu-item='${key}']`);
+  const right = (el) =>
+    el.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 395, clientY: 150 }),
+    );
+
+  it("a right press on a line not chosen chooses it, so the Inspector shows the line it changes", async () => {
+    const { pushed } = mount(markup({ chosen: false }), replies);
+
+    right($("hit"));
+    await settle();
+
+    expect(named(pushed, "select")).toEqual([["select", { type: "edge", id: "p1" }]]);
+    expect(menu().hidden).toBe(false);
+  });
+
+  it("names the line it is for, and its kinds are radio items with the line's own checked and focused", async () => {
+    mount(markup(), replies);
+
+    right($("hit"));
+    await settle();
+
+    expect(menu().querySelector("[data-graph-menu-title]").textContent).toBe("From Work to Done");
+    expect(menu().getAttribute("aria-label")).toBe("From Work to Done");
+
+    const roles = ["pipe_kind:always", "pipe_kind:success", "pipe_kind:failure"].map((key) => [
+      item(key).getAttribute("role"),
+      item(key).getAttribute("aria-checked"),
+    ]);
+    expect(roles).toEqual([
+      ["menuitemradio", "false"],
+      ["menuitemradio", "true"],
+      ["menuitemradio", "false"],
+    ]);
+    expect(item("remove").getAttribute("role")).toBe("menuitem");
+    expect(item("remove").hasAttribute("aria-checked")).toBe(false);
+    expect(document.activeElement).toBe(item("pipe_kind:success"));
+  });
+
+  it("a kind item carries its colour as a bar, and Remove is not drawn in the failure red at rest", async () => {
+    mount(markup(), replies);
+
+    right($("hit"));
+    await settle();
+
+    const bar = item("pipe_kind:failure").querySelector("[data-graph-menu-bar]");
+    expect(bar.style.backgroundColor).not.toBe("");
+    expect(item("pipe_kind:always").querySelector("[data-graph-menu-bar]")).toBeNull();
+
+    const rest = item("remove").className.split(" ").filter((name) => !name.includes(":"));
+    expect(rest.some((name) => name.includes("danger"))).toBe(false);
+    expect(item("remove").className).toContain("hover:text-(--pb-danger-5)");
+  });
+
+  it("opens beside the group the line comes out of, not over it", async () => {
+    const { hook } = mount(markup(), replies);
+    $("work").getBoundingClientRect = () => ({
+      left: 300,
+      top: 100,
+      right: 480,
+      bottom: 240,
+      width: 180,
+      height: 140,
+    });
+    menu().getBoundingClientRect = () => ({ width: 200, height: 160 });
+
+    $("hit").dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 400, clientY: 300 }));
+    await settle();
+
+    const [left, top] = [parseFloat(menu().style.left), parseFloat(menu().style.top)];
+    const over = left < 480 && left + 200 > 300 && top < 240 && top + 160 > 100;
+    expect(over).toBe(false);
+    expect([left, top]).toEqual([400, 300]);
+
+    hook.closeMenu();
+    $("hit").dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 250, clientY: 200 }));
+    await settle();
+
+    expect([menu().style.left, menu().style.top]).toEqual(["50px", "200px"]);
+  });
+
+  it("Edit settings chooses the line and opens the left panel's drawer, where the Inspector is", async () => {
+    const el = markup();
+    const body = document.createElement("div");
+    body.id = "pb-kind-body";
+    document.body.append(body);
+    const { pushed } = mount(el, replies);
+
+    right($("hit"));
+    await settle();
+    item("condition").click();
+
+    expect(body.getAttribute("data-open-library")).toBe("true");
+    expect(named(pushed, "select")).toEqual([
+      ["select", { type: "edge", id: "p1" }],
+      ["select", { type: "edge", id: "p1" }],
+    ]);
+  });
+
+  it("on a canvas only watched, a press on a line says why no menu opens", async () => {
+    const watched = markup();
+    watched.dataset.editable = "false";
+    watched.dataset.noteWatching = "Another tab is editing.";
+    const { pushed } = mount(watched, replies);
+
+    $("hit").dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 395, clientY: 150 }));
+    await settle();
+
+    expect(named(pushed, "graph_ctx_menu")).toEqual([]);
+    expect(document.querySelector("[data-graph-note]").textContent).toBe("Another tab is editing.");
+  });
+});

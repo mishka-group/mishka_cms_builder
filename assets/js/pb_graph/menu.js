@@ -6,10 +6,12 @@
 // these in.
 //
 //   * A right press on a card, a node, an arrow (its wide line or its label), a row of the Layers
-//     tree or the bare canvas opens the menu for it. An arrow's menu also opens on a press on its
-//     line or its badge, on Enter or Space on its focused line, on a long press on a phone or
-//     tablet, and once a line is drawn by hand (`pb:graph-line-menu`, `id`): the builder's items
-//     and those plugins add on
+//     tree or the bare canvas opens the menu for it; a right press on an arrow chooses it too. An
+//     arrow's menu also opens on a press on its line or its badge, on Enter or Space on its
+//     focused line, on a long press on a phone or tablet, and once a line is drawn by hand
+//     (`pb:graph-line-menu`, `id`). On a canvas only watched, a press on a line says why nothing
+//     opens. An arrow's menu opens with which line it is (its `title`) and away from the group the
+//     line comes out of where the window has room: the builder's items and those plugins add on
 //     `builder:context:actions`, asked of the server for the part pressed
 //     (`graph_ctx_menu`, `type` and `id`). The page's own menu never shows over the canvas.
 //   * Copy, Cut, Paste and "Add a step here" are the hook's: Copy asks the server to keep the parts
@@ -24,13 +26,16 @@
 //     for the builder or the plugin that added it.
 //   * ⌘C, ⌘X, ⌘V and ⌘D do the same on what is chosen (several parts chosen together, or the
 //     one selected or pressed last), unless a text field has the keys.
-//   * The menu's entries are the server's: an item (its builder icon, in the line colour of the
-//     tone it makes when it names one, words, a muted word, a check mark and its keys; Remove
-//     red), a section's title and a line between sections. The arrow keys, Home and End go
-//     through the items that can be pressed, Enter presses one. The menu flips left or above when
-//     it would leave the window and scrolls inside itself.
-//   * Escape or a press outside closes the menu; Escape gives the focus back to the line or the
-//     part the keyboard opened it from.
+//   * The menu's entries are the server's: an item (its builder icon and a bar on its left in the
+//     line colour of the tone it makes when it names one, words, a muted word, a check mark and
+//     its keys; Remove red only under the pointer or the focus), a section's title and a line
+//     between sections. An item of a set of choices (`choice`, a line's kinds) is a radio item,
+//     checked or not. The focus starts on the checked choice, else the first item; the arrow
+//     keys, Home and End go through the items that can be pressed, Enter presses one. The menu
+//     flips left or above when it would leave the window and scrolls inside itself.
+//   * Escape, a press outside or a pick closes the menu; Escape and a pick give the focus back to
+//     the line or the part the keyboard opened it from. "Edit settings" also opens the left
+//     panel when it is a drawer (a narrow window), so the Inspector shows.
 
 const TEXT_FIELD = /^(INPUT|TEXTAREA|SELECT)$/;
 
@@ -113,6 +118,7 @@ export const Menu = {
     if (this.el.dataset.editable !== "true") return this.note(this.el.dataset.noteWatching);
     this.closeMenu();
     this.closeQuick?.();
+    if (target.type === "edge") this.pushEvent("select", { type: "edge", id: target.id });
     const at = this.stagePoint(event.clientX, event.clientY);
     this.openMenu(event.clientX, event.clientY, target, {
       x: Math.max(8, Math.round(at.x)),
@@ -137,19 +143,56 @@ export const Menu = {
     const { items, check } = await this.menuItems(target);
     if (this.menu !== menu) return;
     const shown = pruned(items.filter((entry) => !(entry.key === "paste" && !this.clip)));
+    const title = shown.find((entry) => entry.kind === "title");
+    if (title) pop.setAttribute("aria-label", title.label);
+    else pop.removeAttribute("aria-label");
     for (const entry of shown) pop.append(this.menuEntry(menu, entry, check));
-    this.placeMenu(pop, x, y, above);
-    menuButtons(pop)[0]?.focus({ preventScroll: true });
+    this.placeMenu(pop, x, y, above, this.sourceBox(target));
+    const buttons = menuButtons(pop);
+    const chosen = buttons.find((button) =>
+      button.matches("[role=menuitemradio][aria-checked=true]"),
+    );
+    (chosen || buttons[0])?.focus({ preventScroll: true });
   },
 
-  placeMenu(pop, x, y, above) {
+  // Right of `x` and under `y` when it fits the window, else flipped left of `x` or above
+  // `above`; of the places that fit, the first that leaves `avoid` (the group a line comes out
+  // of) in view.
+  placeMenu(pop, x, y, above, avoid = null) {
     const rect = pop.getBoundingClientRect();
     const width = rect.width || 0;
     const height = rect.height || 0;
-    const left = x + width > window.innerWidth - 6 ? x - width : x;
-    const top = y + height > window.innerHeight - 6 ? above - height : y;
+    const places = [x, x - width].flatMap((left) => [y, above - height].map((top) => [left, top]));
+    const fits = ([left, top]) =>
+      left >= 6 &&
+      top >= 6 &&
+      left + width <= window.innerWidth - 6 &&
+      top + height <= window.innerHeight - 6;
+    const clear = ([left, top]) =>
+      !avoid ||
+      left >= avoid.right ||
+      left + width <= avoid.left ||
+      top >= avoid.bottom ||
+      top + height <= avoid.top;
+    const fitting = places.filter(fits);
+    const [left, top] =
+      fitting.find(clear) || fitting[0] || this.flipped(x, y, above, width, height);
     pop.style.left = `${Math.round(Math.max(6, left))}px`;
     pop.style.top = `${Math.round(Math.max(6, top))}px`;
+  },
+
+  flipped(x, y, above, width, height) {
+    const left = x + width > window.innerWidth - 6 ? x - width : x;
+    const top = y + height > window.innerHeight - 6 ? above - height : y;
+    return [left, top];
+  },
+
+  // The box on the screen of the group a line comes out of, so its menu leaves it in view.
+  sourceBox(target) {
+    if (target.type !== "edge") return null;
+    const from = this.el.querySelector(`[data-edge="${CSS.escape(target.id)}"]`)?.dataset.from;
+    const rect = from && this.card(from)?.getBoundingClientRect();
+    return rect && rect.width > 0 ? rect : null;
   },
 
   // One entry of the menu: a line between sections, a section's title, or an item with its icon,
@@ -161,6 +204,16 @@ export const Menu = {
       line.dataset.graphMenuSeparator = "";
       line.className = "mx-1.5 my-1 h-px bg-(--pb-divider)";
       return line;
+    }
+
+    if (entry.kind === "title") {
+      const title = document.createElement("div");
+      title.setAttribute("role", "presentation");
+      title.dataset.graphMenuTitle = "";
+      title.className = "truncate px-2 pb-1 pt-1.5 text-[12px] font-bold text-(--pb-text)";
+      title.textContent = entry.label;
+      title.title = entry.label;
+      return title;
     }
 
     if (entry.kind === "heading") {
@@ -177,27 +230,41 @@ export const Menu = {
     const button = document.createElement("button");
     button.type = "button";
     button.dataset.graphMenuItem = entry.key;
-    button.setAttribute("role", entry.checked ? "menuitemcheckbox" : "menuitem");
-    if (entry.checked) button.setAttribute("aria-checked", "true");
+    if (entry.choice) {
+      button.setAttribute("role", "menuitemradio");
+      button.setAttribute("aria-checked", entry.checked ? "true" : "false");
+    } else if (entry.checked) {
+      button.setAttribute("role", "menuitemcheckbox");
+      button.setAttribute("aria-checked", "true");
+    } else {
+      button.setAttribute("role", "menuitem");
+    }
     if (entry.disabled) {
       button.disabled = true;
       button.setAttribute("aria-disabled", "true");
     }
-    button.className = `flex w-full items-center gap-2.5 rounded-[8px] px-2 py-[6px] text-left text-[12px] font-semibold outline-none transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+    button.className = `relative flex w-full items-center gap-2.5 rounded-[8px] px-2 py-[6px] text-left text-[12px] font-semibold outline-none transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
       danger
-        ? "text-(--pb-danger-5) hover:bg-(--pb-danger-soft-3) focus-visible:bg-(--pb-danger-soft-3)"
+        ? "text-(--pb-text-2) hover:bg-(--pb-danger-soft-3) hover:text-(--pb-danger-5) focus-visible:bg-(--pb-danger-soft-3) focus-visible:text-(--pb-danger-5)"
         : "text-(--pb-text-2) hover:bg-(--pb-focus-soft) hover:text-(--pb-focus) focus-visible:bg-(--pb-focus-soft) focus-visible:text-(--pb-focus)"
     }`;
+    if (danger) button.dataset.danger = "";
 
     const icon = glyph(
       entry.icon,
       `grid size-4 flex-none place-items-center ${entry.colour ? "" : "opacity-70"}`,
     );
+    button.append(icon);
     if (entry.colour) {
       icon.style.color = entry.colour;
       button.dataset.colour = entry.colour;
+      const bar = document.createElement("span");
+      bar.dataset.graphMenuBar = "";
+      bar.setAttribute("aria-hidden", "true");
+      bar.className = "absolute inset-y-1 left-0 w-[3px] rounded-full";
+      bar.style.backgroundColor = entry.colour;
+      button.append(bar);
     }
-    button.append(icon);
     const label = document.createElement("span");
     label.className = "min-w-0 flex-1 truncate";
     label.textContent = entry.label;
@@ -255,7 +322,11 @@ export const Menu = {
   // held, opens nothing.
   lineMenu(event) {
     const hit = event.target.closest?.("[data-edge-hit]");
-    if (!hit || !this.el.contains(hit) || this.el.dataset.editable !== "true") return false;
+    if (!hit || !this.el.contains(hit)) return false;
+    if (this.el.dataset.editable !== "true") {
+      this.note(this.el.dataset.noteWatching);
+      return false;
+    }
     if (event.defaultPrevented || event.shiftKey || event.metaKey || event.ctrlKey) return false;
     if (this.held && Date.now() - this.held < 800) return true;
     const id = hit.dataset.edgeHit;
@@ -358,7 +429,7 @@ export const Menu = {
   },
 
   pickMenu(menu, action) {
-    const { target, point } = menu;
+    const { target, point, from } = menu;
     if (action === "rename") return this.renameIn(menu);
     this.closeMenu();
     const ids = target.id ? [target.id] : [];
@@ -378,6 +449,7 @@ export const Menu = {
       case "insert":
         return this.openQuick(menu.client[0], menu.client[1], { edge: target.id });
       case "condition":
+        this.openPanel();
         return this.pushEvent("select", { type: "edge", id: target.id });
       case "code":
         this.pushEvent("select", { type: target.type, id: target.id });
@@ -385,9 +457,19 @@ export const Menu = {
       default: {
         const params = { action, ...point };
         if (target.id) Object.assign(params, { type: target.type, id: target.id });
+        from?.focus?.({ preventScroll: true });
         return this.pushEvent("ctx", params);
       }
     }
+  },
+
+  // The left panel, where the Inspector is, shown: a drawer on a narrow window opens only with
+  // `data-open-library` on the editor's body. Set through LiveView's JS so a patch keeps it.
+  openPanel() {
+    const body = document.getElementById("pb-kind-body");
+    if (!body) return;
+    if (typeof this.js === "function") this.js().setAttribute(body, "data-open-library", "true");
+    else body.setAttribute("data-open-library", "true");
   },
 
   renameIn(menu) {

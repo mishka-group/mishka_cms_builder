@@ -183,6 +183,44 @@ describe("a line chosen and carried with the keyboard", () => {
     expect(named(pushed, "graph_ctx_menu")).toHaveLength(2);
   });
 
+  it("a kind picked with Enter gives the focus back to the line, and Tab then moves on, adding nothing", async () => {
+    const replies = {
+      graph_ctx_menu: () => ({
+        items: [{ key: "pipe_kind:failure", label: "Make it the failure path", choice: true }],
+      }),
+    };
+    const { pushed } = mount(markup(), replies);
+    $("hit").getBoundingClientRect = () => ({ left: 262, top: 26, width: 38, height: 8 });
+
+    $("hit").focus();
+    press($("hit"), "Enter");
+    await settle();
+    document.activeElement.click();
+
+    expect(named(pushed, "ctx")).toHaveLength(1);
+    expect(document.querySelector("[data-graph-menu]").hidden).toBe(true);
+    expect(document.activeElement).toBe($("hit"));
+
+    press($("hit"), "Escape");
+    const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    $("hit").dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(false);
+    expect(document.querySelector("[data-graph-quick]").hidden).toBe(true);
+  });
+
+  it("Tab with a card's title focused, or nothing, still opens Add a step", () => {
+    mount(markup());
+    const tab = () => {
+      const event = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+      (document.activeElement || document.body).dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    document.querySelector("#a [data-grip]").focus();
+    expect(tab()).toBe(true);
+    expect(document.querySelector("[data-graph-quick]").hidden).toBe(false);
+  });
+
   it("on a canvas only watched, Enter on the line chooses it and opens no menu", async () => {
     const { pushed } = mount(markup({ editable: false }));
 
