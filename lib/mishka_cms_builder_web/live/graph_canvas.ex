@@ -1765,6 +1765,20 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               </defs>
               <path
                 :for={{edge, route} <- @routes}
+                :if={selected?(@selection, :edge, edge.id)}
+                id={"pb-graph-edge-halo-#{edge.id}"}
+                data-testid="graph-edge-halo"
+                data-edge-halo={edge.id}
+                d={route.d}
+                aria-hidden="true"
+                fill="none"
+                stroke="rgba(139,135,234,.38)"
+                stroke-width="16"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+              <path
+                :for={{edge, route} <- @routes}
                 id={"pb-graph-edge-#{edge.id}"}
                 data-edge={edge.id}
                 data-from={edge.from}
@@ -1814,10 +1828,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   stroke="transparent"
                   stroke-width="16"
                   pointer-events="stroke"
-                  class={[
-                    "cursor-pointer outline-none pointer-coarse:[stroke-width:28px] hover:[stroke:rgba(139,135,234,.38)] focus-visible:[stroke:rgba(139,135,234,.38)]",
-                    selected?(@selection, :edge, edge.id) && "[stroke:rgba(139,135,234,.38)]"
-                  ]}
+                  class="cursor-pointer outline-none pointer-coarse:[stroke-width:28px] hover:[stroke:rgba(139,135,234,.16)] focus-visible:[stroke:rgba(139,135,234,.16)]"
                   phx-click="select"
                   phx-value-type="edge"
                   phx-value-id={edge.id}

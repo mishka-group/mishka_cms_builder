@@ -228,22 +228,33 @@ defmodule MishkaCmsBuilderWeb.Live.KindMarksTest do
     end
   end
 
-  test "a line is lit end to end, trunk and branches, while it is hovered or chosen", %{
-    conn: conn
-  } do
+  test "a line is lit end to end, trunk and branches, while it is hovered or chosen, under its colour",
+       %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
 
-    glow = "[stroke:rgba(139,135,234,.38)]"
     hit = "#pb-graph-edge-hit-p4"
 
-    assert attribute(view, hit, "class") =~ "hover:" <> glow
+    assert attribute(view, hit, "class") =~ "hover:[stroke:"
     refute attribute(view, hit, "class") =~ ~r/(^|\s)\[stroke:/
+    refute has_element?(view, "[data-edge-halo]")
 
     view |> element(hit) |> render_click()
-    assert attribute(view, hit, "class") =~ ~r/(^|\s)\[stroke:/
 
-    other = attribute(view, "#pb-graph-edge-hit-p1", "class")
-    refute other =~ ~r/(^|\s)\[stroke:/, "only the chosen line stays lit"
+    assert attribute(view, "#pb-graph-edge-halo-p4", "d") ==
+             attribute(view, "#pb-graph-edge-p4", "d")
+
+    refute has_element?(view, "#pb-graph-edge-halo-p1"), "only the chosen line stays lit"
+
+    paths =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#pb-graph-edges > path")
+      |> Enum.map(&(&1 |> LazyHTML.attribute("id") |> List.first()))
+
+    halo = Enum.find_index(paths, &(&1 == "pb-graph-edge-halo-p4"))
+    line = Enum.find_index(paths, &(&1 == "pb-graph-edge-p4"))
+    assert halo < line, "the glow is drawn before the line, so the line's colour shows on it"
   end
 
   test "Escape shuts a chip's shown list over hover and focus and gives the focus back to the chip",
