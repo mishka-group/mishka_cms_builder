@@ -112,7 +112,29 @@ defmodule MishkaCmsBuilderWeb.Live.ShellThemeTest do
     end
   end
 
-  test "four signals and no other chromatic family" do
+  # The hues a line out of a group may be drawn in, besides the signals: its line, its badge's
+  # words and its badge's fill.
+  @line_hues [
+    {"text-muted-3", "text-3", "fill"},
+    {"success-solid", "success", "success-soft-5"},
+    {"danger-solid-2", "danger", "danger-soft"},
+    {"focus-cool-solid", "focus-cool", "focus-cool-soft"},
+    {"purple-solid", "purple", "purple-soft"},
+    {"teal-solid", "teal", "teal-soft"},
+    {"pink-solid", "pink", "pink-soft"}
+  ]
+
+  test "every line hue reads at 3:1 on the canvas and its badge's words at 4.5:1, light and dark" do
+    tokens = declared(theme_classes(:tokens))
+    mode = fn name, at -> tokens[name] |> String.split(["(", ",", ")"]) |> Enum.at(at) end
+
+    for {line, ink, fill} <- @line_hues, at <- [1, 2] do
+      assert contrast(mode.(line, at), mode.("work-canvas", at)) >= 3, "#{line} (#{at})"
+      assert contrast(mode.(ink, at), mode.(fill, at)) >= 4.5, "#{ink} on #{fill} (#{at})"
+    end
+  end
+
+  test "four signals and three line hues, and no other chromatic family" do
     families =
       theme_classes(:tokens)
       |> declared()
@@ -125,7 +147,7 @@ defmodule MishkaCmsBuilderWeb.Live.ShellThemeTest do
                ~w(chrome toolbox inspector float work fill hover subtle toast
                                    scrim inverse on border divider handle dot ink text code scroll)
            ) ==
-             ~w(danger focus success warning)
+             ~w(danger focus pink purple success teal warning)
   end
 
   test "only a page that reads the dark values turns the colour scheme dark" do
