@@ -181,6 +181,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest.ChoicePlugin do
   def run(%{action: "probe-loop", target: {:edge, "p3"}, choice: "work"}),
     do: {:inspect, {:edge, "p3"}, "pb-probe-when"}
 
+  def run(%{action: "probe-loop", target: {:edge, "p2"}, choice: "work"}),
+    do:
+      {:ops, [%{kind: :set_edge, id: "p2", item: %{label: "When ready"}}], "Made it a condition",
+       {:inspect, {:edge, "p2"}, "pb-probe-when"}}
+
+  def run(%{action: "probe-name", name: "Ghost"}),
+    do:
+      {:ops, [%{kind: :set_edge, id: "ghost", item: %{label: "Ghost"}}], "Named nothing",
+       {:inspect, {:edge, "ghost"}, "pb-probe-when"}}
+
   def run(%{action: "probe-loop", target: {:edge, "p1"}, choice: "start"}),
     do: {:inspect, {:edge, "p1"}, "x\"); alert(1"}
 
@@ -563,6 +573,43 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
       ctx.(%{"action" => "probe-name", "name" => "Last"})
       assert_receive {ChoicePlugin, "probe-name", {:edge, "p3"}, "Last"}
       refute_received {ChoicePlugin, _action, _target, _said}
+    end
+
+    test "a run may change the line as one undo step and then focus a field in the Inspector",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @builder)
+
+      label = fn ->
+        Enum.find(live_assigns(view).session.document.edges, &(&1.id == "p2")).label
+      end
+
+      before = label.()
+
+      render_hook(view, "ctx", %{
+        "action" => "probe-name",
+        "type" => "edge",
+        "id" => "p2",
+        "name" => "Ghost"
+      })
+
+      refute has_element?(view, "[data-focus-to]")
+
+      render_hook(view, "ctx", %{
+        "action" => "probe-loop",
+        "type" => "edge",
+        "id" => "p2",
+        "choice" => "work"
+      })
+
+      assert label.() == "When ready"
+
+      assert %{"edge" => "p2"} =
+               view |> assert_patch() |> URI.parse() |> Map.get(:query) |> URI.decode_query()
+
+      assert view |> element("[data-focus-to]") |> render() =~ "#pb-probe-when"
+
+      render_hook(view, "shortcut", %{"key" => "undo"})
+      assert label.() == before
     end
 
     test "a pick runs the item with that choice; one it does not offer there runs nothing",

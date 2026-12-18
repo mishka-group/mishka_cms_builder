@@ -77,7 +77,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   in its text field, trimmed, 1 to 200 characters; `colour` the `"#rrggbb"` picked in its colour
   field, in lower case; either `nil` when not sent, and the run refused when sent but not so) and its answer made: `{:ops, ops, label}` as one undo step, `{:window, module}` or
   `{:window, module, params}` (the window opened with `params`, as a line drawn by hand opens
-  one on its two ends), `{:select, {type, id}}` to choose a part, `{:inspect, {type, id}, field}` to choose it and
+  one on its two ends), `{:select, {type, id}}` to choose a part, `{:ops, ops, label, {:inspect, {type, id}, field}}`
+  to make the ops one undo step and then inspect as below (nothing is inspected when they are
+  refused), `{:inspect, {type, id}, field}` to choose it and
   open the Inspector with the focus in the field whose DOM id is `field` (a plain id, through
   `Phoenix.LiveView.JS.focus/1`), `{:error, sentence}`; a
   builder's own item goes to the canvas as a `ctx` event.
@@ -1644,6 +1646,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp target(_params), do: nil
 
   defp context_outcome({:ops, ops, label}) when is_list(ops), do: {:apply_all, ops, label}
+
+  defp context_outcome({:ops, ops, label, {:inspect, _part, _field} = inspect})
+       when is_list(ops) do
+    case context_outcome(inspect) do
+      :none -> {:apply_all, ops, label}
+      inspected -> {:all, [{:apply_all, ops, label}, inspected]}
+    end
+  end
+
   defp context_outcome({:window, module}), do: {:window, module}
 
   defp context_outcome({:window, module, params}) when is_atom(module) and is_map(params),
