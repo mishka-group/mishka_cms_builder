@@ -72,8 +72,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   (`MishkaCmsBuilderWeb.Canvas.event/5`). `ctx` `{action, type, id}` runs a right-press menu item
   (`kind_host.context_actions`, `KindParts.context_actions/2`): a plugin's `run` is called with
   `%{action, target, document, ctx}` (`action` the pressed item's key, so one `run` serves several
-  items) and its answer made: `{:ops, ops, label}` as one undo step, `{:window, module}`,
-  `{:select, {type, id}}` to choose a part, `{:error, sentence}`; a
+  items) and its answer made: `{:ops, ops, label}` as one undo step, `{:window, module}` or
+  `{:window, module, params}` (the window opened with `params`, as a line drawn by hand opens
+  one on its two ends), `{:select, {type, id}}` to choose a part, `{:error, sentence}`; a
   builder's own item goes to the canvas as a `ctx` event.
 
   `history_go` `{index}` moves the document to a step of the History tab
@@ -1606,6 +1607,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp context_outcome({:ops, ops, label}) when is_list(ops), do: {:apply_all, ops, label}
   defp context_outcome({:window, module}), do: {:window, module}
+
+  defp context_outcome({:window, module, params}) when is_atom(module) and is_map(params),
+    do: {:window, module, params}
 
   defp context_outcome({:select, {type, id}} = select)
        when type in [:node, :container, :edge] and is_binary(id),

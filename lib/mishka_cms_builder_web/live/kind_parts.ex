@@ -353,7 +353,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   into `more`. A section the builder titles (Add, Arrange, View) shows its title over it, and a
   plugin's group shows as its own title. An item may also carry, in `config`, `meta` (a short
   muted word on its right), and `checked` or `disabled`, each `true` or a `{module, function}`
-  asked as `config.shown` is (`flag?/3`).
+  asked as `config.shown` is (`flag?/3`). An item with `checked` is one of a set of choices, read
+  as a radio item checked or not; `choice: false` makes it a plain item that only shows a check
+  mark, and `choice: true` a choice that names no `checked`. A plugin's `run` may answer
+  `{:window, module, params}` to open its window with `params` (such as the line's ends).
   """
   @spec context_actions(module(), map() | nil) :: [Descriptor.t()]
   def context_actions(kind, actor) do

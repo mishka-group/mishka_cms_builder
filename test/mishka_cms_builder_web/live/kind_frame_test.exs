@@ -30,7 +30,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest.Plugin do
         priority: 900,
         run: {__MODULE__, :run},
         render: (kind == :view && {__MODULE__, :body}) || nil,
-        config: %{on: [:node], shown: {__MODULE__, :shown?}},
+        config: %{on: [:node], shown: {__MODULE__, :shown?}, checked: {__MODULE__, :checked?}},
         editors: ["builder.graph_demo"]
       })
 
@@ -52,15 +52,26 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest.Plugin do
   def shown?(%{action: "probe-context_action", id: "save"}), do: false
   def shown?(%{id: id, document: %{nodes: nodes}}), do: Enum.any?(nodes, &(&1.id == id))
 
-  @doc "The context action's run: tells the waiting test what it was pressed on."
+  @doc "Whether the context action is checked: on `fetch` alone."
+  def checked?(%{id: id}), do: id == "fetch"
+
+  @doc """
+  The context action's run: tells the waiting test what it was pressed on; on `mail` it also
+  opens a window on that step.
+  """
   def run(%{target: {:node, "end"}}), do: {:error, "The probe refuses this one."}
 
   def run(%{target: {:node, "trigger"}}), do: {:select, {:node, "save"}}
 
   def run(%{action: action, target: target, ctx: ctx}) do
     if pid = Process.whereis(__MODULE__), do: send(pid, {__MODULE__, action, target, ctx.id})
-    :ok
+    opened(target)
   end
+
+  defp opened({:node, "mail"}),
+    do: {:window, MishkaCmsBuilder.Test.LineKind.Window, %{from: "mail", to: "log"}}
+
+  defp opened(_target), do: :ok
 end
 
 defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
@@ -227,6 +238,41 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
       })
 
       assert_received {Plugin, "probe-context_action", {:node, "fetch"}, _id}
+    end
+
+    test "a context action's window opens with what its run hands it", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @builder)
+      refute has_element?(view, "#pb-kind-window")
+
+      render_hook(view, "ctx", %{
+        "action" => "probe-context_action",
+        "type" => "node",
+        "id" => "mail"
+      })
+
+      assert has_element?(view, "#pb-kind-window [data-from=mail][data-to=log]")
+    end
+
+    test "an item that asks whether it is checked is a choice, checked or not; the builder's own are not",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @builder)
+
+      flags = fn id ->
+        view
+        |> element("#pb-graph")
+        |> render_hook("graph_ctx_menu", %{"type" => "node", "id" => id})
+
+        assert_reply(view, %{items: items})
+
+        for %{kind: "item", key: key} = item <- items,
+            into: %{},
+            do: {key, {item.choice, item.checked}}
+      end
+
+      assert %{"probe-context_action" => {true, true}, "rename" => {false, false}} =
+               flags.("fetch")
+
+      assert %{"probe-context_action" => {true, false}} = flags.("mail")
     end
 
     test "a context action that chooses a part puts it in the address", %{conn: conn} do
