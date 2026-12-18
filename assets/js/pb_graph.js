@@ -299,7 +299,9 @@ const PbGraph = {
     this.onMenuAway = (event) => this.menuAway(event);
     this.onMenuKey = (event) => this.menuKey(event);
     this.onContext = (event) => this.contextOpen(event);
-    this.onPlusClick = (event) => this.badgeMenu(event) || this.quickPlus(event);
+    this.onPlusClick = (event) =>
+      this.badgeMenu(event) || this.lineMenu(event) || this.quickPlus(event);
+    this.onHold = (event) => this.holdDown(event);
     this.onPlusKey = (event) => {
       if ((event.key === "Enter" || event.key === " ") && event.target.closest?.("[data-edge-plus]"))
         this.quickPlus(event);
@@ -346,6 +348,7 @@ const PbGraph = {
     document.addEventListener("keydown", this.onDocKey);
     document.addEventListener("contextmenu", this.onContext);
     this.el.addEventListener("click", this.onPlusClick, true);
+    this.el.addEventListener("pointerdown", this.onHold);
     this.el.addEventListener("keydown", this.onPlusKey);
     this.el.addEventListener("pointermove", this.onTrack);
     window.addEventListener("pb:graph-rename", this.onRename);
@@ -356,6 +359,7 @@ const PbGraph = {
       this.paintChosen();
     });
     this.handleEvent("pb:graph-tree-reveal", ({ id }) => this.treeReveal(id));
+    this.handleEvent("pb:graph-line-menu", ({ id }) => this.lineMenuAt(id));
     this.handleEvent("pb:graph-reveal", ({ id, selected }) =>
       this.reveal(selected ? this.selectedCard() : id),
     );
@@ -410,6 +414,8 @@ const PbGraph = {
     document.removeEventListener("contextmenu", this.onContext);
     this.el.removeEventListener("click", this.onPlusClick, true);
     this.el.removeEventListener("keydown", this.onPlusKey);
+    this.el.removeEventListener("pointerdown", this.onHold);
+    this.holdEnd();
     this.el.removeEventListener("pointermove", this.onTrack);
     window.removeEventListener("pb:graph-rename", this.onRename);
     this.closeQuick();

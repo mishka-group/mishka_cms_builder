@@ -76,6 +76,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindConnectingTest do
       refute has_element?(view, "#pb-kind-window")
     end
 
+    test "a line drawn by hand is chosen and its menu opened at once", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      line(view, "start", "check")
+
+      assert_push_event(view, "pb:graph-line-menu", %{id: id})
+      assert has_element?(view, "#pb-graph-edge-hit-#{id}[aria-pressed=true][aria-haspopup=menu]")
+    end
+
     test "a line the kind refuses is said, and makes nothing", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
       before = edges(view)

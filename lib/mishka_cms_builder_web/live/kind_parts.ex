@@ -406,7 +406,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
       {:paste, gettext_noop("Paste"), "paperclip", "clipboard", @cards ++ [:canvas]},
       {:code, gettext_noop("Code"), "code", "edit", @cards},
       {:insert, gettext_noop("Add a step here"), "plus", "edit", [:edge]},
-      {:condition, gettext_noop("Edit the condition"), "edit", "edit", [:edge]},
+      {:condition, gettext_noop("Edit settings"), "edit", "edit", [:edge]},
       {:reset_route, gettext_noop("Reset the route"), "refresh", "edit", [:edge]},
       {:add_container, gettext_noop("Add a group"), "frames", "add", [:canvas]},
       {:tidy, gettext_noop("Tidy up"), "grid", "arrange", [:canvas]},

@@ -13,7 +13,8 @@
 //     as it does for a drag; Escape, Tab or a press elsewhere stops with nothing made.
 //   * Enter or Space on a chosen line's end handle carries that end the same way, and Enter pushes
 //     `graph_reconnect` (`id`, `end`, `to`) when the card chosen is not the one it joins now.
-//   * Enter or Space on a line (its wide, unseen hit path) chooses it, as a press does; Delete then
+//   * Enter or Space on a line (its wide, unseen hit path) chooses it and opens its menu, as a
+//     press does; Escape closes the menu and gives the focus back to the line, and Delete then
 //     removes it through the page's own keys.
 //
 // Every step is said in the canvas's note (`role="status"`, `aria-live="polite"`), in the words the
@@ -38,6 +39,7 @@ export const Wire = {
     if (hit) {
       event.preventDefault();
       this.pushEvent("select", { type: "edge", id: hit.dataset.edgeHit });
+      this.lineKey(hit);
       return;
     }
     if (this.el.dataset.editable !== "true") return;

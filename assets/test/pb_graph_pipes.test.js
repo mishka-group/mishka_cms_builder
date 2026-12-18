@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import hooks from "../js/index.js";
 
 // A pipe from "work" to "done" with its ringed ends (a kind with `ends: :dots`), its badge (chosen
@@ -71,10 +71,11 @@ function mount(el, replies = {}) {
     pushed.push([event, payload]);
     return Promise.resolve(replies[event] ? replies[event](payload) : { ok: true });
   };
-  hook.handleEvent = () => {};
+  const handlers = {};
+  hook.handleEvent = (event, handler) => (handlers[event] = handler);
   hook.mounted();
   live.push(hook);
-  return { hook, pushed };
+  return { hook, pushed, handlers };
 }
 
 const $ = (id) => document.getElementById(id);
@@ -158,6 +159,134 @@ describe("the chosen pipe's badge", () => {
     expect(named(pushed, "graph_ctx_menu")).toEqual([
       ["graph_ctx_menu", { type: "edge", id: "p1" }],
     ]);
+  });
+});
+
+describe("a pipe's line", () => {
+  const replies = {
+    graph_ctx_menu: () => ({
+      items: [
+        { kind: "heading", label: "Pipe kind" },
+        { key: "pipe_kind:success", label: "Make it the success path", colour: "#15803d" },
+        { key: "pipe_kind:failure", label: "Make it the failure path", colour: "#dc2626" },
+        { kind: "separator" },
+        { key: "remove", label: "Remove", danger: true },
+      ],
+    }),
+  };
+  const touch = (type, x, y) =>
+    new PointerEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y, pointerType: "touch" });
+
+  it("a press opens its menu at the pointer, lets its own press choose it, and a second press closes it", async () => {
+    const { pushed } = mount(markup({ chosen: false }), replies);
+    let chose = false;
+    document.addEventListener("click", () => (chose = true), { once: true });
+
+    $("hit").dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 395, clientY: 150 }));
+    await settle();
+
+    expect(chose).toBe(true);
+    expect(named(pushed, "graph_ctx_menu")).toEqual([
+      ["graph_ctx_menu", { type: "edge", id: "p1" }],
+    ]);
+    expect(menu().hidden).toBe(false);
+    expect(menu().querySelector("[data-graph-menu-heading]").textContent).toBe("Pipe kind");
+
+    menu().querySelector("[data-graph-menu-item='pipe_kind:success']").click();
+    expect(named(pushed, "ctx")).toEqual([
+      ["ctx", { action: "pipe_kind:success", type: "edge", id: "p1", x: 395, y: 150 }],
+    ]);
+
+    $("hit").dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 395, clientY: 150 }));
+    await settle();
+    $("hit").dispatchEvent(pointer("pointerdown", 395, 150));
+    $("hit").dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 395, clientY: 150 }));
+    expect(menu().hidden).toBe(true);
+  });
+
+  it("an item that makes a line of a tone shows that tone's colour", async () => {
+    mount(markup(), replies);
+
+    $("hit").dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 395, clientY: 150 }));
+    await settle();
+
+    const failure = menu().querySelector("[data-graph-menu-item='pipe_kind:failure']");
+    expect(failure.dataset.colour).toBe("#dc2626");
+    expect(failure.querySelector("span").style.color).not.toBe("");
+    expect(menu().querySelector("[data-graph-menu-item='remove']").dataset.colour).toBeUndefined();
+  });
+
+  it("a press with Shift held, or on a canvas only watched, opens nothing", async () => {
+    const watched = markup();
+    watched.dataset.editable = "false";
+    const { pushed } = mount(watched, replies);
+
+    $("hit").dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 395, clientY: 150 }));
+    await settle();
+    expect(named(pushed, "graph_ctx_menu")).toEqual([]);
+
+    watched.dataset.editable = "true";
+    $("hit").dispatchEvent(
+      new MouseEvent("click", { bubbles: true, shiftKey: true, clientX: 395, clientY: 150 }),
+    );
+    await settle();
+    expect(named(pushed, "graph_ctx_menu")).toEqual([]);
+  });
+
+  it("a line just drawn opens its menu under its badge", async () => {
+    const { pushed, handlers } = mount(markup(), replies);
+
+    handlers["pb:graph-line-menu"]({ id: "p1" });
+    await settle();
+
+    expect(named(pushed, "graph_ctx_menu")).toEqual([
+      ["graph_ctx_menu", { type: "edge", id: "p1" }],
+    ]);
+    expect(menu().style.left).toBe("360px");
+    expect(menu().style.top).toBe("220px");
+  });
+
+  describe("held with a finger", () => {
+    afterEach(() => vi.useRealTimers());
+
+    it("opens its menu where the finger is and chooses it, once", async () => {
+      vi.useFakeTimers();
+      const { pushed } = mount(markup({ chosen: false }), replies);
+
+      $("hit").dispatchEvent(touch("pointerdown", 395, 150));
+      vi.advanceTimersByTime(499);
+      expect(named(pushed, "graph_ctx_menu")).toEqual([]);
+      vi.advanceTimersByTime(1);
+      await vi.runAllTimersAsync();
+
+      expect(named(pushed, "select")).toEqual([["select", { type: "edge", id: "p1" }]]);
+      expect(named(pushed, "graph_ctx_menu")).toHaveLength(1);
+      expect(menu().hidden).toBe(false);
+
+      $("hit").dispatchEvent(touch("pointerup", 395, 150));
+      $("hit").dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 395, clientY: 150 }));
+      $("hit").dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 395, clientY: 150 }),
+      );
+      await vi.runAllTimersAsync();
+      expect(menu().hidden).toBe(false);
+      expect(named(pushed, "graph_ctx_menu")).toHaveLength(1);
+    });
+
+    it("a finger that moves or lifts first opens nothing", async () => {
+      vi.useFakeTimers();
+      const { pushed } = mount(markup(), replies);
+
+      $("hit").dispatchEvent(touch("pointerdown", 395, 150));
+      window.dispatchEvent(touch("pointermove", 395, 180));
+      vi.advanceTimersByTime(600);
+      $("hit").dispatchEvent(touch("pointerdown", 395, 150));
+      window.dispatchEvent(touch("pointerup", 395, 150));
+      vi.advanceTimersByTime(600);
+      await vi.runAllTimersAsync();
+
+      expect(named(pushed, "graph_ctx_menu")).toEqual([]);
+    });
   });
 });
 

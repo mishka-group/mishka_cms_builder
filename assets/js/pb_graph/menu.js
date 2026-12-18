@@ -6,8 +6,10 @@
 // these in.
 //
 //   * A right press on a card, a node, an arrow (its wide line or its label), a row of the Layers
-//     tree or the bare canvas opens the menu for it, and so does a press on the chosen arrow's
-//     badge: the builder's items and those plugins add on
+//     tree or the bare canvas opens the menu for it. An arrow's menu also opens on a press on its
+//     line or its badge, on Enter or Space on its focused line, on a long press on a phone or
+//     tablet, and once a line is drawn by hand (`pb:graph-line-menu`, `id`): the builder's items
+//     and those plugins add on
 //     `builder:context:actions`, asked of the server for the part pressed
 //     (`graph_ctx_menu`, `type` and `id`). The page's own menu never shows over the canvas.
 //   * Copy, Cut, Paste and "Add a step here" are the hook's: Copy asks the server to keep the parts
@@ -22,13 +24,19 @@
 //     for the builder or the plugin that added it.
 //   * ⌘C, ⌘X, ⌘V and ⌘D do the same on what is chosen (several parts chosen together, or the
 //     one selected or pressed last), unless a text field has the keys.
-//   * The menu's entries are the server's: an item (its builder icon, words, a muted word, a check
-//     mark and its keys; Remove red), a section's title and a line between sections. The arrow
-//     keys, Home and End go through the items that can be pressed, Enter presses one. The menu
-//     flips left or above when it would leave the window and scrolls inside itself.
-//   * Escape or a press outside closes the menu.
+//   * The menu's entries are the server's: an item (its builder icon, in the line colour of the
+//     tone it makes when it names one, words, a muted word, a check mark and its keys; Remove
+//     red), a section's title and a line between sections. The arrow keys, Home and End go
+//     through the items that can be pressed, Enter presses one. The menu flips left or above when
+//     it would leave the window and scrolls inside itself.
+//   * Escape or a press outside closes the menu; Escape gives the focus back to the line or the
+//     part the keyboard opened it from.
 
 const TEXT_FIELD = /^(INPUT|TEXTAREA|SELECT)$/;
+
+// How long a finger stays on a line before its menu opens, and how far it may move meanwhile.
+const HOLD_MS = 500;
+const HOLD_SLOP = 10;
 const SVG = "http://www.w3.org/2000/svg";
 
 // The entries left once some items are not shown (Paste with nothing copied): a title with no
@@ -101,6 +109,7 @@ export const Menu = {
     const target = targetOf(event.target, this.el);
     if (!target) return;
     event.preventDefault();
+    if (this.held && Date.now() - this.held < 800) return;
     if (this.el.dataset.editable !== "true") return this.note(this.el.dataset.noteWatching);
     this.closeMenu();
     this.closeQuick?.();
@@ -113,10 +122,10 @@ export const Menu = {
 
   // `x`, `y` is where the menu's corner goes; it flips left of `x`, and above `above` (or `y`),
   // when it would leave the window, and scrolls inside itself past its max height.
-  async openMenu(x, y, target, point, above = y) {
+  async openMenu(x, y, target, point, above = y, from = null) {
     const pop = this.el.querySelector("[data-graph-menu]");
     if (!pop) return;
-    const menu = { target, point, pop, client: [x, y] };
+    const menu = { target, point, pop, client: [x, y], from };
     this.menu = menu;
     pop.replaceChildren();
     pop.hidden = false;
@@ -180,7 +189,15 @@ export const Menu = {
         : "text-(--pb-text-2) hover:bg-(--pb-focus-soft) hover:text-(--pb-focus) focus-visible:bg-(--pb-focus-soft) focus-visible:text-(--pb-focus)"
     }`;
 
-    button.append(glyph(entry.icon, "grid size-4 flex-none place-items-center opacity-70"));
+    const icon = glyph(
+      entry.icon,
+      `grid size-4 flex-none place-items-center ${entry.colour ? "" : "opacity-70"}`,
+    );
+    if (entry.colour) {
+      icon.style.color = entry.colour;
+      button.dataset.colour = entry.colour;
+    }
+    button.append(icon);
     const label = document.createElement("span");
     label.className = "min-w-0 flex-1 truncate";
     label.textContent = entry.label;
@@ -231,6 +248,98 @@ export const Menu = {
       rect.top - 6,
     );
     return true;
+  },
+
+  // A press on a line opens its menu at the pointer, and lets its own `phx-click` choose it; a
+  // second press on the same line closes it. A press that ended a drag, or one with Shift or ⌘
+  // held, opens nothing.
+  lineMenu(event) {
+    const hit = event.target.closest?.("[data-edge-hit]");
+    if (!hit || !this.el.contains(hit) || this.el.dataset.editable !== "true") return false;
+    if (event.defaultPrevented || event.shiftKey || event.metaKey || event.ctrlKey) return false;
+    if (this.held && Date.now() - this.held < 800) return true;
+    const id = hit.dataset.edgeHit;
+    if (this.menu?.target.id === id) {
+      this.closeMenu();
+      return true;
+    }
+    this.openLine(id, event.clientX, event.clientY);
+    return true;
+  },
+
+  // The menu of the line `id` where its badge is, else at the middle of its line: for the
+  // keyboard and for a line just drawn. `from` is the element the focus goes back to on Escape.
+  lineMenuAt(id, from = null) {
+    const badge = this.label(id);
+    const rect = (badge || this.hit(id))?.getBoundingClientRect();
+    if (!rect) return;
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    this.openLine(id, badge ? rect.left : x, badge ? rect.bottom + 6 : y + 8, from, x, y);
+  },
+
+  openLine(id, x, y, from = null, atX = x, atY = y) {
+    this.closeMenu();
+    this.closeQuick?.();
+    const at = this.stagePoint(atX, atY);
+    this.openMenu(
+      x,
+      y,
+      { type: "edge", id },
+      { x: Math.max(8, Math.round(at.x)), y: Math.max(8, Math.round(at.y)) },
+      y - 12,
+      from,
+    );
+  },
+
+  // Enter or Space on a focused line chooses it (`wireKey`) and opens its menu; the Space that
+  // opened it is let go before an item is focused, so it never presses one.
+  lineKey(hit) {
+    if (this.el.dataset.editable !== "true") return;
+    const swallow = (event) => {
+      if (event.key === " " || event.key === "Enter") event.preventDefault();
+      window.removeEventListener("keyup", swallow, true);
+    };
+    window.addEventListener("keyup", swallow, true);
+    this.lineMenuAt(hit.dataset.edgeHit, hit);
+  },
+
+  // A finger held still on a line or its badge opens the line's menu where it is, and chooses
+  // the line, as a right press does with a mouse.
+  holdDown(event) {
+    if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
+    const part = event.target.closest?.("[data-edge-hit], [data-label-for]");
+    if (!part || !this.el.contains(part) || this.el.dataset.editable !== "true") return;
+    this.holdEnd();
+    const id = part.dataset.edgeHit || part.dataset.labelFor;
+    const start = [event.clientX, event.clientY];
+    const hold = { id, start, pointer: event.pointerId };
+    hold.move = (moved) => {
+      if (moved.pointerId !== hold.pointer) return;
+      if (Math.hypot(moved.clientX - start[0], moved.clientY - start[1]) > HOLD_SLOP)
+        this.holdEnd();
+    };
+    hold.end = () => this.holdEnd();
+    hold.timer = setTimeout(() => {
+      this.holdEnd();
+      this.held = Date.now();
+      this.pushEvent("select", { type: "edge", id });
+      this.openLine(id, start[0], start[1]);
+    }, HOLD_MS);
+    this.hold = hold;
+    window.addEventListener("pointermove", hold.move, true);
+    window.addEventListener("pointerup", hold.end, true);
+    window.addEventListener("pointercancel", hold.end, true);
+  },
+
+  holdEnd() {
+    const hold = this.hold;
+    if (!hold) return;
+    this.hold = null;
+    clearTimeout(hold.timer);
+    window.removeEventListener("pointermove", hold.move, true);
+    window.removeEventListener("pointerup", hold.end, true);
+    window.removeEventListener("pointercancel", hold.end, true);
   },
 
   // Asked of the server with the part pressed, since an item may show for one part and not
@@ -336,8 +445,8 @@ export const Menu = {
 
   menuAway(event) {
     if (!this.menu || this.menu.pop.contains(event.target)) return;
-    const badge = event.target.closest?.("[data-label-for]");
-    if (badge?.dataset.labelFor === this.menu.target.id) return;
+    const line = event.target.closest?.("[data-label-for], [data-edge-hit]");
+    if (line && (line.dataset.labelFor || line.dataset.edgeHit) === this.menu.target.id) return;
     if (this.menu.rename) return this.menu.rename();
     this.closeMenu();
   },
@@ -347,7 +456,9 @@ export const Menu = {
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
+      const from = this.menu.from;
       this.closeMenu();
+      from?.focus?.({ preventScroll: true });
       return;
     }
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;

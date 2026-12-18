@@ -159,6 +159,40 @@ describe("a line chosen and carried with the keyboard", () => {
     expect(named(pushed, "select")).toEqual([["select", { type: "edge", id: "p1" }]]);
   });
 
+  it("Enter or Space on the line opens its menu with its first item focused; Escape gives the focus back", async () => {
+    const replies = {
+      graph_ctx_menu: () => ({ items: [{ key: "pipe_kind:failure", label: "Make it the failure path" }] }),
+    };
+    const { pushed } = mount(markup(), replies);
+    $("hit").getBoundingClientRect = () => ({ left: 262, top: 26, width: 38, height: 8 });
+
+    for (const key of ["Enter", " "]) {
+      $("hit").focus();
+      press($("hit"), key);
+      await settle();
+
+      const menu = document.querySelector("[data-graph-menu]");
+      expect(menu.hidden).toBe(false);
+      expect(document.activeElement.dataset.graphMenuItem).toBe("pipe_kind:failure");
+
+      press(document.activeElement, "Escape");
+      expect(menu.hidden).toBe(true);
+      expect(document.activeElement).toBe($("hit"));
+    }
+
+    expect(named(pushed, "graph_ctx_menu")).toHaveLength(2);
+  });
+
+  it("on a canvas only watched, Enter on the line chooses it and opens no menu", async () => {
+    const { pushed } = mount(markup({ editable: false }));
+
+    press($("hit"), "Enter");
+    await settle();
+
+    expect(named(pushed, "select")).toHaveLength(1);
+    expect(named(pushed, "graph_ctx_menu")).toEqual([]);
+  });
+
   it("Enter on an end carries it to the card chosen with the arrows", () => {
     const { pushed } = mount(markup());
 
