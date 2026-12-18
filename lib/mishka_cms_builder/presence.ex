@@ -66,7 +66,7 @@ defmodule MishkaCmsBuilder.Presence do
   @doc """
   The presence entry of the agent `name` working as `actor` through the MCP `via`: its own id,
   the agent's initials and name, the person it works as, the MCP's key (`nil` for none) and its
-  last change, `last: %{label, at}` (`nil` until `MishkaCmsBuilder.AgentPresence.did/6`).
+  last change, `last: %{label, entry, at}` (`nil` until `MishkaCmsBuilder.AgentPresence.did/6`).
 
   `client` is what the hub says of the client beside its name
   (`MishkaCmsBuilder.Resources.Actions.AgentDocument.client/1`):

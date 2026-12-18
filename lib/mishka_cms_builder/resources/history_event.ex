@@ -35,7 +35,8 @@ defmodule MishkaCmsBuilder.HistoryEvent do
   `author_id` is never accepted from input: it is set from the actor, and it is ALWAYS the human —
   including on an `:ai` row, where the human is whoever's editor ran the prompt, and on an `:agent`
   row, where the human is the person an outside agent signed in as (`MishkaCmsBuilder.AgentDocument`)
-  and `backend` is the agent's name. That person is named by the code that recorded the change
+  and `backend` is the agent's name, `app` the app it said it is and `via` the MCP it came through.
+  That person is named by the code that recorded the change
   (the private argument `acted_as_id`), since the row may be written by another person's editor
   open on the same session; without it the author is the actor. `author_type` says who performed the change. Rendering the pair is `MishkaCmsBuilderWeb.Templates.HistoryTimeline`'s job,
   and it must branch on `author_type` BEFORE the email-masking ladder, or an assistant's row prints
@@ -230,12 +231,16 @@ defmodule MishkaCmsBuilder.HistoryEvent do
             # appear in the page's timeline before anyone has agreed to publish them.
             #
             # `is_nil` rather than `== ^nil`, which Postgres reads as `= NULL` and never matches.
+            #
+            # ONE ENTRY, opened from the Assistant tab's Recent, is this document's row by its id on
+            # whichever branch it was made: an agent's change lands in a draft the editor may not be on.
             branch = Map.get(params, :branch_id)
 
             scoped =
-              case branch do
-                nil -> Ash.Query.filter(query, is_nil(draft_id))
-                branch -> Ash.Query.filter(query, is_nil(draft_id) or draft_id == ^branch)
+              case {Map.get(params, :entry_id), branch} do
+                {nil, nil} -> Ash.Query.filter(query, is_nil(draft_id))
+                {nil, branch} -> Ash.Query.filter(query, is_nil(draft_id) or draft_id == ^branch)
+                {entry, _branch} -> Ash.Query.filter(query, id == ^entry)
               end
 
             # An extension scopes the timeline HERE rather than after the read, because the sheet
@@ -304,6 +309,8 @@ defmodule MishkaCmsBuilder.HistoryEvent do
       :author_type,
       :prompt,
       :backend,
+      :app,
+      :via,
       :refused,
       :inserted_at
     ]
@@ -616,6 +623,20 @@ defmodule MishkaCmsBuilder.HistoryEvent do
       public? true
       constraints max_length: 80, trim?: true
       description "Which assistant made it — impossible to backfill once the model changes"
+    end
+
+    attribute :app, :string do
+      allow_nil? true
+      public? true
+      constraints max_length: 80, trim?: true
+      description "The app an outside agent said it is, such as Claude Code"
+    end
+
+    attribute :via, :string do
+      allow_nil? true
+      public? true
+      constraints max_length: 80, trim?: true
+      description "The MCP an outside agent's change came through, by its key"
     end
 
     attribute :refused, :boolean do

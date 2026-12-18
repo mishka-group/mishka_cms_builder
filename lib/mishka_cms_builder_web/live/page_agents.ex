@@ -28,7 +28,8 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
       that left the document's presence, or whose key was revoked, goes at once. `{:agent_activity,
       :clock}` every 30 seconds while a change is shown keeps its "ago" true. All go to
       `activity_message/2`. Under the rows, Recent (Earlier when none is live) folds out the last
-      four agent changes on this document, from History, each opening the History sheet.
+      four agent changes on this document, from History, each by its app and MCP, and each opening
+      the History sheet on that change alone (`entry`, its History row's id).
     * **An agent's details.** Pressing a row opens a small card (`about/2`, `"agent_about"`) with
       its app and key, the person it acts as, when it connected and its last changes here; what
       the package that connects agents answers on `"builder:agent:about"` adds the MCP and its
@@ -294,7 +295,7 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
   # A change this page has not shown yet leads "Recent", newest first.
   defp recent_news(socket, agents, seen) do
     news =
-      for %{last: %{label: label, at: at}} = agent <- agents,
+      for %{last: %{label: label, at: at} = last} = agent <- agents,
           Map.get(seen, agent.id) != active_at(agent),
           not Enum.any?(
             socket.assigns[:agent_recent] || [],
@@ -306,6 +307,7 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
           app: agent[:app],
           via: agent[:via],
           label: label,
+          entry: last[:entry],
           at: at
         }
       end
@@ -384,7 +386,8 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
   `state.idle`), working ones leading and then by their last call or change, then the people who
   have a part selected. The first `shown` are drawn, and the rest fold under "+N more". `recent`
   is the last few agent changes on the document (`state.recent`), drawn under "Recent" (or
-  "Earlier" with no live row), closed at first.
+  "Earlier" with no live row), closed at first: each is `%{id, agent, app, via, label, entry, at}`,
+  `entry` the id of its History row (`nil` for a change with none, such as a kind's step).
 
   An agent row is `%{kind: :agent, id, initials, agent, app, via, title, label, at, working?,
   reading?, connected_at, client_id}`, its `label` the last change's (`nil` when it has only read
@@ -525,6 +528,7 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
         app: nil,
         via: nil,
         label: entry.label,
+        entry: nil,
         at: entry.at
       }
     end)
@@ -540,7 +544,7 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
     )
     |> Ash.Query.sort(inserted_at: :desc)
     |> Ash.Query.limit(@recent)
-    |> Ash.Query.select([:id, :label, :backend, :inserted_at, :author_id])
+    |> Ash.Query.select([:id, :label, :backend, :app, :via, :inserted_at, :author_id])
     |> Ash.Query.load(:author)
     |> Ash.read(actor: actor, tenant: record.site_id)
     |> case do
@@ -550,15 +554,18 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
   end
 
   defp recent_row(row, actor) do
-    %{
-      id: row.id,
-      agent: (author_shown?(row, actor) && row.backend) || gettext("Agent"),
-      app: nil,
-      via: nil,
-      label: row.label,
-      at: row.inserted_at
-    }
+    row
+    |> author_shown?(actor)
+    |> agent_named(row)
+    |> Map.merge(%{id: row.id, label: row.label, entry: row.id, at: row.inserted_at})
   end
+
+  # Named as the presence entry is (`MishkaCmsBuilder.Presence`): the key's name, the app and the MCP
+  # only to a reader who may see the person the agent acted as.
+  defp agent_named(true, row),
+    do: %{agent: row.backend || gettext("Agent"), app: row.app, via: row.via}
+
+  defp agent_named(false, _row), do: %{agent: gettext("Agent"), app: nil, via: nil}
 
   # A master reads every author, anyone their own; else the author must be one they may see.
   defp author_shown?(_row, %{site_id: nil}), do: true

@@ -1216,6 +1216,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     # only another document is something to copy from; see `write_draft/3`.
     |> assign_new(:draft_opened?, fn -> false end)
     |> assign_new(:history_tab, fn -> :history end)
+    |> assign_new(:history_entry, fn -> nil end)
     |> assign_new(:autosaving?, fn -> false end)
     |> assign_new(:draft_again?, fn -> false end)
     # The publish-mode bar is down while the draft it asked for is being written. It is the bar's
@@ -1634,6 +1635,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
         source_type: Section.to_atom!(editor.section),
         source_id: record && record.id,
         branch_id: editor.draft_id,
+        entry_id: socket.assigns[:history_entry],
         revision: socket.assigns[:history_revision] || 0
       }
     })
@@ -1781,6 +1783,23 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # when it was reached from an Inspector's image button, a background, the SEO share image or a
   # file attached to the assistant — and the Studio did the same from a node's right-click menu.
   defp show_sheet(socket, sheet), do: socket |> assign(:sheet, sheet) |> load_sheet(sheet)
+
+  # The History row a sheet opens on, read again only when it changed. An id that is not a UUID
+  # opens the whole History.
+  defp on_history_entry(socket, :history, entry) do
+    picked =
+      case Ecto.UUID.cast(entry) do
+        {:ok, id} -> id
+        :error -> nil
+      end
+
+    case picked == socket.assigns[:history_entry] do
+      true -> socket
+      false -> socket |> assign(:history_entry, picked) |> assign_history_url_state()
+    end
+  end
+
+  defp on_history_entry(socket, _sheet, _entry), do: socket
 
   # THE SHEET OPENS, AND THEN ITS CONTENTS ARRIVE. Everything the Studio shows was read on the way
   # in: counting the token chips parses every stylesheet the site has, and the render itself
@@ -3630,14 +3649,24 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     {:noreply, socket |> save_draft_now() |> holding_draft() |> flash_drafted()}
   end
 
-  def handle_event("open_sheet", %{"sheet" => sheet}, socket) do
+  def handle_event("open_sheet", %{"sheet" => sheet} = params, socket) do
     sheets = [:none, :studio, :assets, :review, :history, :examples, :translations]
     opened = tab_atom(sheet, sheets)
 
     # The Record-history button always lands on Record history. Only the routes that mean "drafts"
-    # — the header chip, the stage menu, the More menu — open the other tab.
-    {:noreply, socket |> assign(:history_tab, :history) |> show_sheet(opened)}
+    # — the header chip, the stage menu, the More menu — open the other tab. A Recent change of the
+    # Assistant tab opens it on that change alone (`"entry"`).
+    new_socket =
+      socket
+      |> assign(:history_tab, :history)
+      |> on_history_entry(opened, params["entry"])
+      |> show_sheet(opened)
+
+    {:noreply, new_socket}
   end
+
+  def handle_event("history_every", _params, socket),
+    do: {:noreply, on_history_entry(socket, :history, nil)}
 
   # Switching tab resets the category: "media" means something different to a package than it does to
   # a token, so carrying the filter across would silently hide most of the next catalogue.

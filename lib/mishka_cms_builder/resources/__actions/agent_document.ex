@@ -163,16 +163,16 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
              EditorSession.apply_ops(session.token, ops, label,
                author_type: :agent,
                backend: call.agent,
+               app: call.client.app,
+               via: call.via,
                author_id: call.actor.id,
                check: @check
              )
            ),
          {:ok, _rows} <- flushed(History.flush(applied.token, call.actor, people: :owner)) do
-      did(record, "component", label, call)
-
-      applied.past
-      |> entry_id(session.past)
-      |> unsaved()
+      history_id = entry_id(applied.past, session.past)
+      did(record, "component", %{label: label, entry: history_id}, call)
+      unsaved(history_id)
     end
   end
 
@@ -202,16 +202,19 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
              EditorSession.apply_ops(session.token, ops, label,
                author_type: :agent,
                backend: call.agent,
+               app: call.client.app,
+               via: call.via,
                author_id: call.actor.id,
                check: @check
              )
            ),
          {:ok, kept} <- written(applied.token, source, record, draft, call) do
-      did(record, source, label, call)
+      history_id = entry_id(applied.past, session.past)
+      did(record, source, %{label: label, entry: history_id}, call)
 
       {:ok,
        %{
-         history_id: entry_id(applied.past, session.past),
+         history_id: history_id,
          draft_id: kept.id,
          preview_url: PreviewHelpers.preview_url(kept, call.actor)
        }}
@@ -224,11 +227,9 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
          {:ok, session} <- watched("component", record, call),
          {:ok, reverted} <- reverted(session.token, row, call),
          {:ok, _rows} <- flushed(History.flush(reverted.token, call.actor, people: :owner)) do
-      did(record, "component", undone_label(row), call)
-
-      reverted.past
-      |> entry_id(session.past)
-      |> unsaved()
+      history_id = entry_id(reverted.past, session.past)
+      did(record, "component", %{label: undone_label(row), entry: history_id}, call)
+      unsaved(history_id)
     end
   end
 
@@ -239,11 +240,12 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
          {:ok, session} <- session(source, record, draft, status(source, record, args), call),
          {:ok, reverted} <- reverted(session.token, row, call),
          {:ok, kept} <- written(reverted.token, source, record, draft, call) do
-      did(record, source, undone_label(row), call)
+      history_id = entry_id(reverted.past, session.past)
+      did(record, source, %{label: undone_label(row), entry: history_id}, call)
 
       {:ok,
        %{
-         history_id: entry_id(reverted.past, session.past),
+         history_id: history_id,
          draft_id: kept.id,
          preview_url: PreviewHelpers.preview_url(kept, call.actor)
        }}
@@ -424,11 +426,12 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
   defp seen(refused, _section, _record, _call), do: refused
 
   # WHAT IT JUST DID, on its presence entry, for everyone with the document open: the editor's
-  # activity line reads it (`MishkaCmsBuilderWeb.Live.PageAgents.activity/2`).
-  defp did(record, source, label, %{agent: agent, actor: actor} = call) do
+  # activity line reads it (`MishkaCmsBuilderWeb.Live.PageAgents.activity/2`), and `entry` is its
+  # History row, which its Recent line opens.
+  defp did(record, source, change, %{agent: agent, actor: actor} = call) do
     source
     |> Presence.record(record.id)
-    |> AgentPresence.did(agent, actor, call.via, label, call.client)
+    |> AgentPresence.did(agent, actor, call.via, change, call.client)
   end
 
   defp undone_label(%{label: label}) when is_binary(label),
@@ -562,10 +565,12 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
   defp flushed(_unwritten),
     do: {:error, gettext("The change was made, but its history could not be written.")}
 
-  defp reverted(token, row, %{actor: actor, agent: agent}) do
+  defp reverted(token, row, %{actor: actor, agent: agent} = call) do
     case History.revert(token, row.id, actor,
            author_type: :agent,
            backend: agent,
+           app: call.client.app,
+           via: call.via,
            author_id: actor.id
          ) do
       {:ok, session} -> {:ok, session}
