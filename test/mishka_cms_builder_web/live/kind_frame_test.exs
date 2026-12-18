@@ -191,6 +191,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest.ChoicePlugin do
       {:ops, [%{kind: :set_edge, id: "ghost", item: %{label: "Ghost"}}], "Named nothing",
        {:inspect, {:edge, "ghost"}, "pb-probe-when"}}
 
+  def run(%{action: "probe-name", target: {:edge, id}, name: "Success"}),
+    do: {:ops, [%{kind: :set_edge, id: id, item: %{label: "Success"}}], "Named the path"}
+
   def run(%{action: "probe-loop", target: {:edge, "p1"}, choice: "start"}),
     do: {:inspect, {:edge, "p1"}, "x\"); alert(1"}
 
@@ -610,6 +613,40 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
 
       render_hook(view, "shortcut", %{"key" => "undo"})
       assert label.() == before
+    end
+
+    test "a group moved after a line is named is its own undo step, which keeps the name",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @builder)
+      state = fn -> live_assigns(view).session end
+      label = fn -> Enum.find(state.().document.edges, &(&1.id == "p2")).label end
+      place = fn -> Enum.find(state.().document.containers, &(&1.id == "work")) end
+      %{x: x, y: y} = place.()
+
+      render_hook(view, "ctx", %{
+        "action" => "probe-name",
+        "type" => "edge",
+        "id" => "p2",
+        "name" => "Success"
+      })
+
+      assert label.() == "Success"
+      named = length(state.().past)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_place", %{"id" => "work", "x" => x + 120, "y" => y + 80})
+
+      assert_reply(view, %{ok: true})
+      assert length(state.().past) == named + 1
+      assert {place.().x, place.().y} == {x + 120, y + 80}
+
+      render_hook(view, "shortcut", %{"key" => "undo"})
+      assert {place.().x, place.().y} == {x, y}
+      assert label.() == "Success"
+
+      render_hook(view, "shortcut", %{"key" => "undo"})
+      refute label.() == "Success"
     end
 
     test "a pick runs the item with that choice; one it does not offer there runs nothing",
