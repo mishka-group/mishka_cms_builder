@@ -77,7 +77,8 @@
 //     viewport's size, so the server sends `pb:graph-fit` and the hook answers `graph_zoom` with
 //     the percent, inside the stage's `data-min`..`data-max` and never below `FIT_LEAST`, where
 //     the cards can still be read; a stage that does not fit then opens on its first cards and
-//     the view scrolls over the rest.
+//     the view scrolls over the rest; a fit the person asked for (`say`, not the one after a tidy
+//     up) says in the canvas's note that some are off screen (`data-note-fit-least`).
 //   * A press or a drag in the minimap scrolls the viewport there, live, and the minimap's frame
 //     shows what is in view as the view pans and zooms.
 //   * The stage sits in one view of air on every side (`data-graph-air`, padded by the viewport's
@@ -354,9 +355,9 @@ const PbGraph = {
     this.el.addEventListener("pointermove", this.onTrack);
     window.addEventListener("pb:graph-rename", this.onRename);
 
-    this.handleEvent("pb:graph-fit", ({ ids } = {}) => {
+    this.handleEvent("pb:graph-fit", ({ ids, say } = {}) => {
       this.acted();
-      this.fit(ids);
+      this.fit(ids, { say: say === true });
     });
     this.handleEvent("pb:graph-choose", ({ ids }) => {
       this.chosen = new Set(ids || []);
@@ -1811,7 +1812,7 @@ const PbGraph = {
         : [selected].filter(Boolean);
     if (ids.length === 0) return;
     event.preventDefault();
-    this.fit(ids);
+    this.fit(ids, { say: true });
   },
 
   // THE BARE STAGE PANS, AND ZOOMS ABOUT THE POINTER.
@@ -2027,8 +2028,9 @@ const PbGraph = {
 
   // The containers `ids` (every card on the stage when none are named) fill the view: the zoom
   // that fits them, never below `FIT_LEAST`, is drawn at once and told to the server, and the view
-  // is centred on them, or opens on their first cards when they are bigger than it.
-  fit(ids, { most } = {}) {
+  // is centred on them, or opens on their first cards when they are bigger than it. A fit the
+  // person asked for (`say`) that still leaves some of them out says so in the canvas's note.
+  fit(ids, { most, say = false } = {}) {
     const viewport = this.viewport();
     const stage = this.stage();
     if (!viewport || !stage) return;
@@ -2070,6 +2072,11 @@ const PbGraph = {
     viewport.scrollLeft = left;
     viewport.scrollTop = top;
     this.paintFrame();
+
+    const zoomed = this.zoom();
+    const room = [viewport.clientWidth - 2 * FIT_PAD, viewport.clientHeight - 2 * FIT_PAD];
+    if (say && (box.w * zoomed > room[0] || box.h * zoomed > room[1]))
+      this.note(this.el.dataset.noteFitLeast);
   },
 
   // A press or a drag on the minimap scrolls the view there as it goes.

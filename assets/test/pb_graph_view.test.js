@@ -308,6 +308,29 @@ describe("PbGraph opening on a graph larger than the view", () => {
     expect(AIR + (40 + 120) * 0.6).toBeLessThanOrEqual(viewport.scrollTop + 400);
   });
 
+  it("a fit asked for that still leaves cards out says so; one that shows them all says nothing", () => {
+    const say = (el) => {
+      el.dataset.noteFitLeast = "Some groups are off screen.";
+      const note = document.createElement("p");
+      note.dataset.graphNote = "";
+      el.append(note);
+      return el;
+    };
+
+    const { hook } = mount(say(large(1200, 3000)));
+    hook.fit();
+    expect(document.querySelector("[data-graph-note]").dataset.shown).toBeUndefined();
+    hook.fit(null, { say: true });
+    expect($("stage").dataset.zoom).toBe("60");
+    expect(document.querySelector("[data-graph-note]").textContent).toBe("Some groups are off screen.");
+    expect(document.querySelector("[data-graph-note]").dataset.shown).toBe("true");
+
+    for (const hook of live.splice(0)) hook.destroyed();
+    const fits = mount(say(markup()));
+    fits.hook.fit(null, { say: true });
+    expect(document.querySelector("[data-graph-note]").dataset.shown).toBeUndefined();
+  });
+
   it("keeps the zoom it had when every card already fits", () => {
     const { pushed } = mount(markup());
     expect($("stage").dataset.zoom).toBe("100");

@@ -476,6 +476,17 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       assert has_element?(view, "#pb-graph-edge-hit-p2")
     end
 
+    test "the canvas carries the note a fit says when some groups stay off screen", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert has_attribute?(
+               view,
+               "#pb-graph",
+               "data-note-fit-least",
+               "Some groups are off screen at the smallest readable size. Tidy up or scroll."
+             )
+    end
+
     test "the canvas's note keeps showing through a patch, so a press on a watched line can say why",
          %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)

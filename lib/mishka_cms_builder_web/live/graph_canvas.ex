@@ -156,7 +156,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     end
   end
 
-  def run(:fit, _session), do: {:push, "pb:graph-fit", %{}}
+  def run(:fit, _session), do: {:push, "pb:graph-fit", %{say: true}}
 
   def run({:op, :add_container}, %{document: graph, kind: kind, selection: selection}) do
     opts = Keyword.put(Scene.options(kind), :near, selected_container(graph, selection))
@@ -1675,6 +1675,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       data-port-y={@port_y}
       data-snap-grid={@snap[:grid]}
       data-note-watching={@watching || gettext("You are only watching: nothing here can be moved.")}
+      data-note-fit-least={
+        gettext("Some groups are off screen at the smallest readable size. Tidy up or scroll.")
+      }
       data-note-offline={
         gettext("The move was not saved: the page lost its connection. The card went back.")
       }
@@ -2156,7 +2159,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 aria-label={line_label(@graph, edge)}
                 aria-pressed={to_string(selected?(@selection, :edge, edge.id))}
                 aria-haspopup={@editable? && "menu"}
-                phx-focus={JS.set_attribute({"data-focus", "true"}, to: "#pb-graph-edge-hit-#{edge.id}")}
+                phx-focus={
+                  JS.set_attribute({"data-focus", "true"}, to: "#pb-graph-edge-hit-#{edge.id}")
+                }
                 phx-blur={JS.remove_attribute("data-focus", to: "#pb-graph-edge-hit-#{edge.id}")}
                 class="sr-only"
               />
