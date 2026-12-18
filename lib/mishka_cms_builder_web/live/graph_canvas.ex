@@ -1830,10 +1830,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   role="button"
                   tabindex="0"
                   aria-label={gettext("Add a step on this line")}
-                  transform={plus_at(route, @badges[edge.id])}
-                  pointer-events="all"
+                  transform={plus_at(route)}
+                  pointer-events={(selected?(@selection, :edge, edge.id) && "all") || "none"}
                   class={[
-                    "cursor-pointer opacity-0 transition-opacity hover:opacity-100 focus:opacity-100 focus:outline-none group-hover/edge:opacity-100",
+                    "cursor-pointer opacity-0 transition-opacity hover:opacity-100 focus:opacity-100 focus:outline-none focus:[pointer-events:all] group-hover/edge:opacity-100",
                     selected?(@selection, :edge, edge.id) && "opacity-100"
                   ]}
                 >
@@ -2791,12 +2791,14 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   # An arc from a box to itself carries its "+" on its outer leg, just under its label on the far
   # leg and level with the box's corner, clear of the lines that leave the box's side lower down.
-  defp plus_at(%{shape: :self, points: [_start, {x, start}, {x, far} | _rest]}, _badge) do
+  defp plus_at(%{shape: :self, points: [_start, {x, start}, {x, far} | _rest]}) do
     toward = if start > far, do: 1, else: -1
     "translate(#{x} #{far + toward * @plus_under})"
   end
 
-  defp plus_at(%{label: {lx, ly}} = route, badge) when badge in [:label, :ghost] do
+  # Any other line carries it half way between the start of the leg its middle is on and that
+  # middle, so a press on the middle of a line, where its badge is or would be, opens its menu.
+  defp plus_at(%{label: {lx, ly}} = route) do
     {x, y} =
       route.points
       |> Enum.chunk_every(2, 1, :discard)
@@ -2806,8 +2808,6 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
     "translate(#{x} #{y})"
   end
-
-  defp plus_at(%{label: {x, y}}, _badge), do: "translate(#{x} #{y})"
 
   defp on_leg?({x, y}, {ax, ay}, {bx, by}),
     do: x >= min(ax, bx) and x <= max(ax, bx) and y >= min(ay, by) and y <= max(ay, by)

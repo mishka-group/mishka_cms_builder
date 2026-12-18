@@ -85,6 +85,15 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
 
   defp undo(view), do: render_hook(view, "shortcut", %{"key" => "undo"})
 
+  defp attribute(view, selector, name) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(selector)
+    |> LazyHTML.attribute(name)
+    |> List.first()
+  end
+
   describe "a step put on an arrow" do
     test "the arrow's \"+\" is drawn with it, for an editor only", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
@@ -368,6 +377,24 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       assert %{shortcut: "↵"} = by_key["into"]
 
       assert Enum.all?(Map.values(by_key), &(&1.checked == false and &1.disabled == false))
+    end
+
+    test "a line's \"+\" sits off the middle of the line and takes a press only once the line is chosen",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      plus = "#pb-graph-edge-plus-p1"
+
+      assert attribute(view, plus, "pointer-events") == "none"
+      assert attribute(view, plus, "class") =~ "focus:[pointer-events:all]"
+
+      hook(view, "graph_drag", %{"ids" => ["start"], "dx" => 0, "dy" => 0})
+      assert_reply(view, %{routes: %{"p1" => %{label: [lx, ly]}}})
+
+      refute attribute(view, plus, "transform") == "translate(#{lx} #{ly})",
+             "the plus is not on the line's middle"
+
+      view |> element("#pb-graph-edge-hit-p1") |> render_click()
+      assert attribute(view, plus, "pointer-events") == "all"
     end
 
     test "an icon a kind's menu item names is drawn when the set holds it, and leaves room when not" do
