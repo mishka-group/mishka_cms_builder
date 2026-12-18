@@ -208,10 +208,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
 
       assert has_attribute?(
                view,
-               "[data-edge-hit=p1][role=button][tabindex='0']",
+               "#pb-graph-container-start [data-line-of=p1][role=button][tabindex='0']",
                "aria-label",
                "Line from Start to Do the work"
              )
+
+      assert has_element?(view, "[data-edge-hit=p1][tabindex='-1']")
 
       refute has_element?(view, "[data-edge-end][tabindex='0']")
 
@@ -223,6 +225,32 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
              )
 
       assert has_element?(view, "[data-edge-end=to][data-edge-of=p1][role=button][tabindex='0']")
+    end
+
+    test "each line's stop sits in the card it leaves, after the card's own buttons, so Tab goes from a card to its lines",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      order =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query(
+          "#pb-graph-container-work [data-grip], #pb-graph-container-work [data-line-of]"
+        )
+        |> Enum.map(&(LazyHTML.attribute(&1, "data-line-of") |> List.first()))
+
+      assert order == [nil, "p2", "p3"]
+      refute has_element?(view, "#pb-graph-container-work [data-line-of=p1]")
+      refute has_element?(view, "[tabindex='0'][data-edge-hit]")
+
+      focus = view |> attribute("#pb-graph-line-stop-p2", "phx-focus") |> JSON.decode!()
+      blur = view |> attribute("#pb-graph-line-stop-p2", "phx-blur") |> JSON.decode!()
+
+      assert [["set_attr", %{"attr" => ["data-focus", "true"], "to" => "#pb-graph-edge-hit-p2"}]] =
+               focus
+
+      assert [["remove_attr", %{"attr" => "data-focus", "to" => "#pb-graph-edge-hit-p2"}]] = blur
     end
 
     test "the canvas carries the drop pill's words and the name a new group gets",

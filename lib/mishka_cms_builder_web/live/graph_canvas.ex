@@ -1641,6 +1641,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         routes:
           for(edge <- session.document.edges, route = scene.routes[edge.id], do: {edge, route}),
         pluses: Map.new(scene.routes, fn {id, route} -> {id, plus_at(route)} end),
+        lines_out: lines_out(session.document, scene.routes),
         node_component: assigns.kind |> Info.graph_node_component() |> set(),
         container_component: assigns.kind |> Info.graph_container_component() |> set(),
         edge_label_component: assigns.kind |> Info.graph_edge_label_component() |> set(),
@@ -1867,13 +1868,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   data-testid="graph-edge-hit"
                   data-edge-hit={edge.id}
                   role="button"
-                  tabindex="0"
-                  aria-label={
-                    gettext("Line from {$from} to {$to}",
-                      from: target_label(@graph, edge.from),
-                      to: target_label(@graph, edge.to)
-                    )
-                  }
+                  tabindex="-1"
+                  aria-label={line_label(@graph, edge)}
                   aria-pressed={to_string(selected?(@selection, :edge, edge.id))}
                   aria-haspopup={@editable? && "menu"}
                   d={route.d}
@@ -1881,7 +1877,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   stroke="transparent"
                   stroke-width="16"
                   pointer-events="stroke"
-                  class="cursor-pointer outline-none pointer-coarse:[stroke-width:28px] hover:[stroke:rgba(139,135,234,.16)] focus-visible:[stroke:rgba(139,135,234,.16)]"
+                  class="cursor-pointer outline-none pointer-coarse:[stroke-width:28px] hover:[stroke:rgba(139,135,234,.16)] focus-visible:[stroke:rgba(139,135,234,.16)] data-[focus]:[stroke:rgba(139,135,234,.28)]"
                   phx-click="select"
                   phx-value-type="edge"
                   phx-value-id={edge.id}
@@ -2150,6 +2146,20 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               >
                 +
               </button>
+              <span
+                :for={edge <- Map.get(@lines_out, container.id, [])}
+                id={"pb-graph-line-stop-#{edge.id}"}
+                data-testid="graph-line-stop"
+                data-line-of={edge.id}
+                role="button"
+                tabindex="0"
+                aria-label={line_label(@graph, edge)}
+                aria-pressed={to_string(selected?(@selection, :edge, edge.id))}
+                aria-haspopup={@editable? && "menu"}
+                phx-focus={JS.set_attribute({"data-focus", "true"}, to: "#pb-graph-edge-hit-#{edge.id}")}
+                phx-blur={JS.remove_attribute("data-focus", to: "#pb-graph-edge-hit-#{edge.id}")}
+                class="sr-only"
+              />
             </section>
 
             <svg
@@ -2834,6 +2844,28 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   defp inside(_graph, %Container{parent: nil}), do: nil
   defp inside(graph, %Container{parent: parent}), do: target_label(graph, parent)
+
+  defp line_label(graph, edge) do
+    gettext("Line from {$from} to {$to}",
+      from: target_label(graph, edge.from),
+      to: target_label(graph, edge.to)
+    )
+  end
+
+  # The drawn lines by the card they leave: a card's own, and those of the steps it holds, so the
+  # card can carry each line's keyboard stop.
+  defp lines_out(graph, routes) do
+    graph.edges
+    |> Enum.filter(&Map.has_key?(routes, &1.id))
+    |> Enum.group_by(&source_card(graph, &1.from))
+  end
+
+  defp source_card(graph, id) do
+    case Graph.get(graph, id) do
+      %Graph.Node{container: container} -> container
+      _container -> id
+    end
+  end
 
   defp target_label(graph, id) do
     case Graph.get(graph, id) do

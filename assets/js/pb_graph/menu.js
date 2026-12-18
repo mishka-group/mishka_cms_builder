@@ -34,10 +34,16 @@
 //     keys, Home and End go through the items that can be pressed, Enter presses one. The menu
 //     flips left or above when it would leave the window and scrolls inside itself.
 //   * Escape, a press outside or a pick closes the menu; Escape and a pick give the focus back to
-//     the line or the part the keyboard opened it from. "Edit settings" also opens the left
+//     the line, the badge or the part it was opened from (a line pressed gives it to the line's
+//     stop in its source card). Until the server's items come, Enter, Space and the arrow keys
+//     go to the menu, so a key typed fast neither reopens it nor presses the line again. "Edit settings" also opens the left
 //     panel when it is a drawer (a narrow window), so the Inspector shows.
 
 const TEXT_FIELD = /^(INPUT|TEXTAREA|SELECT)$/;
+
+// The keys a menu still asking the server for its items takes, so they never reopen it or press
+// what is under it.
+const LOADING_KEYS = ["Enter", " ", "ArrowDown", "ArrowUp", "Home", "End"];
 
 // How long a finger stays on a line before its menu opens, and how far it may move meanwhile.
 const HOLD_MS = 500;
@@ -147,6 +153,7 @@ export const Menu = {
     if (title) pop.setAttribute("aria-label", title.label);
     else pop.removeAttribute("aria-label");
     for (const entry of shown) pop.append(this.menuEntry(menu, entry, check));
+    menu.ready = true;
     this.placeMenu(pop, x, y, above, this.sourceBox(target));
     const buttons = menuButtons(pop);
     const chosen = buttons.find((button) =>
@@ -294,7 +301,11 @@ export const Menu = {
   // `phx-click` goes on).
   badgeMenu(event) {
     const badge = event.target.closest?.("[data-label-for]");
-    if (!badge || !this.el.contains(badge) || this.el.dataset.editable !== "true") return false;
+    if (!badge || !this.el.contains(badge)) return false;
+    if (this.el.dataset.editable !== "true") {
+      this.note(this.el.dataset.noteWatching);
+      return false;
+    }
     if (badge.dataset.chosen !== undefined) {
       event.preventDefault();
       event.stopPropagation();
@@ -313,6 +324,7 @@ export const Menu = {
       { type: "edge", id: badge.dataset.labelFor },
       { x: Math.max(8, Math.round(at.x)), y: Math.max(8, Math.round(at.y)) },
       rect.top - 6,
+      badge,
     );
     return true;
   },
@@ -334,13 +346,20 @@ export const Menu = {
       this.closeMenu();
       return true;
     }
-    this.openLine(id, event.clientX, event.clientY);
+    this.openLine(id, event.clientX, event.clientY, this.lineStop(id));
     return true;
   },
 
+  // Where the keyboard reaches the line `id`: its stop in its source card (`data-line-of`),
+  // else its hit path.
+  lineStop(id) {
+    return this.el.querySelector(`[data-line-of="${CSS.escape(id)}"]`) || this.hit(id);
+  },
+
   // The menu of the line `id` where its badge is, else at the middle of its line: for the
-  // keyboard and for a line just drawn. `from` is the element the focus goes back to on Escape.
-  lineMenuAt(id, from = null) {
+  // keyboard and for a line just drawn. `from` is the element the focus goes back to on Escape
+  // and after a pick, the line's own stop when none is named.
+  lineMenuAt(id, from = this.lineStop(id)) {
     const badge = this.label(id);
     const rect = (badge || this.hit(id))?.getBoundingClientRect();
     if (!rect) return;
@@ -365,14 +384,14 @@ export const Menu = {
 
   // Enter or Space on a focused line chooses it (`wireKey`) and opens its menu; the Space that
   // opened it is let go before an item is focused, so it never presses one.
-  lineKey(hit) {
+  lineKey(hit, from = hit) {
     if (this.el.dataset.editable !== "true") return;
     const swallow = (event) => {
       if (event.key === " " || event.key === "Enter") event.preventDefault();
       window.removeEventListener("keyup", swallow, true);
     };
     window.addEventListener("keyup", swallow, true);
-    this.lineMenuAt(hit.dataset.edgeHit, hit);
+    this.lineMenuAt(hit.dataset.edgeHit, from);
   },
 
   // A finger held still on a line or its badge opens the line's menu where it is, and chooses
@@ -432,6 +451,7 @@ export const Menu = {
     const { target, point, from } = menu;
     if (action === "rename") return this.renameIn(menu);
     this.closeMenu();
+    if (action !== "insert") from?.focus?.({ preventScroll: true });
     const ids = target.id ? [target.id] : [];
 
     switch (action) {
@@ -457,7 +477,6 @@ export const Menu = {
       default: {
         const params = { action, ...point };
         if (target.id) Object.assign(params, { type: target.type, id: target.id });
-        from?.focus?.({ preventScroll: true });
         return this.pushEvent("ctx", params);
       }
     }
@@ -541,6 +560,11 @@ export const Menu = {
       const from = this.menu.from;
       this.closeMenu();
       from?.focus?.({ preventScroll: true });
+      return;
+    }
+    if (!this.menu.ready && LOADING_KEYS.includes(event.key)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
       return;
     }
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;

@@ -30,6 +30,7 @@ function markup({ editable = true } = {}) {
             style="left:0px; top:0px; width:262px; height:120px">
             <button data-grip>Start</button>
             <span id="port" data-port="right" data-port-of="a" data-port-y="22" role="button" tabindex="0"></span>
+            <span id="stop" data-line-of="p1" role="button" tabindex="0"></span>
           </section>
           <section id="b" data-card data-id="b" data-end="b" data-label="Wait" data-x="300" data-y="0"
             style="left:300px; top:0px; width:262px; height:120px">
@@ -208,7 +209,7 @@ describe("a line chosen and carried with the keyboard", () => {
     expect(document.querySelector("[data-graph-quick]").hidden).toBe(true);
   });
 
-  it("Tab with a card's title focused, or nothing, still opens Add a step", () => {
+  it("Tab from a card's title moves the focus on; with nothing focused it opens Add a step", () => {
     mount(markup());
     const tab = () => {
       const event = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
@@ -217,8 +218,31 @@ describe("a line chosen and carried with the keyboard", () => {
     };
 
     document.querySelector("#a [data-grip]").focus();
+    expect(tab()).toBe(false);
+    expect(document.querySelector("[data-graph-quick]").hidden).toBe(true);
+
+    document.activeElement.blur();
     expect(tab()).toBe(true);
     expect(document.querySelector("[data-graph-quick]").hidden).toBe(false);
+  });
+
+  it("Enter on a line's stop in its source card chooses the line and opens its menu; Escape gives the focus back to the stop", async () => {
+    const replies = {
+      graph_ctx_menu: () => ({ items: [{ key: "pipe_kind:failure", label: "Make it the failure path" }] }),
+    };
+    const { pushed } = mount(markup(), replies);
+    $("hit").getBoundingClientRect = () => ({ left: 262, top: 26, width: 38, height: 8 });
+
+    $("stop").focus();
+    press($("stop"), "Enter");
+    await settle();
+
+    expect(named(pushed, "select")).toEqual([["select", { type: "edge", id: "p1" }]]);
+    expect(named(pushed, "graph_ctx_menu")).toEqual([["graph_ctx_menu", { type: "edge", id: "p1" }]]);
+    expect(document.activeElement.dataset.graphMenuItem).toBe("pipe_kind:failure");
+
+    press(document.activeElement, "Escape");
+    expect(document.activeElement).toBe($("stop"));
   });
 
   it("on a canvas only watched, Enter on the line chooses it and opens no menu", async () => {

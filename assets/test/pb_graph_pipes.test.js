@@ -32,6 +32,7 @@ function markup({ chosen = true } = {}) {
             <span id="port" data-port="right" data-port-of="work" data-port-y="22" role="button" tabindex="0">
               <span data-port-dot></span>
             </span>
+            <span id="stop" data-line-of="p1" role="button" tabindex="0" class="sr-only"></span>
           </section>
           <section id="done" data-card data-id="done" data-end="done" data-x="430" data-y="260"
             style="width:270px;height:120px">
@@ -537,6 +538,93 @@ describe("a line's menu, made plain", () => {
     await settle();
 
     expect(named(pushed, "graph_ctx_menu")).toEqual([]);
+    expect(document.querySelector("[data-graph-note]").textContent).toBe("Another tab is editing.");
+  });
+});
+
+describe("the focus after a line's menu", () => {
+  const replies = {
+    graph_ctx_menu: () => ({
+      items: [{ key: "pipe_kind:failure", label: "Make it the failure path", choice: true }],
+    }),
+  };
+  const tab = () => {
+    const event = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    (document.activeElement || document.body).dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  it("a pick from the badge's menu gives the focus back to the badge, and Tab adds nothing", async () => {
+    const { pushed } = mount(markup(), replies);
+
+    $("badge").click();
+    await settle();
+    document.activeElement.click();
+
+    expect(named(pushed, "ctx")).toHaveLength(1);
+    expect(document.activeElement).toBe($("badge"));
+    expect(tab()).toBe(false);
+    expect(document.querySelector("[data-graph-quick]").hidden).toBe(true);
+  });
+
+  it("a pick from the menu of a line pressed gives the focus to the line's stop in its card", async () => {
+    mount(markup(), replies);
+
+    $("hit").dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 395, clientY: 150 }));
+    await settle();
+    document.activeElement.click();
+
+    expect(document.activeElement).toBe($("stop"));
+    expect(tab()).toBe(false);
+    expect(document.querySelector("[data-graph-quick]").hidden).toBe(true);
+  });
+
+  it("Escape on the badge's menu gives the focus back to the badge", async () => {
+    mount(markup(), replies);
+
+    $("badge").click();
+    await settle();
+    document.activeElement.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+
+    expect(menu().hidden).toBe(true);
+    expect(document.activeElement).toBe($("badge"));
+  });
+
+  it("Enter typed again before the menu's items come neither reopens it nor asks twice", async () => {
+    let answer;
+    const slow = { graph_ctx_menu: () => new Promise((resolve) => (answer = resolve)) };
+    const { pushed } = mount(markup(), slow);
+    const enter = () => {
+      const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+      document.activeElement.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    $("stop").focus();
+    enter();
+    expect(enter()).toBe(true);
+    expect(enter()).toBe(true);
+    answer(replies.graph_ctx_menu());
+    await settle();
+
+    expect(named(pushed, "graph_ctx_menu")).toHaveLength(1);
+    expect(menu().hidden).toBe(false);
+    expect(document.activeElement.dataset.graphMenuItem).toBe("pipe_kind:failure");
+  });
+
+  it("on a canvas only watched, a press on the badge says why no menu opens, as its line does", async () => {
+    const watched = markup();
+    watched.dataset.editable = "false";
+    watched.dataset.noteWatching = "Another tab is editing.";
+    const { pushed } = mount(watched, replies);
+
+    $("badge").click();
+    await settle();
+
+    expect(named(pushed, "graph_ctx_menu")).toEqual([]);
+    expect(menu().hidden).toBe(true);
     expect(document.querySelector("[data-graph-note]").textContent).toBe("Another tab is editing.");
   });
 });

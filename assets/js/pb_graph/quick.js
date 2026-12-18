@@ -7,7 +7,7 @@
 //
 //   * A double press on the bare canvas opens it at the pointer; a pick there is a new container
 //     at that point holding the step (`graph_quick_add`, `entry`, `x`, `y`).
-//   * Tab with the canvas in hand opens it beside the chosen container, and a pick is a new
+//   * Tab with nothing focused opens it beside the chosen container, and a pick is a new
 //     container after it, joined by a plain edge (`graph_add_after`, `container`, `entry`); with
 //     nothing chosen it opens in the middle of the view, as a double press there.
 //   * The round "+" on an arrow (shown when the arrow is hovered or focused) opens it on the arrow,
@@ -182,18 +182,14 @@ export const Quick = {
     return true;
   },
 
-  // Only with the canvas in hand (nothing focused, or a card or a step on it), so Tab still
-  // moves focus from a line, a port, a handle or a field.
+  // Only with nothing focused (the page or the bare canvas), so Tab still moves focus from a
+  // card, a step, a line, a port, a handle or a field.
   quickTab(event) {
     if (event.key !== "Tab" || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey)
       return;
     if (this.quick || this.el.dataset.editable !== "true") return;
     const active = document.activeElement;
-    const onCard =
-      this.viewport()?.contains(active?.closest?.("[data-card], [data-graph-node]")) &&
-      !active.closest("[data-port]") &&
-      !/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
-    if (active && active !== document.body && !onCard) return;
+    if (active && active !== document.body && active !== this.viewport()) return;
     event.preventDefault();
 
     const chosen =
