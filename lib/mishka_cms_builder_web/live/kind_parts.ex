@@ -356,8 +356,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   asked as `config.shown` is (`flag?/3`). An item with `checked` is one of a set of choices, read
   as a radio item checked or not; `choice: false` makes it a plain item that only shows a check
   mark, and `choice: true` a choice that names no `checked`. A plugin's `run` may answer
-  `{:window, module, params}` to open its window with `params` (such as the line's ends).
-  An item whose `config.choices` names a `{module, function}` asks it, as `config.shown` is, for
+  `{:window, module, params}` to open its window with `params` (such as the line's ends), and
+  `{:inspect, {type, id}, field}` to choose that part and open the Inspector with the focus in
+  the field whose DOM id is `field`. An item whose `config.choices` names a `{module, function}` asks it, as `config.shown` is, for
   what it may be done with on the part pressed (`choices/2`): with two or more the item opens a
   submenu of them, and the one picked is handed to `run` as `choice`; with one it runs with
   that one at once. With `config.choices_as: :dots` its choices are drawn instead as a row of

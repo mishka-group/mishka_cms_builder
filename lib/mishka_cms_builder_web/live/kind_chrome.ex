@@ -457,6 +457,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         title={@kind_host.loaded.title}
         back={Map.get(@kind_host.loaded, :back, "/admin/dashboard")}
       />
+      <span
+        :if={assigns[:focus_field]}
+        id={"pb-kind-focus-#{@focus_field.at}"}
+        data-focus-to={@focus_field.to}
+        phx-mounted={JS.focus(to: @focus_field.to)}
+        hidden
+      />
       <.window
         :if={@window}
         window={@window}

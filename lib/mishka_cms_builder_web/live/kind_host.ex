@@ -75,7 +75,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   `run` serves several items; `choice` the id picked from its submenu, or `nil`, refused unless
   the item offers it there, `KindParts.choices/2`) and its answer made: `{:ops, ops, label}` as one undo step, `{:window, module}` or
   `{:window, module, params}` (the window opened with `params`, as a line drawn by hand opens
-  one on its two ends), `{:select, {type, id}}` to choose a part, `{:error, sentence}`; a
+  one on its two ends), `{:select, {type, id}}` to choose a part, `{:inspect, {type, id}, field}` to choose it and
+  open the Inspector with the focus in the field whose DOM id is `field` (a plain id, through
+  `Phoenix.LiveView.JS.focus/1`), `{:error, sentence}`; a
   builder's own item goes to the canvas as a `ctx` event.
 
   `history_go` `{index}` moves the document to a step of the History tab
@@ -574,6 +576,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> assign(:command_open, false)
     |> assign(:command_query, "")
     |> assign(:window, nil)
+    |> assign(:focus_field, nil)
     |> assign(:toast_undo, nil)
     |> assign(:keeping?, false)
     |> assign(:save_error, nil)
@@ -1619,6 +1622,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
        when type in [:node, :container, :edge] and is_binary(id),
        do: select
 
+  defp context_outcome({:inspect, {type, id}, field} = inspect)
+       when type in [:node, :container, :edge] and is_binary(id) and is_binary(field) do
+    case Regex.match?(~r/\A[A-Za-z][A-Za-z0-9_-]{0,119}\z/, field) do
+      true -> inspect
+      false -> :none
+    end
+  end
+
   defp context_outcome({:error, reason}), do: {:error, reason}
   defp context_outcome(_ok), do: :none
 
@@ -1784,6 +1795,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       socket
       |> chose(selection: valid(socket.assigns.session, selection))
       |> chosen_after(before)
+
+    {true, next}
+  end
+
+  defp made(socket, {:inspect, selection, field}) do
+    next =
+      socket
+      |> chose(selection: valid(socket.assigns.session, selection))
+      |> then(&inspected(&1, &1.assigns.session.selection))
+      |> patched()
+      |> assign(:focus_field, %{to: "#" <> field, at: System.unique_integer([:positive])})
 
     {true, next}
   end

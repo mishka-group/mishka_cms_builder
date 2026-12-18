@@ -137,7 +137,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest.ChoicePlugin do
   def picked(%{action: "probe-colour", id: "p2"}), do: "ok"
   def picked(_target), do: nil
 
-  @doc "Tells the waiting test which line and which choice it ran with."
+  @doc """
+  Tells the waiting test which line and which choice it ran with; the loop back to `work` on `p3`
+  asks for the Inspector with the focus in its field instead, and to `start` on `p1` names a
+  field no DOM id can be.
+  """
+  def run(%{action: "probe-loop", target: {:edge, "p3"}, choice: "work"}),
+    do: {:inspect, {:edge, "p3"}, "pb-probe-when"}
+
+  def run(%{action: "probe-loop", target: {:edge, "p1"}, choice: "start"}),
+    do: {:inspect, {:edge, "p1"}, "x\"); alert(1"}
+
   def run(%{action: action, target: target, choice: choice}) do
     if pid = Process.whereis(__MODULE__), do: send(pid, {__MODULE__, action, target, choice})
     :ok
@@ -423,6 +433,36 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
       })
 
       refute_received {ChoicePlugin, _action, _target, _choice}
+    end
+
+    test "a run may choose a line and ask for the Inspector with the focus in one of its fields",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @builder)
+
+      render_hook(view, "ctx", %{
+        "action" => "probe-loop",
+        "type" => "edge",
+        "id" => "p3",
+        "choice" => "work"
+      })
+
+      assert %{"edge" => "p3"} =
+               view |> assert_patch() |> URI.parse() |> Map.get(:query) |> URI.decode_query()
+
+      focus = view |> element("[data-focus-to]") |> render() |> LazyHTML.from_fragment()
+      assert LazyHTML.attribute(focus, "data-focus-to") == ["#pb-probe-when"]
+
+      assert [["focus", %{"to" => "#pb-probe-when"}]] =
+               focus |> LazyHTML.attribute("phx-mounted") |> hd() |> JSON.decode!()
+
+      render_hook(view, "ctx", %{
+        "action" => "probe-loop",
+        "type" => "edge",
+        "id" => "p1",
+        "choice" => "start"
+      })
+
+      assert view |> element("[data-focus-to]") |> render() =~ "#pb-probe-when"
     end
 
     test "a pick runs the item with that choice; one it does not offer there runs nothing",
