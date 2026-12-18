@@ -1,5 +1,6 @@
 # Changelog for MishkaCmsBuilder 0.0.4
 
+- A kind's toast may carry a button of its own beside Undo: `MishkaCmsBuilderWeb.Live.KindHost.flash/3` takes `action: {label, answer}`, where `answer` is `{:select, {type, id}}` or `{:inspect, {type, id}, field}` as a context action's run answers, and a press (`toast_action`) chooses that part, or chooses it and opens the Inspector with the focus in `field`, then closes the toast. Any other answer offers no button, and a part an undo took away is not chosen
 - A line of a colour of its own (`#rrggbb`) shows that colour in the Layers tab: its arrow in the colour and its words in the colour mixed with the text's ink, as a named tone's row reads in its tone, no longer grey
 - Lines that leave or enter one port together (three outcomes down one trunk, or side by side out of a left or right side) each put their label on the stretch that is their own: a label now keeps off every other line's legs and bends, as it keeps off cards and labels, and only when no such place is left does it sit on another line (`MishkaCmsBuilder.Graph.Route.Label.place/4` takes the lines as drawn)
 - Every item of a line's menu carries its words as its title, so a long one reads in full on hover, and a row that cannot be pressed (a note saying why an item is missing or off) wraps its words instead of cutting them

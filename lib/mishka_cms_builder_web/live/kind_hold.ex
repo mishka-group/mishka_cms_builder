@@ -181,7 +181,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHold do
   defp said(socket, message) do
     socket
     |> Phoenix.LiveView.put_flash(:info, message)
-    |> assign(:toast_undo, nil)
+    |> assign(toast_undo: nil, toast_action: nil)
   end
 
   defp me(%{assigns: assigns}), do: get_in(assigns, [:current_user, Access.key(:id)])

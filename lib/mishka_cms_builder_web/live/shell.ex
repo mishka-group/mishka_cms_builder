@@ -1471,6 +1471,12 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
     doc: "`{kind, message}`: the toast saying exactly that offers Undo"
   )
 
+  attr(:action, :any,
+    default: nil,
+    doc:
+      "`{kind, message, label}`: the toast saying exactly that offers a button with `label`, which pushes `toast_action`"
+  )
+
   attr(:class, :any, default: nil, doc: "where the stack sits, such as the bottom of the canvas")
 
   @doc """
@@ -1480,7 +1486,9 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   confirmation or an info after 5 seconds, a warning, an error or any toast that offers Undo after
   8, the clock held while the pointer is on it. The stack takes no presses, so nothing under it is blocked; only its buttons
   do: the close, and Undo on the toast `undo` names, which steps back the change it reports
-  exactly as ⌘Z does (`pb:step` on `#pb-root`, which `PbShortcuts` pushes) and closes the toast.
+  exactly as ⌘Z does (`pb:step` on `#pb-root`, which `PbShortcuts` pushes) and closes the toast,
+  and the button the toast `action` names (`toast_action`, which the page answers, such as
+  opening the settings of what the change made), which closes it too.
 
   The wrapper is always drawn, empty or not, so a notice coming or going never moves what is
   around it (the page editor's canvas is an iframe, which a move reloads). The ids are the core's
@@ -1501,7 +1509,10 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         id={"flash-#{kind}"}
         phx-hook="FlashAutoDismiss"
         data-kind={kind}
-        data-dismiss-after={(@undo == {kind, message} && @undo_after) || toast.after}
+        data-dismiss-after={
+          ((@undo == {kind, message} or match?({^kind, ^message, _label}, @action)) && @undo_after) ||
+            toast.after
+        }
         phx-mounted={JS.transition(@toast_in, time: 160)}
         role={(kind in [:warning, :error] && "alert") || "status"}
         aria-live={(kind in [:warning, :error] && "assertive") || "polite"}
@@ -1520,6 +1531,15 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
           class="pointer-events-auto h-7 flex-none rounded-[8px] bg-(--pb-toast-action) px-3 text-[11.5px] font-bold text-(--pb-code) hover:bg-(--pb-toast-action-hover)"
         >
           {gettext("Undo")}
+        </button>
+        <button
+          :if={match?({^kind, ^message, _label}, @action)}
+          type="button"
+          id={"flash-#{kind}-action"}
+          phx-click={JS.push("toast_action") |> toast_close(kind)}
+          class="pointer-events-auto h-7 flex-none rounded-[8px] bg-(--pb-toast-action) px-3 text-[11.5px] font-bold text-(--pb-code) hover:bg-(--pb-toast-action-hover)"
+        >
+          {elem(@action, 2)}
         </button>
         <button
           type="button"
