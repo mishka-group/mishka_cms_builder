@@ -114,6 +114,11 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   # How far from an arc's far leg (its label's line) the arc's "+" sits, along its outer leg.
   @plus_under 24
 
+  # The least distance from a line's "+" to either end of the line, in stage px: the "Add the next
+  # group" button sits 24 px out of a card's side and is 20 px round, the "+" is 18 px round, so
+  # closer than this they overlap and a press takes the button.
+  @plus_clear 48
+
   @impl MishkaCmsBuilderWeb.Canvas
   def document_module, do: Document.Graph
 
@@ -1635,6 +1640,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         drawn: scene.drawn,
         routes:
           for(edge <- session.document.edges, route = scene.routes[edge.id], do: {edge, route}),
+        pluses: Map.new(scene.routes, fn {id, route} -> {id, plus_at(route)} end),
         node_component: assigns.kind |> Info.graph_node_component() |> set(),
         container_component: assigns.kind |> Info.graph_container_component() |> set(),
         edge_label_component: assigns.kind |> Info.graph_edge_label_component() |> set(),
@@ -1881,14 +1887,14 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   phx-value-id={edge.id}
                 />
                 <g
-                  :if={@editable?}
+                  :if={@editable? and @pluses[edge.id] != nil}
                   id={"pb-graph-edge-plus-#{edge.id}"}
                   data-testid="graph-edge-plus"
                   data-edge-plus={edge.id}
                   role="button"
                   tabindex="0"
                   aria-label={gettext("Add a step on this line")}
-                  transform={plus_at(route)}
+                  transform={@pluses[edge.id]}
                   pointer-events={(selected?(@selection, :edge, edge.id) && "all") || "none"}
                   class={[
                     "cursor-pointer opacity-0 transition-opacity hover:opacity-100 focus:opacity-100 focus:outline-none focus:[pointer-events:all] group-hover/edge:opacity-100",
@@ -2856,16 +2862,22 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   # Any other line carries it half way between the start of the leg its middle is on and that
   # middle, so a press on the middle of a line, where its badge is or would be, opens its menu.
-  defp plus_at(%{label: {lx, ly}} = route) do
+  # A line too short for that point to keep `@plus_clear` from both its ends has no "+": the
+  # middle is no place for it either, since a chosen line's badge sits there, and its menu's
+  # "Add a step here" does the same.
+  defp plus_at(%{label: {lx, ly}, points: points}) do
     {x, y} =
-      route.points
+      points
       |> Enum.chunk_every(2, 1, :discard)
       |> Enum.find_value({lx, ly - 20}, fn [{ax, ay}, {bx, by}] ->
         on_leg?({lx, ly}, {ax, ay}, {bx, by}) && {div(ax + lx, 2), div(ay + ly, 2)}
       end)
 
-    "translate(#{x} #{y})"
+    if Enum.all?([hd(points), List.last(points)], &(apart({x, y}, &1) >= @plus_clear)),
+      do: "translate(#{x} #{y})"
   end
+
+  defp apart({x, y}, {ex, ey}), do: :math.sqrt((x - ex) ** 2 + (y - ey) ** 2)
 
   defp on_leg?({x, y}, {ax, ay}, {bx, by}),
     do: x >= min(ax, bx) and x <= max(ax, bx) and y >= min(ay, by) and y <= max(ay, by)

@@ -85,6 +85,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
 
   defp undo(view), do: render_hook(view, "shortcut", %{"key" => "undo"})
 
+  defp plus_point(view, selector) do
+    ~r/translate\((-?\d+) (-?\d+)\)/
+    |> Regex.run(attribute(view, selector, "transform"), capture: :all_but_first)
+    |> Enum.map(&String.to_integer/1)
+  end
+
   defp attribute(view, selector, name) do
     view
     |> render()
@@ -97,7 +103,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
   describe "a step put on an arrow" do
     test "the arrow's \"+\" is drawn with it, for an editor only", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
-      assert has_element?(view, "[data-edge-plus=p1][role=button][tabindex='0']")
+      assert has_element?(view, "[data-edge-plus=p2][role=button][tabindex='0']")
     end
 
     test "a pick from its quick add goes between the two cards, chosen: the arrow keeps its id, one undo step",
@@ -405,19 +411,41 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
     test "a line's \"+\" sits off the middle of the line and takes a press only once the line is chosen",
          %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
-      plus = "#pb-graph-edge-plus-p1"
+      plus = "#pb-graph-edge-plus-p2"
 
       assert attribute(view, plus, "pointer-events") == "none"
       assert attribute(view, plus, "class") =~ "focus:[pointer-events:all]"
 
-      hook(view, "graph_drag", %{"ids" => ["start"], "dx" => 0, "dy" => 0})
-      assert_reply(view, %{routes: %{"p1" => %{label: [lx, ly]}}})
+      hook(view, "graph_drag", %{"ids" => ["work"], "dx" => 0, "dy" => 0})
+      assert_reply(view, %{routes: %{"p2" => %{label: [lx, ly]}}})
 
       refute attribute(view, plus, "transform") == "translate(#{lx} #{ly})",
              "the plus is not on the line's middle"
 
-      view |> element("#pb-graph-edge-hit-p1") |> render_click()
+      view |> element("#pb-graph-edge-hit-p2") |> render_click()
       assert attribute(view, plus, "pointer-events") == "all"
+    end
+
+    test "a line's \"+\" keeps clear of both its ends, and a line too short for that has none",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      plus = "#pb-graph-edge-plus-p2"
+
+      refute has_element?(view, "#pb-graph-edge-plus-p1"),
+             "p1 is 104 px long: half way to its middle is on the group's \"Add the next group\""
+
+      hook(view, "graph_drag", %{"ids" => ["work"], "dx" => 0, "dy" => 0})
+      assert_reply(view, %{routes: %{"p2" => %{points: points}}})
+      [x, y] = plus_point(view, plus)
+
+      for [ex, ey] <- [hd(points), List.last(points)],
+          do: assert(:math.sqrt((x - ex) ** 2 + (y - ey) ** 2) >= 48)
+
+      %{boxes: %{"work" => box}} = GraphCanvas.scene(graph(), GraphDemo)
+      hook(view, "graph_place", %{"id" => "check", "x" => box.x + box.w + 60, "y" => box.y})
+
+      refute has_element?(view, plus)
+      assert has_element?(view, "#pb-graph-edge-hit-p2")
     end
 
     test "the canvas's note keeps showing through a patch, so a press on a watched line can say why",
