@@ -30,8 +30,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   and pushes `graph_zoom` when it rests. A dragged container snaps to guides against the other cards, and to
   a grid, as the kind's `snap` says. A kind draws its own node, container body and edge label
   through the `graph` section's `node_component`, `container_component` and
-  `edge_label_component`; each is called with the item and `selected?`, and a node with the
-  kind's `overlay` too (`MishkaCmsBuilderWeb.Live.KindHost`), so it can draw a live state on it.
+  `edge_label_component`; each is called with the item and `selected?`, an edge label with
+  `siblings` too (the edges that leave the same container, in their list order, itself among
+  them, so a label such as "Otherwise" or "2." is worked out as it is drawn and never goes
+  stale), and a node with the kind's `overlay` too (`MishkaCmsBuilderWeb.Live.KindHost`), so it can draw a live state on it.
   A container is also handed `inside`, the label of the container it sits in (`nil` on the
   stage), so its body can say whose step it is. The words the kind's `marks/2` answers for a node or a
   container are drawn by the builder alone, never by the kind's components, so they keep one look
@@ -1627,6 +1629,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             label: edge_line(known.graph, edge),
             icon: nil,
             item: edge,
+            siblings: edges,
             tone: edge.tone,
             depth: depth + 1,
             parent: container.id,
@@ -1693,6 +1696,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
           for(edge <- session.document.edges, route = scene.routes[edge.id], do: {edge, route}),
         pluses: Map.new(scene.routes, fn {id, route} -> {id, plus_at(route)} end),
         lines_out: lines_out(session.document, scene.routes),
+        siblings: siblings(session.document),
         node_component: assigns.kind |> Info.graph_node_component() |> set(),
         container_component: assigns.kind |> Info.graph_container_component() |> set(),
         edge_label_component: assigns.kind |> Info.graph_edge_label_component() |> set(),
@@ -2019,6 +2023,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               <.part
                 component={@edge_label_component}
                 edge={edge}
+                siblings={@siblings[edge.id]}
                 selected?={selected?(@selection, :edge, edge.id)}
               >
                 {edge.label || @words.edge}
@@ -2726,7 +2731,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
           overlay: assigns.overlay,
           node_component: kind |> Info.graph_node_component() |> set(),
           container_component: kind |> Info.graph_container_component() |> set(),
-          edge_label_component: kind |> Info.graph_edge_label_component() |> set()
+          edge_label_component: kind |> Info.graph_edge_label_component() |> set(),
+          siblings: siblings(session.document)
         }
       )
 
@@ -2877,6 +2883,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               <.part
                 component={@tree.edge_label_component}
                 edge={edge}
+                siblings={@tree.siblings[edge.id]}
                 selected?={selected?(@tree.selection, :edge, edge.id)}
               >
                 {edge.label}
@@ -2924,6 +2931,17 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   # The drawn lines by the card they leave: a card's own, and those of the steps it holds, so the
   # card can carry each line's keyboard stop.
+  # The edges that leave the same container as each edge, in their list order, by the edge's
+  # id: one pass over the nodes and one over the edges, once a render.
+  defp siblings(%Graph{nodes: nodes, edges: edges}) do
+    homes = Map.new(nodes, &{&1.id, &1.container})
+
+    edges
+    |> Enum.group_by(&Map.get(homes, &1.from, &1.from))
+    |> Enum.flat_map(fn {_home, group} -> Enum.map(group, &{&1.id, group}) end)
+    |> Map.new()
+  end
+
   defp lines_out(graph, routes) do
     graph.edges
     |> Enum.filter(&Map.has_key?(routes, &1.id))

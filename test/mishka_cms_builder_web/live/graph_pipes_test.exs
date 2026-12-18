@@ -113,6 +113,53 @@ defmodule MishkaCmsBuilderWeb.Live.GraphPipesTest do
       refute class =~ "group-data-[selected]/card:opacity-100"
     end
 
+    test "a badge is worked out with its siblings as it is drawn, so a builder-only change never leaves it stale",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @pipes <> "?left=layers")
+      token = live_assigns(view).session.token
+
+      assert has_element?(view, "#pb-graph-edge-label-p2 [data-test-place='1/2']")
+      assert has_element?(view, "#pb-graph-edge-label-p3 [data-test-place='2/2']")
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_connect", %{"from" => "work", "to" => "start"})
+
+      [drawn] =
+        live_assigns(view).session.document.edges
+        |> Enum.map(& &1.id)
+        |> Kernel.--(~w(p1 p2 p3 p4))
+
+      assert has_element?(view, "#pb-graph-edge-label-#{drawn}[data-ghost]", "Otherwise")
+      assert has_element?(view, "#pb-graph-edge-label-#{drawn} [data-test-place='3/3']")
+      assert has_element?(view, "[data-tree-row=#{drawn}] [data-tree-rule]", "otherwise")
+      assert has_element?(view, "#pb-graph-edge-label-p3 [data-test-place='2/3']")
+
+      {:ok, _session} = DocumentSession.apply_op(token, %{"kind" => "remove_edge", "id" => "p2"})
+      assert has_element?(view, "#pb-graph-edge-label-p3 [data-test-place='1/2']")
+      assert has_element?(view, "#pb-graph-edge-label-#{drawn} [data-test-place='2/2']")
+
+      {:ok, _session} = DocumentSession.apply_op(token, %{"kind" => "remove_edge", "id" => "p3"})
+      assert has_element?(view, "#pb-graph-edge-label-#{drawn}[data-ghost]", "Always")
+      refute has_element?(view, "[data-tree-row=#{drawn}] [data-tree-rule]")
+    end
+
+    test "the outline hands a pipe's label its siblings too", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @pipes <> "?view=outline")
+
+      assert has_element?(
+               view,
+               "#pb-graph-outline [data-test-badge][data-test-place='1/2']",
+               "saved"
+             )
+
+      assert has_element?(
+               view,
+               "#pb-graph-outline [data-test-badge][data-test-place='2/2']",
+               "failed"
+             )
+    end
+
     test "a pipe's Layers row shows the rule its words leave out, in the kind's words",
          %{conn: conn} do
       {:ok, view, _html} = live(conn, @pipes <> "?left=layers")

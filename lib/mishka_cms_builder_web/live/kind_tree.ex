@@ -18,8 +18,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
   type, matches, with the groups it sits in, and a matching row is marked on its left edge. The
   two buttons beside the box fold and unfold every group (`tree_fold_all` `{fold}`). A pipe's row
   shows an arrow and the pipe's target in the colour of the pipe's tone, lined up with the steps'
-  names. When the module of the kind's `edge_label_component` answers `rule_text/1` (the edge, the
-  rule its words leave out, or `nil`), the rule shows under them, cut to the row, so a named pipe
+  names. When the module of the kind's `edge_label_component` answers `rule_text/2` (the edge and
+  its siblings, the edges that leave the same container in their list order, as the canvas's
+  label gets them) or `rule_text/1` (the edge), with the rule its words leave out or `nil`, the
+  rule shows under them, cut to the row, so a named pipe
   still says when a run takes it. The focused row answers the arrow keys (Up and Down move, Left folds, Right unfolds), Enter
   (choose), F2 (rename) and Delete (remove). A row shows a dot for what is wrong with its part
   (`findings`, the kind's problems) and for its run state (the row's `dots`). A node's row that
@@ -310,15 +312,24 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
 
   defp rule_text(kind) do
     with {:ok, {module, _function}} <- Info.graph_edge_label_component(kind),
-         true <- Code.ensure_loaded?(module) and function_exported?(module, :rule_text, 1) do
-      &module.rule_text/1
+         true <- Code.ensure_loaded?(module) do
+      rule_with(module, function_exported?(module, :rule_text, 2))
     else
       _none -> nil
     end
   end
 
+  defp rule_with(module, true), do: &module.rule_text/2
+
+  defp rule_with(module, false) do
+    case function_exported?(module, :rule_text, 1) do
+      true -> fn edge, _siblings -> module.rule_text(edge) end
+      false -> nil
+    end
+  end
+
   defp edge_rule(nil, _row), do: nil
-  defp edge_rule(rule_text, %{item: edge}), do: rule_text.(edge)
+  defp edge_rule(rule_text, %{item: edge} = row), do: rule_text.(edge, row[:siblings] || [edge])
   defp edge_rule(_rule_text, _row), do: nil
 
   defp node_component(nil), do: nil
