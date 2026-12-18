@@ -865,6 +865,25 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       refute view |> element("[data-tree-row=p1] [data-tree-pick]") |> render() =~ "→"
     end
 
+    test "a pipe of a colour of its own shows that colour on its row, its arrow and its words", %{
+      conn: conn
+    } do
+      {:ok, view, _html} = live(conn, @path <> "?left=layers")
+
+      {:ok, _session} =
+        DocumentSession.apply_op(session().token, %{
+          "kind" => "set_edge",
+          "id" => "p1",
+          "item" => %{"tone" => "#1D3A8A"}
+        })
+
+      row = view |> element("[data-tree-row=p1] [data-tree-pipe]") |> render()
+
+      assert row =~ ~s(data-tree-pipe="#1d3a8a")
+      assert row =~ "color:color-mix(in oklab, #1d3a8a 70%, var(--pb-text))"
+      assert row =~ "color:#1d3a8a"
+    end
+
     test "a row's trash button removes its part", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path <> "?left=layers")
 

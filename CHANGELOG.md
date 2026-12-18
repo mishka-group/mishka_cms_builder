@@ -1,5 +1,6 @@
 # Changelog for MishkaCmsBuilder 0.0.4
 
+- A line of a colour of its own (`#rrggbb`) shows that colour in the Layers tab: its arrow in the colour and its words in the colour mixed with the text's ink, as a named tone's row reads in its tone, no longer grey
 - Lines that leave or enter one port together (three outcomes down one trunk, or side by side out of a left or right side) each put their label on the stretch that is their own: a label now keeps off every other line's legs and bends, as it keeps off cards and labels, and only when no such place is left does it sit on another line (`MishkaCmsBuilder.Graph.Route.Label.place/4` takes the lines as drawn)
 - Every item of a line's menu carries its words as its title, so a long one reads in full on hover, and a row that cannot be pressed (a note saying why an item is missing or off) wraps its words instead of cutting them
 - The MCP hub's Open to agents list says who turned agents on as a site admin may know it: "You" for their own switch, "Another admin of this site" for a colleague whose account they may not read (the core's field policy hides it without the user area), the address for anyone they may read, and "Master" for a master; it no longer reads "Unknown"

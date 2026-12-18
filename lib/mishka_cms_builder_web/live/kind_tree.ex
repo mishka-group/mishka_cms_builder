@@ -18,7 +18,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
   type, matches, with the groups it sits in, and a matching row is marked on its left edge. The
   two buttons beside the box fold and unfold every group (`tree_fold_all` `{fold}`). A pipe's row
   shows an arrow and the pipe's target in the colour of the pipe's tone, lined up with the steps'
-  names. When the module of the kind's `edge_label_component` answers `rule_text/2` (the edge and
+  names; a colour of its own (`#rrggbb`) is the arrow's, and its words take it mixed with the
+  text's ink. When the module of the kind's `edge_label_component` answers `rule_text/2` (the edge and
   its siblings, the edges that leave the same container in their list order, as the canvas's
   label gets them) or `rule_text/1` (the edge), with the rule its words leave out or `nil`, the
   rule shows under them, cut to the row, so a named pipe
@@ -292,11 +293,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
   defp tones(nil), do: %{}
   defp tones(kind), do: Info.edge_tones(kind)
 
-  defp edge_ink(tones, tone),
-    do: (tones[tone] || tones[:plain] || %{ink: "var(--pb-text-muted)"}).ink
+  # A pipe of a colour of its own writes its words in that colour mixed with the text's ink, so a
+  # pale colour still reads on the panel; a named tone uses its own ink.
+  defp edge_ink(tones, tone) do
+    case MishkaCmsBuilder.Graph.Edge.hex?(tone) do
+      true -> "color-mix(in oklab, #{tone} 70%, var(--pb-text))"
+      false -> (tones[tone] || tones[:plain] || %{ink: "var(--pb-text-muted)"}).ink
+    end
+  end
 
-  # A pipe of a colour of its own shows it on its arrow; its words keep the plain ink, so a pale
-  # colour never makes them hard to read.
+  # A pipe of a colour of its own shows it, unmixed, on its arrow.
   defp arrow_colour(tone) do
     case MishkaCmsBuilder.Graph.Edge.hex?(tone) do
       true -> "color:#{tone}"
