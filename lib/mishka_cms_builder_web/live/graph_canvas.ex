@@ -295,8 +295,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       (`MishkaCmsBuilderWeb.Live.KindParts.shown_for?/2`), as `items`: entries of `kind`
       `"item"` (`key`, `label`, `icon` as `Panels.icon_shapes/1`, `shortcut`, `meta`, `tone`
       `"default"` or `"danger"`, `colour`, the line colour of the edge tone its `config.tone`
-      names, `checked`, `disabled`), `"heading"` (`label`) and
-      `"separator"`, one section per item `group`, and the `check` mark's shapes; `ctx` with a
+      names, `checked`, `choice`, `disabled`), `"heading"` (`label`) and
+      `"separator"`, one section per item `group`, and the `check` mark's shapes; an edge's
+      menu opens with a `"title"` (`label`, "From A to B"), and leaves out "Reset the route"
+      while the line has no route drawn by hand. `choice` marks one of a set (a line's kinds):
+      an item whose `config` has `checked`, unless its `config.choice` says otherwise, shown as a
+      radio item, checked or not; `ctx` with a
       builder item (`rename`, `duplicate`, `remove`, `tidy`, `fit`, `add_container`) makes it;
     * `graph_copy` (`ids`) — hands the host the parts, what they hold and the edges among them
       to keep as the page's clipboard (`{:clip, kept, outcome}`) and answers only an opaque `clip`
@@ -532,10 +536,13 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
     items =
       for action <- actions,
+          own_shown?(action, where, params["id"], session),
           KindParts.shown_for?(action, target),
           do: menu_item(action, where, target, tones)
 
-    {:reply, %{items: menu_entries(items), check: Panels.icon_shapes("check")}}
+    entries = menu_title(where, params["id"], session) ++ menu_entries(items)
+
+    {:reply, %{items: entries, check: Panels.icon_shapes("check")}}
   end
 
   def event("graph_copy", params, session, _scene, _ctx) do
@@ -770,10 +777,49 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       meta: translate(action.config[:meta]),
       tone: (action.group == "danger" && "danger") || "default",
       checked: KindParts.flag?(action, :checked, target),
+      choice: choice?(action),
       disabled: KindParts.flag?(action, :disabled, target),
       section: menu_section(action, where)
     }
   end
+
+  # One of a set of choices (a line's kinds): an item whose `config` asks whether it is checked,
+  # unless it says otherwise with `choice`. Every one shows checked or not, so a screen reader
+  # reads the set as radio items.
+  defp choice?(%{config: %{choice: choice}}) when is_boolean(choice), do: choice
+  defp choice?(%{config: %{} = config}), do: is_map_key(config, :checked)
+  defp choice?(_action), do: false
+
+  # A builder item that does nothing on the part pressed is left out: "Reset the route" on a
+  # line with no route drawn by hand.
+  defp own_shown?(%{key: "reset_route"}, :edge, id, session) when is_binary(id),
+    do: session.document.edges |> Enum.find(%{}, &(&1.id == id)) |> Route.route_of() != %{}
+
+  defp own_shown?(_action, _where, _id, _session), do: true
+
+  # A line's menu opens with which line it is, in the words its line reads with.
+  defp menu_title(:edge, id, session) when is_binary(id) do
+    case Enum.find(session.document.edges, &(&1.id == id)) do
+      %{from: from, to: to} ->
+        graph = session.document
+
+        [
+          %{
+            kind: "title",
+            label:
+              gettext("From {$from} to {$to}",
+                from: target_label(graph, from),
+                to: target_label(graph, to)
+              )
+          }
+        ]
+
+      nil ->
+        []
+    end
+  end
+
+  defp menu_title(_where, _id, _session), do: []
 
   # The line colour of the edge tone an item names (`config.tone`, as a string or as one of the
   # kind's own tones), so an item that makes a line of that tone shows it; `nil` for any other.

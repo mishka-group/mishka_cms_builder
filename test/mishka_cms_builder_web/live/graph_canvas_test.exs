@@ -379,6 +379,29 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       assert Enum.all?(Map.values(by_key), &(&1.checked == false and &1.disabled == false))
     end
 
+    test "a line's menu opens with which line it is, and offers Reset the route only once its route is drawn by hand",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      entries = fn ->
+        hook(view, "graph_ctx_menu", %{"type" => "edge", "id" => "p1"})
+        assert_reply(view, %{items: items})
+        items
+      end
+
+      assert [%{kind: "title", label: title} | rest] = entries.()
+      assert String.replace(title, ["\u2068", "\u2069"], "") == "From Start to Do the work"
+      refute Enum.any?(rest, &(&1[:key] == "reset_route"))
+      refute Enum.any?(rest, &(&1[:kind] == "title"))
+
+      hook(view, "graph_route", %{"id" => "p1", "end" => "from", "side" => "bottom"})
+      assert Enum.any?(entries.(), &(&1[:key] == "reset_route"))
+
+      hook(view, "graph_ctx_menu", %{"type" => "container", "id" => "work"})
+      assert_reply(view, %{items: items})
+      refute Enum.any?(items, &(&1.kind == "title"))
+    end
+
     test "a line's \"+\" sits off the middle of the line and takes a press only once the line is chosen",
          %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
