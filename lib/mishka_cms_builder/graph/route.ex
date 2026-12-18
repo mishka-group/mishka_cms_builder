@@ -53,8 +53,9 @@ defmodule MishkaCmsBuilder.Graph.Route do
   Lines whose middle legs lie in one channel are spread into lanes `edge lane` (8 px) apart
   (`MishkaCmsBuilder.Graph.Route.Lanes`).
 
-  A label sits on its line's longest free leg, off every card and every other label
-  (`MishkaCmsBuilder.Graph.Route.Label`).
+  A label sits on its line's longest free leg, off every card, every other label and, given
+  room, every other line and its bends (`MishkaCmsBuilder.Graph.Route.Label`): lines that leave
+  one port together each keep their label on the stretch that is their own.
 
   ## A shared trunk
 
@@ -148,7 +149,11 @@ defmodule MishkaCmsBuilder.Graph.Route do
         own = branch(Map.fetch!(spread, plan.id), Map.fetch!(trunks, plan.id))
         {plan.id, unshared(own, spread, plan.id), plan.label}
       end)
-      |> Label.place(outer, Enum.map(arcs, fn {id, arc} -> {arc.label, texts[id]} end))
+      |> Label.place(
+        outer,
+        Enum.map(arcs, fn {id, arc} -> {arc.label, texts[id]} end),
+        Map.merge(spread, Map.new(arcs, fn {id, arc} -> {id, arc.points} end))
+      )
 
     drawn
     |> Map.new(fn {id, line} ->

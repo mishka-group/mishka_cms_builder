@@ -8,11 +8,14 @@ defmodule MishkaCmsBuilder.Graph.Route.Label do
 
   A label is drawn centred on its point, as a pill about as wide as its text. The places tried
   are along the line's legs, the longest leg first: its middle, then 8 px steps out from it
-  toward each end. The first place whose pill touches no card and no label placed before it
-  wins; the longest labels are placed first, then by edge id, so the shorter ones fill the room
-  left and the same graph always gets the same places. When no place is free
-  the label sits at the middle of the longest leg. An edge with no label gets that middle too, so
-  a kind's own label component still has a place.
+  toward each end. The first place whose pill touches no card, no label placed before it and no
+  other line (none of its legs and none of its bends) wins. So the lines that leave or enter one
+  port together, side by side or down one trunk, each keep their label on the stretch that is
+  their own, whichever side the port is on. When every place touches another line, the first
+  one that touches no card and no label wins; the longest labels are placed first, then by edge
+  id, so the shorter ones fill the room left and the same graph always gets the same places.
+  When no place is free the label sits at the middle of the longest leg. An edge with no label
+  gets that middle too, so a kind's own label component still has a place.
   """
   alias MishkaCmsBuilder.Graph.Route.Search
 
@@ -21,19 +24,30 @@ defmodule MishkaCmsBuilder.Graph.Route.Label do
   @char 7
   @pad 38
   @gap 4
+  @wire 2
 
   @doc """
-  The label point of every line by its id. `lines` are `{id, points, label_text}`; `boxes` are
-  the cards a label keeps off (the outermost ones are enough: the others sit inside them); `fixed`
-  are labels already placed elsewhere, `{point, label_text}`, which the others keep off too.
+  The label point of every line by its id. `lines` are `{id, points, label_text}`, the points
+  being the stretch of the line its label may sit on; `boxes` are the cards a label keeps off
+  (the outermost ones are enough: the others sit inside them); `fixed` are labels already placed
+  elsewhere, `{point, label_text}`, which the others keep off too; `drawn` is every line on the
+  stage by its id as it is drawn whole (a shared trunk included), whose legs the other lines'
+  labels keep off. Without `drawn`, the lines' own points are those lines.
   """
   @spec place(
           [{String.t(), [{integer(), integer()}], String.t() | nil}],
           [map()],
-          [{{integer(), integer()}, String.t() | nil}]
+          [{{integer(), integer()}, String.t() | nil}],
+          %{String.t() => [{integer(), integer()}]}
         ) :: %{String.t() => {integer(), integer()}}
-  def place(lines, boxes, fixed \\ []) do
+  def place(lines, boxes, fixed \\ [], drawn \\ %{}) do
     cards = Enum.map(boxes, &Search.rect/1)
+
+    wires =
+      lines
+      |> Map.new(fn {id, points, _text} -> {id, points} end)
+      |> Map.merge(drawn)
+      |> Enum.map(fn {id, points} -> {id, wires(points)} end)
 
     held =
       for {point, text} <- fixed,
@@ -44,7 +58,8 @@ defmodule MishkaCmsBuilder.Graph.Route.Label do
       lines
       |> Enum.sort_by(fn {id, _points, text} -> {-String.length(text || ""), id} end)
       |> Enum.map_reduce(held, fn {id, points, text}, taken ->
-        spot(id, points, text, cards, taken)
+        others = for {other, legs} <- wires, other != id, leg <- legs, do: leg
+        spot(id, points, text, {cards, others}, taken)
       end)
 
     Map.new(placed)
@@ -53,24 +68,32 @@ defmodule MishkaCmsBuilder.Graph.Route.Label do
   defp spot(id, points, text, _cards, taken) when text in [nil, ""],
     do: {{id, middle(points)}, taken}
 
-  defp spot(id, points, text, cards, taken) do
+  defp spot(id, points, text, {cards, others}, taken) do
     w = String.length(text) * @char + @pad
     near = near(cards, points, w)
+    places = points |> legs() |> Enum.flat_map(&along/1)
+    clear = near ++ near(others, points, w)
 
-    at =
-      points
-      |> legs()
-      |> Enum.flat_map(&along/1)
-      |> Enum.find(fn point -> free?(pill(point, w), near, taken) end)
+    point =
+      Enum.find(places, &free?(pill(&1, w), clear, taken)) ||
+        Enum.find(places, &free?(pill(&1, w), near, taken)) || middle(points)
 
-    point = at || middle(points)
     {{id, point}, [pill(point, w + 2 * @gap) | taken]}
   end
 
-  defp near(cards, points, w) do
+  defp near(rects, points, w) do
     {xs, ys} = Enum.unzip(points)
     reach = {Enum.min(xs) - w, Enum.min(ys) - w, Enum.max(xs) + w, Enum.max(ys) + w}
-    Enum.filter(cards, &overlap?(&1, reach))
+    Enum.filter(rects, &overlap?(&1, reach))
+  end
+
+  # Each leg of a drawn line as the thin box its stroke and its rounded bends fill.
+  defp wires(points) do
+    points
+    |> Enum.chunk_every(2, 1, :discard)
+    |> Enum.map(fn [{x1, y1}, {x2, y2}] ->
+      {min(x1, x2) - @wire, min(y1, y2) - @wire, max(x1, x2) + @wire, max(y1, y2) + @wire}
+    end)
   end
 
   defp legs(points) do
