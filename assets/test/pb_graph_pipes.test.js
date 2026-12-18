@@ -1012,3 +1012,34 @@ describe("the canvas opening in a view laid out late", () => {
     expect(again).not.toHaveBeenCalled();
   });
 });
+
+describe("the words of a line's menu", () => {
+  const note = "Success and failure paths need a step before this line that can succeed or fail.";
+  const replies = {
+    graph_ctx_menu: () => ({
+      items: [
+        { key: "pipe_kind:failure", label: "Make it the failure path" },
+        { key: "paths_note", label: note, icon: "info", disabled: true },
+      ],
+    }),
+  };
+
+  it("every item carries its words as its title, and a note that cannot be pressed wraps them", async () => {
+    mount(markup(), replies);
+
+    $("badge").click();
+    await settle();
+
+    const item = menu().querySelector("[data-graph-menu-item='pipe_kind:failure']");
+    const row = menu().querySelector("[data-graph-menu-item='paths_note']");
+    const words = (button) => button.querySelector("span:not([data-graph-menu-bar]):last-child");
+
+    expect(item.title).toBe("Make it the failure path");
+    expect(words(item).classList.contains("truncate")).toBe(true);
+    expect(row.title).toBe(note);
+    expect(row.disabled).toBe(true);
+    expect(words(row).textContent).toBe(note);
+    expect(words(row).classList.contains("truncate")).toBe(false);
+    expect(words(row).classList.contains("whitespace-normal")).toBe(true);
+  });
+});

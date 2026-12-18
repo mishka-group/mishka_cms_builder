@@ -262,7 +262,8 @@ export const Menu = {
   },
 
   // One entry of the menu: a line between sections, a section's title, or an item with its icon,
-  // its words, a muted word, its check mark and its keys.
+  // its words, a muted word, its check mark and its keys. Every item carries its words as its
+  // title, and an item that cannot be pressed (a note saying why) wraps its words, never cut.
   menuEntry(menu, entry, check) {
     if (entry.kind === "separator") {
       const line = document.createElement("div");
@@ -319,7 +320,9 @@ export const Menu = {
       button.disabled = true;
       button.setAttribute("aria-disabled", "true");
     }
-    button.className = `relative flex w-full items-center gap-2.5 rounded-[8px] px-2 py-[6px] text-left text-[12px] font-semibold outline-none transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+    const note = entry.disabled && !nested;
+    button.title = entry.label;
+    button.className = `relative flex w-full ${note ? "items-start" : "items-center"} gap-2.5 rounded-[8px] px-2 py-[6px] text-left text-[12px] font-semibold outline-none transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
       danger
         ? "text-(--pb-text-2) hover:bg-(--pb-danger-soft-3) hover:text-(--pb-danger-5) focus-visible:bg-(--pb-danger-soft-3) focus-visible:text-(--pb-danger-5)"
         : "text-(--pb-text-2) hover:bg-(--pb-focus-soft) hover:text-(--pb-focus) focus-visible:bg-(--pb-focus-soft) focus-visible:text-(--pb-focus)"
@@ -342,7 +345,9 @@ export const Menu = {
       button.append(bar);
     }
     const label = document.createElement("span");
-    label.className = "min-w-0 flex-1 truncate";
+    label.className = note
+      ? "min-w-0 flex-1 whitespace-normal leading-snug"
+      : "min-w-0 flex-1 truncate";
     label.textContent = entry.label;
     button.append(label);
     if (entry.meta) {
@@ -493,6 +498,7 @@ export const Menu = {
       button.disabled = true;
       button.setAttribute("aria-disabled", "true");
     }
+    button.title = entry.label;
     button.className =
       "flex w-full items-center gap-2.5 rounded-[8px] px-2 py-[6px] text-left text-[12px] font-semibold text-(--pb-text-2) outline-none hover:bg-(--pb-focus-soft) hover:text-(--pb-focus) focus-visible:bg-(--pb-focus-soft) focus-visible:text-(--pb-focus) disabled:opacity-45";
     const swatch = document.createElement("span");
