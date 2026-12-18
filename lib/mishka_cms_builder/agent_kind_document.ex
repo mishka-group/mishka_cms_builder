@@ -92,7 +92,7 @@ defmodule MishkaCmsBuilder.AgentKindDocument do
     end
 
     action :apply_ops, :map do
-      description "Changes the record of an editor kind with a list of ops, as one undoable step named by label, in the editor session everyone with it open sees. For a graph the ops are add_container, add_node, move_node, place, nest, rename, set_data, remove_node, remove_container, add_edge, set_edge, remove_edge and replace; read answers the fields each needs. An op the kind refuses refuses the whole list, with the field and the reason. Answers the step's step_id (for undo), whether it was saved, and the problems. With dry_run true nothing is written: it answers the document as it would be, the parts touched and the problems."
+      description "Changes the record of an editor kind with a list of ops, as one undoable step named by label, in the editor session everyone with it open sees. For a graph the ops are add_container, add_node, move_node, place, nest, rename, set_data, remove_node, remove_container, add_edge, set_edge, move_edge, remove_edge and replace; read answers the fields each needs. An op the kind refuses refuses the whole list, with the field and the reason. Answers the step's step_id (for undo), whether it was saved, and the problems. With dry_run true nothing is written: it answers the document as it would be, the parts touched and the problems."
 
       argument :kind, :string, allow_nil?: false, constraints: [max_length: 120]
       argument :id, :string, allow_nil?: false, constraints: [max_length: 120]
