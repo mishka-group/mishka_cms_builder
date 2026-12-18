@@ -1745,6 +1745,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         role="status"
         aria-live="polite"
         phx-update="ignore"
+        phx-mounted={JS.ignore_attributes(["data-shown"])}
         class="pointer-events-none absolute left-1/2 top-3 z-40 m-0 hidden -translate-x-1/2 rounded-lg bg-(--pb-toast) px-3 py-1.5 text-[12px] font-semibold text-white data-[shown]:block"
       >
       </p>

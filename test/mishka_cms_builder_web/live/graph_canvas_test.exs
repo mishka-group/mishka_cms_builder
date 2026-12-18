@@ -420,6 +420,15 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       assert attribute(view, plus, "pointer-events") == "all"
     end
 
+    test "the canvas's note keeps showing through a patch, so a press on a watched line can say why",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      kept = view |> attribute("#pb-graph-note", "phx-mounted") |> JSON.decode!()
+
+      assert Enum.any?(kept, &match?(["ignore_attrs", %{"attrs" => ["data-shown"]}], &1))
+    end
+
     test "an icon a kind's menu item names is drawn when the set holds it, and leaves room when not" do
       for name <- ~w(chevr x split check trash),
           do: assert([[_tag, %{}] | _] = Panels.icon_shapes(name))
