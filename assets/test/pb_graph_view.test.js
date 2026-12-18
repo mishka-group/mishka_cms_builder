@@ -158,7 +158,7 @@ describe("PbGraph's view", () => {
     expect(viewport.scrollTop).toBeGreaterThanOrEqual(AIR - 40);
   });
 
-  it("keeps what was in view when the view itself gets shorter, a bar opened over it", () => {
+  it("keeps what was in view when the view itself gets shorter, a bar the person opened over it", () => {
     let observed;
     globalThis.ResizeObserver = class {
       constructor(callback) {
@@ -172,6 +172,7 @@ describe("PbGraph's view", () => {
     mount(el);
     const top = viewport.scrollTop;
 
+    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     document.getElementById("air").style.padding = `${AIR - 60}px`;
     observed();
 
@@ -179,7 +180,7 @@ describe("PbGraph's view", () => {
     delete globalThis.ResizeObserver;
   });
 
-  it("keeps the middle of the view when the view gets wider, a side panel folded", () => {
+  it("keeps the middle of the view when the view gets wider, a side panel the person folded", () => {
     let observed;
     globalThis.ResizeObserver = class {
       constructor(callback) {
@@ -195,6 +196,7 @@ describe("PbGraph's view", () => {
     mount(el);
     const middle = viewport.scrollLeft + width / 2 - AIR;
 
+    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     width = 860;
     $("air").style.padding = `${AIR}px ${AIR}px ${AIR}px ${AIR + 260}px`;
     observed();

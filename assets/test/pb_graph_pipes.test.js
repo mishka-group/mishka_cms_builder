@@ -540,3 +540,33 @@ describe("a line's menu, made plain", () => {
     expect(document.querySelector("[data-graph-note]").textContent).toBe("Another tab is editing.");
   });
 });
+
+describe("the canvas opening in a view laid out late", () => {
+  it("opens on its cards again on each resize until the person presses anywhere", () => {
+    const { hook } = mount(markup());
+    const open = vi.spyOn(hook, "open");
+
+    hook.resized();
+    hook.resized();
+    expect(open).toHaveBeenCalledTimes(2);
+
+    document.body.dispatchEvent(pointer("pointerdown", 10, 10));
+    hook.resized();
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops opening again once the wheel scrolls it or a fit is asked", () => {
+    const wheeled = mount(markup());
+    const open = vi.spyOn(wheeled.hook, "open");
+    $("viewport").dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 40 }));
+    wheeled.hook.resized();
+    expect(open).not.toHaveBeenCalled();
+
+    for (const hook of live.splice(0)) hook.destroyed();
+    const fitted = mount(markup());
+    const again = vi.spyOn(fitted.hook, "open");
+    fitted.handlers["pb:graph-fit"]({});
+    fitted.hook.resized();
+    expect(again).not.toHaveBeenCalled();
+  });
+});

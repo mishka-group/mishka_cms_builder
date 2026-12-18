@@ -266,6 +266,7 @@ const PbGraph = {
     this.onSpace = (event) => this.space(event);
     this.onFitKey = (event) => this.fitKey(event);
     this.onWheel = (event) => this.wheel(event);
+    this.onActed = () => this.acted();
     this.onPanMove = (event) => this.panMove(event);
     this.onPanUp = (event) => this.panUp(event);
     this.onPieceMove = (event) => this.pieceMove(event);
@@ -353,7 +354,10 @@ const PbGraph = {
     this.el.addEventListener("pointermove", this.onTrack);
     window.addEventListener("pb:graph-rename", this.onRename);
 
-    this.handleEvent("pb:graph-fit", ({ ids } = {}) => this.fit(ids));
+    this.handleEvent("pb:graph-fit", ({ ids } = {}) => {
+      this.acted();
+      this.fit(ids);
+    });
     this.handleEvent("pb:graph-choose", ({ ids }) => {
       this.chosen = new Set(ids || []);
       this.paintChosen();
@@ -364,8 +368,19 @@ const PbGraph = {
       this.reveal(selected ? this.selectedCard() : id),
     );
     this.fill();
+    this.opening = true;
+    for (const name of ["pointerdown", "keydown", "wheel"])
+      window.addEventListener(name, this.onActed, true);
     this.open();
     this.paintFrame();
+  },
+
+  // The person pressed, typed or scrolled somewhere on the page: the view is theirs from now on,
+  // and a resize no longer opens it again on the cards.
+  acted() {
+    this.opening = false;
+    for (const name of ["pointerdown", "keydown", "wheel"])
+      window.removeEventListener(name, this.onActed, true);
   },
 
   // A patch redraws the cards and lines as the server holds them; a drag going on, or one waiting
@@ -385,6 +400,7 @@ const PbGraph = {
   },
 
   destroyed() {
+    this.acted();
     this.el.removeEventListener("pointerdown", this.onDown);
     window.removeEventListener("keydown", this.onWireKey, true);
     document.removeEventListener("pointerdown", this.onWireAway, true);
@@ -1692,7 +1708,10 @@ const PbGraph = {
   },
 
   // The view opens on every card: at the zoom it had when they all fit the view there, zoomed out
-  // until they do otherwise (the Canvas shown again after Code or Outline opens the same way).
+  // until they do otherwise (the Canvas shown again after Code or Outline opens the same way). A
+  // view laid out after the hook mounted (a narrow pane, a panel that slides in) opens again on
+  // each resize until the person presses, types or scrolls anywhere on the page, or the view is
+  // zoomed or fitted (`opening`, `acted/0`).
   open() {
     const viewport = this.viewport();
     const box = boxOf(Object.values(this.topBoxes()));
@@ -1732,6 +1751,11 @@ const PbGraph = {
     const widthWas = this.widthWas ?? width;
     this.airWas = air;
     this.widthWas = width;
+    if (this.opening && viewport) {
+      this.open();
+      this.paintFrame();
+      return;
+    }
     if (!viewport || !was) return;
     viewport.scrollLeft += air[0] - was[0] - (width - widthWas) / 2;
     viewport.scrollTop += air[1] - was[1];
@@ -1906,6 +1930,7 @@ const PbGraph = {
   // The stage drawn at `percent`, the point under the pointer kept there, and the server told once
   // the zoom rests.
   zoomTo(percent, clientX, clientY) {
+    this.acted();
     const viewport = this.viewport();
     const stage = this.stage();
     if (!viewport || !stage) return;
