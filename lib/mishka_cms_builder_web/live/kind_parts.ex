@@ -32,6 +32,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsBuilder.Graph.Edge
   alias MishkaCmsCore.Builder.Descriptor
   alias MishkaCmsCore.Builder.Events
   alias MishkaCmsCore.Builder.Kind.Info
@@ -353,7 +354,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   into `more`. A section the builder titles (Add, Arrange, View) shows its title over it, and a
   plugin's group shows as its own title. An item may also carry, in `config`, `meta` (a short
   muted word on its right), and `checked` or `disabled`, each `true` or a `{module, function}`
-  asked as `config.shown` is (`flag?/3`).
+  asked as `config.shown` is (`flag?/3`). An item with `checked` is one of a set of choices, read
+  as a radio item checked or not; `choice: false` makes it a plain item that only shows a check
+  mark, and `choice: true` a choice that names no `checked`. A plugin's `run` may answer
+  `{:window, module, params}` to open its window with `params` (such as the line's ends), and
+  `{:inspect, {type, id}, field}` to choose that part and open the Inspector with the focus in
+  the field whose DOM id is `field`. An item whose `config.choices` names a `{module, function}` asks it, as `config.shown` is, for
+  what it may be done with on the part pressed (`choices/2`): with two or more the item opens a
+  submenu of them, and the one picked is handed to `run` as `choice`; with one it runs with
+  that one at once. With `config.choices_as: :dots` its choices are drawn instead as a row of
+  colour dots in the menu itself, each in the edge tone its choice names, the one
+  `config.picked` names checked (`picked/2`), a press on a dot running the item with it.
   """
   @spec context_actions(module(), map() | nil) :: [Descriptor.t()]
   def context_actions(kind, actor) do
@@ -395,6 +406,83 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
     end
   end
 
+  @doc """
+  The choices a context action offers on the part pressed: its `config.choices`
+  `{module, function}`, handed `target` with the item's key as `action`, answers
+  `[{id, name}]` or `[{id, name, tone}]` (an edge tone the choice is drawn in), given here as
+  `%{id, label, tone}` in its order; an action without one has none.
+  """
+  @spec choices(Descriptor.t() | map(), map()) :: [
+          %{id: String.t(), label: String.t(), tone: atom() | String.t() | nil}
+        ]
+  def choices(%{key: key, config: %{choices: {module, function}}}, target) do
+    module
+    |> apply(function, [Map.put(target, :action, key)])
+    |> List.wrap()
+    |> Enum.flat_map(fn
+      {id, name} when is_binary(id) -> [%{id: id, label: to_string(name), tone: nil}]
+      {id, name, tone} when is_binary(id) -> [%{id: id, label: to_string(name), tone: tone}]
+      _other -> []
+    end)
+  end
+
+  def choices(_action, _target), do: []
+
+  @doc """
+  What a context action shows as set on the part pressed: its `config.picked`
+  `{module, function}`, asked as `config.choices` is; `nil` when it names none or answers no
+  string. For a row of dots it is the id of the picked choice, or the line's own `"#rrggbb"`
+  colour; for a text field (`config.input: :text`) the words the field opens with; for a colour
+  field (`config.input: :colour`) the colour it opens with.
+  """
+  @spec picked(Descriptor.t() | map(), map()) :: String.t() | nil
+  def picked(%{key: key, config: %{picked: {module, function}}}, target) do
+    case apply(module, function, [Map.put(target, :action, key)]) do
+      id when is_binary(id) -> id
+      _none -> nil
+    end
+  end
+
+  def picked(_action, _target), do: nil
+
+  @doc """
+  The four colours an edge is drawn in (`line`, `fill`, `border`, `ink`): its tone's from
+  `tones` (`MishkaCmsCore.Builder.Kind.Info.edge_tones/1`), the plain ones for a tone the kind
+  does not have, or, for a `"#rrggbb"` colour of its own (`MishkaCmsBuilder.Graph.Edge.hex?/1`),
+  that colour for the line and the badge, with black or white words on it, whichever reads
+  better (`ink_on/1`).
+  """
+  @spec edge_colours(map(), atom() | String.t() | nil) :: %{atom() => String.t()}
+  def edge_colours(tones, tone) do
+    case Edge.hex?(tone) do
+      true -> %{line: tone, fill: tone, border: tone, ink: ink_on(tone)}
+      false -> Map.get(tones, tone, tones.plain)
+    end
+  end
+
+  @doc """
+  `"#000000"` or `"#ffffff"`, whichever has the higher WCAG contrast on the `"#rrggbb"` colour
+  `hex`.
+  """
+  @spec ink_on(String.t()) :: String.t()
+  def ink_on("#" <> digits) do
+    lightness =
+      digits
+      |> Base.decode16!(case: :mixed)
+      |> :binary.bin_to_list()
+      |> Enum.map(&linear(&1 / 255))
+      |> Enum.zip_with([0.2126, 0.7152, 0.0722], &(&1 * &2))
+      |> Enum.sum()
+
+    case (lightness + 0.05) / 0.05 >= 1.05 / (lightness + 0.05) do
+      true -> "#000000"
+      false -> "#ffffff"
+    end
+  end
+
+  defp linear(channel) when channel <= 0.04045, do: channel / 12.92
+  defp linear(channel), do: :math.pow((channel + 0.055) / 1.055, 2.4)
+
   @cards [:node, :container]
 
   defp context_seed(key) do
@@ -406,7 +494,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
       {:paste, gettext_noop("Paste"), "paperclip", "clipboard", @cards ++ [:canvas]},
       {:code, gettext_noop("Code"), "code", "edit", @cards},
       {:insert, gettext_noop("Add a step here"), "plus", "edit", [:edge]},
-      {:condition, gettext_noop("Edit the condition"), "edit", "edit", [:edge]},
+      {:condition, gettext_noop("Edit settings"), "edit", "edit", [:edge]},
       {:reset_route, gettext_noop("Reset the route"), "refresh", "edit", [:edge]},
       {:add_container, gettext_noop("Add a group"), "frames", "add", [:canvas]},
       {:tidy, gettext_noop("Tidy up"), "grid", "arrange", [:canvas]},

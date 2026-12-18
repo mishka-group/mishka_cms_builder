@@ -6,7 +6,7 @@ defmodule MishkaCmsBuilder.Test.PipeKind do
   @moduledoc """
   Test editor kind: the graph demo drawn the way a workflow's pipes are, 3 px lines with ringed
   ends (`edge(width: 3, ends: :dots)`), tinted badges per tone, and its own edge label, which
-  words an unnamed chosen pipe "Always", with the rule its Layers row shows (`rule_text/1`).
+  words an unnamed chosen pipe "Always", with the rule its Layers row shows (`rule_text/2`), both worked out with the pipe's siblings.
   """
   use MishkaCmsCore.Builder.Kind
   import Phoenix.Component, only: [sigil_H: 2]
@@ -15,6 +15,7 @@ defmodule MishkaCmsBuilder.Test.PipeKind do
     key "test.pipes"
     label "Pipes graph"
     canvas(:graph)
+    views([:canvas, :outline])
     document(MishkaCmsBuilder.Dev.GraphDemo.Document)
   end
 
@@ -29,18 +30,36 @@ defmodule MishkaCmsBuilder.Test.PipeKind do
     )
   end
 
-  @doc "The rule a pipe's badge leaves out: a pipe in the `ok` tone goes on when it is saved."
-  def rule_text(%{tone: :ok}), do: "when: saved"
-  def rule_text(_edge), do: nil
+  @doc """
+  The rule a pipe's badge leaves out, worked out with its siblings: a pipe in the `ok` tone goes on
+  when it is saved, and an unnamed plain one beside a named one is the otherwise path.
+  """
+  def rule_text(%{tone: :ok}, _siblings), do: "when: saved"
+  def rule_text(edge, siblings), do: (otherwise?(edge, siblings) && "otherwise") || nil
 
-  @doc "A pipe's badge: its label, or \"Always\" for an unnamed one."
+  @doc """
+  A pipe's badge: its label, "Otherwise" for an unnamed plain one beside a named one, or
+  "Always", with its place among its siblings (`data-test-place`, such as `2/3`).
+  """
   def badge(assigns) do
-    assigns = Phoenix.Component.assign(assigns, :words, assigns.edge.label || "Always")
+    edge = assigns.edge
+    siblings = assigns[:siblings] || [edge]
+
+    assigns =
+      Phoenix.Component.assign(assigns,
+        words: edge.label || (otherwise?(edge, siblings) && "Otherwise") || "Always",
+        place: "#{Enum.find_index(siblings, &(&1.id == edge.id)) + 1}/#{length(siblings)}"
+      )
 
     ~H"""
-    <span data-test-badge>{@words}</span>
+    <span data-test-badge data-test-place={@place}>{@words}</span>
     """
   end
+
+  defp otherwise?(%{label: nil, tone: :plain}, siblings),
+    do: Enum.any?(siblings, &(is_binary(&1.label) and &1.label != ""))
+
+  defp otherwise?(_edge, _siblings), do: false
 end
 
 defmodule MishkaCmsBuilder.Test.PipeKind.Plugin do

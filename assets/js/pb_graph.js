@@ -77,7 +77,8 @@
 //     viewport's size, so the server sends `pb:graph-fit` and the hook answers `graph_zoom` with
 //     the percent, inside the stage's `data-min`..`data-max` and never below `FIT_LEAST`, where
 //     the cards can still be read; a stage that does not fit then opens on its first cards and
-//     the view scrolls over the rest.
+//     the view scrolls over the rest; a fit the person asked for (`say`, not the one after a tidy
+//     up) says in the canvas's note that some are off screen (`data-note-fit-least`).
 //   * A press or a drag in the minimap scrolls the viewport there, live, and the minimap's frame
 //     shows what is in view as the view pans and zooms.
 //   * The stage sits in one view of air on every side (`data-graph-air`, padded by the viewport's
@@ -266,6 +267,7 @@ const PbGraph = {
     this.onSpace = (event) => this.space(event);
     this.onFitKey = (event) => this.fitKey(event);
     this.onWheel = (event) => this.wheel(event);
+    this.onActed = () => this.acted();
     this.onPanMove = (event) => this.panMove(event);
     this.onPanUp = (event) => this.panUp(event);
     this.onPieceMove = (event) => this.pieceMove(event);
@@ -299,7 +301,9 @@ const PbGraph = {
     this.onMenuAway = (event) => this.menuAway(event);
     this.onMenuKey = (event) => this.menuKey(event);
     this.onContext = (event) => this.contextOpen(event);
-    this.onPlusClick = (event) => this.badgeMenu(event) || this.quickPlus(event);
+    this.onPlusClick = (event) =>
+      this.badgeMenu(event) || this.lineMenu(event) || this.quickPlus(event);
+    this.onHold = (event) => this.holdDown(event);
     this.onPlusKey = (event) => {
       if ((event.key === "Enter" || event.key === " ") && event.target.closest?.("[data-edge-plus]"))
         this.quickPlus(event);
@@ -346,22 +350,40 @@ const PbGraph = {
     document.addEventListener("keydown", this.onDocKey);
     document.addEventListener("contextmenu", this.onContext);
     this.el.addEventListener("click", this.onPlusClick, true);
+    this.el.addEventListener("pointerdown", this.onHold);
     this.el.addEventListener("keydown", this.onPlusKey);
     this.el.addEventListener("pointermove", this.onTrack);
     window.addEventListener("pb:graph-rename", this.onRename);
 
-    this.handleEvent("pb:graph-fit", ({ ids } = {}) => this.fit(ids));
+    this.handleEvent("pb:graph-fit", ({ ids, say } = {}) => {
+      this.acted();
+      this.fit(ids, { say: say === true });
+    });
     this.handleEvent("pb:graph-choose", ({ ids }) => {
       this.chosen = new Set(ids || []);
       this.paintChosen();
     });
     this.handleEvent("pb:graph-tree-reveal", ({ id }) => this.treeReveal(id));
+    this.handleEvent("pb:graph-line-menu", ({ id, fresh }) =>
+      this.lineMenuAt(id, undefined, fresh === true),
+    );
     this.handleEvent("pb:graph-reveal", ({ id, selected }) =>
       this.reveal(selected ? this.selectedCard() : id),
     );
     this.fill();
+    this.opening = true;
+    for (const name of ["pointerdown", "keydown", "wheel"])
+      window.addEventListener(name, this.onActed, true);
     this.open();
     this.paintFrame();
+  },
+
+  // The person pressed, typed or scrolled somewhere on the page: the view is theirs from now on,
+  // and a resize no longer opens it again on the cards.
+  acted() {
+    this.opening = false;
+    for (const name of ["pointerdown", "keydown", "wheel"])
+      window.removeEventListener(name, this.onActed, true);
   },
 
   // A patch redraws the cards and lines as the server holds them; a drag going on, or one waiting
@@ -381,6 +403,7 @@ const PbGraph = {
   },
 
   destroyed() {
+    this.acted();
     this.el.removeEventListener("pointerdown", this.onDown);
     window.removeEventListener("keydown", this.onWireKey, true);
     document.removeEventListener("pointerdown", this.onWireAway, true);
@@ -410,6 +433,8 @@ const PbGraph = {
     document.removeEventListener("contextmenu", this.onContext);
     this.el.removeEventListener("click", this.onPlusClick, true);
     this.el.removeEventListener("keydown", this.onPlusKey);
+    this.el.removeEventListener("pointerdown", this.onHold);
+    this.holdEnd();
     this.el.removeEventListener("pointermove", this.onTrack);
     window.removeEventListener("pb:graph-rename", this.onRename);
     this.closeQuick();
@@ -1686,7 +1711,10 @@ const PbGraph = {
   },
 
   // The view opens on every card: at the zoom it had when they all fit the view there, zoomed out
-  // until they do otherwise (the Canvas shown again after Code or Outline opens the same way).
+  // until they do otherwise (the Canvas shown again after Code or Outline opens the same way). A
+  // view laid out after the hook mounted (a narrow pane, a panel that slides in) opens again on
+  // each resize until the person presses, types or scrolls anywhere on the page, or the view is
+  // zoomed or fitted (`opening`, `acted/0`).
   open() {
     const viewport = this.viewport();
     const box = boxOf(Object.values(this.topBoxes()));
@@ -1726,6 +1754,11 @@ const PbGraph = {
     const widthWas = this.widthWas ?? width;
     this.airWas = air;
     this.widthWas = width;
+    if (this.opening && viewport) {
+      this.open();
+      this.paintFrame();
+      return;
+    }
     if (!viewport || !was) return;
     viewport.scrollLeft += air[0] - was[0] - (width - widthWas) / 2;
     viewport.scrollTop += air[1] - was[1];
@@ -1781,7 +1814,7 @@ const PbGraph = {
         : [selected].filter(Boolean);
     if (ids.length === 0) return;
     event.preventDefault();
-    this.fit(ids);
+    this.fit(ids, { say: true });
   },
 
   // THE BARE STAGE PANS, AND ZOOMS ABOUT THE POINTER.
@@ -1900,6 +1933,7 @@ const PbGraph = {
   // The stage drawn at `percent`, the point under the pointer kept there, and the server told once
   // the zoom rests.
   zoomTo(percent, clientX, clientY) {
+    this.acted();
     const viewport = this.viewport();
     const stage = this.stage();
     if (!viewport || !stage) return;
@@ -1996,8 +2030,9 @@ const PbGraph = {
 
   // The containers `ids` (every card on the stage when none are named) fill the view: the zoom
   // that fits them, never below `FIT_LEAST`, is drawn at once and told to the server, and the view
-  // is centred on them, or opens on their first cards when they are bigger than it.
-  fit(ids, { most } = {}) {
+  // is centred on them, or opens on their first cards when they are bigger than it. A fit the
+  // person asked for (`say`) that still leaves some of them out says so in the canvas's note.
+  fit(ids, { most, say = false } = {}) {
     const viewport = this.viewport();
     const stage = this.stage();
     if (!viewport || !stage) return;
@@ -2039,6 +2074,11 @@ const PbGraph = {
     viewport.scrollLeft = left;
     viewport.scrollTop = top;
     this.paintFrame();
+
+    const zoomed = this.zoom();
+    const room = [viewport.clientWidth - 2 * FIT_PAD, viewport.clientHeight - 2 * FIT_PAD];
+    if (say && (box.w * zoomed > room[0] || box.h * zoomed > room[1]))
+      this.note(this.el.dataset.noteFitLeast);
   },
 
   // A press or a drag on the minimap scrolls the view there as it goes.

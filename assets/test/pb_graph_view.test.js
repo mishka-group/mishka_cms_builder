@@ -158,7 +158,7 @@ describe("PbGraph's view", () => {
     expect(viewport.scrollTop).toBeGreaterThanOrEqual(AIR - 40);
   });
 
-  it("keeps what was in view when the view itself gets shorter, a bar opened over it", () => {
+  it("keeps what was in view when the view itself gets shorter, a bar the person opened over it", () => {
     let observed;
     globalThis.ResizeObserver = class {
       constructor(callback) {
@@ -172,6 +172,7 @@ describe("PbGraph's view", () => {
     mount(el);
     const top = viewport.scrollTop;
 
+    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     document.getElementById("air").style.padding = `${AIR - 60}px`;
     observed();
 
@@ -179,7 +180,7 @@ describe("PbGraph's view", () => {
     delete globalThis.ResizeObserver;
   });
 
-  it("keeps the middle of the view when the view gets wider, a side panel folded", () => {
+  it("keeps the middle of the view when the view gets wider, a side panel the person folded", () => {
     let observed;
     globalThis.ResizeObserver = class {
       constructor(callback) {
@@ -195,6 +196,7 @@ describe("PbGraph's view", () => {
     mount(el);
     const middle = viewport.scrollLeft + width / 2 - AIR;
 
+    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     width = 860;
     $("air").style.padding = `${AIR}px ${AIR}px ${AIR}px ${AIR + 260}px`;
     observed();
@@ -304,6 +306,29 @@ describe("PbGraph opening on a graph larger than the view", () => {
     expect(pushed).toEqual([["graph_zoom", { zoom: 60 }]]);
     expect(AIR + 40 * 0.6).toBeGreaterThanOrEqual(viewport.scrollTop);
     expect(AIR + (40 + 120) * 0.6).toBeLessThanOrEqual(viewport.scrollTop + 400);
+  });
+
+  it("a fit asked for that still leaves cards out says so; one that shows them all says nothing", () => {
+    const say = (el) => {
+      el.dataset.noteFitLeast = "Some groups are off screen.";
+      const note = document.createElement("p");
+      note.dataset.graphNote = "";
+      el.append(note);
+      return el;
+    };
+
+    const { hook } = mount(say(large(1200, 3000)));
+    hook.fit();
+    expect(document.querySelector("[data-graph-note]").dataset.shown).toBeUndefined();
+    hook.fit(null, { say: true });
+    expect($("stage").dataset.zoom).toBe("60");
+    expect(document.querySelector("[data-graph-note]").textContent).toBe("Some groups are off screen.");
+    expect(document.querySelector("[data-graph-note]").dataset.shown).toBe("true");
+
+    for (const hook of live.splice(0)) hook.destroyed();
+    const fits = mount(say(markup()));
+    fits.hook.fit(null, { say: true });
+    expect(document.querySelector("[data-graph-note]").dataset.shown).toBeUndefined();
   });
 
   it("keeps the zoom it had when every card already fits", () => {

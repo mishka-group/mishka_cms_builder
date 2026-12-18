@@ -573,6 +573,88 @@ defmodule MishkaCmsBuilder.Graph.RouteTest do
     end
   end
 
+  describe "labels of lines out of one port" do
+    @texts ["1. Success", "2. Failure", "3. Approved"]
+
+    # The badge the canvas draws round a label: as wide as its text and its padding, 24 px high.
+    defp badge({x, y}, text) do
+      w = String.length(text) * 7 + 38
+      {x - div(w, 2), y - 12, x + div(w, 2), y + 12}
+    end
+
+    defp leg_rects(points) do
+      points
+      |> Enum.chunk_every(2, 1, :discard)
+      |> Enum.map(fn [{x1, y1}, {x2, y2}] ->
+        {min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)}
+      end)
+    end
+
+    defp touches?({l1, t1, r1, b1}, {l2, t2, r2, b2}),
+      do: l1 <= r2 and l2 <= r1 and t1 <= b2 and t2 <= b1
+
+    defp fan(source, targets, opts) do
+      boxes = Map.new([{"source", source} | Enum.with_index(targets, &{"t#{&2}", &1})])
+
+      edges =
+        for {text, n} <- Enum.with_index(@texts),
+            do: %{id: "e#{n}", from: "source", to: "t#{n}", label: text}
+
+      {boxes, edges, Route.routes(%{boxes: boxes, edges: edges}, opts)}
+    end
+
+    defp assert_spread({boxes, edges, routes}) do
+      badges = for %{id: id, label: text} <- edges, do: {id, badge(routes[id].label, text)}
+
+      for {id, badge} <- badges,
+          {other, route} <- routes,
+          other != id,
+          leg <- leg_rects(route.points) do
+        refute touches?(badge, leg), "the badge of #{id} sits on #{other}'s line #{inspect(leg)}"
+      end
+
+      for {id, badge} <- badges, {other, badge2} <- badges, id < other do
+        refute touches?(badge, badge2), "the badge of #{id} sits on #{other}'s"
+      end
+
+      for {id, badge} <- badges, {name, box} <- boxes do
+        refute touches?(badge, Search.rect(box)), "the badge of #{id} sits on #{name}"
+      end
+
+      for %{id: id} <- edges, do: assert(on_line?(routes[id].label, routes[id].points))
+    end
+
+    @down [direction: :down, edge: [stub: 16]]
+
+    test "three lines out of a card's foot each keep their badge off the others' lines and bends" do
+      source = %{x: 300, y: 0, w: 262, h: 140}
+      targets = for x <- [300, 620, 940], do: %{x: x, y: 300, w: 262, h: 140}
+
+      assert_spread(fan(source, targets, @down))
+    end
+
+    test "three lines out of a card's head, to groups above it, keep their badges apart" do
+      source = %{x: 300, y: 400, w: 262, h: 140}
+      targets = for x <- [300, 620, 940], do: %{x: x, y: 0, w: 262, h: 140}
+
+      assert_spread(fan(source, targets, @down))
+    end
+
+    test "three lines out of a card's right side keep their badges off each other's lines" do
+      source = %{x: 0, y: 300, w: 262, h: 140}
+      targets = for y <- [300, 520, 740], do: %{x: 640, y: y, w: 262, h: 140}
+
+      assert_spread(fan(source, targets, []))
+    end
+
+    test "three lines out of a card's left side keep their badges off each other's lines" do
+      source = %{x: 900, y: 300, w: 262, h: 140}
+      targets = for y <- [300, 520, 740], do: %{x: 0, y: y, w: 262, h: 140}
+
+      assert_spread(fan(source, targets, []))
+    end
+  end
+
   describe "a graph that flows down" do
     @decide %{x: 300, y: 40, w: 262, h: 140}
     @publish %{x: 0, y: 300, w: 262, h: 140}

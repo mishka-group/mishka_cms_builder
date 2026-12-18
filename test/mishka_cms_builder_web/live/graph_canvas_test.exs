@@ -85,10 +85,91 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
 
   defp undo(view), do: render_hook(view, "shortcut", %{"key" => "undo"})
 
+  defp plus_point(view, selector) do
+    ~r/translate\((-?\d+) (-?\d+)\)/
+    |> Regex.run(attribute(view, selector, "transform"), capture: :all_but_first)
+    |> Enum.map(&String.to_integer/1)
+  end
+
+  defp attribute(view, selector, name) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(selector)
+    |> LazyHTML.attribute(name)
+    |> List.first()
+  end
+
+  describe "a line of a colour of its own" do
+    test "is drawn in it: line, arrowhead, glow and badge, the badge's words black or white",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      {:ok, _session} =
+        DocumentSession.apply_op(session().token, %{
+          "kind" => "set_edge",
+          "id" => "p2",
+          "item" => %{"tone" => "#F5D90A", "label" => "Paid"}
+        })
+
+      {:ok, _session} =
+        DocumentSession.apply_op(session().token, %{
+          "kind" => "set_edge",
+          "id" => "p3",
+          "item" => %{"tone" => "#1d3a8a", "label" => "Late"}
+        })
+
+      render_click(view, "select", %{"type" => "edge", "id" => "p2"})
+
+      assert attribute(view, "#pb-graph-edge-p2", "stroke") == "#f5d90a"
+
+      assert attribute(view, "#pb-graph-edge-p2", "marker-end") ==
+               "url(#pb-graph-arrow-hex-f5d90a)"
+
+      assert attribute(view, "#pb-graph-arrow-hex-f5d90a path", "fill") == "#f5d90a"
+      assert attribute(view, "#pb-graph-edge-halo-p2", "stroke") == "#f5d90a"
+      assert attribute(view, "#pb-graph-edge-halo-p2", "stroke-opacity") == ".34"
+
+      paid = attribute(view, "[data-label-for=p2]", "style")
+      assert paid =~ "color:#000000"
+      assert paid =~ "background-color:#f5d90a"
+      assert attribute(view, "[data-label-for=p3]", "style") =~ "color:#ffffff"
+
+      assert attribute(view, "#pb-graph-edge-p1", "marker-end") =~
+               ~r/^url\(#pb-graph-arrow-[a-z_]+\)$/
+    end
+
+    test "a tone that is no colour and no name is refused, the line kept as it was",
+         %{conn: conn} do
+      {:ok, _view, _html} = live(conn, @path)
+      before = Enum.find(graph().edges, &(&1.id == "p2")).tone
+
+      for tone <- ["#f5d90a\" onload=\"x", "#fff", "red;background:url(x)"] do
+        assert {:error, _reason} =
+                 DocumentSession.apply_op(session().token, %{
+                   "kind" => "set_edge",
+                   "id" => "p2",
+                   "item" => %{"tone" => tone}
+                 })
+      end
+
+      assert Enum.find(graph().edges, &(&1.id == "p2")).tone == before
+    end
+
+    test "a line just drawn opens its menu as fresh, so its name field takes the focus",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      hook(view, "graph_connect", %{"from" => "start", "to" => "done"})
+
+      assert_push_event(view, "pb:graph-line-menu", %{id: id, fresh: true})
+      assert Enum.any?(graph().edges, &(&1.id == id))
+    end
+  end
+
   describe "a step put on an arrow" do
     test "the arrow's \"+\" is drawn with it, for an editor only", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
-      assert has_element?(view, "[data-edge-plus=p1][role=button][tabindex='0']")
+      assert has_element?(view, "[data-edge-plus=p2][role=button][tabindex='0']")
     end
 
     test "a pick from its quick add goes between the two cards, chosen: the arrow keeps its id, one undo step",
@@ -193,10 +274,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
 
       assert has_attribute?(
                view,
-               "[data-edge-hit=p1][role=button][tabindex='0']",
+               "#pb-graph-container-start [data-line-of=p1][role=button][tabindex='0']",
                "aria-label",
                "Line from Start to Do the work"
              )
+
+      assert has_element?(view, "[data-edge-hit=p1][tabindex='-1']")
 
       refute has_element?(view, "[data-edge-end][tabindex='0']")
 
@@ -208,6 +291,32 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
              )
 
       assert has_element?(view, "[data-edge-end=to][data-edge-of=p1][role=button][tabindex='0']")
+    end
+
+    test "each line's stop sits in the card it leaves, after the card's own buttons, so Tab goes from a card to its lines",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      order =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query(
+          "#pb-graph-container-work [data-grip], #pb-graph-container-work [data-line-of]"
+        )
+        |> Enum.map(&(LazyHTML.attribute(&1, "data-line-of") |> List.first()))
+
+      assert order == [nil, "p2", "p3"]
+      refute has_element?(view, "#pb-graph-container-work [data-line-of=p1]")
+      refute has_element?(view, "[tabindex='0'][data-edge-hit]")
+
+      focus = view |> attribute("#pb-graph-line-stop-p2", "phx-focus") |> JSON.decode!()
+      blur = view |> attribute("#pb-graph-line-stop-p2", "phx-blur") |> JSON.decode!()
+
+      assert [["set_attr", %{"attr" => ["data-focus", "true"], "to" => "#pb-graph-edge-hit-p2"}]] =
+               focus
+
+      assert [["remove_attr", %{"attr" => "data-focus", "to" => "#pb-graph-edge-hit-p2"}]] = blur
     end
 
     test "the canvas carries the drop pill's words and the name a new group gets",
@@ -368,6 +477,89 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       assert %{shortcut: "↵"} = by_key["into"]
 
       assert Enum.all?(Map.values(by_key), &(&1.checked == false and &1.disabled == false))
+    end
+
+    test "a line's menu opens with which line it is, and offers Reset the route only once its route is drawn by hand",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      entries = fn ->
+        hook(view, "graph_ctx_menu", %{"type" => "edge", "id" => "p1"})
+        assert_reply(view, %{items: items})
+        items
+      end
+
+      assert [%{kind: "title", label: title} | rest] = entries.()
+      assert String.replace(title, ["\u2068", "\u2069"], "") == "From Start to Do the work"
+      refute Enum.any?(rest, &(&1[:key] == "reset_route"))
+      refute Enum.any?(rest, &(&1[:kind] == "title"))
+
+      hook(view, "graph_route", %{"id" => "p1", "end" => "from", "side" => "bottom"})
+      assert Enum.any?(entries.(), &(&1[:key] == "reset_route"))
+
+      hook(view, "graph_ctx_menu", %{"type" => "container", "id" => "work"})
+      assert_reply(view, %{items: items})
+      refute Enum.any?(items, &(&1.kind == "title"))
+    end
+
+    test "a line's \"+\" sits off the middle of the line and takes a press only once the line is chosen",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      plus = "#pb-graph-edge-plus-p2"
+
+      assert attribute(view, plus, "pointer-events") == "none"
+      assert attribute(view, plus, "class") =~ "focus:[pointer-events:all]"
+
+      hook(view, "graph_drag", %{"ids" => ["work"], "dx" => 0, "dy" => 0})
+      assert_reply(view, %{routes: %{"p2" => %{label: [lx, ly]}}})
+
+      refute attribute(view, plus, "transform") == "translate(#{lx} #{ly})",
+             "the plus is not on the line's middle"
+
+      view |> element("#pb-graph-edge-hit-p2") |> render_click()
+      assert attribute(view, plus, "pointer-events") == "all"
+    end
+
+    test "a line's \"+\" keeps clear of both its ends, and a line too short for that has none",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      plus = "#pb-graph-edge-plus-p2"
+
+      refute has_element?(view, "#pb-graph-edge-plus-p1"),
+             "p1 is 104 px long: half way to its middle is on the group's \"Add the next group\""
+
+      hook(view, "graph_drag", %{"ids" => ["work"], "dx" => 0, "dy" => 0})
+      assert_reply(view, %{routes: %{"p2" => %{points: points}}})
+      [x, y] = plus_point(view, plus)
+
+      for [ex, ey] <- [hd(points), List.last(points)],
+          do: assert(:math.sqrt((x - ex) ** 2 + (y - ey) ** 2) >= 48)
+
+      %{boxes: %{"work" => box}} = GraphCanvas.scene(graph(), GraphDemo)
+      hook(view, "graph_place", %{"id" => "check", "x" => box.x + box.w + 60, "y" => box.y})
+
+      refute has_element?(view, plus)
+      assert has_element?(view, "#pb-graph-edge-hit-p2")
+    end
+
+    test "the canvas carries the note a fit says when some groups stay off screen", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      assert has_attribute?(
+               view,
+               "#pb-graph",
+               "data-note-fit-least",
+               "Some groups are off screen at the smallest readable size. Tidy up or scroll."
+             )
+    end
+
+    test "the canvas's note keeps showing through a patch, so a press on a watched line can say why",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      kept = view |> attribute("#pb-graph-note", "phx-mounted") |> JSON.decode!()
+
+      assert Enum.any?(kept, &match?(["ignore_attrs", %{"attrs" => ["data-shown"]}], &1))
     end
 
     test "an icon a kind's menu item names is drawn when the set holds it, and leaves room when not" do
@@ -671,6 +863,25 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
 
       assert has_element?(view, "[data-tree-row=p1] [data-tree-pipe]")
       refute view |> element("[data-tree-row=p1] [data-tree-pick]") |> render() =~ "→"
+    end
+
+    test "a pipe of a colour of its own shows that colour on its row, its arrow and its words", %{
+      conn: conn
+    } do
+      {:ok, view, _html} = live(conn, @path <> "?left=layers")
+
+      {:ok, _session} =
+        DocumentSession.apply_op(session().token, %{
+          "kind" => "set_edge",
+          "id" => "p1",
+          "item" => %{"tone" => "#1D3A8A"}
+        })
+
+      row = view |> element("[data-tree-row=p1] [data-tree-pipe]") |> render()
+
+      assert row =~ ~s(data-tree-pipe="#1d3a8a")
+      assert row =~ "color:color-mix(in oklab, #1d3a8a 70%, var(--pb-text))"
+      assert row =~ "color:#1d3a8a"
     end
 
     test "a row's trash button removes its part", %{conn: conn} do

@@ -70,6 +70,8 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgentsTest do
   alias MishkaCmsBuilder.Plugins.HubOpenToAgents
   alias MishkaCmsBuilderWeb.Live.OpenToAgentsTest.{Harness, KindDocuments}
 
+  @page "admin:dashboard:runtime:page"
+
   setup %{site: site} do
     other = create_site!()
     master = create_admin("m#{System.unique_integer([:positive])}@example.com")
@@ -135,6 +137,44 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgentsTest do
       assert view
              |> element("#open-to-agents-table [phx-value-action=\"turn_off\"]")
              |> has_element?()
+    end
+  end
+
+  describe "who turned it on" do
+    test "a site admin who may not read accounts reads You for their own, and another admin for a colleague's",
+         %{page: page, site: site} do
+      editor =
+        create_admin("e#{System.unique_integer([:positive])}@example.com", site.id, [@page])
+
+      colleague =
+        create_admin("c#{System.unique_integer([:positive])}@example.com", site.id, [@page])
+
+      own = create_page!(site_id: site.id, name: "Editor's own page")
+      on!(:page, page, colleague)
+      on!(:page, own, editor)
+
+      text = list(editor) |> render()
+
+      assert text =~ "Another admin of this site"
+      assert text =~ ~r/>\s*You\s*</
+      refute text =~ to_string(colleague.email)
+      refute text =~ "Unknown"
+    end
+
+    test "a master reads the address of whoever turned it on", %{
+      page: page,
+      master: master,
+      site: site
+    } do
+      colleague =
+        create_admin("c#{System.unique_integer([:positive])}@example.com", site.id, [@page])
+
+      on!(:page, page, colleague)
+
+      text = list(master) |> render()
+
+      assert text =~ to_string(colleague.email)
+      refute text =~ "Another admin of this site"
     end
   end
 

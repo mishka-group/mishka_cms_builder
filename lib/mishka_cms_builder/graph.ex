@@ -61,8 +61,9 @@ defmodule MishkaCmsBuilder.Graph.Edge do
   @moduledoc """
   A connection from one container (or node) to another: a workflow's pipe. `from` and `to` are ids.
   `on` is the kind's name for when it is taken (a condition's answer), `label` is drawn on it,
-  `tone` colours it (`:plain`, `:ok`, `:no` or `:loop`, or a tone the kind's document adds with
-  `edge_colours/0`, kept as its string name, such as `"on_timeout"`), and `max_visits` caps a loop.
+  `tone` colours it (`:plain`, `:ok`, `:no` or `:loop`, a tone the kind's document adds with
+  `edge_colours/0`, kept as its string name, such as `"on_timeout"`, or any colour as a
+  `"#rrggbb"` hex value, kept in lower case), and `max_visits` caps a loop.
   `data` is the kind's own map.
   """
   use GuardedStruct
@@ -70,6 +71,7 @@ defmodule MishkaCmsBuilder.Graph.Edge do
 
   @tones [:plain, :ok, :no, :loop]
   @tone_name ~r/^[a-z][a-z0-9_]{0,39}$/
+  @hex ~r/\A#[0-9a-f]{6}\z/
 
   guardedstruct do
     field(:id, String.t(),
@@ -102,6 +104,13 @@ defmodule MishkaCmsBuilder.Graph.Edge do
   @spec tone(atom(), term()) :: {:ok, atom(), atom() | String.t()} | {:error, atom(), String.t()}
   def tone(field, tone) when tone in @tones, do: {:ok, field, tone}
 
+  def tone(field, "#" <> _digits = tone) do
+    case Regex.match?(@hex, String.downcase(tone)) do
+      true -> {:ok, field, String.downcase(tone)}
+      false -> {:error, field, gettext("unknown tone")}
+    end
+  end
+
   def tone(field, tone) when is_binary(tone) do
     case {Enum.find(@tones, &(Atom.to_string(&1) == tone)), Regex.match?(@tone_name, tone)} do
       {nil, true} -> {:ok, field, tone}
@@ -111,6 +120,11 @@ defmodule MishkaCmsBuilder.Graph.Edge do
   end
 
   def tone(field, _tone), do: {:error, field, gettext("unknown tone")}
+
+  @doc "Whether `tone` is a colour of its own, a `\"#rrggbb\"` hex value, rather than a tone's name."
+  @spec hex?(term()) :: boolean()
+  def hex?(tone) when is_binary(tone), do: Regex.match?(@hex, tone)
+  def hex?(_tone), do: false
 end
 
 defmodule MishkaCmsBuilder.Graph do

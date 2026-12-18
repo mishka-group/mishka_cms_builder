@@ -145,6 +145,47 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
 
     assert MishkaCmsBuilderWeb.Live.KindHost.flash(:info, "Removed.", undo: true) == :ok
     assert_received {:kind_flash, :info, "Removed.", :undo}
+
+    open = {"Edit settings", {:select, {:node, "fetch"}}}
+
+    assert MishkaCmsBuilderWeb.Live.KindHost.flash(:info, "Added.", undo: true, action: open) ==
+             :ok
+
+    assert_received {:kind_flash, :info, "Added.", :undo, ^open}
+  end
+
+  test "a toast's own button chooses what it names and opens the Inspector, then closes",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    open = {"Edit settings", {:inspect, {:node, "fetch"}, "pb-kind-inspector-head"}}
+
+    send(view.pid, {:kind_flash, :info, "Made it a loop.", :undo, open})
+
+    assert view |> element("#flash-info-action") |> render() =~ "Edit settings"
+    assert has_element?(view, "#flash-info-undo")
+
+    view |> element("#flash-info-action") |> render_click()
+
+    assert live_assigns(view).session.selection == {:node, "fetch"}
+    assert view |> element("[data-focus-to]") |> render() =~ "#pb-kind-inspector-head"
+    refute has_element?(view, "#flash-info-action")
+    refute flashes(view) =~ "Made it a loop."
+  end
+
+  test "a toast's own button that would do anything but choose a part is not offered",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    send(view.pid, {:kind_flash, :info, "Changed.", nil, {"Do it", {:ops, [], "Nothing"}}})
+    assert flashes(view) =~ "Changed."
+    refute has_element?(view, "#flash-info-action")
+
+    send(view.pid, {:kind_flash, :info, "Chosen.", nil, {"Open", {:select, {:node, "fetch"}}}})
+    assert has_element?(view, "#flash-info-action")
+    refute has_element?(view, "#flash-info-undo")
+
+    send(view.pid, {:kind_flash, :info, "The step is called Fetch now."})
+    refute has_element?(view, "#flash-info-action")
   end
 
   test "a toast said with Undo steps back as ⌘Z does, and the next toast without it has none",

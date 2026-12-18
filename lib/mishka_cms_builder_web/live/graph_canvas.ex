@@ -30,8 +30,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   and pushes `graph_zoom` when it rests. A dragged container snaps to guides against the other cards, and to
   a grid, as the kind's `snap` says. A kind draws its own node, container body and edge label
   through the `graph` section's `node_component`, `container_component` and
-  `edge_label_component`; each is called with the item and `selected?`, and a node with the
-  kind's `overlay` too (`MishkaCmsBuilderWeb.Live.KindHost`), so it can draw a live state on it.
+  `edge_label_component`; each is called with the item and `selected?`, an edge label with
+  `siblings` too (the edges that leave the same container, in their list order, itself among
+  them, so a label such as "Otherwise" or "2." is worked out as it is drawn and never goes
+  stale), and a node with the kind's `overlay` too (`MishkaCmsBuilderWeb.Live.KindHost`), so it can draw a live state on it.
   A container is also handed `inside`, the label of the container it sits in (`nil` on the
   stage), so its body can say whose step it is. The words the kind's `marks/2` answers for a node or a
   container are drawn by the builder alone, never by the kind's components, so they keep one look
@@ -58,8 +60,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   The keyboard does what the pointer does: every container is a named `group`, and every port,
   line and chosen line's end is a focusable button named for what it joins. Enter on a port draws a
   line: the arrow keys go through the cards the kind would take it to and Enter joins, through the
-  same `graph_connect_start` and `graph_connect` a drag pushes; Enter on a line chooses it, and
-  Enter on one of its ends carries that end (`graph_reconnect`). The canvas's note (`aria-live`)
+  same `graph_connect_start` and `graph_connect` a drag pushes; Enter or Space on a line chooses it
+  and opens its menu, as a press, a right press or a long press on a phone does, and Enter on one
+  of its ends carries that end (`graph_reconnect`). The canvas's note (`aria-live`)
   says each step, in the words of its `data-note-wire-*` attributes.
 
   `outline/1` is the same graph as a tree: each container on the stage, then what it holds in the
@@ -90,6 +93,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Clipboard
   alias MishkaCmsBuilder.Graph.Container
+  alias MishkaCmsBuilder.Graph.Edge
   alias MishkaCmsBuilder.Graph.Layout
   alias MishkaCmsBuilder.Graph.Op
   alias MishkaCmsBuilder.Graph.Route
@@ -112,6 +116,11 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   # How far from an arc's far leg (its label's line) the arc's "+" sits, along its outer leg.
   @plus_under 24
+
+  # The least distance from a line's "+" to either end of the line, in stage px: the "Add the next
+  # group" button sits 24 px out of a card's side and is 20 px round, the "+" is 18 px round, so
+  # closer than this they overlap and a press takes the button.
+  @plus_clear 48
 
   @impl MishkaCmsBuilderWeb.Canvas
   def document_module, do: Document.Graph
@@ -150,7 +159,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     end
   end
 
-  def run(:fit, _session), do: {:push, "pb:graph-fit", %{}}
+  def run(:fit, _session), do: {:push, "pb:graph-fit", %{say: true}}
 
   def run({:op, :add_container}, %{document: graph, kind: kind, selection: selection}) do
     opts = Keyword.put(Scene.options(kind), :near, selected_container(graph, selection))
@@ -259,8 +268,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       `check/3` say, without changing anything, and the `refused` ones by id with the kind's
       reason, for the drop pill;
     * `graph_connect` — the line let go on the card `to`: the edge the kind's `new_edge/4` makes
-      (a plain `%{from, to}` when it has none, never one from a card to itself), its ops, the
-      window it opens with `%{from, to}`, or its refusal;
+      (a plain `%{from, to}` when it has none, never one from a card to itself), chosen and its
+      menu opened at once (`pb:graph-line-menu`, `id`, `fresh`: the focus starts in a text
+      field item there, to name the line), its ops, the window it opens with
+      `%{from, to}`, or its refusal;
     * `graph_place_many` — several containers let go together, `places` a list of `id`, `x`, `y`:
       one undo step; an id that is no container is left out;
     * `graph_remove_many` — Delete on several chosen parts, `ids` (containers and nodes): the
@@ -292,8 +303,21 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       `builder:context:actions` whose `config.shown` lets them show for that part
       (`MishkaCmsBuilderWeb.Live.KindParts.shown_for?/2`), as `items`: entries of `kind`
       `"item"` (`key`, `label`, `icon` as `Panels.icon_shapes/1`, `shortcut`, `meta`, `tone`
-      `"default"` or `"danger"`, `checked`, `disabled`), `"heading"` (`label`) and
-      `"separator"`, one section per item `group`, and the `check` mark's shapes; `ctx` with a
+      `"default"` or `"danger"`, `colour`, the line colour of the edge tone its `config.tone`
+      names, `checked`, `choice`, `choices` (`id`, `label`, from `config.choices`, see
+      `MishkaCmsBuilderWeb.Live.KindParts.choices/2`, each with the `colour` of the edge tone it
+      names), `as` (`"field"` when `config.input` is `:text`: a text field opening with `picked`,
+      `placeholder`, its `choices` as chips that fill it, Enter runs the item with `name`;
+      `"colour"` when it is `:colour`: a colour field opening with `picked`, a pick runs it with
+      `colour`, `"#rrggbb"`; `"dots"` when `config.choices_as` is `:dots`, a row of colour dots,
+      with one more for a line of a colour of its own; else `"items"`), `picked`
+      (`KindParts.picked/2`), `placeholder` (`config.placeholder`), `disabled`), `"heading"`
+      (`label`) and
+      `"separator"`, one section per item `group`, and the `check` mark's shapes; an edge's
+      menu opens with a `"title"` (`label`, "From A to B"), and leaves out "Reset the route"
+      while the line has no route drawn by hand. `choice` marks one of a set (a line's kinds):
+      an item whose `config` has `checked`, unless its `config.choice` says otherwise, shown as a
+      radio item, checked or not; `ctx` with a
       builder item (`rename`, `duplicate`, `remove`, `tidy`, `fit`, `add_container`) makes it;
     * `graph_copy` (`ids`) — hands the host the parts, what they hold and the edges among them
       to keep as the page's clipboard (`{:clip, kept, outcome}`) and answers only an opaque `clip`
@@ -377,7 +401,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       when is_binary(from) and is_binary(to) do
     case Info.graph_connect!(session.kind) && new_edge(session, from, to, ctx) do
       false -> {:error, gettext("Lines are not drawn by hand on this canvas.")}
-      {:ok, edge} -> {:apply, %{kind: :add_edge, item: Map.merge(%{from: from, to: to}, edge)}}
+      {:ok, edge} -> hand_drawn(Map.merge(%{id: Op.new_id("e"), from: from, to: to}, edge))
       {:ops, ops, label} -> {:apply_all, ops, label}
       {:window, module} -> {:window, module, %{from: from, to: to}}
       {:error, sentence} -> {:error, sentence}
@@ -525,13 +549,17 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       Enum.filter(KindParts.context_actions(session.kind, ctx.actor), &KindParts.on?(&1, where))
 
     target = menu_target(actions, where, params["id"], session, ctx)
+    tones = Info.edge_tones(session.kind)
 
     items =
       for action <- actions,
+          own_shown?(action, where, params["id"], session),
           KindParts.shown_for?(action, target),
-          do: menu_item(action, where, target)
+          do: menu_item(action, where, target, tones)
 
-    {:reply, %{items: menu_entries(items), check: Panels.icon_shapes("check")}}
+    entries = menu_title(where, params["id"], session) ++ menu_entries(items)
+
+    {:reply, %{items: entries, check: Panels.icon_shapes("check")}}
   end
 
   def event("graph_copy", params, session, _scene, _ctx) do
@@ -755,19 +783,106 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   defp pasted({:ops, ops, label}), do: revealed({:apply_all, ops, label})
   defp pasted({:error, sentence}), do: {:error, sentence}
 
-  defp menu_item(action, where, target) do
-    %{
+  defp menu_item(action, where, target, tones) do
+    own_colour(%{
       kind: "item",
       key: action.key,
       label: translate(action.label),
       icon: Panels.icon_shapes(action.icon),
+      colour: menu_colour(tones, action.config[:tone]),
       shortcut: action.shortcut || shortcut(action.key),
       meta: translate(action.config[:meta]),
       tone: (action.group == "danger" && "danger") || "default",
       checked: KindParts.flag?(action, :checked, target),
+      choice: choice?(action),
+      choices: menu_choices(action, target, tones),
+      as: drawn_as(action.config),
+      picked: KindParts.picked(action, target),
+      placeholder: translate(action.config[:placeholder]),
       disabled: KindParts.flag?(action, :disabled, target),
       section: menu_section(action, where)
-    }
+    })
+  end
+
+  # How the menu draws an item: a row of colour dots, a text field over its choices as chips, a
+  # colour field, or a plain item (a submenu when it has several choices).
+  defp drawn_as(%{input: :text}), do: "field"
+  defp drawn_as(%{input: :colour}), do: "colour"
+  defp drawn_as(%{choices_as: :dots}), do: "dots"
+  defp drawn_as(_config), do: "items"
+
+  # A row of dots on a line of a colour of its own shows that colour as one more dot, picked.
+  defp own_colour(%{as: "dots", picked: picked, choices: choices} = item) do
+    case Edge.hex?(picked) and not Enum.any?(choices, &(&1.id == picked)) do
+      true ->
+        own = %{id: picked, label: picked, colour: picked, ink: KindParts.ink_on(picked)}
+        %{item | choices: choices ++ [own]}
+
+      false ->
+        item
+    end
+  end
+
+  defp own_colour(item), do: item
+
+  # One of a set of choices (a line's kinds): an item whose `config` asks whether it is checked,
+  # unless it says otherwise with `choice`. Every one shows checked or not, so a screen reader
+  # reads the set as radio items.
+  defp choice?(%{config: %{choice: choice}}) when is_boolean(choice), do: choice
+  defp choice?(%{config: %{} = config}), do: is_map_key(config, :checked)
+  defp choice?(_action), do: false
+
+  # A builder item that does nothing on the part pressed is left out: "Reset the route" on a
+  # line with no route drawn by hand.
+  defp own_shown?(%{key: "reset_route"}, :edge, id, session) when is_binary(id),
+    do: session.document.edges |> Enum.find(%{}, &(&1.id == id)) |> Route.route_of() != %{}
+
+  defp own_shown?(_action, _where, _id, _session), do: true
+
+  # A line's menu opens with which line it is, in the words its line reads with.
+  defp menu_title(:edge, id, session) when is_binary(id) do
+    case Enum.find(session.document.edges, &(&1.id == id)) do
+      %{from: from, to: to} ->
+        graph = session.document
+
+        [
+          %{
+            kind: "title",
+            label:
+              gettext("From {$from} to {$to}",
+                from: target_label(graph, from),
+                to: target_label(graph, to)
+              )
+          }
+        ]
+
+      nil ->
+        []
+    end
+  end
+
+  defp menu_title(_where, _id, _session), do: []
+
+  # The line colour of the edge tone an item names (`config.tone`, as a string or as one of the
+  # kind's own tones, or a `"#rrggbb"` colour itself), so an item that makes a line of that tone
+  # shows it; `nil` for any other.
+  defp menu_choices(action, target, tones) do
+    for %{tone: tone} = choice <- KindParts.choices(action, target),
+        do: choice |> Map.delete(:tone) |> Map.put(:colour, menu_colour(tones, tone))
+  end
+
+  defp menu_colour(_tones, nil), do: nil
+
+  defp menu_colour(tones, tone) do
+    case Edge.hex?(tone) do
+      true ->
+        tone
+
+      false ->
+        Enum.find_value(tones, fn {name, colours} ->
+          to_string(name) == to_string(tone) && colours.line
+        end)
+    end
   end
 
   # On the bare canvas Paste adds, so it sits with Add a group.
@@ -808,7 +923,11 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   # Whether an item asks a function of the pressed part: whether it shows, is checked or is off.
   defp asks?(%{config: config}) when is_map(config),
-    do: Enum.any?([:shown, :checked, :disabled], &match?({_module, _function}, config[&1]))
+    do:
+      Enum.any?(
+        [:shown, :checked, :disabled, :choices, :picked],
+        &match?({_module, _function}, config[&1])
+      )
 
   defp asks?(_action), do: false
 
@@ -1067,6 +1186,17 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   # The edge a line dragged from `from` to `to` makes: the kind's `new_edge/4`, or a plain edge
   # between two different cards.
+  # A line drawn by hand is chosen and its menu opened at once (`pb:graph-line-menu`), so what it
+  # is (a kind's success or failure path) is one press away.
+  defp hand_drawn(%{id: id} = item),
+    do:
+      {:all,
+       [
+         {:apply, %{kind: :add_edge, item: item}},
+         {:select, {:edge, id}},
+         {:push, "pb:graph-line-menu", %{id: id, fresh: true}}
+       ]}
+
   defp new_edge(session, from, to, ctx) do
     document = Info.editor_document!(session.kind)
 
@@ -1499,6 +1629,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             label: edge_line(known.graph, edge),
             icon: nil,
             item: edge,
+            siblings: edges,
             tone: edge.tone,
             depth: depth + 1,
             parent: container.id,
@@ -1563,6 +1694,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         drawn: scene.drawn,
         routes:
           for(edge <- session.document.edges, route = scene.routes[edge.id], do: {edge, route}),
+        pluses: Map.new(scene.routes, fn {id, route} -> {id, plus_at(route)} end),
+        lines_out: lines_out(session.document, scene.routes),
+        siblings: siblings(session.document),
         node_component: assigns.kind |> Info.graph_node_component() |> set(),
         container_component: assigns.kind |> Info.graph_container_component() |> set(),
         edge_label_component: assigns.kind |> Info.graph_edge_label_component() |> set(),
@@ -1596,6 +1730,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       data-port-y={@port_y}
       data-snap-grid={@snap[:grid]}
       data-note-watching={@watching || gettext("You are only watching: nothing here can be moved.")}
+      data-note-fit-least={
+        gettext("Some groups are off screen at the smallest readable size. Tidy up or scroll.")
+      }
       data-note-offline={
         gettext("The move was not saved: the page lost its connection. The card went back.")
       }
@@ -1609,6 +1746,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       data-say-refused={gettext("Can't connect here: {$reason}", reason: "{reason}")}
       data-say-refused-why={gettext("it does not take this line")}
       data-note-press-only={gettext("This is not dragged: press it to use it.")}
+      data-say-find={gettext("Search…")}
       data-note-wire-start={
         gettext("Drawing a line: the arrow keys choose where it goes, Enter joins, Escape stops.")
       }
@@ -1673,6 +1811,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         role="status"
         aria-live="polite"
         phx-update="ignore"
+        phx-mounted={JS.ignore_attributes(["data-shown"])}
         class="pointer-events-none absolute left-1/2 top-3 z-40 m-0 hidden -translate-x-1/2 rounded-lg bg-(--pb-toast) px-3 py-1.5 text-[12px] font-semibold text-white data-[shown]:block"
       >
       </p>
@@ -1736,7 +1875,34 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 >
                   <path d="M0 0 L8 4 L0 8 z" fill={colours.line} />
                 </marker>
+                <marker
+                  :for={hex <- hex_tones(@routes)}
+                  id={arrow_id(hex)}
+                  viewBox="0 0 8 8"
+                  refX="7"
+                  refY="4"
+                  markerWidth="7"
+                  markerHeight="7"
+                  orient="auto"
+                >
+                  <path d="M0 0 L8 4 L0 8 z" fill={hex} />
+                </marker>
               </defs>
+              <path
+                :for={{edge, route} <- @routes}
+                :if={selected?(@selection, :edge, edge.id)}
+                id={"pb-graph-edge-halo-#{edge.id}"}
+                data-testid="graph-edge-halo"
+                data-edge-halo={edge.id}
+                d={route.d}
+                aria-hidden="true"
+                fill="none"
+                stroke={halo_stroke(edge)}
+                stroke-opacity={halo_opacity(edge)}
+                stroke-width="16"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
               <path
                 :for={{edge, route} <- @routes}
                 id={"pb-graph-edge-#{edge.id}"}
@@ -1754,7 +1920,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 stroke={tone(@tones, edge.tone).line}
                 stroke-width={stroke(@line[:width], selected?(@selection, :edge, edge.id))}
                 stroke-dasharray={if edge.tone == :loop, do: "5 4"}
-                marker-end={@line[:ends] == :arrow && "url(#pb-graph-arrow-#{edge.tone})"}
+                marker-end={@line[:ends] == :arrow && "url(##{arrow_id(edge.tone)})"}
                 style={"--pb-edge-w:#{@line[:width]}px"}
                 class="transition-[stroke-width,opacity] data-[splice]:[stroke-width:calc(var(--pb-edge-w)+2.25px)] data-[splice]:stroke-(--pb-focus) data-[splice]:[filter:drop-shadow(0_0_1.5px_var(--pb-focus-glow))_drop-shadow(0_0_3px_var(--pb-focus-glow))] data-[walked=yes]:[stroke-width:calc(var(--pb-edge-w)+1.25px)] data-[walked=no]:opacity-55"
               />
@@ -1774,39 +1940,32 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   data-testid="graph-edge-hit"
                   data-edge-hit={edge.id}
                   role="button"
-                  tabindex="0"
-                  aria-label={
-                    gettext("Line from {$from} to {$to}",
-                      from: target_label(@graph, edge.from),
-                      to: target_label(@graph, edge.to)
-                    )
-                  }
+                  tabindex="-1"
+                  aria-label={line_label(@graph, edge)}
                   aria-pressed={to_string(selected?(@selection, :edge, edge.id))}
+                  aria-haspopup={@editable? && "menu"}
                   d={route.d}
                   fill="none"
                   stroke="transparent"
-                  stroke-width="12"
+                  stroke-width="16"
                   pointer-events="stroke"
-                  class={[
-                    "cursor-pointer outline-none hover:[stroke:rgba(139,135,234,.38)] focus-visible:[stroke:rgba(139,135,234,.38)]",
-                    selected?(@selection, :edge, edge.id) && "[stroke:rgba(139,135,234,.38)]"
-                  ]}
+                  class="cursor-pointer outline-none pointer-coarse:[stroke-width:28px] hover:[stroke:rgba(139,135,234,.16)] focus-visible:[stroke:rgba(139,135,234,.16)] data-[focus]:[stroke:rgba(139,135,234,.28)]"
                   phx-click="select"
                   phx-value-type="edge"
                   phx-value-id={edge.id}
                 />
                 <g
-                  :if={@editable?}
+                  :if={@editable? and @pluses[edge.id] != nil}
                   id={"pb-graph-edge-plus-#{edge.id}"}
                   data-testid="graph-edge-plus"
                   data-edge-plus={edge.id}
                   role="button"
                   tabindex="0"
                   aria-label={gettext("Add a step on this line")}
-                  transform={plus_at(route, @badges[edge.id])}
-                  pointer-events="all"
+                  transform={@pluses[edge.id]}
+                  pointer-events={(selected?(@selection, :edge, edge.id) && "all") || "none"}
                   class={[
-                    "cursor-pointer opacity-0 transition-opacity hover:opacity-100 focus:opacity-100 focus:outline-none group-hover/edge:opacity-100",
+                    "cursor-pointer opacity-0 transition-opacity hover:opacity-100 focus:opacity-100 focus:outline-none focus:[pointer-events:all] group-hover/edge:opacity-100",
                     selected?(@selection, :edge, edge.id) && "opacity-100"
                   ]}
                 >
@@ -1864,6 +2023,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               <.part
                 component={@edge_label_component}
                 edge={edge}
+                siblings={@siblings[edge.id]}
                 selected?={selected?(@selection, :edge, edge.id)}
               >
                 {edge.label || @words.edge}
@@ -2059,6 +2219,22 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               >
                 +
               </button>
+              <span
+                :for={edge <- Map.get(@lines_out, container.id, [])}
+                id={"pb-graph-line-stop-#{edge.id}"}
+                data-testid="graph-line-stop"
+                data-line-of={edge.id}
+                role="button"
+                tabindex="0"
+                aria-label={line_label(@graph, edge)}
+                aria-pressed={to_string(selected?(@selection, :edge, edge.id))}
+                aria-haspopup={@editable? && "menu"}
+                phx-focus={
+                  JS.set_attribute({"data-focus", "true"}, to: "#pb-graph-edge-hit-#{edge.id}")
+                }
+                phx-blur={JS.remove_attribute("data-focus", to: "#pb-graph-edge-hit-#{edge.id}")}
+                class="sr-only"
+              />
             </section>
 
             <svg
@@ -2555,7 +2731,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
           overlay: assigns.overlay,
           node_component: kind |> Info.graph_node_component() |> set(),
           container_component: kind |> Info.graph_container_component() |> set(),
-          edge_label_component: kind |> Info.graph_edge_label_component() |> set()
+          edge_label_component: kind |> Info.graph_edge_label_component() |> set(),
+          siblings: siblings(session.document)
         }
       )
 
@@ -2706,6 +2883,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               <.part
                 component={@tree.edge_label_component}
                 edge={edge}
+                siblings={@tree.siblings[edge.id]}
                 selected?={selected?(@tree.selection, :edge, edge.id)}
               >
                 {edge.label}
@@ -2744,6 +2922,39 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   defp inside(_graph, %Container{parent: nil}), do: nil
   defp inside(graph, %Container{parent: parent}), do: target_label(graph, parent)
 
+  defp line_label(graph, edge) do
+    gettext("Line from {$from} to {$to}",
+      from: target_label(graph, edge.from),
+      to: target_label(graph, edge.to)
+    )
+  end
+
+  # The drawn lines by the card they leave: a card's own, and those of the steps it holds, so the
+  # card can carry each line's keyboard stop.
+  # The edges that leave the same container as each edge, in their list order, by the edge's
+  # id: one pass over the nodes and one over the edges, once a render.
+  defp siblings(%Graph{nodes: nodes, edges: edges}) do
+    homes = Map.new(nodes, &{&1.id, &1.container})
+
+    edges
+    |> Enum.group_by(&Map.get(homes, &1.from, &1.from))
+    |> Enum.flat_map(fn {_home, group} -> Enum.map(group, &{&1.id, group}) end)
+    |> Map.new()
+  end
+
+  defp lines_out(graph, routes) do
+    graph.edges
+    |> Enum.filter(&Map.has_key?(routes, &1.id))
+    |> Enum.group_by(&source_card(graph, &1.from))
+  end
+
+  defp source_card(graph, id) do
+    case Graph.get(graph, id) do
+      %Graph.Node{container: container} -> container
+      _container -> id
+    end
+  end
+
   defp target_label(graph, id) do
     case Graph.get(graph, id) do
       %{label: label} when is_binary(label) -> label
@@ -2764,23 +2975,29 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   # An arc from a box to itself carries its "+" on its outer leg, just under its label on the far
   # leg and level with the box's corner, clear of the lines that leave the box's side lower down.
-  defp plus_at(%{shape: :self, points: [_start, {x, start}, {x, far} | _rest]}, _badge) do
+  defp plus_at(%{shape: :self, points: [_start, {x, start}, {x, far} | _rest]}) do
     toward = if start > far, do: 1, else: -1
     "translate(#{x} #{far + toward * @plus_under})"
   end
 
-  defp plus_at(%{label: {lx, ly}} = route, badge) when badge in [:label, :ghost] do
+  # Any other line carries it half way between the start of the leg its middle is on and that
+  # middle, so a press on the middle of a line, where its badge is or would be, opens its menu.
+  # A line too short for that point to keep `@plus_clear` from both its ends has no "+": the
+  # middle is no place for it either, since a chosen line's badge sits there, and its menu's
+  # "Add a step here" does the same.
+  defp plus_at(%{label: {lx, ly}, points: points}) do
     {x, y} =
-      route.points
+      points
       |> Enum.chunk_every(2, 1, :discard)
       |> Enum.find_value({lx, ly - 20}, fn [{ax, ay}, {bx, by}] ->
         on_leg?({lx, ly}, {ax, ay}, {bx, by}) && {div(ax + lx, 2), div(ay + ly, 2)}
       end)
 
-    "translate(#{x} #{y})"
+    if Enum.all?([hd(points), List.last(points)], &(apart({x, y}, &1) >= @plus_clear)),
+      do: "translate(#{x} #{y})"
   end
 
-  defp plus_at(%{label: {x, y}}, _badge), do: "translate(#{x} #{y})"
+  defp apart({x, y}, {ex, ey}), do: :math.sqrt((x - ex) ** 2 + (y - ey) ** 2)
 
   defp on_leg?({x, y}, {ax, ay}, {bx, by}),
     do: x >= min(ax, bx) and x <= max(ax, bx) and y >= min(ay, by) and y <= max(ay, by)
@@ -2922,9 +3139,26 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
     |> Map.new(&{Map.fetch!(&1, on), &1})
   end
 
-  # The four colours of an edge's tone (`line`, `fill`, `border`, `ink`), from the kind's
-  # `edge_colours` (`MishkaCmsCore.Builder.Kind.Info.edge_tones/1`).
-  defp tone(tones, tone), do: Map.get(tones, tone, tones.plain)
+  defp tone(tones, tone), do: KindParts.edge_colours(tones, tone)
+
+  # The id of the arrowhead an edge's tone ends in: its name, or `hex-rrggbb` for its own colour.
+  defp arrow_id("#" <> digits), do: "pb-graph-arrow-hex-" <> digits
+  defp arrow_id(tone), do: "pb-graph-arrow-#{tone}"
+
+  # The colours of their own the edges are drawn in, one arrowhead each.
+  defp hex_tones(routes),
+    do: for({edge, _route} <- routes, Edge.hex?(edge.tone), uniq: true, do: edge.tone)
+
+  # The glow under the chosen line: violet, or the line's own colour, a third as strong, when it
+  # has one.
+  defp halo_stroke(%{tone: tone}) do
+    case Edge.hex?(tone) do
+      true -> tone
+      false -> "rgba(139,135,234,.38)"
+    end
+  end
+
+  defp halo_opacity(%{tone: tone}), do: Edge.hex?(tone) && ".34"
 
   # A line's width, one more when it is chosen, never thinner than 3 px then.
   defp stroke(width, true), do: max(width + 1, 3)

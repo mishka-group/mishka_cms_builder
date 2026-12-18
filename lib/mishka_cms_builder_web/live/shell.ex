@@ -129,6 +129,20 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   [--pb-focus-soft-6:light-dark(#efeefb,#22212c)]
   [--pb-focus-cool:light-dark(#3d55b8,#8ca0f3)]
   [--pb-focus-cool-soft:light-dark(#eef1fb,#1e2028)]
+  [--pb-focus-cool-solid:light-dark(#2f6fd0,#6b9cf0)]
+  [--pb-focus-cool-line:light-dark(#c9d6f3,#2a3350)]
+  [--pb-purple:light-dark(#7e2f95,#d9a3ec)]
+  [--pb-purple-solid:light-dark(#9b3fb5,#c77fe0)]
+  [--pb-purple-soft:light-dark(#f7eefa,#241b28)]
+  [--pb-purple-line:light-dark(#e6cdee,#45304e)]
+  [--pb-teal:light-dark(#0b6e6b,#74cdc7)]
+  [--pb-teal-solid:light-dark(#0f8a86,#3fb3ad)]
+  [--pb-teal-soft:light-dark(#e8f6f5,#152321)]
+  [--pb-teal-line:light-dark(#bfe3e0,#1f3e3b)]
+  [--pb-pink:light-dark(#a8316d,#f0a3c7)]
+  [--pb-pink-solid:light-dark(#c93d84,#e57aad)]
+  [--pb-pink-soft:light-dark(#fcedf4,#2a1a22)]
+  [--pb-pink-line:light-dark(#f1cde0,#4a2b3a)]
   [--pb-success-soft-3:light-dark(#edf7f1,#171f1a)]
   [--pb-success-soft-4:light-dark(#e9f6ef,#17211c)]
   [--pb-success-soft-5:light-dark(#f3f8f4,#181d19)]
@@ -285,6 +299,20 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   forced-colors:[--pb-focus-soft-6:Canvas]
   forced-colors:[--pb-focus-cool:Highlight]
   forced-colors:[--pb-focus-cool-soft:Canvas]
+  forced-colors:[--pb-focus-cool-solid:CanvasText]
+  forced-colors:[--pb-focus-cool-line:GrayText]
+  forced-colors:[--pb-purple:CanvasText]
+  forced-colors:[--pb-purple-solid:CanvasText]
+  forced-colors:[--pb-purple-soft:Canvas]
+  forced-colors:[--pb-purple-line:GrayText]
+  forced-colors:[--pb-teal:CanvasText]
+  forced-colors:[--pb-teal-solid:CanvasText]
+  forced-colors:[--pb-teal-soft:Canvas]
+  forced-colors:[--pb-teal-line:GrayText]
+  forced-colors:[--pb-pink:CanvasText]
+  forced-colors:[--pb-pink-solid:CanvasText]
+  forced-colors:[--pb-pink-soft:Canvas]
+  forced-colors:[--pb-pink-line:GrayText]
   forced-colors:[--pb-success-soft-3:Canvas]
   forced-colors:[--pb-success-soft-4:Canvas]
   forced-colors:[--pb-success-soft-5:Canvas]
@@ -1443,6 +1471,12 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
     doc: "`{kind, message}`: the toast saying exactly that offers Undo"
   )
 
+  attr(:action, :any,
+    default: nil,
+    doc:
+      "`{kind, message, label}`: the toast saying exactly that offers a button with `label`, which pushes `toast_action`"
+  )
+
   attr(:class, :any, default: nil, doc: "where the stack sits, such as the bottom of the canvas")
 
   @doc """
@@ -1452,7 +1486,9 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   confirmation or an info after 5 seconds, a warning, an error or any toast that offers Undo after
   8, the clock held while the pointer is on it. The stack takes no presses, so nothing under it is blocked; only its buttons
   do: the close, and Undo on the toast `undo` names, which steps back the change it reports
-  exactly as ⌘Z does (`pb:step` on `#pb-root`, which `PbShortcuts` pushes) and closes the toast.
+  exactly as ⌘Z does (`pb:step` on `#pb-root`, which `PbShortcuts` pushes) and closes the toast,
+  and the button the toast `action` names (`toast_action`, which the page answers, such as
+  opening the settings of what the change made), which closes it too.
 
   The wrapper is always drawn, empty or not, so a notice coming or going never moves what is
   around it (the page editor's canvas is an iframe, which a move reloads). The ids are the core's
@@ -1473,7 +1509,10 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         id={"flash-#{kind}"}
         phx-hook="FlashAutoDismiss"
         data-kind={kind}
-        data-dismiss-after={(@undo == {kind, message} && @undo_after) || toast.after}
+        data-dismiss-after={
+          ((@undo == {kind, message} or match?({^kind, ^message, _label}, @action)) && @undo_after) ||
+            toast.after
+        }
         phx-mounted={JS.transition(@toast_in, time: 160)}
         role={(kind in [:warning, :error] && "alert") || "status"}
         aria-live={(kind in [:warning, :error] && "assertive") || "polite"}
@@ -1492,6 +1531,15 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
           class="pointer-events-auto h-7 flex-none rounded-[8px] bg-(--pb-toast-action) px-3 text-[11.5px] font-bold text-(--pb-code) hover:bg-(--pb-toast-action-hover)"
         >
           {gettext("Undo")}
+        </button>
+        <button
+          :if={match?({^kind, ^message, _label}, @action)}
+          type="button"
+          id={"flash-#{kind}-action"}
+          phx-click={JS.push("toast_action") |> toast_close(kind)}
+          class="pointer-events-auto h-7 flex-none rounded-[8px] bg-(--pb-toast-action) px-3 text-[11.5px] font-bold text-(--pb-code) hover:bg-(--pb-toast-action-hover)"
+        >
+          {elem(@action, 2)}
         </button>
         <button
           type="button"

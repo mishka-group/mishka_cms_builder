@@ -359,6 +359,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           <.notices
             flash={@flash}
             undo={assigns[:toast_undo]}
+            action={toast_action(assigns[:toast_action])}
             lifted?={@footer != nil and @session.view in [:canvas, :outline]}
           />
         </main>
@@ -457,6 +458,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         title={@kind_host.loaded.title}
         back={Map.get(@kind_host.loaded, :back, "/admin/dashboard")}
       />
+      <span
+        :if={assigns[:focus_field]}
+        id={"pb-kind-focus-#{@focus_field.at}"}
+        data-focus-to={@focus_field.to}
+        phx-mounted={JS.focus(to: @focus_field.to)}
+        hidden
+      />
       <.window
         :if={@window}
         window={@window}
@@ -531,6 +539,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
   attr(:flash, :map, required: true)
   attr(:undo, :any, default: nil, doc: "`{kind, message}` of the toast that offers Undo")
+
+  attr(:action, :any,
+    default: nil,
+    doc: "`{kind, message, label}` of the toast that offers a button of its own"
+  )
+
   attr(:lifted?, :boolean, default: false, doc: "whether a kind's footer is drawn under them")
 
   @doc """
@@ -545,6 +559,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     <Shell.toasts
       flash={@flash}
       undo={@undo}
+      action={@action}
       class={[
         "absolute inset-x-0 z-[60] px-[176px] @max-[720px]/canvas:px-4",
         (@lifted? && "bottom-[72px] @max-[720px]/canvas:bottom-[116px]") ||
@@ -553,6 +568,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     />
     """
   end
+
+  defp toast_action(%{toast: {kind, message}, label: label}), do: {kind, message, label}
+  defp toast_action(_none), do: nil
 
   attr(:rails, :list, required: true, doc: "the left panel's tabs, `KindParts.rails/2`'s `left`")
   attr(:session, :map, required: true)

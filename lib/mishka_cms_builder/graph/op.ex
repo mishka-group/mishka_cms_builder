@@ -23,6 +23,7 @@ defmodule MishkaCmsBuilder.Graph.Op do
   | `:remove_container` | `id` | removes a container, its nodes and every edge that joins any of them |
   | `:add_edge` | `item` | adds an edge between two items that are there |
   | `:set_edge` | `id`, `item` | changes an edge's `from`, `to`, `on`, `label`, `tone` or `max_visits` |
+  | `:move_edge` | `id`, `index` | moves an edge to `index` among the edges that leave its `from`, in their order; an `index` past the last is refused |
   | `:remove_edge` | `id` | removes an edge |
   | `:replace` | `graph` | puts a whole graph in place: a tidy, a restore, an assistant's change |
 
@@ -74,6 +75,7 @@ defmodule MishkaCmsBuilder.Graph.Op do
     :remove_container,
     :add_edge,
     :set_edge,
+    :move_edge,
     :remove_edge,
     :replace
   ]
@@ -90,6 +92,7 @@ defmodule MishkaCmsBuilder.Graph.Op do
     remove_container: [:id],
     add_edge: [:item],
     set_edge: [:id, :item],
+    move_edge: [:id, :index],
     remove_edge: [:id],
     replace: [:graph]
   }
@@ -100,7 +103,7 @@ defmodule MishkaCmsBuilder.Graph.Op do
     field(:kind, atom(),
       enforce: true,
       derives:
-        "validate(enum=Atom[add_container::add_node::move_node::place::nest::rename::set_data::remove_node::remove_container::add_edge::set_edge::remove_edge::replace])"
+        "validate(enum=Atom[add_container::add_node::move_node::place::nest::rename::set_data::remove_node::remove_container::add_edge::set_edge::move_edge::remove_edge::replace])"
     )
 
     field(:id, String.t(), derives: "sanitize(trim) validate(string, not_empty, max_len=80)")
@@ -302,6 +305,17 @@ defmodule MishkaCmsBuilder.Graph.Op do
     end
   end
 
+  def apply_to(%{kind: :move_edge, index: index} = op, graph) do
+    with {:ok, edge} <- fetch(graph.edges, op.id) do
+      siblings = Enum.filter(graph.edges, &(&1.from == edge.from))
+
+      case index < length(siblings) do
+        true -> {:ok, %{graph | edges: reordered(graph.edges, siblings, edge, index)}}
+        false -> {:error, gettext("There is no such place among the lines that leave it.")}
+      end
+    end
+  end
+
   def apply_to(%{kind: :remove_edge} = op, graph) do
     with {:ok, _edge} <- fetch(graph.edges, op.id) do
       {:ok, %{graph | edges: Enum.reject(graph.edges, &(&1.id == op.id))}}
@@ -389,6 +403,19 @@ defmodule MishkaCmsBuilder.Graph.Op do
 
   defp changed(items, id, change),
     do: Enum.map(items, &if(&1.id == id, do: change.(&1), else: &1))
+
+  # The edges with `edge` at `index` among its siblings (the edges that share its `from`): the
+  # siblings take their places in the list in their new order, every other edge stays put.
+  defp reordered(edges, siblings, edge, index) do
+    order = siblings |> List.delete(edge) |> List.insert_at(index, edge)
+
+    edges
+    |> Enum.map_reduce(order, fn
+      %Edge{from: from}, [next | rest] when from == edge.from -> {next, rest}
+      other, rest -> {other, rest}
+    end)
+    |> elem(0)
+  end
 
   defp joins(graph, %Edge{from: from, to: to}) do
     case Enum.reject([from, to], &ending?(graph, &1)) do
@@ -554,6 +581,9 @@ defmodule MishkaCmsBuilder.Graph.Op do
 
   def label(%{kind: :set_edge}, w),
     do: Localized.plain("default", gettext_noop("Changed a {$edge}"), edge: w.edge)
+
+  def label(%{kind: :move_edge}, w),
+    do: Localized.plain("default", gettext_noop("Moved a {$edge} in its order"), edge: w.edge)
 
   def label(%{kind: :remove_edge}, w),
     do: Localized.plain("default", gettext_noop("Removed a {$edge}"), edge: w.edge)

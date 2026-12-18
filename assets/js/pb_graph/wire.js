@@ -13,8 +13,12 @@
 //     as it does for a drag; Escape, Tab or a press elsewhere stops with nothing made.
 //   * Enter or Space on a chosen line's end handle carries that end the same way, and Enter pushes
 //     `graph_reconnect` (`id`, `end`, `to`) when the card chosen is not the one it joins now.
-//   * Enter or Space on a line (its wide, unseen hit path) chooses it, as a press does; Delete then
-//     removes it through the page's own keys.
+//   * Enter or Space on a line chooses it and opens its menu, as a press does; Escape closes the
+//     menu and gives the focus back to the line, and Delete then removes it through the page's own
+//     keys. The keyboard reaches a line through its stop (`data-line-of`), drawn in its source
+//     card right after the card's own buttons, so Tab goes from a card to the lines leaving it;
+//     the wide, unseen hit path stays out of the Tab order, since every line is drawn under the
+//     cards.
 //
 // Every step is said in the canvas's note (`role="status"`, `aria-live="polite"`), in the words the
 // server put on the canvas (`data-note-wire-*`), so a screen reader follows it.
@@ -31,13 +35,16 @@ export const Wire = {
     const connect = this.connecting;
     if (connect?.keyboard) return this.wireStep(event, connect);
     if (!PRESS.includes(event.key) || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (this.menu && !this.menu.ready) return;
     const target = event.target;
     if (!target?.closest || !this.el.contains(target)) return;
 
-    const hit = target.closest("[data-edge-hit]");
+    const stop = target.closest("[data-line-of]");
+    const hit = target.closest("[data-edge-hit]") || (stop && this.hit(stop.dataset.lineOf));
     if (hit) {
       event.preventDefault();
       this.pushEvent("select", { type: "edge", id: hit.dataset.edgeHit });
+      this.lineKey(hit, stop || hit);
       return;
     }
     if (this.el.dataset.editable !== "true") return;

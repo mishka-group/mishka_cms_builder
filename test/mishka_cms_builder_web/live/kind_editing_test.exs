@@ -230,7 +230,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
     assert id == added.id
 
     view |> element("#pb-kind-tool-tidy") |> render_click()
-    assert_push_event(view, "pb:graph-fit", %{})
+    assert_push_event(view, "pb:graph-fit", fit)
+    refute Map.has_key?(fit, :say), "the fit after a tidy up says nothing over its toast"
   end
 
   test "the zoom row steps inside the kind's range, and fit asks the browser", %{conn: conn} do
@@ -244,7 +245,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
     assert view |> has_element?("#pb-graph-zoom-in[disabled]")
 
     view |> element("#pb-graph-fit") |> render_click()
-    assert_push_event(view, "pb:graph-fit", %{})
+    assert_push_event(view, "pb:graph-fit", %{say: true})
 
     view |> element("#pb-graph") |> render_hook("graph_zoom", %{"zoom" => 70})
     assert view |> has_element?("#pb-graph-stage[data-zoom='70']")

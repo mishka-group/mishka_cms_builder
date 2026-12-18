@@ -69,11 +69,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   `tree_select` `{type, id}` chooses a part from the Layers tab as a press on the canvas does;
   `tree_filter` `{value}` and `tree_toggle` `{id}` keep the tab's filter and folded rows in
   `@tree`. `tree_rename` and `tree_drop`, like every `graph_*` event, go to the canvas
-  (`MishkaCmsBuilderWeb.Canvas.event/5`). `ctx` `{action, type, id}` runs a right-press menu item
-  (`kind_host.context_actions`, `KindParts.context_actions/2`): a plugin's `run` is called with
-  `%{action, target, document, ctx}` (`action` the pressed item's key, so one `run` serves several
-  items) and its answer made: `{:ops, ops, label}` as one undo step, `{:window, module}`,
-  `{:select, {type, id}}` to choose a part, `{:error, sentence}`; a
+  (`MishkaCmsBuilderWeb.Canvas.event/5`). `ctx` `{action, type, id, choice, name, colour}` runs a right-press
+  menu item (`kind_host.context_actions`, `KindParts.context_actions/2`): a plugin's `run` is
+  called with `%{action, target, choice, name, colour, document, ctx}` (`action` the pressed
+  item's key, so one `run` serves several items; `choice` the id picked from its submenu, or
+  `nil`, refused unless the item offers it there, `KindParts.choices/2`; `name` the words typed
+  in its text field, trimmed, 1 to 200 characters; `colour` the `"#rrggbb"` picked in its colour
+  field, in lower case; either `nil` when not sent, and the run refused when sent but not so) and its answer made: `{:ops, ops, label}` as one undo step, `{:window, module}` or
+  `{:window, module, params}` (the window opened with `params`, as a line drawn by hand opens
+  one on its two ends), `{:select, {type, id}}` to choose a part, `{:ops, ops, label, {:inspect, {type, id}, field}}`
+  to make the ops one undo step and then inspect as below (nothing is inspected when they are
+  refused), `{:inspect, {type, id}, field}` to choose it and
+  open the Inspector with the focus in the field whose DOM id is `field` (a plain id, through
+  `Phoenix.LiveView.JS.focus/1`), `{:error, sentence}`; a
   builder's own item goes to the canvas as a `ctx` event.
 
   `history_go` `{index}` moves the document to a step of the History tab
@@ -182,7 +190,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       MishkaCmsBuilderWeb.Live.KindHost.flash(:info, gettext("The step is called {$name} now.", name: name))
 
   A toast about a change the admin may want back (a removal) carries an Undo button with
-  `undo: true`.
+  `undo: true`. A toast may carry one button of its own beside it with `action: {label, answer}`,
+  where `answer` is `{:select, {type, id}}` or `{:inspect, {type, id}, field}` as a context
+  action's run answers: a press makes it, such as opening the settings of the line a change just
+  made, and closes the toast.
 
   A window a `{:window, module}` or `{:drawer, module}` button opened closes itself once its work
   is done with `close_window/0`.
@@ -247,15 +258,24 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   With `undo: true` the toast carries an Undo button that steps back the change it reports, as
   ⌘Z does: say it right after a change made through the session as one undo step, such as a
   removal. The sentence then needs no "Press ⌘Z".
+
+  With `action: {label, answer}` it carries a button of its own, named `label`, beside Undo: a
+  press chooses a part (`{:select, {type, id}}`) or chooses it and opens the Inspector with the
+  focus in the field whose DOM id is `field` (`{:inspect, {type, id}, field}`), as a context
+  action's answer does, and closes the toast. A part no longer there (the change undone) is not
+  chosen. Any other answer leaves the toast with no button.
   """
   @spec flash(:info | :error, String.t(), keyword()) :: :ok
   def flash(kind, message, opts \\ []) when kind in [:info, :error] and is_binary(message) do
-    said =
-      if opts[:undo], do: {:kind_flash, kind, message, :undo}, else: {:kind_flash, kind, message}
-
-    send(self(), said)
+    send(self(), flash_said(kind, message, opts[:undo] && :undo, opts[:action]))
     :ok
   end
+
+  defp flash_said(kind, message, undo, {label, _answer} = action) when is_binary(label),
+    do: {:kind_flash, kind, message, undo || nil, action}
+
+  defp flash_said(kind, message, :undo, _action), do: {:kind_flash, kind, message, :undo}
+  defp flash_said(kind, message, _undo, _action), do: {:kind_flash, kind, message}
 
   @doc """
   Reads the stage's words (the publish button's label and the version pill) again on the builder
@@ -572,7 +592,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> assign(:command_open, false)
     |> assign(:command_query, "")
     |> assign(:window, nil)
-    |> assign(:toast_undo, nil)
+    |> assign(:focus_field, nil)
+    |> assign(toast_undo: nil, toast_action: nil)
     |> assign(:keeping?, false)
     |> assign(:save_error, nil)
     |> assign(
@@ -1216,6 +1237,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_event("close_window", _params, socket), do: {:halt, assign(socket, :window, nil)}
 
+  def handle_event("toast_action", _params, %{assigns: %{toast_action: %{} = action}} = socket) do
+    next =
+      socket
+      |> assign(:toast_action, nil)
+      |> clear_flash(elem(action.toast, 0))
+      |> outcome(action.answer)
+
+    {:halt, next}
+  end
+
+  def handle_event("toast_action", _params, socket), do: {:halt, socket}
+
   def handle_event("hold_who", _params, socket), do: {:halt, assign(socket, :who_open?, true)}
 
   def handle_event("hold_who_close", _params, socket),
@@ -1565,18 +1598,47 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   # A PRESS RUNS ONLY WHAT THE MENU OFFERED THERE: the item shows on that kind of part
   # (`KindParts.on?/2`) and its `config.shown` lets it (`KindParts.shown_for?/2`), asked again
   # here, so a made-up press never runs an item where its menu hides it.
+  # Whether the item shows on the part pressed, offers there the `choice` the page sent, and the
+  # `name` or `colour` the page sent is one it may run with.
   defp offered?(socket, action, params) do
     session = socket.assigns.session
     {where, id} = pressed_on(params)
+    target = %{type: where, id: id, document: plain(session), ctx: session_ctx(socket, session)}
 
-    KindParts.on?(action, where) and
-      KindParts.shown_for?(action, %{
-        type: where,
-        id: id,
-        document: plain(session),
-        ctx: session_ctx(socket, session)
-      })
+    KindParts.on?(action, where) and KindParts.shown_for?(action, target) and
+      chosen?(action, target, params) and typed?(params)
   end
+
+  # Words typed into a menu's text field are 1 to 200 characters once trimmed, and a colour
+  # picked in its colour field is a `"#rrggbb"` hex value; anything else runs nothing.
+  defp typed?(params) do
+    Enum.all?([{"name", &named/1}, {"colour", &coloured/1}], fn {key, valid} ->
+      not is_map_key(params, key) or valid.(params[key]) != nil
+    end)
+  end
+
+  defp named(name) when is_binary(name) do
+    case String.trim(name) do
+      "" -> nil
+      trimmed -> (String.length(trimmed) <= 200 && trimmed) || nil
+    end
+  end
+
+  defp named(_name), do: nil
+
+  defp coloured(colour) when is_binary(colour) do
+    case MishkaCmsBuilder.Graph.Edge.hex?(String.downcase(colour)) do
+      true -> String.downcase(colour)
+      false -> nil
+    end
+  end
+
+  defp coloured(_colour), do: nil
+
+  defp chosen?(action, target, %{"choice" => choice}),
+    do: Enum.any?(KindParts.choices(action, target), &(&1.id == choice))
+
+  defp chosen?(_action, _target, _params), do: true
 
   defp pressed_on(%{"type" => type, "id" => id}) when type in @selectable,
     do: {String.to_existing_atom(type), id}
@@ -1591,6 +1653,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         %{
           action: params["action"],
           target: target(params),
+          choice: params["choice"],
+          name: named(params["name"]),
+          colour: coloured(params["colour"]),
           document: plain(session),
           ctx: session_ctx(socket, session)
         }
@@ -1605,11 +1670,31 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp target(_params), do: nil
 
   defp context_outcome({:ops, ops, label}) when is_list(ops), do: {:apply_all, ops, label}
+
+  defp context_outcome({:ops, ops, label, {:inspect, _part, _field} = inspect})
+       when is_list(ops) do
+    case context_outcome(inspect) do
+      :none -> {:apply_all, ops, label}
+      inspected -> {:all, [{:apply_all, ops, label}, inspected]}
+    end
+  end
+
   defp context_outcome({:window, module}), do: {:window, module}
+
+  defp context_outcome({:window, module, params}) when is_atom(module) and is_map(params),
+    do: {:window, module, params}
 
   defp context_outcome({:select, {type, id}} = select)
        when type in [:node, :container, :edge] and is_binary(id),
        do: select
+
+  defp context_outcome({:inspect, {type, id}, field} = inspect)
+       when type in [:node, :container, :edge] and is_binary(id) and is_binary(field) do
+    case Regex.match?(~r/\A[A-Za-z][A-Za-z0-9_-]{0,119}\z/, field) do
+      true -> inspect
+      false -> :none
+    end
+  end
 
   defp context_outcome({:error, reason}), do: {:error, reason}
   defp context_outcome(_ok), do: :none
@@ -1776,6 +1861,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       socket
       |> chose(selection: valid(socket.assigns.session, selection))
       |> chosen_after(before)
+
+    {true, next}
+  end
+
+  defp made(socket, {:inspect, selection, field}) do
+    next =
+      socket
+      |> chose(selection: valid(socket.assigns.session, selection))
+      |> then(&inspected(&1, &1.assigns.session.selection))
+      |> patched()
+      |> assign(:focus_field, %{to: "#" <> field, at: System.unique_integer([:positive])})
 
     {true, next}
   end
@@ -2021,11 +2117,22 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   # A toast, and whether it offers Undo: only the one said with `undo: true`, and only while it is
   # the toast on screen.
-  defp toasted(socket, kind, message, undo) do
+  defp toasted(socket, kind, message, undo, action \\ nil) do
     socket
     |> put_flash(kind, message)
-    |> assign(:toast_undo, undo)
+    |> assign(toast_undo: undo, toast_action: toast_action(kind, message, action))
   end
+
+  # The button of a toast's own: only a choice of a part, or a choice with the Inspector focused.
+  defp toast_action(kind, message, {label, answer}) when is_binary(label) do
+    case context_outcome(answer) do
+      {:select, _part} = made -> %{toast: {kind, message}, label: label, answer: made}
+      {:inspect, _part, _field} = made -> %{toast: {kind, message}, label: label, answer: made}
+      _other -> nil
+    end
+  end
+
+  defp toast_action(_kind, _message, _action), do: nil
 
   # A patch from the server keeps only the notices said in the same event, so every notice on
   # the page is said again: a refusal still shows after the card it was about is chosen.
@@ -2213,6 +2320,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_info({:kind_flash, kind, message, :undo}, socket),
     do: {:halt, toasted(socket, kind, message, {kind, message})}
+
+  def handle_info({:kind_flash, kind, message, undo, action}, socket),
+    do: {:halt, toasted(socket, kind, message, undo && {kind, message}, action)}
 
   def handle_info(:kind_close_window, socket), do: {:halt, assign(socket, :window, nil)}
 

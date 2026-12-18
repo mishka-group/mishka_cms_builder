@@ -54,7 +54,7 @@ defmodule MishkaCmsBuilder.GraphTest do
       assert Graph.builder(Graph.dump(graph)) == {:ok, graph}
     end
 
-    test "keeps an edge tone a plugin names as its string, and refuses one that is no name" do
+    test "keeps an edge tone a plugin names as its string or a hex colour, and refuses any other" do
       {:ok, graph} =
         Graph.builder(%{
           containers: [%{id: "a", label: "A"}, %{id: "b", label: "B"}],
@@ -67,7 +67,15 @@ defmodule MishkaCmsBuilder.GraphTest do
       moved = run(graph, %{"kind" => "set_edge", "id" => "late", "item" => %{"tone" => "loop"}})
       assert Graph.get(moved, "late").tone == :loop
 
-      for wrong <- ["Not a name", "", :violet, 3] do
+      coloured =
+        run(graph, %{"kind" => "set_edge", "id" => "late", "item" => %{"tone" => "#E5A50A"}})
+
+      assert Graph.get(coloured, "late").tone == "#e5a50a"
+      assert Graph.builder(Graph.dump(coloured)) == {:ok, coloured}
+      assert Graph.Edge.hex?("#e5a50a")
+      refute Graph.Edge.hex?("on_timeout")
+
+      for wrong <- ["Not a name", "", :violet, 3, "#fff", "#e5a50g", "#e5a50a;x", "#e5a50a\"x"] do
         assert {:error, _errors} =
                  Graph.builder(%{
                    containers: [%{id: "a", label: "A"}, %{id: "b", label: "B"}],
@@ -213,6 +221,62 @@ defmodule MishkaCmsBuilder.GraphTest do
       {:ok, op} = Op.build(%{kind: :add_container, item: %{label: "New"}})
       assert {:ok, graph, id} = Op.apply_to(op, graph())
       assert %{label: "New"} = Graph.get(graph, id)
+    end
+  end
+
+  describe "move_edge" do
+    # Three lines leave "start", one leaves "work" between them in the list.
+    defp fan do
+      {:ok, graph} =
+        Graph.builder(%{
+          containers: [
+            %{id: "start", x: 8, y: 8},
+            %{id: "work", x: 300, y: 8},
+            %{id: "done", x: 600, y: 8},
+            %{id: "ask", x: 600, y: 200}
+          ],
+          edges: [
+            %{id: "a", from: "start", to: "work"},
+            %{id: "w", from: "work", to: "done"},
+            %{id: "b", from: "start", to: "done"},
+            %{id: "c", from: "start", to: "ask"}
+          ]
+        })
+
+      graph
+    end
+
+    defp ids(graph), do: Enum.map(graph.edges, & &1.id)
+
+    test "moves a line among the lines that leave its group only, the others stay put" do
+      assert fan() |> run(%{kind: :move_edge, id: "c", index: 0}) |> ids() == ~w(c w a b)
+      assert fan() |> run(%{kind: :move_edge, id: "a", index: 2}) |> ids() == ~w(b w c a)
+      assert fan() |> run(%{kind: :move_edge, id: "a", index: 1}) |> ids() == ~w(b w a c)
+      assert fan() |> run(%{kind: :move_edge, id: "w", index: 0}) |> ids() == ~w(a w b c)
+    end
+
+    test "its patch takes the order back, and its History line names the line" do
+      before = fan()
+      moved = run(before, %{kind: :move_edge, id: "c", index: 0})
+
+      assert Graph.builder(Graph.dump(moved)) == {:ok, moved}
+      patch = Document.Graph.patch(before, moved)
+      assert Document.Graph.apply_patch(moved, patch) == before
+
+      {:ok, op} = Op.build(%{kind: :move_edge, id: "c", index: 0})
+      assert Op.label(op) == "Moved a connection in its order"
+    end
+
+    test "an index past the last line of its group, a line not there or no index is refused" do
+      {:ok, past} = Op.build(%{kind: :move_edge, id: "a", index: 3})
+      assert {:error, sentence} = Op.apply_to(past, fan())
+      assert sentence =~ ~r/no such place/
+
+      {:ok, ghost} = Op.build(%{kind: :move_edge, id: "ghost", index: 0})
+      assert {:error, _sentence} = Op.apply_to(ghost, fan())
+
+      assert {:error, _errors} = Op.build(%{kind: :move_edge, id: "a"})
+      assert {:error, _errors} = Op.build(%{kind: :move_edge, id: "a", index: -1})
     end
   end
 
