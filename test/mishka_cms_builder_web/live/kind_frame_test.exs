@@ -82,7 +82,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest.ChoicePlugin do
 
   @impl MishkaInstaller.Event.Hook
   def call(%{actions: actions} = payload) do
-    {:ok, entry} =
+    {:ok, loop} =
       Descriptor.builder(%{
         key: "probe-loop",
         kind: :context_action,
@@ -93,7 +93,23 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest.ChoicePlugin do
         editors: ["builder.graph_demo"]
       })
 
-    {:reply, %{payload | actions: actions ++ [entry]}}
+    {:ok, colour} =
+      Descriptor.builder(%{
+        key: "probe-colour",
+        kind: :context_action,
+        label: "Colour",
+        priority: 902,
+        run: {__MODULE__, :run},
+        config: %{
+          on: [:edge],
+          choices: {__MODULE__, :choices},
+          choices_as: :dots,
+          picked: {__MODULE__, :picked}
+        },
+        editors: ["builder.graph_demo"]
+      })
+
+    {:reply, %{payload | actions: actions ++ [loop, colour]}}
   end
 
   @doc """
@@ -101,6 +117,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest.ChoicePlugin do
   from the document it is handed; `p2` has one and `p4` none.
   """
   def choices(%{action: "probe-loop", id: "p4"}), do: []
+
+  def choices(%{action: "probe-colour"}), do: [{"plain", "Grey", :plain}, {"ok", "Green", :ok}]
 
   def choices(%{action: "probe-loop", id: id, document: %{edges: edges, containers: groups}}) do
     from = Enum.find_value(edges, &(&1.id == id && &1.from))
@@ -114,6 +132,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest.ChoicePlugin do
         [{from, names[from]} | for(group <- ["start"], group != from, do: {group, names[group]})]
     end
   end
+
+  @doc "The colour a line has: green on `p2`, none picked elsewhere."
+  def picked(%{action: "probe-colour", id: "p2"}), do: "ok"
+  def picked(_target), do: nil
 
   @doc "Tells the waiting test which line and which choice it ran with."
   def run(%{action: action, target: target, choice: choice}) do
@@ -364,6 +386,43 @@ defmodule MishkaCmsBuilderWeb.Live.KindFrameTest do
       assert %{choices: [%{id: "work"}]} = loop_item(view, "p2")
       assert %{choices: []} = loop_item(view, "p4")
       assert KindParts.choices(%{key: "insert", config: %{on: [:edge]}}, %{}) == []
+    end
+
+    test "an item drawn as dots carries each choice's tone colour and the one picked",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @builder)
+      tones = MishkaCmsCore.Builder.Kind.Info.edge_tones(@kind)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_ctx_menu", %{"type" => "edge", "id" => "p2"})
+
+      assert_reply(view, %{items: items})
+      colour = Enum.find(items, &(&1[:key] == "probe-colour"))
+      loop = Enum.find(items, &(&1[:key] == "probe-loop"))
+
+      assert %{as: "dots", picked: "ok", choices: [grey, green]} = colour
+      assert grey == %{id: "plain", label: "Grey", colour: tones[:plain].line}
+      assert green == %{id: "ok", label: "Green", colour: tones[:ok].line}
+      assert %{as: "items", picked: nil, choices: [%{id: "work", colour: nil}]} = loop
+
+      render_hook(view, "ctx", %{
+        "action" => "probe-colour",
+        "type" => "edge",
+        "id" => "p3",
+        "choice" => "ok"
+      })
+
+      assert_receive {ChoicePlugin, "probe-colour", {:edge, "p3"}, "ok"}
+
+      render_hook(view, "ctx", %{
+        "action" => "probe-colour",
+        "type" => "edge",
+        "id" => "p3",
+        "choice" => "pink"
+      })
+
+      refute_received {ChoicePlugin, _action, _target, _choice}
     end
 
     test "a pick runs the item with that choice; one it does not offer there runs nothing",

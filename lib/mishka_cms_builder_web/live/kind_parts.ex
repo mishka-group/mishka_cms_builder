@@ -360,7 +360,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   An item whose `config.choices` names a `{module, function}` asks it, as `config.shown` is, for
   what it may be done with on the part pressed (`choices/2`): with two or more the item opens a
   submenu of them, and the one picked is handed to `run` as `choice`; with one it runs with
-  that one at once.
+  that one at once. With `config.choices_as: :dots` its choices are drawn instead as a row of
+  colour dots in the menu itself, each in the edge tone its choice names, the one
+  `config.picked` names checked (`picked/2`), a press on a dot running the item with it.
   """
   @spec context_actions(module(), map() | nil) :: [Descriptor.t()]
   def context_actions(kind, actor) do
@@ -405,20 +407,38 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   @doc """
   The choices a context action offers on the part pressed: its `config.choices`
   `{module, function}`, handed `target` with the item's key as `action`, answers
-  `[{id, name}]`, given here as `%{id, label}` in its order; an action without one has none.
+  `[{id, name}]` or `[{id, name, tone}]` (an edge tone the choice is drawn in), given here as
+  `%{id, label, tone}` in its order; an action without one has none.
   """
-  @spec choices(Descriptor.t() | map(), map()) :: [%{id: String.t(), label: String.t()}]
+  @spec choices(Descriptor.t() | map(), map()) :: [
+          %{id: String.t(), label: String.t(), tone: atom() | String.t() | nil}
+        ]
   def choices(%{key: key, config: %{choices: {module, function}}}, target) do
     module
     |> apply(function, [Map.put(target, :action, key)])
     |> List.wrap()
     |> Enum.flat_map(fn
-      {id, name} when is_binary(id) -> [%{id: id, label: to_string(name)}]
+      {id, name} when is_binary(id) -> [%{id: id, label: to_string(name), tone: nil}]
+      {id, name, tone} when is_binary(id) -> [%{id: id, label: to_string(name), tone: tone}]
       _other -> []
     end)
   end
 
   def choices(_action, _target), do: []
+
+  @doc """
+  The id of the choice a context action has picked on the part pressed: its `config.picked`
+  `{module, function}`, asked as `config.choices` is; `nil` when it names none or answers no id.
+  """
+  @spec picked(Descriptor.t() | map(), map()) :: String.t() | nil
+  def picked(%{key: key, config: %{picked: {module, function}}}, target) do
+    case apply(module, function, [Map.put(target, :action, key)]) do
+      id when is_binary(id) -> id
+      _none -> nil
+    end
+  end
+
+  def picked(_action, _target), do: nil
 
   @cards [:node, :container]
 

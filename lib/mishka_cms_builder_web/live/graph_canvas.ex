@@ -301,7 +301,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       `"item"` (`key`, `label`, `icon` as `Panels.icon_shapes/1`, `shortcut`, `meta`, `tone`
       `"default"` or `"danger"`, `colour`, the line colour of the edge tone its `config.tone`
       names, `checked`, `choice`, `choices` (`id`, `label`, from `config.choices`, see
-      `MishkaCmsBuilderWeb.Live.KindParts.choices/2`), `disabled`), `"heading"` (`label`) and
+      `MishkaCmsBuilderWeb.Live.KindParts.choices/2`, each with the `colour` of the edge tone it
+      names), `as` (`"dots"` when `config.choices_as` is `:dots`, else `"items"`), `picked`
+      (`KindParts.picked/2`), `disabled`), `"heading"` (`label`) and
       `"separator"`, one section per item `group`, and the `check` mark's shapes; an edge's
       menu opens with a `"title"` (`label`, "From A to B"), and leaves out "Reset the route"
       while the line has no route drawn by hand. `choice` marks one of a set (a line's kinds):
@@ -784,7 +786,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       tone: (action.group == "danger" && "danger") || "default",
       checked: KindParts.flag?(action, :checked, target),
       choice: choice?(action),
-      choices: KindParts.choices(action, target),
+      choices: menu_choices(action, target, tones),
+      as: (action.config[:choices_as] == :dots && "dots") || "items",
+      picked: KindParts.picked(action, target),
       disabled: KindParts.flag?(action, :disabled, target),
       section: menu_section(action, where)
     }
@@ -830,6 +834,11 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   # The line colour of the edge tone an item names (`config.tone`, as a string or as one of the
   # kind's own tones), so an item that makes a line of that tone shows it; `nil` for any other.
+  defp menu_choices(action, target, tones) do
+    for %{tone: tone} = choice <- KindParts.choices(action, target),
+        do: choice |> Map.delete(:tone) |> Map.put(:colour, menu_colour(tones, tone))
+  end
+
   defp menu_colour(_tones, nil), do: nil
 
   defp menu_colour(tones, tone) do
@@ -878,7 +887,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   defp asks?(%{config: config}) when is_map(config),
     do:
       Enum.any?(
-        [:shown, :checked, :disabled, :choices],
+        [:shown, :checked, :disabled, :choices, :picked],
         &match?({_module, _function}, config[&1])
       )
 

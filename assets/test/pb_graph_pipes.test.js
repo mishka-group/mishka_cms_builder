@@ -738,6 +738,89 @@ describe("a menu item with choices", () => {
   });
 });
 
+describe("a menu item whose choices are colour dots", () => {
+  const colours = [
+    { id: "plain", label: "Grey", colour: "var(--pb-text-muted-3)" },
+    { id: "ok", label: "Green", colour: "var(--pb-success-solid)" },
+    { id: "no", label: "Red", colour: "var(--pb-danger-solid-2)" },
+    { id: "blue", label: "Blue", colour: "var(--pb-focus-cool-solid)" },
+  ];
+  const replies = {
+    graph_ctx_menu: () => ({
+      items: [
+        { key: "pipe_colour", label: "Colour", as: "dots", choices: colours, picked: "ok" },
+        { key: "pipe_kind:condition", label: "Make it a condition", choice: true, checked: true },
+        { key: "remove", label: "Remove" },
+      ],
+      check: [["path", { d: "M5 12l5 5 9-9" }]],
+    }),
+  };
+  const key = (name) => {
+    const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true });
+    document.activeElement.dispatchEvent(event);
+    return event;
+  };
+  const dot = (id) => document.querySelector(`[data-graph-menu-dot="${id}"]`);
+
+  it("draws one named dot per choice in its colour, the picked one checked with a mark", async () => {
+    mount(markup(), replies);
+    $("badge").click();
+    await settle();
+
+    const row = document.querySelector("[data-graph-menu-dots=pipe_colour]");
+    expect(row.getAttribute("role")).toBe("group");
+    expect(document.getElementById(row.getAttribute("aria-labelledby")).textContent).toBe("Colour");
+    const dots = [...row.querySelectorAll("[data-graph-menu-dot]")];
+    expect(dots.map((one) => one.getAttribute("aria-label"))).toEqual(["Grey", "Green", "Red", "Blue"]);
+    expect(dots.map((one) => one.title)).toEqual(["Grey", "Green", "Red", "Blue"]);
+    expect(dots.every((one) => one.getAttribute("role") === "menuitemradio")).toBe(true);
+    expect(dots.filter((one) => one.getAttribute("aria-checked") === "true")).toEqual([dot("ok")]);
+    expect(dot("ok").querySelector("svg")).not.toBeNull();
+    expect(dot("no").querySelector("svg")).toBeNull();
+    expect(dot("blue").style.backgroundColor).toBe("var(--pb-focus-cool-solid)");
+    expect(document.activeElement.dataset.graphMenuItem).toBe("pipe_kind:condition");
+  });
+
+  it("Up reaches the row once at its picked dot, Left and Right go along it, Enter runs it with that choice", async () => {
+    const { pushed } = mount(markup(), replies);
+    $("badge").click();
+    await settle();
+
+    key("ArrowUp");
+    expect(document.activeElement).toBe(dot("ok"));
+    key("ArrowRight");
+    expect(document.activeElement).toBe(dot("no"));
+    key("ArrowLeft");
+    key("ArrowLeft");
+    expect(document.activeElement).toBe(dot("plain"));
+    key("ArrowLeft");
+    expect(document.activeElement).toBe(dot("blue"));
+    key("ArrowDown");
+    expect(document.activeElement.dataset.graphMenuItem).toBe("pipe_kind:condition");
+    key("ArrowUp");
+    key("ArrowRight");
+    document.activeElement.click();
+
+    expect(named(pushed, "ctx")).toEqual([
+      ["ctx", expect.objectContaining({ action: "pipe_colour", type: "edge", id: "p1", choice: "no" })],
+    ]);
+    expect(menu().hidden).toBe(true);
+    expect(document.activeElement).toBe($("badge"));
+  });
+
+  it("on a canvas only watched, nothing opens", async () => {
+    const watched = markup();
+    watched.dataset.editable = "false";
+    const { pushed } = mount(watched, replies);
+
+    $("badge").click();
+    await settle();
+
+    expect(named(pushed, "graph_ctx_menu")).toEqual([]);
+    expect(document.querySelector("[data-graph-menu-dot]")).toBeNull();
+  });
+});
+
 describe("the canvas opening in a view laid out late", () => {
   it("opens on its cards again on each resize until the person presses anywhere", () => {
     const { hook } = mount(markup());

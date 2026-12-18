@@ -37,6 +37,9 @@
 //     submenu of them beside it, by a press, Enter or Right; past eight it has a search field.
 //     Up, Down, Home and End go through its choices, Left or Escape closes it, and a pick runs the
 //     item with that `choice`. An item with one choice runs with it at once.
+//   * An item whose choices are colours (`as: "dots"`) is a row of dots under its words, each a
+//     radio item named by its choice, the `picked` one checked with a mark; Up and Down reach the
+//     row once, Left and Right go along it, and a press runs the item with that `choice`.
 //   * Escape, a press outside or a pick closes the menu; Escape and a pick give the focus back to
 //     the line, the badge or the part it was opened from (a line pressed gives it to the line's
 //     stop in its source card). Until the server's items come, Enter, Space and the arrow keys
@@ -71,9 +74,22 @@ function pruned(entries) {
   );
 }
 
-// The items the arrow keys go through: those that can be pressed.
+// The items the arrow keys go through: those that can be pressed, a row of dots once, by its
+// checked dot or its first.
 function menuButtons(pop) {
-  return Array.from(pop.querySelectorAll("[data-graph-menu-item]:not([disabled])"));
+  return Array.from(
+    pop.querySelectorAll("[data-graph-menu-item]:not([disabled]), [data-graph-menu-dots]"),
+  ).map((stop) =>
+    stop.matches("[data-graph-menu-dots]")
+      ? stop.querySelector("[aria-checked=true]") || stop.querySelector("[data-graph-menu-dot]")
+      : stop,
+  );
+}
+
+// Where `element` is among the menu's stops: a dot stands for its whole row.
+function stopAt(stops, element) {
+  const row = element?.closest?.("[data-graph-menu-dots]");
+  return stops.findIndex((stop) => stop === element || (row && row.contains(stop)));
 }
 
 // The choices of an open submenu the search leaves shown.
@@ -179,7 +195,7 @@ export const Menu = {
     this.placeMenu(pop, x, y, above, this.sourceBox(target));
     const buttons = menuButtons(pop);
     const chosen = buttons.find((button) =>
-      button.matches("[role=menuitemradio][aria-checked=true]"),
+      button.matches("[data-graph-menu-item][role=menuitemradio][aria-checked=true]"),
     );
     (chosen || buttons[0])?.focus({ preventScroll: true });
   },
@@ -254,6 +270,9 @@ export const Menu = {
       heading.textContent = entry.label;
       return heading;
     }
+
+    if (entry.as === "dots" && Array.isArray(entry.choices) && entry.choices.length > 0)
+      return this.menuDots(menu, entry, check);
 
     const danger = entry.tone === "danger" || entry.danger;
     const button = document.createElement("button");
@@ -332,6 +351,45 @@ export const Menu = {
       this.pickMenu(menu, entry.key, entry.choices?.[0]?.id);
     });
     return button;
+  },
+
+  // An item whose choices are colours: its words over a row of dots, each a radio item named by
+  // its choice in that choice's colour, the picked one checked with a mark, not only a ring.
+  // Left and Right go along the row; a press, Enter or Space runs the item with that choice.
+  menuDots(menu, entry, check) {
+    const block = document.createElement("div");
+    block.setAttribute("role", "presentation");
+    block.className = "px-2 pb-1.5 pt-1";
+    const title = document.createElement("div");
+    title.className = "pb-1 text-[11px] font-semibold text-(--pb-text-muted)";
+    title.textContent = entry.label;
+    title.id = `pb-graph-menu-dots-${entry.key.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+    const row = document.createElement("div");
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-labelledby", title.id);
+    row.dataset.graphMenuDots = entry.key;
+    row.className = "flex flex-wrap items-center gap-1.5";
+    for (const choice of entry.choices) {
+      const picked = choice.id === entry.picked;
+      const dot = document.createElement("button");
+      dot.type = "button";
+      dot.setAttribute("role", "menuitemradio");
+      dot.setAttribute("aria-checked", picked ? "true" : "false");
+      dot.setAttribute("aria-label", choice.label);
+      dot.title = choice.label;
+      dot.dataset.graphMenuDot = choice.id;
+      if (entry.disabled) dot.disabled = true;
+      dot.className =
+        "grid size-6 place-items-center rounded-full border-2 border-(--pb-float) text-white outline-none ring-offset-1 ring-offset-(--pb-float) hover:ring-2 hover:ring-(--pb-border-hover) focus-visible:ring-2 focus-visible:ring-(--pb-focus) aria-checked:ring-2 aria-checked:ring-(--pb-text-3) disabled:opacity-45";
+      dot.style.backgroundColor = choice.colour || "var(--pb-text-muted-3)";
+      if (picked) dot.append(glyph(check, "grid size-3.5 place-items-center"));
+      dot.addEventListener("click", () => {
+        if (!entry.disabled) this.pickMenu(menu, entry.key, choice.id);
+      });
+      row.append(dot);
+    }
+    block.append(title, row);
+    return block;
   },
 
   // The submenu of an item with several choices, beside it: one item a choice, a search field
@@ -685,6 +743,14 @@ export const Menu = {
     if (!this.menu) return;
     if (this.menu.sub?.el.contains(document.activeElement))
       return this.subKey(event, this.menu.sub);
+    const row = document.activeElement?.closest?.("[data-graph-menu-dots]");
+    if (row && (event.key === "ArrowRight" || event.key === "ArrowLeft")) {
+      event.preventDefault();
+      const dots = Array.from(row.querySelectorAll("[data-graph-menu-dot]:not([disabled])"));
+      const at = dots.indexOf(document.activeElement);
+      const step = event.key === "ArrowRight" ? 1 : dots.length - 1;
+      return dots[(at + step) % dots.length]?.focus();
+    }
     const open = document.activeElement?.closest?.("[aria-haspopup=menu][data-graph-menu-item]");
     if (event.key === "ArrowRight" && open && this.menu.pop.contains(open)) {
       event.preventDefault();
@@ -708,7 +774,7 @@ export const Menu = {
     if (items.length === 0) return;
     event.preventDefault();
     this.closeSub(this.menu);
-    items[stepped(items, items.indexOf(document.activeElement), event.key)].focus();
+    items[stepped(items, stopAt(items, document.activeElement), event.key)].focus();
   },
 
   // The server keeps the parts; the page keeps only the id it answered and the counts.
