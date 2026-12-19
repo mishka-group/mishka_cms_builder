@@ -370,12 +370,9 @@ defmodule MishkaCmsBuilder.Snippet do
       prepare {MishkaCmsCore.Runtime.Resources.Preparations.SiteWithGlobals, fallback: :globals}
 
       prepare fn query, _context ->
-        section = Ash.Query.get_argument(query, :section)
-        document_id = Ash.Query.get_argument(query, :document_id)
-
         query
-        |> Ash.Query.filter(section == ^section)
-        |> scope_to_document(document_id)
+        |> scope_to_section(Ash.Query.get_argument(query, :section))
+        |> scope_to_document(Ash.Query.get_argument(query, :document_id))
         |> Ash.Query.sort(inserted_at: :desc)
       end
 
@@ -654,6 +651,10 @@ defmodule MishkaCmsBuilder.Snippet do
     |> Ash.Query.set_argument(:section, Map.get(params, :editor_section) || :page)
     |> Ash.Query.set_argument(:document_id, Map.get(params, :editor_document_id))
   end
+
+  # A missing `section` is already refused as required, so it adds no filter of its own.
+  defp scope_to_section(query, nil), do: query
+  defp scope_to_section(query, section), do: Ash.Query.filter(query, section == ^section)
 
   # Without a document there is nothing for a `:page` snippet to sit beside, so only the shared ones
   # can be offered.

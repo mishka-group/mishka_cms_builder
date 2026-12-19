@@ -187,6 +187,8 @@ defmodule MishkaCmsBuilder.History do
       author_type: entry[:author_type] || :human,
       prompt: truncate(entry[:prompt], 500),
       backend: truncate(entry[:backend], 80),
+      app: truncate(entry[:app], 80),
+      via: truncate(entry[:via], 80),
       inserted_at: entry[:at] || DateTime.utc_now()
     }
   end
@@ -346,8 +348,8 @@ defmodule MishkaCmsBuilder.History do
   assistant, or last week — there is no in-memory ref to consult, and that is the whole reason
   snapshots were chosen over replaying a log of inverse operations.
 
-  `opts` say who reverts when it is not the session's own person (`author_type:`, `backend:` and
-  `author_id:`, as `MishkaCmsBuilder.EditorSession.put_tree/3` takes them), such as an outside
+  `opts` say who reverts when it is not the session's own person (`author_type:`, `backend:`,
+  `app:`, `via:` and `author_id:`, as `MishkaCmsBuilder.EditorSession.put_tree/3` takes them), such as an outside
   agent's undo.
   """
   @spec revert(String.t(), String.t(), map() | nil, keyword()) ::

@@ -19,8 +19,8 @@ defmodule MishkaCmsBuilder.AgentPresence do
 
   ## What it is doing
 
-  `did/6` puts the agent's last change on its entry, `last: %{label, at}`, with the label the
-  change is named by in History, and `via` says which MCP it came through. A change of either is a
+  `did/6` puts the agent's last change on its entry, `last: %{label, entry, at}`, with the label
+  the change is named by in History and the id of its History row (`nil` when it has none), and `via` says which MCP it came through. A change of either is a
   `Phoenix.Presence` update, which reaches everyone with the document open as the presence diff
   they already follow, so the editor's activity line (`MishkaCmsBuilderWeb.Live.PageAgents`) needs
   no topic of its own. A read changes nothing but `busy_at`, the time of the last call, which is
@@ -56,16 +56,29 @@ defmodule MishkaCmsBuilder.AgentPresence do
         )
 
   @doc """
-  The agent made a change on `record_key`, named `label` (the History row's label): kept on its
-  entry as `last`, with the time, as `seen/4` keeps the agent.
+  The agent made a change on `record_key`: kept on its entry as `last`, with the time, as `seen/5`
+  keeps the agent. `change` is the History row's label, or `%{label: label, entry: id}` with the id
+  of that History row, which the editor's Recent line opens.
   """
-  @spec did(String.t(), String.t(), map(), String.t() | nil, String.t(), map()) :: :ok
-  def did(record_key, name, actor, via, label, client \\ %{})
+  @spec did(
+          String.t(),
+          String.t(),
+          map(),
+          String.t() | nil,
+          String.t() | %{required(:label) => String.t(), optional(:entry) => String.t() | nil},
+          map()
+        ) :: :ok
+  def did(record_key, name, actor, via, change, client \\ %{})
+
+  def did(record_key, name, actor, via, label, client) when is_binary(label),
+    do: did(record_key, name, actor, via, %{label: label}, client)
+
+  def did(record_key, name, actor, via, %{label: label} = change, client)
       when is_binary(record_key) and is_binary(name) and is_binary(label) do
     entry =
       name
       |> Presence.agent_entry(actor, via, client)
-      |> Map.put(:last, %{label: label, at: DateTime.utc_now()})
+      |> Map.put(:last, %{label: label, entry: change[:entry], at: DateTime.utc_now()})
 
     GenServer.cast(__MODULE__, {:seen, record_key, entry})
   end

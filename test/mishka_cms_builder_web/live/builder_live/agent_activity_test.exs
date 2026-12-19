@@ -61,8 +61,12 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentActivityTest do
     {:ok, document} =
       agent(:read_document, %{source: :page, id: page.id}, person, site.id, context)
 
-    node_id = text_id(document, "Contact Us") || text_id(document, "Hi")
-    ops = [%{"kind" => "set_text", "node_id" => node_id, "text" => "Hi"}]
+    {node_id, text} =
+      Enum.find_value([{"Contact Us", "Hi"}, {"Hi", "Hello"}, {"Hello", "Hi"}], fn {was, now} ->
+        (id = text_id(document, was)) && {id, now}
+      end)
+
+    ops = [%{"kind" => "set_text", "node_id" => node_id, "text" => text}]
     args = %{source: :page, id: page.id, label: label, ops: ops}
 
     assert {:ok, %{history_id: _id}} = agent(:apply_ops, args, person, site.id, context)
@@ -73,6 +77,16 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentActivityTest do
       payload: %{joins: %{^id => %{metas: [%{last: %{label: ^label}} | _older]}}}
     }
   end
+
+  # The agent's key taken away, so the next page's Recent is read from History alone.
+  defp gone!(client_id) do
+    AgentPresence.forget_client(client_id)
+
+    assert_receive %Phoenix.Socket.Broadcast{event: "presence_diff", payload: %{leaves: leaves}}
+                   when map_size(leaves) == 1
+  end
+
+  defp agent_rows(page), do: page |> history_rows() |> Enum.filter(&(&1.author_type == :agent))
 
   defp rows(view, selector \\ "[data-role=pb-activity]") do
     view
@@ -360,6 +374,27 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentActivityTest do
       assert PageAgents.live_for() == 60_000
     end
 
+    test "a change's Recent line opens History on its own entry", %{
+      view: view,
+      person: person,
+      page: page,
+      site: site
+    } do
+      change!(page, person, site, {"Claude Code", "content"}, "Add hero")
+      render(view)
+
+      [%{last: %{entry: entry}}] =
+        "page" |> Presence.record(page.id) |> Presence.editors() |> Presence.agents()
+
+      assert [%{id: ^entry}] = agent_rows(page)
+
+      view |> element("[data-role=pb-activity-recent]", "Add hero") |> render_click()
+      render_async(view)
+
+      assert has_element?(view, "#pb-history-entry")
+      assert has_text?(view, "#pb-sheet", "Add hero")
+    end
+
     test "a revoked key's agent goes at once", %{
       view: view,
       person: person,
@@ -471,6 +506,82 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentActivityTest do
 
       assert [recent] = rows(again, "[data-role=pb-activity-recent]")
       assert recent =~ "Claude Code" and recent =~ "Add hero", recent
+    end
+
+    test "History's Recent names the app and the MCP, as a live row does", %{
+      conn: conn,
+      page: page,
+      site: site
+    } do
+      :ok = EditorSession.subscribe(Presence.record("page", page.id))
+      {:ok, view, _html} = open_builder(conn, page)
+      switch_on!(view)
+      client_id = Ecto.UUID.generate()
+      key = {"claude-code-builder-8e86", "content", "Claude Code", client_id}
+      change!(page, actor(view), site, key, "Add hero")
+      gone!(client_id)
+
+      assert [%{app: "Claude Code", via: "content", backend: "claude-code-builder-8e86"}] =
+               agent_rows(page)
+
+      again = reopen(view, conn, page)
+      open_assistant(again)
+
+      assert [] = rows(again)
+      assert [recent] = rows(again, "[data-role=pb-activity-recent]")
+      assert recent =~ "Claude Code" and recent =~ "content" and recent =~ "Add hero"
+      refute recent =~ "claude-code-builder-8e86"
+    end
+
+    test "a Recent change opens History on that change alone, and the rest is one press away", %{
+      conn: conn,
+      page: page,
+      site: site
+    } do
+      :ok = EditorSession.subscribe(Presence.record("page", page.id))
+      {:ok, view, _html} = open_builder(conn, page)
+      switch_on!(view)
+      person = actor(view)
+      client_id = Ecto.UUID.generate()
+      change!(page, person, site, {"Claude Code", "content", nil, client_id}, "Add hero")
+      change!(page, person, site, {"Claude Code", "content", nil, client_id}, "Undo words")
+      gone!(client_id)
+      record_change(page, person, "A person's change")
+
+      again = reopen(view, conn, page)
+      open_assistant(again)
+      assert [_newer, _older] = rows(again, "[data-role=pb-activity-recent]")
+
+      again |> element("[data-role=pb-activity-recent]", "Add hero") |> render_click()
+      render_async(again)
+
+      assert has_element?(again, "#pb-history-entry")
+      assert has_text?(again, "#pb-sheet", "Add hero")
+      refute has_text?(again, "#pb-sheet", "Undo words")
+      refute has_text?(again, "#pb-sheet", "A person's change")
+
+      again |> element("#pb-history-every") |> render_click()
+      render_async(again)
+
+      refute has_element?(again, "#pb-history-entry")
+      assert has_text?(again, "#pb-sheet", "A person's change")
+    end
+
+    test "an entry of another document opens none of its rows", %{
+      conn: conn,
+      page: page,
+      site: site
+    } do
+      other = create_page!(site_id: site.id)
+      {:ok, view, _html} = open_builder(conn, page)
+
+      row = record_change(other, actor(view), "Another page's change")
+
+      render_click(view, "open_sheet", %{"sheet" => "history", "entry" => row.id})
+      render_async(view)
+
+      assert has_element?(view, "#pb-history-entry")
+      refute has_text?(view, "#pb-sheet", "Another page's change")
     end
 
     test "nothing is drawn when nobody is active and nothing is recent", %{

@@ -15177,6 +15177,25 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       </span>
     </div>
 
+    <%!-- Opened on one change from the Assistant tab's Recent: the rest is one press away. --%>
+    <div
+      :if={assigns[:history_entry]}
+      id="pb-history-entry"
+      class="mb-3 flex items-center gap-2 rounded-[10px] border border-[#e8e6f8] bg-[#faf9ff] px-2.5 py-2"
+    >
+      <span class="min-w-0 flex-1 text-[10.5px] font-medium leading-[1.5] text-[#3a382f]">
+        {gettext("Showing one change, opened from Recent.")}
+      </span>
+      <button
+        type="button"
+        id="pb-history-every"
+        phx-click="history_every"
+        class="h-[22px] flex-none rounded-[6px] border border-[#ecebe6] bg-white px-2.5 text-[9.5px] font-bold text-[#4f4bcc] hover:border-[#c3c1f0]"
+      >
+        {gettext("Show every change")}
+      </button>
+    </div>
+
     <.live_component
       module={MishkaGervaz.Table.Web.Live}
       id="pb-history-table"

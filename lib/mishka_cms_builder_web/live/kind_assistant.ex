@@ -248,7 +248,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
   (`agent_details/1`), which pressing outside or Escape closes.
 
   Under them, "Recent" (or "Earlier" when no row is live) opens the last agent changes on this
-  document, each opening History. Nothing is drawn when nobody is active and nothing is recent.
+  document, each opening History, on its own entry when it has one (`entry`, pushed with
+  `open_sheet` beside the `history` value). Nothing is drawn when nobody is active and nothing is recent.
   Every move is 200 ms, none under reduced motion.
   """
   def activity(%{activity: %{rows: [], recent: []}} = assigns), do: ~H""
@@ -303,7 +304,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
                 type="button"
                 id={"pb-activity-recent-#{:erlang.phash2(change.id)}"}
                 data-role="pb-activity-recent"
-                phx-click={JS.push("open_sheet", value: @history)}
+                phx-click={JS.push("open_sheet", value: on_entry(@history, change[:entry]))}
                 class="flex min-h-7 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-[8px] px-1.5 py-1 text-left text-[11px] leading-[1.35] hover:bg-(--pb-subtle) max-[640px]:min-h-11"
               >
                 <span
@@ -335,6 +336,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
     </div>
     """
   end
+
+  # A Recent change with a History row opens History on that row alone.
+  defp on_entry(history, nil), do: history
+  defp on_entry(history, entry), do: Map.put(history, :entry, entry)
 
   attr(:id, :string, required: true)
   attr(:controls, :string, required: true)
