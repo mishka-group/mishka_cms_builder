@@ -51,15 +51,8 @@ defmodule MishkaCmsBuilder.MixProject do
   # Run "mix help deps" to learn about dependencies.
   defp deps do
     [
-      # `Spark.Formatter` needs it.
       {:sourceror, "~> 1.13 and >= 1.13.1", only: [:dev, :test]},
-      # `Phoenix.LiveViewTest` parses rendered markup with this. Test-only: it is never a burden on
-      # anything that depends on this library.
       {:lazy_html, "~> 0.1.17", only: :test},
-      # The editor's Heroicons catalogue (`MishkaCmsCore.Runtime.Authoring.Icons.Heroicons`) reads
-      # these SVGs at compile time, out of the deps of the project being built. A host brings its own
-      # copy, so this one serves only this library's own suite, and it is never a requirement of the
-      # Hex package.
       {:heroicons,
        github: "tailwindlabs/heroicons",
        tag: "v2.2.0",
@@ -71,13 +64,9 @@ defmodule MishkaCmsBuilder.MixProject do
       {:ash, "~> 3.42 and >= 3.42.1"},
       {:ash_postgres, "~> 2.16"},
       {:ash_phoenix, "~> 2.3 and >= 2.3.27"},
-      # 1.2.10 brought `navigation_type/2`, which the editor asks before it leaves.
-      {:phoenix_live_view, "~> 1.2 and >= 1.2.10"},
+      {:phoenix_live_view, "~> 1.2 and >= 1.2.18"},
       mishka_dep(:mishka_installer, "~> 0.1.19"),
       {:guarded_struct, "~> 0.1.12"},
-      # 0.0.3 is the first core release with the seams this package plugs into
-      # (`runtime:document:editor_url`, `runtime:provision:snippets`, `activity:sources`,
-      # `MishkaCmsCore.Supervision`, `MishkaCmsCore.Test.Boot`).
       mishka_dep(:mishka_cms_core, "~> 0.0.9"),
       mishka_dep(:mishka_gervaz, "~> 0.0.15"),
       {:credo, "~> 1.7 and >= 1.7.19", only: [:dev, :test], runtime: false},
@@ -87,7 +76,6 @@ defmodule MishkaCmsBuilder.MixProject do
       {:ex_slop, "~> 0.4.5", only: [:dev, :test], runtime: false},
       {:ex_dna, "~> 1.6", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4 and >= 1.4.9", only: [:dev, :test], runtime: false},
-      # `mix hex.publish` builds the docs with it.
       {:ex_doc, "~> 0.40.5", only: :dev, runtime: false}
     ]
   end
