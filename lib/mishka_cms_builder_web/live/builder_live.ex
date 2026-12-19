@@ -43,6 +43,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   alias MishkaCmsCore.EveryPage
   alias MishkaCmsBuilder.PaletteEntry
   alias MishkaCmsBuilder.PartPlacement
+  alias MishkaCmsBuilder.RegistryPackage
   alias MishkaCmsCore.Localized
   alias MishkaCmsBuilder.CardPreview
   alias MishkaCmsCore.Runtime.Authoring.Strict
@@ -1275,7 +1276,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # the WRITE is theirs too, so the component's policy answers for them and its history says who
   # installed it instead of nobody.
   defp install_package(socket, id, site_id) do
-    case Marketplace.install(:package, id, site_id, socket.assigns[:current_user]) do
+    actor = socket.assigns[:current_user]
+
+    case run_install(id, site_id, actor) do
       {:ok, %{installed: [_only]}} ->
         {:noreply,
          socket |> put_flash(:info, gettext("{$id} installed.", id: id)) |> reload_palette()}
@@ -1291,20 +1294,26 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
          )
          |> reload_palette()}
 
-      {:ok, _other} ->
-        {:noreply,
-         socket |> put_flash(:info, gettext("{$id} installed.", id: id)) |> reload_palette()}
-
-      :ok ->
-        {:noreply,
-         socket |> put_flash(:info, gettext("{$id} installed.", id: id)) |> reload_palette()}
-
-      {:error, {:not_available, message}} ->
+      {:error, %{errors: [%{field: :package, message: message}]}} ->
         {:noreply, put_flash(socket, :error, message)}
 
       {:error, reason} ->
         {:noreply, put_flash(socket, :error, human(reason))}
     end
+  end
+
+  # ONE PATH FOR A PERSON AND AN AGENT: the registry's Install is the `RegistryPackage` action, a
+  # site's through its tenant and every site's (`nil`) through the master twin.
+  defp run_install(id, nil, actor) do
+    RegistryPackage
+    |> Ash.ActionInput.for_action(:master_install, %{package: id}, actor: actor)
+    |> Ash.run_action()
+  end
+
+  defp run_install(id, site_id, actor) do
+    RegistryPackage
+    |> Ash.ActionInput.for_action(:install, %{package: id}, actor: actor, tenant: site_id)
+    |> Ash.run_action()
   end
 
   defp master?(%{site_id: nil}), do: true
