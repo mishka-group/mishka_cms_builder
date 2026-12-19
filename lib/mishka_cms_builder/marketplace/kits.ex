@@ -13,8 +13,9 @@ defmodule MishkaCmsBuilder.Marketplace.Kits do
   and the other 100 components of that kit are exactly "a package available to install".
 
   So a package here is one uninstalled kit component, and installing it is the same operation the
-  first-run wizard performs: the component **plus its dependency closure**, through
-  `MishkaCmsCore.Install.UiKitCatalog.install_set/2` and `UiKitHandler.install_kits!/2`. Picking
+  first-run wizard performs: the component **plus its dependency closure**, through the core's
+  `MishkaCmsCore.Runtime.UiKit` `:install` (`:master_install` for every site), the action an agent
+  runs as `runtime:ui_kit:install`, as the actor and under its policies. Picking
   `card` brings `icon` with it, because a card that cannot draw its icon is not installed.
 
   What this adapter does NOT do is invent presets. A preset is a page layout and a token set, and
@@ -30,6 +31,7 @@ defmodule MishkaCmsBuilder.Marketplace.Kits do
   alias MishkaCmsCore.Install.UiKitCatalog
   alias MishkaCmsCore.Runtime.Component
   alias MishkaCmsCore.Runtime.Handlers.UiKitHandler
+  alias MishkaCmsCore.Runtime.UiKit
   alias MishkaCmsBuilder.Marketplace.Token
   alias MishkaCmsBuilder.Tokens
 
@@ -76,16 +78,7 @@ defmodule MishkaCmsBuilder.Marketplace.Kits do
          {:not_available, gettext("{$id} is not in any kit installed on this server.", id: id)}}
 
       true ->
-        closure = UiKitCatalog.install_set(catalog, [id])
-        selection = UiKitCatalog.install_selection_by_kit(catalog, closure, %{})
-
-        UiKitHandler.install_kits!(Map.keys(selection),
-          site_id: site_id,
-          selection: selection,
-          actor: actor
-        )
-
-        {:ok, %{installed: MapSet.to_list(closure)}}
+        id |> install_input(site_id, actor) |> Ash.run_action()
     end
   end
 
@@ -94,6 +87,23 @@ defmodule MishkaCmsBuilder.Marketplace.Kits do
       {:error,
        {:not_available,
         gettext("{$kind} {$id} is not something a kit bundle can install.", kind: kind, id: id)}}
+
+  # A site's install is the core's `UiKit` `:install` on its tenant, every site's (`nil`) the
+  # `:master_install` twin with no `site_id`; with no actor the install is the system's own.
+  defp install_input(id, nil, actor),
+    do:
+      Ash.ActionInput.for_action(UiKit, :master_install, %{components: [id]},
+        actor: actor,
+        authorize?: not is_nil(actor)
+      )
+
+  defp install_input(id, site_id, actor),
+    do:
+      Ash.ActionInput.for_action(UiKit, :install, %{components: [id]},
+        actor: actor,
+        tenant: site_id,
+        authorize?: not is_nil(actor)
+      )
 
   @catalog_key {__MODULE__, :catalog}
 

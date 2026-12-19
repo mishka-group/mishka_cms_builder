@@ -10,9 +10,8 @@ defmodule MishkaCmsBuilder.Plugins.AgentActions do
   of `MishkaCmsBuilder.Plugins.AgentOperations` do, and every map is in the `content` group.
 
   An agent reaches here the editor's snippets (the templates it offers to place), review notes,
-  change history, the switch that lets agents work on a document, the design tokens, a page's or
-  a layout's SEO and the Studio's package registry (`builder:registry_package:install`, which
-  installs a kit component with what it depends on, as the Install button does). A site user runs an action on its own site; a master runs its `master_` twin on
+  change history, the switch that lets agents work on a document, the design tokens and a page's or
+  a layout's SEO. A site user runs an action on its own site; a master runs its `master_` twin on
   any site. The resources' own policies decide the rest, as they do in the editor.
 
   ## Left out

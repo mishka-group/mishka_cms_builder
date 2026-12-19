@@ -94,8 +94,5 @@ defmodule MishkaCmsBuilder do
 
     # Another: the same tools on the record of an editor kind, through the kind's own session.
     resource MishkaCmsBuilder.AgentKindDocument
-
-    # Another: the Studio's package registry, whose Install button is a generic action.
-    resource MishkaCmsBuilder.RegistryPackage
   end
 end
