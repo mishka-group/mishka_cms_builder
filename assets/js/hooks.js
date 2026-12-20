@@ -4210,6 +4210,10 @@ const FrameLoader = {
 // the caret last was in one of the form's text fields marked `data-seo-vars`, and announces the
 // change so the form's `phx-change` sends it. Nothing happens before such a field has been focused.
 //
+// A form whose fields another library draws, which cannot mark them, names them on the hook's
+// element instead: `data-seo-fields="form[settings][text] form[settings][title]"`, the fields'
+// `name`s, space-separated. An Automation step's Setup takes its step values this way.
+//
 // The field is remembered by its `name`, so the one found on the click is the one on the page now,
 // whatever a patch has done to the element in between.
 const PbSeoFields = {
@@ -4220,7 +4224,7 @@ const PbSeoFields = {
     this.onFocus = (event) => {
       const target = event.target;
 
-      if (seoTextField(target)) this.fieldName = target.name;
+      if (seoTextField(target, this.el)) this.fieldName = target.name;
       else if (target.matches("input[type='text'], textarea")) this.fieldName = null;
     };
 
@@ -4233,7 +4237,9 @@ const PbSeoFields = {
 
       // The field last typed in, else the first that takes a variable — the title — at its end, so
       // a chip always lands somewhere the author can see.
-      const fields = [...this.el.querySelectorAll("input, textarea")].filter(seoTextField);
+      const fields = [...this.el.querySelectorAll("input, textarea")].filter((el) =>
+        seoTextField(el, this.el),
+      );
       const remembered = fields.find((candidate) => candidate.name === this.fieldName);
       const field = remembered || fields[0];
 
@@ -4264,8 +4270,12 @@ const PbSeoFields = {
   },
 };
 
-function seoTextField(el) {
-  if (!el || !el.name || !el.hasAttribute("data-seo-vars")) return false;
+function seoTextField(el, root) {
+  if (!el || !el.name) return false;
+
+  const named = (root?.dataset.seoFields || "").split(/\s+/).includes(el.name);
+
+  if (!named && !el.hasAttribute("data-seo-vars")) return false;
   if (el.tagName === "TEXTAREA") return true;
 
   return el.tagName === "INPUT" && (el.type === "text" || el.type === "url");
