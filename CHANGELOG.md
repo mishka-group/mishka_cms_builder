@@ -10,7 +10,7 @@
 - Every item of a line's menu carries its words as its title, so a long one reads in full on hover, and a row that cannot be pressed (a note saying why an item is missing or off) wraps its words instead of cutting them
 - The MCP hub's Open to agents list says who turned agents on as a site admin may know it: "You" for their own switch, "Another admin of this site" for a colleague whose account they may not read (the core's field policy hides it without the user area), the address for anyone they may read, and "Master" for a master; it no longer reads "Unknown"
 - `PbSeoFields` also takes the fields its element names in `data-seo-fields` (space-separated), for a form whose inputs another library draws and which cannot mark them `data-seo-vars`: a chip puts its variable at the caret of the one last typed in, at the first one's end when none was
-- Every dependency is on its newest Hex release (ash 3.42.1, ash_phoenix 2.3.27, lazy_html 0.1.17, sobelow 0.20, sourceror 1.13.1, igniter_css 1.1.3, igniter_js 0.5.3, earmark_parser 1.4.49, and the unused comeonin leaves the lock); every requirement in `mix.exs` names the newest minor
+- Every dependency is on its newest Hex release (ash 3.42.1, ash_phoenix 2.3.27, lazy_html 0.1.17, sobelow 0.20, sourceror 1.13.1, igniter_css 1.1.3, igniter_js 0.5.3, earmark_parser 1.4.49); every requirement in `mix.exs` names the newest minor; bcrypt_elixir stays on 3.3 with no override, as ash_authentication 4.15 asks for `~> 3.0` and Hex publishes no package that overrides a dependency
 
 # Changelog for MishkaCmsBuilder 0.0.4
 

@@ -51,8 +51,8 @@ defmodule MishkaCmsBuilder.MixProject do
   # Run "mix help deps" to learn about dependencies.
   defp deps do
     [
-      # TODO: drop override after ash_authentication allows bcrypt_elixir ~> 4.0
-      {:bcrypt_elixir, "~> 4.0", override: true},
+      # TODO: raise to ~> 4.0 after ash_authentication allows bcrypt_elixir ~> 4.0
+      {:bcrypt_elixir, "~> 3.3"},
       {:sourceror, "~> 1.13", only: [:dev, :test]},
       {:lazy_html, "~> 0.1", only: :test},
       {:heroicons,
