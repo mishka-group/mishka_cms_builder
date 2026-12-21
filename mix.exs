@@ -5,7 +5,7 @@
 defmodule MishkaCmsBuilder.MixProject do
   use Mix.Project
 
-  @version "0.0.4"
+  @version "0.0.5"
   @source_url "https://github.com/mishka-group/mishka_cms_builder"
 
   def project do
@@ -51,10 +51,10 @@ defmodule MishkaCmsBuilder.MixProject do
   # Run "mix help deps" to learn about dependencies.
   defp deps do
     [
-      # TODO: drop override after ash_authentication allows bcrypt_elixir ~> 4.0
-      {:bcrypt_elixir, "~> 4.0", override: true},
+      # TODO: raise to ~> 4.0 after ash_authentication allows bcrypt_elixir ~> 4.0
+      {:bcrypt_elixir, "~> 3.3"},
       {:sourceror, "~> 1.13", only: [:dev, :test]},
-      {:lazy_html, "~> 0.1.17", only: :test},
+      {:lazy_html, "~> 0.1", only: :test},
       {:heroicons,
        github: "tailwindlabs/heroicons",
        tag: "v2.2.0",
@@ -69,16 +69,16 @@ defmodule MishkaCmsBuilder.MixProject do
       {:phoenix_live_view, "~> 1.2"},
       mishka_dep(:mishka_installer, "~> 0.1.19"),
       {:guarded_struct, "~> 0.1.12"},
-      mishka_dep(:mishka_cms_core, "~> 0.0.9"),
-      mishka_dep(:mishka_gervaz, "~> 0.0.15"),
+      mishka_dep(:mishka_cms_core, "~> 0.0.10"),
+      mishka_dep(:mishka_gervaz, "~> 0.0.16"),
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:sobelow, "~> 0.20", only: [:dev, :test], runtime: false},
       {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false},
-      {:jump_credo_checks, "~> 0.7.1", only: [:dev, :test], runtime: false},
-      {:ex_slop, "~> 0.4.5", only: [:dev, :test], runtime: false},
+      {:jump_credo_checks, "~> 0.7", only: [:dev, :test], runtime: false},
+      {:ex_slop, "~> 0.4", only: [:dev, :test], runtime: false},
       {:ex_dna, "~> 1.6", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
-      {:ex_doc, "~> 0.40.5", only: :dev, runtime: false}
+      {:ex_doc, "~> 0.40", only: :dev, runtime: false}
     ]
   end
 

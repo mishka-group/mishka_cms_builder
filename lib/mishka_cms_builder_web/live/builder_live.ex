@@ -7350,6 +7350,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   # The node id is already unique in the document and is what everything else points at, so hashing
   # it gives a stable, readable id rather than a counter to keep.
+  # sobelow_skip ["Crypto.WeakHash"]
   defp hook_id(node_id),
     do: "el-" <> (:erlang.md5(node_id) |> Base.encode16(case: :lower) |> binary_part(0, 8))
 
