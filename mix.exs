@@ -69,7 +69,7 @@ defmodule MishkaCmsBuilder.MixProject do
       {:phoenix_live_view, "~> 1.2"},
       mishka_dep(:mishka_installer, "~> 0.1.19"),
       {:guarded_struct, "~> 0.1.12"},
-      mishka_dep(:mishka_cms_core, "~> 0.0.11-alpha.1"),
+      mishka_dep(:mishka_cms_core, "~> 0.0.11-alpha.2"),
       mishka_dep(:mishka_gervaz, "~> 0.0.16"),
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:sobelow, "~> 0.20", only: [:dev, :test], runtime: false},
