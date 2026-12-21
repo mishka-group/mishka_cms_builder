@@ -143,4 +143,45 @@ describe("PbSeoFields", () => {
 
     expect(title.value).toBe("About us");
   });
+
+  // A form another library draws names its fields on the hook's element (an Automation step's
+  // Setup), as its chips' row sits beside the form.
+  test("takes the fields the hook's element names, at the caret, and leaves the others", () => {
+    document.body.innerHTML = `
+      <div id="setup" data-seo-fields="form[settings][title] form[settings][text]">
+        <form>
+          <input type="text" name="form[settings][title]" value="Refund" />
+          <textarea name="form[settings][text]">Refund answer:  Thanks.</textarea>
+          <input type="text" name="form[settings][tags]" value="faq" />
+        </form>
+        <button type="button" data-seo-var="{{steps.search.output.text}}">text</button>
+      </div>`;
+
+    const el = document.getElementById("setup");
+    const hook = Object.create(BuilderHooks.PbSeoFields);
+    const seen = [];
+
+    hook.el = el;
+    hook.handleEvent = () => {};
+    hook.mounted();
+    el.addEventListener("input", (event) => seen.push(event.target.name));
+
+    const chip = el.querySelector("[data-seo-var]");
+    const text = el.querySelector("textarea");
+    const tags = el.querySelector("[name='form[settings][tags]']");
+
+    focus(text, "Refund answer: ".length);
+    chip.click();
+
+    expect(text.value).toBe("Refund answer: {{steps.search.output.text}} Thanks.");
+    expect(seen).toEqual(["form[settings][text]"]);
+
+    focus(tags, 1);
+    chip.click();
+
+    expect(tags.value).toBe("faq");
+    expect(el.querySelector("[name='form[settings][title]']").value).toBe(
+      "Refund{{steps.search.output.text}}",
+    );
+  });
 });

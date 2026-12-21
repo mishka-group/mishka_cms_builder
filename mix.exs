@@ -51,15 +51,10 @@ defmodule MishkaCmsBuilder.MixProject do
   # Run "mix help deps" to learn about dependencies.
   defp deps do
     [
-      # `Spark.Formatter` needs it.
-      {:sourceror, "~> 1.13 and >= 1.13.1", only: [:dev, :test]},
-      # `Phoenix.LiveViewTest` parses rendered markup with this. Test-only: it is never a burden on
-      # anything that depends on this library.
+      # TODO: drop override after ash_authentication allows bcrypt_elixir ~> 4.0
+      {:bcrypt_elixir, "~> 4.0", override: true},
+      {:sourceror, "~> 1.13", only: [:dev, :test]},
       {:lazy_html, "~> 0.1.17", only: :test},
-      # The editor's Heroicons catalogue (`MishkaCmsCore.Runtime.Authoring.Icons.Heroicons`) reads
-      # these SVGs at compile time, out of the deps of the project being built. A host brings its own
-      # copy, so this one serves only this library's own suite, and it is never a requirement of the
-      # Hex package.
       {:heroicons,
        github: "tailwindlabs/heroicons",
        tag: "v2.2.0",
@@ -68,26 +63,21 @@ defmodule MishkaCmsBuilder.MixProject do
        compile: false,
        depth: 1,
        only: [:dev, :test]},
-      {:ash, "~> 3.42 and >= 3.42.1"},
+      {:ash, "~> 3.42"},
       {:ash_postgres, "~> 2.16"},
-      {:ash_phoenix, "~> 2.3 and >= 2.3.27"},
-      # 1.2.10 brought `navigation_type/2`, which the editor asks before it leaves.
-      {:phoenix_live_view, "~> 1.2 and >= 1.2.10"},
+      {:ash_phoenix, "~> 2.3"},
+      {:phoenix_live_view, "~> 1.2"},
       mishka_dep(:mishka_installer, "~> 0.1.19"),
       {:guarded_struct, "~> 0.1.12"},
-      # 0.0.3 is the first core release with the seams this package plugs into
-      # (`runtime:document:editor_url`, `runtime:provision:snippets`, `activity:sources`,
-      # `MishkaCmsCore.Supervision`, `MishkaCmsCore.Test.Boot`).
       mishka_dep(:mishka_cms_core, "~> 0.0.9"),
       mishka_dep(:mishka_gervaz, "~> 0.0.15"),
-      {:credo, "~> 1.7 and >= 1.7.19", only: [:dev, :test], runtime: false},
+      {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:sobelow, "~> 0.20", only: [:dev, :test], runtime: false},
-      {:mix_audit, "~> 2.1 and >= 2.1.5", only: [:dev, :test], runtime: false},
+      {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false},
       {:jump_credo_checks, "~> 0.7.1", only: [:dev, :test], runtime: false},
       {:ex_slop, "~> 0.4.5", only: [:dev, :test], runtime: false},
       {:ex_dna, "~> 1.6", only: [:dev, :test], runtime: false},
-      {:dialyxir, "~> 1.4 and >= 1.4.9", only: [:dev, :test], runtime: false},
-      # `mix hex.publish` builds the docs with it.
+      {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:ex_doc, "~> 0.40.5", only: :dev, runtime: false}
     ]
   end

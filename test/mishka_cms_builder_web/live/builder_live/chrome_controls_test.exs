@@ -2350,14 +2350,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeControlsTest do
 
       nobody = create_user_without_permissions("registry-nobody@example.com")
 
-      assert_raise Ash.Error.Forbidden, fn ->
-        MishkaCmsBuilder.Marketplace.install(
-          :package,
-          "chelekom-card",
-          site.id,
-          nobody
-        )
-      end
+      assert {:error, %Ash.Error.Forbidden{}} =
+               MishkaCmsBuilder.Marketplace.install(:package, "chelekom-card", site.id, nobody)
 
       refute "chelekom-card" in site_component_names(site),
              "a refused install left components behind"
