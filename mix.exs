@@ -70,7 +70,7 @@ defmodule MishkaCmsBuilder.MixProject do
       mishka_dep(:mishka_installer, "~> 0.1.19"),
       {:guarded_struct, "~> 0.1.12"},
       mishka_dep(:mishka_cms_core, "~> 0.0.9"),
-      mishka_dep(:mishka_gervaz, "~> 0.0.15"),
+      mishka_dep(:mishka_gervaz, "~> 0.0.16"),
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:sobelow, "~> 0.20", only: [:dev, :test], runtime: false},
       {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false},
