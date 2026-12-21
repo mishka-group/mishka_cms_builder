@@ -31,7 +31,7 @@
   {"lib/mishka_cms_builder/editor_session.ex", :unused_fun, 1984},
   {"lib/mishka_cms_builder_web/live/builder_live.ex", :pattern_match, 1283},
   {"lib/mishka_cms_builder_web/live/builder_live.ex", :pattern_match, 6459},
-  {"lib/mishka_cms_builder_web/live/builder_live.ex", :pattern_match, 8155},
+  {"lib/mishka_cms_builder_web/live/builder_live.ex", :pattern_match, 8156},
   {"lib/mishka_cms_builder_web/live/builder_live.ex", :pattern_match_cov, 6361},
   {"lib/mishka_cms_builder_web/live/builder_live.ex", :pattern_match_cov, 6857},
   {"lib/mishka_cms_builder_web/live/builder_live.ex", :pattern_match_cov, 6960},
@@ -41,7 +41,7 @@
   {"lib/mishka_cms_builder_web/live/builder_live.ex", :pattern_match_cov, 7111},
   {"lib/mishka_cms_builder_web/live/builder_live.ex", :pattern_match_cov, 7123},
   {"lib/mishka_cms_builder_web/live/builder_live.ex", :pattern_match_cov, 7135},
-  {"lib/mishka_cms_builder_web/live/builder_live.ex", :pattern_match_cov, 7957},
+  {"lib/mishka_cms_builder_web/live/builder_live.ex", :pattern_match_cov, 7958},
 
   # A last clause that matches anything, after clauses the current callers already cover. Kept on
   # purpose: it is the answer to a shape a plugin, a stored row or a later caller may send.
