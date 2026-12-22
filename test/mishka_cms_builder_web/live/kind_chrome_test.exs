@@ -17,6 +17,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
   alias MishkaCmsBuilder.Test.ChromeKind
   alias MishkaCmsBuilderWeb.Live.KindCode
   alias MishkaCmsBuilderWeb.Live.KindParts
+  alias MishkaCmsBuilderWeb.Live.KindPreview
   alias MishkaCmsBuilderWeb.Live.Shell
 
   @path "/admin/dashboard/runtime/builder/test.chrome/demo"
@@ -614,6 +615,24 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
 
       view |> element("#pb-kind-view-code") |> render_click()
       refute has_element?(view, "#pb-kind-footer")
+    end
+
+    test "the bars over the canvas shorten a long line, so their buttons stay on a narrow one" do
+      long = String.duplicate("a long sentence ", 20)
+
+      bars = [
+        render_component(&KindPreview.bar/1, preview: %{said: long}, overlay: %{}),
+        render_component(&KindPreview.looking_bar/1, looking: %{ref: "v2", label: long})
+      ]
+
+      for bar <- bars do
+        doc = LazyHTML.from_fragment(bar)
+        [box] = doc |> LazyHTML.query("[role=status] > div") |> LazyHTML.attribute("class")
+        [line] = doc |> LazyHTML.query("[role=status] .truncate") |> LazyHTML.attribute("class")
+
+        assert "min-w-0" in String.split(box)
+        assert "min-w-0" in String.split(line)
+      end
     end
 
     test "a kind that does not draws neither", %{conn: conn} do

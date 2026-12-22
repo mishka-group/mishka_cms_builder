@@ -133,7 +133,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindPreview do
       data-testid="kind-preview-bar"
       class="flex flex-none justify-center border-b border-(--pb-border-strong) bg-(--pb-work) px-4 py-2"
     >
-      <div class="flex max-w-[760px] items-center gap-2.5 rounded-[12px] border border-(--pb-focus-line-2) bg-(--pb-toast) py-1.5 pl-3 pr-1.5 text-white shadow-[0_14px_40px_rgba(20,18,26,.28)]">
+      <div class="flex min-w-0 max-w-[760px] items-center gap-2.5 rounded-[12px] border border-(--pb-focus-line-2) bg-(--pb-toast) py-1.5 pl-3 pr-1.5 text-white shadow-[0_14px_40px_rgba(20,18,26,.28)]">
         <span class="relative flex size-2.5 flex-none">
           <span class="absolute inline-flex size-full animate-ping rounded-full bg-(--pb-code-focus) opacity-60"></span>
           <span class="relative inline-flex size-2.5 rounded-full bg-(--pb-code-focus)"></span>
@@ -183,7 +183,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindPreview do
       data-testid="kind-looking-bar"
       class="flex flex-none justify-center border-b border-(--pb-border-strong) bg-(--pb-work) px-4 py-2"
     >
-      <div class="flex max-w-[760px] items-center gap-2.5 rounded-[12px] border border-(--pb-warning-line-2) bg-(--pb-warning-soft) py-1.5 pl-3 pr-1.5 text-(--pb-warning-2) shadow-[0_14px_40px_rgba(20,18,26,.18)]">
+      <div class="flex min-w-0 max-w-[760px] items-center gap-2.5 rounded-[12px] border border-(--pb-warning-line-2) bg-(--pb-warning-soft) py-1.5 pl-3 pr-1.5 text-(--pb-warning-2) shadow-[0_14px_40px_rgba(20,18,26,.18)]">
         <Panels.icon name={:eye} size={15} class="flex-none text-(--pb-warning-4)" />
         <span class="min-w-0 flex-1 truncate text-[12.5px] font-semibold">
           {gettext("You are looking at {$name}. Nothing here can be changed.", name: @looking.label)}
