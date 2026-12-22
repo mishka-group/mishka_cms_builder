@@ -635,6 +635,26 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       end
     end
 
+    test "the bars over the canvas give the line a row of its own on a canvas too narrow for one" do
+      bars = [
+        render_component(&KindPreview.bar/1,
+          preview: %{said: "Step 1 of 4"},
+          overlay: %{link: {"Open the run", "/run"}},
+          label: "Try in the sandbox"
+        ),
+        render_component(&KindPreview.looking_bar/1, looking: %{ref: "v2", label: "v2"})
+      ]
+
+      for bar <- bars do
+        doc = LazyHTML.from_fragment(bar)
+        [box] = doc |> LazyHTML.query("[role=status] > div") |> LazyHTML.attribute("class")
+        [line] = doc |> LazyHTML.query("[role=status] .truncate") |> LazyHTML.attribute("class")
+
+        assert "@max-[560px]/canvas:flex-wrap" in String.split(box)
+        assert line =~ "@max-[560px]/canvas:basis-"
+      end
+    end
+
     test "a kind that does not draws neither", %{conn: conn} do
       {:ok, view, _html} = live(conn, @plain)
 

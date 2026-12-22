@@ -12,6 +12,7 @@
 - A drag from the dot a line starts at draws one more line and leaves the first where it is; it carried the first line's end away, even right after that line was drawn. On a line the person chose, the drag still carries its end (`PbGraph`)
 - A change made in the moment a save ends is saved too, in an editor kind and in the page editor: the page took the session as the save left it, over the newer one with that change in it, showed it as saved and kept it in no draft until the next change (`MishkaCmsBuilderWeb.Live.KindHost`, `MishkaCmsBuilderWeb.Live.BuilderLive`)
 - The bar over the canvas while a preview runs, or while a snapshot is looked at, shortens its words on a narrow canvas: a long line pushed "Back to editing" out of the bar at a window of about 1200px
+- On a canvas narrower than 560px, as at a window of about 1000px, the bar of a running preview puts its line and link on a second row under the label and "Back to editing", and the bar of a snapshot looked at puts its buttons under its line; the button stuck out over the panel beside it and the line had no room (`MishkaCmsBuilderWeb.Live.KindPreview`)
 
 # Changelog for MishkaCmsBuilder 0.0.5
 
