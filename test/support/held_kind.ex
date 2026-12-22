@@ -67,7 +67,8 @@ end
 defmodule MishkaCmsBuilder.Test.HeldKind do
   @moduledoc """
   Test editor kind: the graph demo edited by one admin at a time (`editing :single`), let go after
-  a short idle.
+  a short idle. Its top bar opens a window that saves (`Rename`) and a drawer that only shows
+  (`About`, `watching?/0`).
   """
   use MishkaCmsCore.Builder.Kind
 
@@ -83,6 +84,30 @@ defmodule MishkaCmsBuilder.Test.HeldKind do
   palette do
     tab(:steps, label: "Steps", entries: {MishkaCmsBuilder.Test.HeldKind.Document, :entries})
   end
+
+  topbar do
+    action(:rename, label: "Rename", run: {:window, MishkaCmsBuilder.Test.HeldKind.Rename})
+    action(:about, label: "About", run: {:drawer, MishkaCmsBuilder.Test.HeldKind.About})
+  end
+end
+
+defmodule MishkaCmsBuilder.Test.HeldKind.Rename do
+  @moduledoc "A window of the kind's that saves."
+  use Phoenix.LiveComponent
+
+  @impl true
+  def render(assigns), do: ~H"<p id={@id}>Rename it</p>"
+end
+
+defmodule MishkaCmsBuilder.Test.HeldKind.About do
+  @moduledoc "A drawer of the kind's that only shows, so a page that watches opens it too."
+  use Phoenix.LiveComponent
+
+  @doc false
+  def watching?, do: true
+
+  @impl true
+  def render(assigns), do: ~H"<p id={@id}>About it</p>"
 end
 
 defmodule MishkaCmsBuilder.Test.HeldKind.Plugin do

@@ -94,6 +94,51 @@ defmodule MishkaCmsBuilderWeb.Live.KindHoldTest do
     refute has_element?(second, "#pb-kind-who-drawer")
   end
 
+  test "a page that watches opens no window that saves, by its button or a sent event, and says why",
+       %{conn: conn, site: site} do
+    {first, second, _holder} = two(conn, site)
+
+    render_click(second, "kind_action", %{"key" => "rename"})
+    refute has_text?(second, "#pb-kind-window", "Rename it")
+    assert unmarked(flashes(second)) =~ "is editing this. You are watching"
+
+    render_click(second, "kind_action", %{"key" => "about"})
+    assert render(second) =~ "About it"
+
+    render_click(first, "kind_action", %{"key" => "rename"})
+    assert render(first) =~ "Rename it"
+  end
+
+  test "a window left open closes when another page takes the draft; one that only shows stays",
+       %{conn: conn} do
+    {:ok, first, _html} = live(conn, @path)
+    assert_receive {:builder_hold, %{reason: :claimed}}
+    render_click(first, "kind_action", %{"key" => "rename"})
+    assert render(first) =~ "Rename it"
+
+    {:ok, second, _html} = live(conn, @path)
+    assert_receive {:builder_hold, %{reason: :claimed}}
+    render(second)
+    refute render(first) =~ "Rename it"
+
+    render_click(first, "kind_action", %{"key" => "rename"})
+    refute render(first) =~ "Rename it"
+    assert unmarked(flashes(first)) =~ "You are editing this in another tab."
+
+    render_click(second, "kind_action", %{"key" => "about"})
+    render_click(first, "claim_hold", %{})
+    assert_receive {:builder_hold, %{reason: :claimed}}
+    render(first)
+    assert render(second) =~ "About it"
+  end
+
+  test "a page that watches does not switch agents on for the record", %{conn: conn, site: site} do
+    {_first, second, _holder} = two(conn, site)
+
+    render_click(second, "toggle_agents", %{})
+    assert unmarked(flashes(second)) =~ "is editing this. You are watching"
+  end
+
   test "the person editing hands the draft over: taken, it moves; refused, they keep it",
        %{conn: conn, site: site} do
     {first, second, holder} = two(conn, site)

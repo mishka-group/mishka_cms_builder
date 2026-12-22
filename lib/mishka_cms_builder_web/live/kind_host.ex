@@ -180,6 +180,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   last change, lets the hold go without a word and tells the page taking it
   (`:kind_hold_yielded`), which claims it, as an admin's own newer page does.
 
+  A page that watches, looks at a snapshot or runs a preview changes nothing: every change through
+  the session is refused with the reason (`MishkaCmsBuilder.DocumentSession.lock/2`), and no
+  window or drawer of the kind's opens there, since a window may write to the record itself (a
+  rename). One that only shows something exports `watching?/0` answering `true` and opens
+  everywhere; what it saves, if anything, asks `MishkaCmsBuilder.DocumentSession.locked/2` first.
+  A window left open closes when another page takes the draft.
+
   ## Toasts
 
   A kind's rail tab, window or form runs in the builder page's process but cannot reach its flash:
@@ -720,6 +727,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
         socket
         |> update(:hold, &%{&1 | holder: holder, mine?: false, asked: nil})
+        |> unwindowed()
         |> adopt_from(holder)
     end
   end
@@ -1272,8 +1280,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     {:halt, next}
   end
 
-  def handle_event("toggle_agents", _params, %{assigns: %{session: session}} = socket),
-    do: {:halt, PageAgents.toggle(socket, agent_section(session), agent_record(session))}
+  def handle_event("toggle_agents", _params, %{assigns: %{session: session}} = socket) do
+    case may_change(socket) do
+      :ok -> {:halt, PageAgents.toggle(socket, agent_section(session), agent_record(session))}
+      {:error, refused} -> {:halt, refused}
+    end
+  end
 
   def handle_event("agent_connect", params, socket),
     do: {:halt, PageAgents.connect_event(socket, params)}
@@ -1776,8 +1788,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp press(socket, %{run: :zoom_in}), do: zoomed(socket, 1)
   defp press(socket, %{run: :zoom_out}), do: zoomed(socket, -1)
 
-  defp press(socket, %{run: {kind, module}}) when kind in [:window, :drawer],
-    do: assign(socket, :window, %{module: module, as: kind})
+  defp press(socket, %{run: {kind, module}}) when kind in [:window, :drawer] do
+    {_opened?, next} = opened(socket, %{module: module, as: kind})
+    next
+  end
 
   defp press(socket, %{run: nil} = action) do
     Events.toolbar_invoked(%{
@@ -1852,7 +1866,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   end
 
   defp made(socket, {:window, module, params}),
-    do: {true, assign(socket, :window, %{module: module, as: :window, params: params})}
+    do: opened(socket, %{module: module, as: :window, params: params})
 
   defp made(socket, {:select, selection}) do
     before = socket.assigns.session.selection
@@ -1878,6 +1892,30 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp made(socket, {:error, reason}), do: {false, put_flash(socket, :error, refused(reason))}
   defp made(socket, :none), do: {true, socket}
+
+  # A WINDOW SAVES WHAT IT HOLDS, at once or through the session, so a page that may not change the
+  # document opens none and says why, but one that only shows (`watching?/0`).
+  defp opened(socket, %{module: module} = window) do
+    case watching?(module) or may_change(socket) do
+      {:error, refused} -> {false, refused}
+      _may -> {true, assign(socket, :window, window)}
+    end
+  end
+
+  defp watching?(module),
+    do:
+      Code.ensure_loaded?(module) and function_exported?(module, :watching?, 0) and
+        module.watching?()
+
+  # Another page has the draft now: a window left open here would later save over what is done there.
+  defp unwindowed(%{assigns: %{window: %{module: module}}} = socket) do
+    case watching?(module) do
+      true -> socket
+      false -> assign(socket, :window, nil)
+    end
+  end
+
+  defp unwindowed(socket), do: socket
 
   defp funnelled(socket, result), do: {match?({:ok, _session}, result), applied(socket, result)}
 
