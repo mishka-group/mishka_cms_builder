@@ -319,6 +319,28 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
     Enum.find(entries, & &1.render)
   end
 
+  @doc """
+  What the Inspector's head says of the chosen part, from the optional `head/1` of the module that
+  draws `tab` (its `render`, a LiveComponent or the module of `{module, function}`), called with
+  `session` and `kind`: `%{line:, svg:, tile:, ink:}`, the line under the part's name (text, or a
+  template with a link in it), the `d` of its icon's path and the colours of the icon's tile. `nil`
+  for a module without one, or one that answers `nil`: the head then says the tab's own label and
+  icon.
+  """
+  @spec head(Descriptor.t(), map()) :: map() | nil
+  def head(%{render: {module, _function}}, assigns), do: head_of(module, assigns)
+  def head(%{render: module}, assigns) when is_atom(module), do: head_of(module, assigns)
+  def head(_tab, _assigns), do: nil
+
+  defp head_of(nil, _assigns), do: nil
+
+  defp head_of(module, assigns) do
+    case Code.ensure_loaded?(module) and function_exported?(module, :head, 1) do
+      true -> module.head(Map.take(assigns, [:session, :kind]))
+      false -> nil
+    end
+  end
+
   defp shown?(%{shown: {module, function}}, ctx), do: apply(module, function, [ctx]) == true
   defp shown?(_tab, _ctx), do: true
 

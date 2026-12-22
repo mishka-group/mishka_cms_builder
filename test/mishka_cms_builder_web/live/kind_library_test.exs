@@ -192,6 +192,20 @@ defmodule MishkaCmsBuilderWeb.Live.KindLibraryTest do
     end
   end
 
+  test "a tab's module says what the Inspector's head shows of the chosen part, under its name",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    view |> element("#pb-lefttab-inspector") |> render_click()
+    assert has_element?(view, "#pb-kind-inspector-head", "Workflow")
+    refute has_element?(view, "#pb-kind-inspector-line")
+
+    render_hook(view, "select", %{"type" => "node", "id" => "fetch"})
+    assert has_element?(view, "#pb-kind-inspector-line", "Fetches · fetch")
+    assert has_element?(view, ~s(#pb-kind-inspector-head path[d="M4 12h16"]))
+    assert has_element?(view, "#pb-kind-inspector-name[data-rename-id=fetch]")
+    refute has_element?(view, "#pb-kind-inspector-head", "Step")
+  end
+
   describe "the read" do
     test "hands the data layer the tab's entries, the first tab's when it names none" do
       palette = MishkaCmsBuilderWeb.Live.KindParts.palette(LibraryKind, %{actor: nil})

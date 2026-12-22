@@ -36,6 +36,13 @@ defmodule MishkaCmsBuilder.Test.LibraryKind.Document do
     """
   end
 
+  @doc "What the Inspector's head says of a chosen node; the tab's own head for anything else."
+  @spec head(map()) :: map() | nil
+  def head(%{session: %{selection: {:node, id}}}),
+    do: %{svg: "M4 12h16", tile: "rgb(1,2,3)", ink: "rgb(4,5,6)", line: "Fetches · #{id}"}
+
+  def head(_nothing_chosen), do: nil
+
   @doc "The Notes tab's one entry, which draws the tab's body."
   @spec notes(map()) :: [map()]
   def notes(_ctx), do: [%{key: "body", render: MishkaCmsBuilder.Test.LibraryKind.Notes}]
@@ -60,26 +67,29 @@ defmodule MishkaCmsBuilder.Test.LibraryKind.Notes do
   use Phoenix.LiveComponent
 
   alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilderWeb.UIAdapters.Library
+
+  @impl true
+  def mount(socket), do: {:ok, assign(socket, :query, "")}
 
   @impl true
   def render(assigns) do
     ~H"""
     <div id="library-kind-notes">
+      <Library.library_search id="library-kind-notes-search" query={@query} target={@myself} />
+      <output>{@query}</output>
       <p>{inspect(@session.selection)}</p>
       <button type="button" phx-click="name" phx-target={@myself} disabled={not @editable?}>
-  alias MishkaCmsBuilderWeb.UIAdapters.Library
-
-  @impl true
-  def mount(socket), do: {:ok, assign(socket, :query, "")}
         Name it
       </button>
     </div>
     """
   end
-      <Library.library_search id="library-kind-notes-search" query={@query} target={@myself} />
-      <output>{@query}</output>
 
   @impl true
+  def handle_event("filter", %{"search" => words}, socket),
+    do: {:noreply, assign(socket, :query, words)}
+
   def handle_event("name", _params, %{assigns: %{session: session}} = socket) do
     {:node, id} = session.selection
 
@@ -87,9 +97,6 @@ defmodule MishkaCmsBuilder.Test.LibraryKind.Notes do
     {:ok, _session} = DocumentSession.apply_ops(session.token, ops, "Named it")
 
     {:noreply, socket}
-  def handle_event("filter", %{"search" => words}, socket),
-    do: {:noreply, assign(socket, :query, words)}
-
   end
 end
 

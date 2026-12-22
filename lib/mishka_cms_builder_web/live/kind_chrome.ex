@@ -606,7 +606,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   names what it shows: the tab's icon, the part's kind in the tab's words ("Step") and the part's
   name (the document's `label/2`; an edge with no name is named by the parts it joins,
   "Collect → Decide", from the canvas's `tree/1`), or the document's own name while nothing is
-  chosen.
+  chosen. A tab whose module answers `head/1` (`MishkaCmsBuilderWeb.Live.KindParts.head/2`) draws
+  its own icon, in its own colours, with the name over the line it gives.
   """
   def inspector(assigns) do
     tab = chosen_tab(Enum.filter(assigns.rails, &KindParts.follows?/1), assigns.session.selection)
@@ -614,12 +615,52 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     assigns =
       assign(assigns,
         tab: tab,
-        name: part_name(assigns)
+        name: part_name(assigns),
+        head: KindParts.head(tab, assigns)
       )
 
     ~H"""
     <div id="pb-kind-inspector" data-tab={@tab.key} class="flex min-h-0 flex-1 flex-col">
       <header
+        :if={@head}
+        id="pb-kind-inspector-head"
+        class="flex flex-none items-center gap-[11px] px-4 pt-3.5"
+      >
+        <span
+          class="grid size-10 flex-none place-items-center rounded-[11px]"
+          style={"background:#{@head.tile};color:#{@head.ink}"}
+        >
+          <svg
+            width="19"
+            height="19"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d={@head.svg} />
+          </svg>
+        </span>
+        <span class="flex min-w-0 flex-col">
+          <.inspector_name
+            :if={@name}
+            name={@name}
+            selection={@session.selection}
+            class="font-['Space_Grotesk'] text-[16px] font-semibold tracking-[-0.01em]"
+          />
+          <span
+            id="pb-kind-inspector-line"
+            class="truncate text-[12px] font-medium text-(--pb-text-hint)"
+          >
+            {@head.line}
+          </span>
+        </span>
+      </header>
+      <header
+        :if={is_nil(@head)}
         id="pb-kind-inspector-head"
         class="mx-3.5 mt-3 flex flex-none items-center gap-2.5 rounded-[11px] border border-(--pb-border) bg-(--pb-subtle) px-2.5 py-2"
       >
@@ -630,17 +671,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           <span class="text-[10px] font-bold uppercase tracking-[0.06em] text-(--pb-text-muted-2)">
             {translate(@tab.label)}
           </span>
-          <span
+          <.inspector_name
             :if={@name}
-            id="pb-kind-inspector-name"
-            data-rename-id={renamed(@session.selection, :id)}
-            data-rename-type={renamed(@session.selection, :type)}
-            data-rename-label={@name}
-            class="truncate text-[13px] font-bold text-(--pb-text)"
-            title={@name}
-          >
-            {@name}
-          </span>
+            name={@name}
+            selection={@session.selection}
+            class="text-[13px] font-bold"
+          />
         </span>
       </header>
       <div id="pb-kind-inspector-body" class="min-h-0 flex-1 overflow-y-auto" inert={!@editable?}>
@@ -655,6 +691,25 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         />
       </div>
     </div>
+    """
+  end
+
+  attr(:name, :string, required: true)
+  attr(:selection, :any, required: true)
+  attr(:class, :string, required: true)
+
+  defp inspector_name(assigns) do
+    ~H"""
+    <span
+      id="pb-kind-inspector-name"
+      data-rename-id={renamed(@selection, :id)}
+      data-rename-type={renamed(@selection, :type)}
+      data-rename-label={@name}
+      class={["truncate text-(--pb-text)", @class]}
+      title={@name}
+    >
+      {@name}
+    </span>
     """
   end
 

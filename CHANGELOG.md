@@ -2,6 +2,7 @@
 
 - A tab of an editor kind's Library may draw its own body instead of a list of entries, for rows that follow what is chosen on the canvas, are searched where they are kept or come a page at a time: its `palette` entry (or a `builder:components` plugin's) carries a `render`, a LiveComponent or `{module, function}`, drawn under the tabs while the tab is open with the assigns a rail tab gets (`MishkaCmsBuilderWeb.Live.KindParts.palette/2` and `drawn/2`)
 - The Library's search box (`MishkaCmsBuilderWeb.UIAdapters.Library.library_search/1`) takes an `id`, so a tab that draws its own body and searches it with the same box never puts two elements of one id on the page while the tabs change
+- The Inspector's head may be the kind's own: when the module that draws the tab has a `head/1`, its icon in its own colours stands beside the part's name, with the line it gives under it, in place of the tab's label and icon (`MishkaCmsBuilderWeb.Live.KindParts.head/2`)
 
 # Changelog for MishkaCmsBuilder 0.0.5
 
