@@ -4,6 +4,7 @@
 - The Library's search box (`MishkaCmsBuilderWeb.UIAdapters.Library.library_search/1`) takes an `id`, so a tab that draws its own body and searches it with the same box never puts two elements of one id on the page while the tabs change
 - The Inspector's head may be the kind's own: when the module that draws the tab has a `head/1`, its icon in its own colours stands beside the part's name, with the line it gives under it, in place of the tab's label and icon (`MishkaCmsBuilderWeb.Live.KindParts.head/2`)
 - A page of an editor kind that only watches, looks at a snapshot or runs a preview opens none of the kind's windows or drawers and says why, since a window may write to the record itself; one that only shows something exports `watching?/0` answering `true` and opens everywhere. A window left open closes when another page takes the draft, so "Edit here" never saves a form filled in on an older one, and agents are turned on or off only from the page that edits (`MishkaCmsBuilderWeb.Live.KindHost`)
+- `MishkaCmsBuilder.DocumentSession.apply_ops/4` with `field:` merges a run of ops that name no part, such as the whole document put in place for a setting kept beside its parts, as it merges the typing in one part's field: one undo step within 2 seconds
 
 # Changelog for MishkaCmsBuilder 0.0.5
 

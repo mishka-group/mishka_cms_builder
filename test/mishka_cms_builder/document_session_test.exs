@@ -389,6 +389,33 @@ defmodule MishkaCmsBuilder.DocumentSessionTest do
       assert undone.document == before
     end
 
+    test "a run that puts the whole document in place and names its field merges as typing that field",
+         %{token: token} do
+      whole = fn label ->
+        graph = document(token)
+        [first | rest] = graph.containers
+
+        [
+          %{
+            "kind" => "replace",
+            "graph" => %{graph | containers: [%{first | label: label} | rest]}
+          }
+        ]
+      end
+
+      for text <- ~w(a ab abc) do
+        {:ok, _session} = DocumentSession.apply_ops(token, whole.(text), "Name", field: "name")
+      end
+
+      {:ok, session} = DocumentSession.fetch(token)
+      assert [%{label: "Name"}] = session.past
+
+      {:ok, _session} = DocumentSession.apply_ops(token, whole.("x"), "Other", field: "other")
+      {:ok, _session} = DocumentSession.apply_ops(token, whole.("y"), "No field")
+      {:ok, session} = DocumentSession.fetch(token)
+      assert length(session.past) == 3
+    end
+
     test "a run that names a field but touches two items is a step of its own",
          %{token: token} do
       ops = fn value ->

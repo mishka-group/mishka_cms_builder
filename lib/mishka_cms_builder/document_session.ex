@@ -102,6 +102,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
 
   @typing_ms 2_000
   @notes 50
+  @whole "document"
   @locks MishkaCmsBuilder.DocumentSession.Locks
 
   guardedstruct do
@@ -277,7 +278,8 @@ defmodule MishkaCmsBuilder.DocumentSession do
   both come within two seconds, as typing does. A run that is one field to the person but several
   ops to the document (a pipe's condition saved with its kind, tone and words) says so with
   `field: "condition"`: when every op names the same part, the run is that part's `field` edit and
-  merges with the next one of the same.
+  merges with the next one of the same. So does a run of ops that name no part, such as the whole
+  document put in place for one setting kept beside its parts: it is the document's `field` edit.
 
   `check: fun` asks `fun.(document, before)` of the document the run made and the stored one,
   inside the change and before anything is stored; `{:error, sentence}` refuses the run and leaves
@@ -591,7 +593,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
       params_list
       |> Enum.map(fn params ->
         case module.op(params) do
-          {:ok, op} -> Map.get(op, :id)
+          {:ok, op} -> Map.get(op, :id) || :document
           _refused -> nil
         end
       end)
@@ -599,6 +601,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
 
     case ids do
       [id] when is_binary(id) -> {id, field}
+      [:document] -> {@whole, field}
       _many -> {nil, nil}
     end
   end
