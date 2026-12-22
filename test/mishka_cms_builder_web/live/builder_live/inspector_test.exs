@@ -278,6 +278,39 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
       assert has_element?(view, "#pb-publish-bar")
     end
 
+    # The write has recorded the draft, and its word is still on its way to the page: the edit made
+    # then is in the session, so the session the write answers with is already an older one.
+    test "and an edit made as that write ends, before the page hears of it, is written too", %{
+      conn: conn,
+      page: page
+    } do
+      pause_draft_writes()
+
+      {:ok, view, _html} = open_builder(conn, page)
+      recorded = actor(view)
+      MishkaCmsBuilder.EditorSession.subscribe(editor(view).token)
+
+      render_click(view, "op", %{"kind" => "delete", "node_id" => node_with_tag(view, "h1").id})
+      assert_receive {:draft_write_paused, writing}
+
+      {:dictionary, dictionary} = Process.info(writing, :dictionary)
+      [asker | _callers] = dictionary[:"$callers"]
+      :erlang.suspend_process(asker)
+      send(writing, :release)
+      assert_receive {:builder_session, _token, {:saved, :draft}}
+
+      render_click(view, "op", %{"kind" => "delete", "node_id" => node_with_tag(view, "p").id})
+      :erlang.resume_process(asker)
+
+      assert_receive {:draft_write_paused, queued}
+      send(queued, :release)
+      _written = render_async(view)
+
+      [kept] = Drafts.list("page", page, recorded)
+      refute kept.template =~ "<p"
+      refute view |> editor() |> Map.fetch!(:dirty?)
+    end
+
     # AND A SECOND PRESS IS NOT SWALLOWED. A press arriving while the first write runs is queued
     # rather than overlapped, and the queue was replayed through `autosave/1` — which refuses
     # publish mode outright, so the retry died where it stood and the ••• menu's "Save draft now"

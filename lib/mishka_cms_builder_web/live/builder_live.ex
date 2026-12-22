@@ -3016,7 +3016,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # in the same answer that takes `keeping_draft?` down. Left to the session's broadcast, which
   # arrives a message later, a render in between read a document still dirty with no write holding
   # the publish bar back — and "Keep as a draft" put the bar back up over work it had just kept.
-  defp autosaved(socket, {:ok, draft, editor}) do
+  #
+  # THE SESSION IS READ AS STORED, not as the write left it. An edit made while the write's word was
+  # on its way is already in it; the older one put in its place read as saved, so that edit was in no
+  # draft until the next one.
+  defp autosaved(socket, {:ok, draft, written}) do
+    editor = stored(written)
+
     socket
     |> adopt_history(draft)
     |> assign(:editor, editor)
@@ -3028,7 +3034,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   # NOTHING LEFT TO WRITE by the time this write's turn came: another writer of the session — a
   # second editor on it, or one on its way out — carried it already.
-  defp autosaved(socket, {:clean, editor}) do
+  defp autosaved(socket, {:clean, found}) do
+    editor = stored(found)
+
     socket
     |> assign(:editor, editor)
     |> assign(:dirty?, editor.dirty?)
@@ -3042,6 +3050,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   defp autosaved(socket, {:error, reason}), do: autosave_failed(socket, reason)
   defp autosaved(socket, unsaved), do: autosave_failed(socket, unsaved)
+
+  defp stored(editor) do
+    case EditorSession.fetch(editor.token) do
+      {:ok, stored} -> stored
+      :error -> editor
+    end
+  end
 
   # THE DRAFT IS MADE ON THE FIRST SAVE, not when the editor opens — so the first changes of a
   # sitting are recorded before there is a draft to attach them to, and would otherwise stay on the

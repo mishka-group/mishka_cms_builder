@@ -8,7 +8,7 @@ defmodule MishkaCmsBuilder.Test.HeldKind.Document do
   process what they were handed, and whose save refuses a graph with a group placed at `x` 990 or
   past it. Each record keeps a draft stamp (a count of its saves, in `:persistent_term`): `load/1`
   answers it, and `save/2` refuses another one, so a page that takes over must save from the
-  holder's. `forget/1` drops a record's.
+  holder's. `forget/1` drops a record's. `held/1` makes each save wait for a word of the test.
   """
   @behaviour MishkaCmsCore.Builder.Kind.Document
 
@@ -21,6 +21,21 @@ defmodule MishkaCmsBuilder.Test.HeldKind.Document do
   @doc "Drops the stamp of the record `id`."
   @spec forget(String.t()) :: boolean()
   def forget(id), do: :persistent_term.erase({__MODULE__, id})
+
+  @doc """
+  Whether each save waits: it sends the waiter `{:save_waits, writer, asker}`, the process that saves
+  and the one that waits for its answer, and goes on once the writer is sent `:save`.
+  """
+  @spec held(boolean()) :: :ok
+  def held(held?), do: :persistent_term.put({__MODULE__, :held}, held?)
+
+  defp wait do
+    with true <- :persistent_term.get({__MODULE__, :held}, false),
+         pid when is_pid(pid) <- Process.whereis(waiter()) do
+      send(pid, {:save_waits, self(), hd(Process.get(:"$callers"))})
+      receive do: (:save -> :ok)
+    end
+  end
 
   @impl true
   def load(%{id: id} = ctx) do
@@ -37,6 +52,7 @@ defmodule MishkaCmsBuilder.Test.HeldKind.Document do
   @impl true
   def save(document, %{id: id, stamp: stamp}) do
     if pid = Process.whereis(waiter()), do: send(pid, {:saved, document})
+    wait()
 
     cond do
       :persistent_term.get({__MODULE__, id}, 0) != stamp ->

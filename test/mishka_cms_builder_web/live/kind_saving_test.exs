@@ -71,6 +71,42 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
     assert has_text?(view, "#pb-kind-saved", "Saved · " <> Localized.time(saved_at, :Hm))
   end
 
+  test "a change made as a save ends, before the page hears of it, is saved too", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    assert_receive {:builder_hold, %{reason: :claimed}}
+
+    [token] =
+      for token <- EditorSessionState.tokens(),
+          match?({:ok, %{section: "test.held"}}, DocumentSession.fetch(token)),
+          do: token
+
+    DocumentSession.subscribe(token)
+    HeldKind.Document.held(true)
+    on_exit(fn -> HeldKind.Document.held(false) end)
+
+    place(view, "done", 640, 520)
+    assert_receive {:save_waits, writer, asker}
+    HeldKind.Document.held(false)
+
+    # The save is written, and the word of it is still on its way to the page.
+    :erlang.suspend_process(asker)
+    send(writer, :save)
+    assert_receive {:builder_session, ^token, {:saved, :each_change}}
+
+    place(view, "done", 700, 560)
+    render(view)
+    :erlang.resume_process(asker)
+    render_async(view)
+    render_async(view)
+
+    assert {:ok, %{dirty?: false}} = DocumentSession.fetch(token)
+    assert_received {:saved, %{containers: first}}
+    assert_received {:saved, %{containers: last}}
+    assert Enum.find(first, &(&1.id == "done")).x == 640
+    assert Enum.find(last, &(&1.id == "done")).x == 700
+    assert view |> has_element?("#pb-kind-saved", "Saved ·")
+  end
+
   test "every kind callback is handed the document as plain data, as save/2 is", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
     assert_receive {:builder_hold, %{reason: :claimed}}

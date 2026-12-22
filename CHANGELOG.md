@@ -10,6 +10,7 @@
 - The saved state of an editor kind's top bar says its time in the reader's own clock on hover too: the dot and the words had the UTC time in their title, and below 1180px, where only the dot is drawn, it was the only one there (`MishkaCmsBuilderWeb.Live.Shell.saved_state/1` takes `at` and `utc`)
 - A canvas page that only watches says why when a part is renamed (the Inspector's Rename, F2, a double click in Layers), removed from Layers, grouped, cut or duplicated there, as it does for a drag; the press did nothing in silence
 - A drag from the dot a line starts at draws one more line and leaves the first where it is; it carried the first line's end away, even right after that line was drawn. On a line the person chose, the drag still carries its end (`PbGraph`)
+- A change made in the moment a save ends is saved too, in an editor kind and in the page editor: the page took the session as the save left it, over the newer one with that change in it, showed it as saved and kept it in no draft until the next change (`MishkaCmsBuilderWeb.Live.KindHost`, `MishkaCmsBuilderWeb.Live.BuilderLive`)
 
 # Changelog for MishkaCmsBuilder 0.0.5
 

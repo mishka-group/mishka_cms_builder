@@ -2492,14 +2492,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   # canvas type's own structs (`MishkaCmsCore.Builder.Kind.Document`).
   defp plain(%{document_module: module, document: document}), do: module.dump(document)
 
+  # The session is read as stored, not as the write left it: a change made while the write's word
+  # was on its way is already in it, and an older one put in its place would read as saved.
   @doc false
-  def handle_async(:kind_keep, {:ok, {:ok, _saved, session}}, socket),
-    do:
-      {:halt,
-       socket |> assign(keeping?: false, save_error: nil) |> put_session(session) |> restaged()}
+  def handle_async(:kind_keep, {:ok, {:ok, _saved, _session}}, socket),
+    do: {:halt, socket |> assign(keeping?: false, save_error: nil) |> refreshed() |> restaged()}
 
   def handle_async(:kind_keep, {:ok, {:clean, _session}}, socket),
-    do: {:halt, assign(socket, :keeping?, false)}
+    do: {:halt, socket |> assign(:keeping?, false) |> refreshed()}
 
   def handle_async(:kind_keep, {:ok, {:error, reason}}, socket) when is_binary(reason),
     do: {:halt, assign(socket, keeping?: false, save_error: reason)}
