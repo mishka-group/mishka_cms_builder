@@ -23,7 +23,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   | ⌘K | `builder:commands` | Undo, Redo, one per view, the bars' buttons, Fit, History, Shortcuts, Preview, the publish menu |
   | canvas toolbar | `builder:canvas:toolbar` | the kind's `toolbar` actions |
   | Audit | `builder:audit:checks`, `builder:audit:fixes`, `builder:audit:insights` | the document's `problems/2` (collected by `MishkaCmsBuilderWeb.Live.KindAudit`) |
-  | library | `builder:components` | the entries of the kind's `palette` tabs |
+  | library | `builder:components` | the entries of the kind's `palette` tabs, or the body one draws itself (`palette/2`) |
   | view switch | `builder:views` | the kind's `editor views` |
   | History sheet | `builder:sheet:tabs` | History |
   | right-press menu | `builder:context:actions` | the builder's own items, below |
@@ -33,6 +33,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaCmsBuilder.Graph.Edge
+  alias MishkaCmsBuilder.LibraryEntry
   alias MishkaCmsCore.Builder.Descriptor
   alias MishkaCmsCore.Builder.Events
   alias MishkaCmsCore.Builder.Kind.Info
@@ -266,6 +267,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   pressed, never picked or dragged: its `new_node/3` answers the ops it makes
   (`MishkaCmsCore.Builder.Kind.Document`). Carried a little, it shows a note on the canvas: its
   `drag_tip` when it has one, else the builder's own.
+
+  A tab may draw its own body instead of a list of entries, for one whose rows follow what is
+  chosen, are searched where they are kept or come a page at a time: its entry carries a `render`,
+  a `Phoenix.LiveComponent` or `{module, function}`, drawn under the tabs with the assigns a
+  `rail` tab gets (`session`, `kind`, `current_user`, `overlay`, `editable?`), only while the tab
+  is open (`drawn/2`). It changes the document as a rail tab does, with
+  `MishkaCmsBuilder.DocumentSession.apply_ops/4`. A plugin's `:palette_entry` with a `render` does
+  the same for the tab its `group` names.
   """
   @spec palette(module(), map()) :: [{String.t(), String.t(), [Descriptor.t()]}]
   def palette(kind, ctx) do
@@ -280,7 +289,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
         descriptor(key, :palette_entry, "#{tab.name}:#{name}", entry[:label] || name, index,
           icon: entry[:icon],
           group: to_string(tab.name),
-          config: entry
+          render: entry[:render],
+          config: Map.put(entry, :own, true)
         )
       end
 
@@ -293,6 +303,20 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
       name = to_string(tab.name)
       {name, tab.label, Enum.filter(entries, &(&1.group == name))}
     end
+  end
+
+  @doc """
+  The entry that draws the body of the tab of `palette` the Library shows for `tab`
+  (`MishkaCmsBuilder.LibraryEntry.shown_tab/2`), its first one with a `render`; `nil` for a tab
+  whose entries are listed, and for a kind with no library.
+  """
+  @spec drawn([{String.t(), String.t(), [Descriptor.t()]}], String.t() | nil) ::
+          Descriptor.t() | nil
+  def drawn([], _tab), do: nil
+
+  def drawn(palette, tab) do
+    {_name, _label, entries} = LibraryEntry.shown_tab(palette, tab)
+    Enum.find(entries, & &1.render)
   end
 
   defp shown?(%{shown: {module, function}}, ctx), do: apply(module, function, [ctx]) == true

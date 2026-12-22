@@ -206,6 +206,21 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             ]}
             current_user={@current_user}
           />
+          <div
+            :for={tab <- List.wrap(KindParts.drawn(@kind_host.palette, @palette_tab))}
+            :if={@left_tab == "library"}
+            id="pb-kind-library-drawn"
+            class="min-h-0 flex-1 overflow-y-auto"
+          >
+            <.rail_body
+              tab={tab}
+              session={@session}
+              kind={@kind_host.kind}
+              current_user={@current_user}
+              overlay={@overlay}
+              editable?={@editable?}
+            />
+          </div>
           <.inspector
             :if={@left_tab == "inspector"}
             rails={@kind_host.rails.left}

@@ -1,3 +1,7 @@
+# Changelog for MishkaCmsBuilder 0.0.6
+
+- A tab of an editor kind's Library may draw its own body instead of a list of entries, for rows that follow what is chosen on the canvas, are searched where they are kept or come a page at a time: its `palette` entry (or a `builder:components` plugin's) carries a `render`, a LiveComponent or `{module, function}`, drawn under the tabs while the tab is open with the assigns a rail tab gets (`MishkaCmsBuilderWeb.Live.KindParts.palette/2` and `drawn/2`)
+
 # Changelog for MishkaCmsBuilder 0.0.5
 
 - The Studio's registry Install runs the core's `MishkaCmsCore.Runtime.UiKit` `:install` on the site, or `:master_install` with no `site_id` for every site (`MishkaCmsBuilder.Marketplace.Kits.install/4`), so the button and an agent's `runtime:ui_kit:install` are one path: a refused actor is answered `{:error, %Ash.Error.Forbidden{}}` instead of a raise

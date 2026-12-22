@@ -142,6 +142,34 @@ defmodule MishkaCmsBuilderWeb.Live.KindLibraryTest do
     refute_received {@query, ^ref, _measurements, _meta}
   end
 
+  test "a tab with a render draws its own body on the open session, one undo step a change", %{
+    conn: conn
+  } do
+    {:ok, view, _html} = live(conn, @path)
+    refute has_element?(view, "#library-kind-notes")
+
+    view |> element("#pb-kind-library-tab-notes") |> render_click()
+
+    assert tab_on?(view, "notes")
+    assert has_element?(view, "#pb-kind-library-drawn #library-kind-notes p", "nil")
+    refute has_element?(view, "#pb-kind-library-search")
+    assert entries(view) == []
+
+    render_hook(view, "select", %{"type" => "node", "id" => "fetch"})
+    view |> element("#pb-lefttab-library") |> render_click()
+    assert has_element?(view, "#library-kind-notes p", ~s({:node, "fetch"}))
+
+    view |> element("#library-kind-notes button") |> render_click()
+    assert has_element?(view, "#pb-graph-node-fetch[data-label=Noted]")
+
+    render_hook(view, "undo", %{})
+    refute has_element?(view, "#pb-graph-node-fetch[data-label=Noted]")
+
+    view |> element("#pb-kind-library-tab-steps") |> render_click()
+    refute has_element?(view, "#library-kind-notes")
+    assert has_element?(view, "#pb-kind-library-search")
+  end
+
   describe "the read" do
     test "hands the data layer the tab's entries, the first tab's when it names none" do
       palette = MishkaCmsBuilderWeb.Live.KindParts.palette(LibraryKind, %{actor: nil})
