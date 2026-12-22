@@ -6,6 +6,7 @@
 - A page of an editor kind that only watches, looks at a snapshot or runs a preview opens none of the kind's windows or drawers and says why, since a window may write to the record itself; one that only shows something exports `watching?/0` answering `true` and opens everywhere. A window left open closes when another page takes the draft, so "Edit here" never saves a form filled in on an older one, and agents are turned on or off only from the page that edits (`MishkaCmsBuilderWeb.Live.KindHost`)
 - `MishkaCmsBuilder.DocumentSession.apply_ops/4` with `field:` merges a run of ops that name no part, such as the whole document put in place for a setting kept beside its parts, as it merges the typing in one part's field: one undo step within 2 seconds
 - The Library has one search for all its tabs: a tab that draws its own body gets the words (`query`) and the table to send its own box's words to (`search_target`), so what is typed in one tab narrows the others too and stays when the tab changes (`MishkaCmsBuilderWeb.Live.KindParts.palette/2`)
+- An entry of an editor kind's Library may carry a `badge`, a word or two in a chip after its label, such as "Later" on a step that cannot be added yet
 
 # Changelog for MishkaCmsBuilder 0.0.5
 

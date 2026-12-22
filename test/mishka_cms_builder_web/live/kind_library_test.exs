@@ -129,6 +129,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindLibraryTest do
     refute has_element?(view, "#pb-kind-library-picked")
   end
 
+  test "an entry's badge stands after its label, and only on the entry that has one", %{
+    conn: conn
+  } do
+    {:ok, view, _html} = live(conn, @path)
+    view |> element("#pb-kind-library-tab-triggers") |> render_click()
+    badge = "[data-testid=kind-entry-badge]"
+    assert has_element?(view, "#pb-kind-entry-triggers-timer #{badge}", "Later")
+    refute has_element?(view, "#pb-kind-entry-triggers-form #{badge}")
+  end
+
   test "searching and changing tab read nothing from the database", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
     render_async(view)
