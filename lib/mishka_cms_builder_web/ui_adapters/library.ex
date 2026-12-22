@@ -64,6 +64,12 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Library do
     """
   end
 
+  attr(:id, :string,
+    default: "pb-kind-library-search",
+    doc:
+      "the form's id: a tab that draws its own body and searches it with this box gives its own, as both are on the page while the tabs change"
+  )
+
   attr(:query, :string, default: "", doc: "the words the table searches by now")
   attr(:target, :any, required: true, doc: "the table, whose `filter` event the form pushes")
 
@@ -71,7 +77,7 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Library do
   def library_search(assigns) do
     ~H"""
     <form
-      id="pb-kind-library-search"
+      id={@id}
       phx-change="filter"
       phx-submit="filter"
       phx-target={@target}

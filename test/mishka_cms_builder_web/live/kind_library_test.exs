@@ -170,6 +170,28 @@ defmodule MishkaCmsBuilderWeb.Live.KindLibraryTest do
     assert has_element?(view, "#pb-kind-library-search")
   end
 
+  test "a tab that draws its own body has a search box of its own, and both narrow their own rows",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    for _round <- 1..2 do
+      view |> element("#pb-kind-library-tab-notes") |> render_click()
+
+      view
+      |> element("#library-kind-notes-search")
+      |> render_change(%{"search" => "note"})
+
+      assert has_element?(view, "#library-kind-notes output", "note")
+
+      # The table draws its own box before the page takes the tab's body away.
+      view |> element("#pb-kind-library-tab-steps") |> render_click()
+      refute has_element?(view, "#library-kind-notes-search")
+      search(view, "http")
+      assert entries(view) == ["steps:http"]
+      search(view, "")
+    end
+  end
+
   describe "the read" do
     test "hands the data layer the tab's entries, the first tab's when it names none" do
       palette = MishkaCmsBuilderWeb.Live.KindParts.palette(LibraryKind, %{actor: nil})
