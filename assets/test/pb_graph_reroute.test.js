@@ -271,6 +271,40 @@ describe("Rename from the Inspector", () => {
   });
 });
 
+describe("a page that only watches", () => {
+  const watched = () => {
+    const el = markup();
+    el.dataset.editable = "false";
+    el.dataset.noteWatching = "Another tab is editing.";
+    const note = document.createElement("p");
+    note.dataset.graphNote = "";
+    el.prepend(note);
+    const mounted = mount(el);
+    $("row-a").closest("[data-graph-tree]").dataset.editable = "false";
+    return { ...mounted, note };
+  };
+
+  const press = (el, init) =>
+    el.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+
+  it.each([
+    ["Rename from the Inspector", () =>
+      $("pb-kind-inspector-name").dispatchEvent(
+        new CustomEvent("pb:graph-rename", { bubbles: true }),
+      )],
+    ["F2 on a row of Layers", () => press($("row-a"), { key: "F2" })],
+    ["Delete on a row of Layers", () => press($("row-a"), { key: "Delete" })],
+  ])("says so on %s and changes nothing", (_name, act) => {
+    const { pushed, note } = watched();
+    act();
+
+    expect(note.textContent).toBe("Another tab is editing.");
+    expect(note.dataset.shown).toBe("true");
+    expect(document.querySelector("[data-tree-rename]")).toBeNull();
+    expect(pushed).toEqual([]);
+  });
+});
+
 describe("Escape in Layers", () => {
   it("chooses nothing and lets go of the row's focus, so no ring stays", () => {
     const { pushed } = mount(markup());

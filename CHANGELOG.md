@@ -7,6 +7,8 @@
 - `MishkaCmsBuilder.DocumentSession.apply_ops/4` with `field:` merges a run of ops that name no part, such as the whole document put in place for a setting kept beside its parts, as it merges the typing in one part's field: one undo step within 2 seconds
 - The Library has one search for all its tabs: a tab that draws its own body gets the words (`query`) and the table to send its own box's words to (`search_target`), so what is typed in one tab narrows the others too and stays when the tab changes (`MishkaCmsBuilderWeb.Live.KindParts.palette/2`)
 - An entry of an editor kind's Library may carry a `badge`, a word or two in a chip after its label, such as "Later" on a step that cannot be added yet
+- The saved state of an editor kind's top bar says its time in the reader's own clock on hover too: the dot and the words had the UTC time in their title, and below 1180px, where only the dot is drawn, it was the only one there (`MishkaCmsBuilderWeb.Live.Shell.saved_state/1` takes `at` and `utc`)
+- A canvas page that only watches says why when a part is renamed (the Inspector's Rename, F2, a double click in Layers), removed from Layers, grouped, cut or duplicated there, as it does for a drag; the press did nothing in silence
 
 # Changelog for MishkaCmsBuilder 0.0.5
 

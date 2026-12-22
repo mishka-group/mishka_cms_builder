@@ -48,7 +48,7 @@ export const Keys = {
 
   groupPress(event) {
     if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
-    if (this.el.dataset.editable !== "true") return;
+    if (this.el.dataset.editable !== "true") return void (this.selectedPart() && this.watching());
 
     if (event.shiftKey) {
       const part = this.selectedPart();
@@ -78,9 +78,9 @@ export const Keys = {
 
   renamePress(event) {
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-    if (this.el.dataset.editable !== "true" || document.querySelector("[data-tree-rename]")) return;
+    if (document.querySelector("[data-tree-rename]")) return;
     const part = this.selectedPart();
-    if (!part) return;
+    if (!part || this.watching()) return;
     event.preventDefault();
     const at = part.type === "container" ? part.el.querySelector("[data-grip]") || part.el : part.el;
     this.renameField(at.getBoundingClientRect(), {

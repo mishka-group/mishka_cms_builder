@@ -1049,6 +1049,13 @@ const PbGraph = {
     window.addEventListener("pointerup", stop);
   },
 
+  // Whether the page only watches, which it says: for a press or a key that would change the draft.
+  watching() {
+    if (this.el.dataset.editable === "true") return false;
+    this.note(this.el.dataset.noteWatching);
+    return true;
+  },
+
   // A short line over the canvas saying why a move did nothing, gone after NOTE_FOR ms.
   note(text) {
     const note = this.el.querySelector("[data-graph-note]");

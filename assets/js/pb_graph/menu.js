@@ -1007,13 +1007,14 @@ export const Menu = {
 
   clipKey(event) {
     if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
-    if (this.el.dataset.editable !== "true" || event.repeat) return;
+    if (event.repeat) return;
     const target = event.target;
     if (target && (target.isContentEditable || TEXT_FIELD.test(target.tagName))) return;
     if (document.querySelector("[data-pb-modal]")) return;
     const key = (event.code || "").replace(/^Key/, "").toLowerCase() || event.key.toLowerCase();
     if (!["c", "x", "v", "d"].includes(key)) return;
     if (key !== "v" && this.chosenIds().length === 0) return;
+    if (this.el.dataset.editable !== "true") return void (["x", "d"].includes(key) && this.watching());
 
     event.preventDefault();
     event.stopImmediatePropagation();

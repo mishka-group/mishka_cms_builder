@@ -136,6 +136,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
         </:chips>
         <:status>
           <Shell.saved_state
+            id="pb-kind-saved-dot"
+            at={saved_at(@session) && DateTime.to_iso8601(saved_at(@session))}
+            utc={saved_at(@session) && Localized.time(saved_at(@session), :Hm)}
             dirty?={@session.dirty? or @save_error != nil}
             title={saved_line(@session, @keeping?, @save_error)}
           />

@@ -104,6 +104,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
 
     # The time is the admin's own: the browser puts it in their zone from the moment in `data-at`.
     assert view |> has_element?("#pb-kind-saved[phx-hook=PbLocalTime][data-at][data-utc]")
+
+    # The dot's title says the same time, so it is put in their zone too.
+    assert view
+           |> has_element?("#pb-kind-saved-dot[phx-hook=PbLocalTime][data-attr=title][data-at]")
   end
 
   test "problems show on their node and in Audit", %{conn: conn} do
