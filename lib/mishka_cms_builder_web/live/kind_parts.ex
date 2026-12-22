@@ -272,7 +272,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   chosen, are searched where they are kept or come a page at a time: its entry carries a `render`,
   a `Phoenix.LiveComponent` or `{module, function}`, drawn under the tabs with the assigns a
   `rail` tab gets (`session`, `kind`, `current_user`, `overlay`, `editable?`), only while the tab
-  is open (`drawn/2`). It changes the document as a rail tab does, with
+  is open (`drawn/2`). The Library has one search for all its tabs: such a tab gets its words as
+  `query` and, for a box of its own (`MishkaCmsBuilderWeb.UIAdapters.Library.library_search/1`),
+  the table to send them to as `search_target`, so what is typed in one tab narrows the others too.
+  It changes the document as a rail tab does, with
   `MishkaCmsBuilder.DocumentSession.apply_ops/4`. A plugin's `:palette_entry` with a `render` does
   the same for the tab its `group` names.
   """

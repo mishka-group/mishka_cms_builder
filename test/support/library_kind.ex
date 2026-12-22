@@ -62,7 +62,7 @@ defmodule MishkaCmsBuilder.Test.LibraryKind.Notes do
   @moduledoc """
   The body of the Notes tab: the chosen node's id, a button that names it in one undo step,
   off while the page may not change the document, and the library's search box under an id of its
-  own, whose words it shows.
+  own, which searches the whole Library, whose words it shows.
   """
   use Phoenix.LiveComponent
 
@@ -70,13 +70,10 @@ defmodule MishkaCmsBuilder.Test.LibraryKind.Notes do
   alias MishkaCmsBuilderWeb.UIAdapters.Library
 
   @impl true
-  def mount(socket), do: {:ok, assign(socket, :query, "")}
-
-  @impl true
   def render(assigns) do
     ~H"""
     <div id="library-kind-notes">
-      <Library.library_search id="library-kind-notes-search" query={@query} target={@myself} />
+      <Library.library_search id="library-kind-notes-search" query={@query} target={@search_target} />
       <output>{@query}</output>
       <p>{inspect(@session.selection)}</p>
       <button type="button" phx-click="name" phx-target={@myself} disabled={not @editable?}>
@@ -87,9 +84,6 @@ defmodule MishkaCmsBuilder.Test.LibraryKind.Notes do
   end
 
   @impl true
-  def handle_event("filter", %{"search" => words}, socket),
-    do: {:noreply, assign(socket, :query, words)}
-
   def handle_event("name", _params, %{assigns: %{session: session}} = socket) do
     {:node, id} = session.selection
 

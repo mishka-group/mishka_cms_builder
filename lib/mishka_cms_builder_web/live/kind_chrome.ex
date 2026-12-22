@@ -219,6 +219,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               current_user={@current_user}
               overlay={@overlay}
               editable?={@editable?}
+              query={@palette_query}
+              search_target="#pb-kind-library-body"
             />
           </div>
           <.inspector
@@ -807,6 +809,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   attr(:current_user, :map, default: nil)
   attr(:overlay, :map, default: %{})
   attr(:editable?, :boolean, default: true, doc: "whether this page may change the document now")
+  attr(:query, :string, default: "", doc: "the words the Library is searched by, for its tab")
+
+  attr(:search_target, :string,
+    default: nil,
+    doc: "the Library's table, which a tab's own search box sends its `filter` to"
+  )
+
   attr(:layers, :map, default: nil, doc: "what the Layers tab draws, while it is open")
   attr(:palette, :list, default: [], doc: "the kind's library, whose icons the Audit draws")
 
@@ -885,6 +894,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         current_user={@current_user}
         overlay={@overlay}
         editable?={@editable?}
+        query={@query}
+        search_target={@search_target}
       />
     </.island>
     """
