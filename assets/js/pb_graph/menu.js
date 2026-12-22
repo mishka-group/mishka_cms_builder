@@ -189,6 +189,7 @@ export const Menu = {
   // `x`, `y` is where the menu's corner goes; it flips left of `x`, and above `above` (or `y`),
   // when it would leave the window, and scrolls inside itself past its max height.
   async openMenu(x, y, target, point, above = y, from = null, fresh = false) {
+    this.drawn = fresh ? target.id : null;
     const pop = this.el.querySelector("[data-graph-menu]");
     if (!pop) return;
     const menu = { target, point, pop, client: [x, y], from, fresh };
@@ -670,6 +671,7 @@ export const Menu = {
       this.note(this.el.dataset.noteWatching);
       return false;
     }
+    this.drawn = null;
     if (badge.dataset.chosen !== undefined) {
       event.preventDefault();
       event.stopPropagation();
@@ -703,6 +705,7 @@ export const Menu = {
       this.note(this.el.dataset.noteWatching);
       return false;
     }
+    this.drawn = null;
     if (event.defaultPrevented || event.shiftKey || event.metaKey || event.ctrlKey) return false;
     if (this.held && Date.now() - this.held < 800) return true;
     const id = hit.dataset.edgeHit;

@@ -53,7 +53,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   24 px pill; the chosen edge's badge has a violet ring and a caret, and a press on it opens the
   edge's right-press menu under it. An editor's chosen edge with no label shows a ghost badge
   (dashed), worded by the kind's `edge_label_component`, so there is always something to press.
-  A port is a 24 px press area round its dot; a free port shows on hover and on the chosen card.
+  A port is a 24 px press area round its dot; a free port shows on hover and on the chosen card. A
+  drag from the port a line starts at draws one more line, so the kind says whether there may be
+  two; on a line the person chose it carries that line's end.
   Delete on several chosen containers asks in the canvas's own window (`#pb-graph-ask`), and a
   Layers row the kind keeps where it is says why when it is dragged (`tree_fixed`).
 
