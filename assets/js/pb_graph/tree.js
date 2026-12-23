@@ -28,6 +28,12 @@
 //   * Alt+Up and Alt+Down on a step's row send the `tree_drop` a drag past the row above or below
 //     sends (`treeStep`): at the end of its group the step goes to the group before or after. The
 //     focus stays on the step.
+//   * A row under the mouse, or one the keyboard's focus is on, previews its part on the canvas
+//     (`data-hover-preview`, drawn as a dashed outline): a step's card; a group's with everything
+//     inside it, folded in the list or not; a pipe with the parts at its two ends. It is a preview
+//     only, drawn in the browser alone: nothing is chosen, scrolled or asked of the server. It
+//     goes as the pointer or the focus leaves, and while anything is carried; a finger previews
+//     nothing. After a patch it is drawn again, or gone with its row.
 //   * `pb:graph-rename` on the page (a kind's Rename button) opens the same name field over the
 //     Inspector's name, at once (`renameFrom`).
 
@@ -36,6 +42,7 @@ import { dropIndex } from "./geometry.js";
 const TRAVEL = 4;
 
 const rowOf = (el) => el?.closest?.("[data-tree-row]");
+const treeRowOf = (el) => el?.closest?.("[data-graph-tree] [data-tree-row]") || null;
 const typed = (el) => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 
 export const Tree = {
@@ -71,6 +78,7 @@ export const Tree = {
       if (drag.fixed) return this.treeFixed(drag);
       drag.moved = true;
       drag.row.dataset.treeLifted = "true";
+      this.hoverPaint();
     }
     event.preventDefault();
     this.treeTo(drag, event.clientX, event.clientY);
@@ -188,6 +196,95 @@ export const Tree = {
     window.removeEventListener("pointerup", this.onTreeUp);
     window.removeEventListener("pointercancel", this.onTreeCancel);
     window.removeEventListener("keydown", this.onTreeKeyCancel, true);
+    this.hoverSoon();
+  },
+
+  // A tap fires the pointer's events too, and shows nothing.
+  hoverOver(event) {
+    const mouse = !event.pointerType || event.pointerType === "mouse";
+    this.hoverRow("hoverPointed", mouse ? treeRowOf(event.target) : null);
+  },
+
+  // The pointer left the page: no other element takes it over.
+  hoverOut(event) {
+    if (!event.relatedTarget) this.hoverRow("hoverPointed", null);
+  },
+
+  // The focus a mouse press leaves on a row previews nothing, or the preview would stay as the
+  // pointer goes.
+  hoverFocus(event) {
+    const row = treeRowOf(event.target);
+    this.hoverRow("hoverFocused", row && event.target.matches(":focus-visible") ? row : null);
+  },
+
+  hoverBlur(event) {
+    if (!event.relatedTarget) this.hoverRow("hoverFocused", null);
+  },
+
+  hoverAway() {
+    this.hoverRow("hoverPointed", null);
+    this.hoverRow("hoverFocused", null);
+  },
+
+  hoverRow(by, row) {
+    if ((this[by] || null) === row) return;
+    this[by] = row;
+    this.hoverSoon();
+  },
+
+  // Many rows crossed in one frame are one write.
+  hoverSoon() {
+    this.hoverFrame ||= requestAnimationFrame(() => {
+      this.hoverFrame = null;
+      this.hoverPaint();
+    });
+  },
+
+  // The pointer's row first, then the focused one. The marks are only ever added and taken away
+  // here, so what is chosen is never touched.
+  hoverPaint() {
+    const carried =
+      this.treeDrag?.moved || this.drag || this.piece || this.connecting || this.marquee;
+    const row = carried
+      ? null
+      : [this.hoverPointed, this.hoverFocused].find((shown) => shown?.isConnected);
+    const lit = new Set(row ? this.hoverParts(row.dataset.treeType, row.dataset.treeRow) : []);
+    for (const el of this.hovered || []) if (!lit.has(el)) el.removeAttribute("data-hover-preview");
+    for (const el of lit) el.setAttribute("data-hover-preview", "");
+    this.hovered = lit;
+  },
+
+  hoverParts(type, id) {
+    const byId = (kind, of) => document.getElementById(`pb-graph-${kind}-${of}`);
+    if (type === "node") return [byId("node", id)].filter(Boolean);
+    if (type === "container") return this.hoverInside(byId("container", id));
+    const edge = byId("edge", id);
+    if (!edge) return [];
+    const end = (of) => (byId("node", of) ? [byId("node", of)] : this.hoverInside(byId("container", of)));
+    const trunks = Array.from(this.el.querySelectorAll("[data-trunk-of]"));
+    const shared = trunks.filter((trunk) => trunk.dataset.trunkOf.split(" ").includes(id));
+    return [edge, ...shared, ...end(edge.dataset.from), ...end(edge.dataset.to)];
+  },
+
+  // A group with the groups inside it, at any depth; each lights its own steps (`group/card`).
+  hoverInside(card) {
+    if (!card) return [];
+    const cards = Array.from(this.el.querySelectorAll("[data-card]"));
+    const inside = new Map([[card.dataset.id, card]]);
+    for (let found = true; found; ) {
+      const more = cards.filter(
+        (one) => inside.has(one.dataset.parent) && !inside.has(one.dataset.id),
+      );
+      more.forEach((one) => inside.set(one.dataset.id, one));
+      found = more.length > 0;
+    }
+    return Array.from(inside.values());
+  },
+
+  hoverEnd() {
+    if (this.hoverFrame) cancelAnimationFrame(this.hoverFrame);
+    this.hoverFrame = this.hoverPointed = this.hoverFocused = null;
+    this.hoverPaint();
   },
 
   // The chosen part's row scrolled to the middle of the Layers list, a frame after the patch that

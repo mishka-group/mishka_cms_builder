@@ -1924,7 +1924,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 stroke-dasharray={if edge.tone == :loop, do: "5 4"}
                 marker-end={@line[:ends] == :arrow && "url(##{arrow_id(edge.tone)})"}
                 style={"--pb-edge-w:#{@line[:width]}px"}
-                class="transition-[stroke-width,opacity] data-[splice]:[stroke-width:calc(var(--pb-edge-w)+2.25px)] data-[splice]:stroke-(--pb-focus) data-[splice]:[filter:drop-shadow(0_0_1.5px_var(--pb-focus-glow))_drop-shadow(0_0_3px_var(--pb-focus-glow))] data-[walked=yes]:[stroke-width:calc(var(--pb-edge-w)+1.25px)] data-[walked=no]:opacity-55"
+                class="transition-[stroke-width,opacity] data-[splice]:[stroke-width:calc(var(--pb-edge-w)+2.25px)] data-[splice]:stroke-(--pb-focus) data-[splice]:[filter:drop-shadow(0_0_1.5px_var(--pb-focus-glow))_drop-shadow(0_0_3px_var(--pb-focus-glow))] data-[walked=yes]:[stroke-width:calc(var(--pb-edge-w)+1.25px)] data-[walked=no]:opacity-55 data-[hover-preview]:stroke-(--pb-focus) data-[hover-preview]:opacity-100! data-[hover-preview]:[stroke-width:calc(var(--pb-edge-w)+1.5px)]!"
               />
               <path
                 :for={{{a, b}, ids} <- @trunks}
@@ -1935,6 +1935,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 fill="none"
                 stroke={tone(@tones, :plain).line}
                 stroke-width={@line[:width]}
+                class="data-[hover-preview]:stroke-(--pb-focus)"
               />
               <g :for={{edge, route} <- @routes} class="group/edge">
                 <path
@@ -2069,7 +2070,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
               phx-value-type="container"
               phx-value-id={container.id}
               class={[
-                "group/card absolute flex flex-col rounded-[14px] border bg-(--pb-float) shadow-[0_1px_2px_rgba(0,0,0,.05)] transition-opacity data-[dragging]:z-10 data-[dragging]:shadow-[0_14px_34px_rgba(30,28,24,.18)] data-[drop-target]:ring-2 data-[drop-target]:ring-(--pb-focus-glow) data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-(--pb-focus-glow) data-[connect-over]:ring-4 data-[connect-over]:ring-(--pb-focus) data-[nest-target]:bg-(--pb-focus-soft) data-[nest-target]:ring-4 data-[nest-target]:ring-(--pb-focus) data-[chosen]:ring-2 data-[chosen]:ring-(--pb-focus)/60",
+                "group/card absolute flex flex-col rounded-[14px] border bg-(--pb-float) shadow-[0_1px_2px_rgba(0,0,0,.05)] transition-opacity data-[dragging]:z-10 data-[dragging]:shadow-[0_14px_34px_rgba(30,28,24,.18)] data-[drop-target]:ring-2 data-[drop-target]:ring-(--pb-focus-glow) data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-(--pb-focus-glow) data-[connect-over]:ring-4 data-[connect-over]:ring-(--pb-focus) data-[nest-target]:bg-(--pb-focus-soft) data-[nest-target]:ring-4 data-[nest-target]:ring-(--pb-focus) data-[chosen]:ring-2 data-[chosen]:ring-(--pb-focus)/60 data-[hover-preview]:outline-2 data-[hover-preview]:outline-dashed data-[hover-preview]:outline-offset-2 data-[hover-preview]:outline-(--pb-focus)",
                 (selected?(@selection, :container, container.id) &&
                    "border-(--pb-focus) ring-2 ring-(--pb-focus)/30") || "border-(--pb-border-strong)"
               ]}
@@ -2138,7 +2139,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                   phx-value-type="node"
                   phx-value-id={member.id}
                   class={[
-                    "mx-[10px] mb-[8px] flex flex-none touch-none select-none flex-col justify-center rounded-[10px] border px-3 text-left data-[lifted]:opacity-40 data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-(--pb-focus-glow) data-[connect-over]:ring-4 data-[connect-over]:ring-(--pb-focus) data-[chosen]:ring-2 data-[chosen]:ring-(--pb-focus)/60",
+                    "mx-[10px] mb-[8px] flex flex-none touch-none select-none flex-col justify-center rounded-[10px] border px-3 text-left data-[lifted]:opacity-40 data-[connect=dull]:opacity-40 data-[connect=target]:ring-2 data-[connect=target]:ring-(--pb-focus-glow) data-[connect-over]:ring-4 data-[connect-over]:ring-(--pb-focus) data-[chosen]:ring-2 data-[chosen]:ring-(--pb-focus)/60 data-[hover-preview]:outline-2 data-[hover-preview]:outline-dashed data-[hover-preview]:outline-offset-2 data-[hover-preview]:outline-(--pb-focus) group-data-[hover-preview]/card:outline-2 group-data-[hover-preview]/card:outline-dashed group-data-[hover-preview]/card:outline-offset-2 group-data-[hover-preview]/card:outline-(--pb-focus)",
                     (selected?(@selection, :node, member.id) &&
                        "border-(--pb-focus) ring-2 ring-(--pb-focus)/30") ||
                       "border-(--pb-border) bg-(--pb-subtle) hover:border-(--pb-border-hover)"

@@ -21,6 +21,7 @@
 - Alt+Up and Alt+Down on a step's row in Layers move the step past the row above or below, and at the end of its group into the group before or after: the `tree_drop` a drag sends, with its rules, and the focus stays on the step (`PbGraph`)
 - The bar over a snapshot that is looked at never cuts its sentence: it wraps where the canvas has no room for one line (`MishkaCmsBuilderWeb.Live.KindPreview`)
 - Every dependency is on its newest Hex release (localize 1.14.4, sourceror 1.13.2, swoosh 1.32.0; plug 1.21.0 and mishka_cms_core 0.0.11-alpha.2 before them)
+- A row of an editor kind's Layers under the mouse, or with the keyboard's focus, previews its part on the canvas with a dashed outline: a step, a group with everything inside it, or a pipe with the parts at its two ends. It is drawn in the browser alone (`data-hover-preview`, set by the `PbGraph` hook): nothing is chosen or scrolled, and a finger previews nothing
 
 # Changelog for MishkaCmsBuilder 0.0.5
 
