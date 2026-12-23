@@ -50,6 +50,12 @@ defmodule MishkaCmsBuilder.Test.HeldKind.Document do
   defdelegate new_node(entry, graph, ctx), to: GraphDemo.Document
 
   @impl true
+  defdelegate code(document, ctx), to: GraphDemo.Document
+
+  @impl true
+  defdelegate from_code(text, document, ctx), to: GraphDemo.Document
+
+  @impl true
   def save(document, %{id: id, stamp: stamp}) do
     if pid = Process.whereis(waiter()), do: send(pid, {:saved, document})
     wait()
@@ -93,7 +99,9 @@ defmodule MishkaCmsBuilder.Test.HeldKind do
     label "Held graph"
     canvas(:graph)
     editing(:single)
+    views([:canvas, :code])
     hold_idle(60_000)
+    code(language: "json", write: true)
     document(MishkaCmsBuilder.Test.HeldKind.Document)
   end
 

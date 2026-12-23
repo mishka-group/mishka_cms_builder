@@ -43,6 +43,50 @@ defmodule MishkaCmsBuilderWeb.Live.KindHoldTest do
     :ok
   end
 
+  describe "the Code view of a page opened on it" do
+    test "is written in as when it is opened from the canvas, after a reload too", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path <> "?view=code")
+      assert has_element?(view, "#pb-kind-code-apply")
+      assert has_element?(view, "#pb-kind-code [phx-hook=PbCodeEditor][data-readonly=false]")
+
+      # The reload finds the hold with the older page, which lets it go.
+      assert_receive {:builder_hold, %{reason: :claimed}}
+      {:ok, again, _html} = live(conn, @path <> "?view=code")
+      assert_receive {:builder_hold, %{reason: :claimed}}
+      render(view)
+      assert has_element?(again, "#pb-kind-code-apply")
+      assert has_element?(again, "#pb-kind-code [phx-hook=PbCodeEditor][data-readonly=false]")
+    end
+
+    test "is read only while another person holds the draft", %{conn: conn, site: site} do
+      {:ok, holder, _html} = live(conn, @path)
+      assert_receive {:builder_hold, %{reason: :claimed}}
+      other = narrow_conn(site, ["admin:dashboard:runtime:page"])
+      {:ok, watcher, _html} = live(other, @path <> "?view=code")
+
+      refute has_element?(watcher, "#pb-kind-code-apply")
+      assert has_element?(watcher, "#pb-kind-code [phx-hook=PbCodeEditor][data-readonly=true]")
+      assert [box] = code_boxes(watcher)
+
+      # Once the holder left it is written in: a new box, since a drawn one keeps how it was made.
+      GenServer.stop(holder.pid)
+      render_click(watcher, "claim_hold", %{})
+      assert_receive {:builder_hold, %{reason: :claimed}}
+      render(watcher)
+      assert has_element?(watcher, "#pb-kind-code-apply")
+      assert has_element?(watcher, "#pb-kind-code [phx-hook=PbCodeEditor][data-readonly=false]")
+      refute code_boxes(watcher) == [box]
+    end
+
+    defp code_boxes(view) do
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#pb-kind-code [phx-hook=PbCodeEditor]")
+      |> LazyHTML.attribute("id")
+    end
+  end
+
   # The first admin holds the draft and the second watches; both pages know the other is here.
   defp two(conn, site) do
     Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, EditorSession.topic("test.held:demo"))
