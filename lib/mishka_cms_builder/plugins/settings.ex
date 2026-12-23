@@ -17,12 +17,15 @@ defmodule MishkaCmsBuilder.Plugins.Settings do
   (`MishkaCmsBuilder.Mentions`); a site turns that off under Notifications and a
   person turns their own copy off under Preferences. Both keys follow the notification type, as
   `MishkaCmsCore.Notify.Delivery` reads them.
+
+  WHICH ASSISTANT A SITE USES (`MishkaCmsBuilder.Assistant.definitions/0`), a tab of its own while
+  an assistant is installed. It takes the settings permission, not only the right to open a builder.
   """
   use MishkaInstaller.Event.Hook, event: "settings:register", initial: %{priority: 50}
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaCmsCore.Notify
-  alias MishkaCmsBuilder.Mentions
+  alias MishkaCmsBuilder.{Assistant, Mentions}
   alias MishkaCmsCore.Settings
 
   @prefix "cms_builder."
@@ -75,6 +78,6 @@ defmodule MishkaCmsBuilder.Plugins.Settings do
         gettext_noop("Being named in a review note"),
         gettext_noop("Tell me when somebody writes my name in a note in the visual editor.")
       )
-    ]
+    ] ++ Assistant.definitions()
   end
 end

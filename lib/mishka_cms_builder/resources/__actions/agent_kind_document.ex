@@ -17,27 +17,47 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentKindDocument do
 
   alias Ash.Error.Action.InvalidArgument
   alias Ash.Error.Query.NotFound
-  alias MishkaCmsBuilder.{AgentAccess, AgentPresence, DocumentSession, Hold}
+  alias MishkaCmsBuilder.{AgentAccess, AgentPresence, Assistant, DocumentSession, Hold}
   alias MishkaCmsBuilder.EditorSession.Keeper
   alias MishkaCmsBuilder.Resources.Actions.AgentDocument
   alias MishkaCmsBuilderWeb.Canvas
   alias MishkaCmsCore.Builder.Kind
   alias MishkaCmsCore.Builder.Kind.Info
-  alias MishkaCmsCore.Runtime.AgentHeex
 
   @impl true
   def run(input, opts, context) do
-    call = %{
-      actor: context.actor,
-      tenant: context.tenant,
-      agent: AgentDocument.agent(input.context),
-      via: AgentDocument.via(input.context),
-      client: AgentDocument.client(input.context)
-    }
+    with {:ok, call} <- call(input, context) do
+      opts[:step]
+      |> step(input.arguments, call)
+      |> AgentDocument.unmarked()
+    end
+  end
 
-    opts[:step]
-    |> step(input.arguments, call)
-    |> AgentDocument.unmarked()
+  # WHO CALLS: an agent, named by its hub, or the site's assistant at work on what the actor asked,
+  # named by the ask the call carries. The policy let the call in; an ask that ended since is refused.
+  defp call(%{context: given, arguments: %{kind: kind, id: id}}, %{actor: actor, tenant: tenant}) do
+    call = %{actor: actor, tenant: tenant, ask: Assistant.asked_in(given)}
+
+    case call.ask do
+      nil ->
+        {:ok,
+         Map.merge(call, %{
+           agent: AgentDocument.agent(given),
+           assistant: nil,
+           via: AgentDocument.via(given),
+           client: AgentDocument.client(given)
+         })}
+
+      ask ->
+        with {:ok, asked, session} <- Assistant.standing_on(ask, kind, id, actor) do
+          {:ok,
+           Map.merge(call, %{
+             agent: asked.name,
+             assistant: asked.assistant,
+             asked: {session, asked.page}
+           })}
+        end
+    end
   end
 
   defp step(:read, args, call) do
@@ -128,16 +148,24 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentKindDocument do
          {:ok, canvas} <- canvas(kind),
          {:ok, loaded} <- loaded(kind, ctx),
          {:ok, session, page} <- session(kind, canvas, loaded, ctx, call) do
-      session
-      |> DocumentSession.record_key()
-      |> AgentPresence.seen(call.agent, actor, call.via, call.client)
-
+      seen(session, call)
       {:ok, %{kind: kind, session: session, page: page, ctx: %{ctx | token: session.token}}}
     end
   end
 
+  # THE SITE'S ASSISTANT IS NO AGENT OF ITS OWN in Presence: the person who asked is there.
+  defp seen(_session, %{ask: ask}) when is_binary(ask), do: :ok
+
+  defp seen(session, call) do
+    session
+    |> DocumentSession.record_key()
+    |> AgentPresence.seen(call.agent, call.actor, call.via, call.client)
+  end
+
   # WHAT IT JUST DID, on its presence entry, for everyone with the record open: the editor's
   # activity line reads it (`MishkaCmsBuilderWeb.Live.PageAgents.activity/2`).
+  defp did(_open, _label, %{ask: ask}) when is_binary(ask), do: :ok
+
   defp did(%{session: session}, label, call) do
     session
     |> DocumentSession.record_key()
@@ -173,6 +201,9 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentKindDocument do
       {:error, _not_found} -> {:error, NotFound.exception(resource: kind, primary_key: id)}
     end
   end
+
+  defp session(_kind, _canvas, _loaded, _ctx, %{asked: {session, page}}),
+    do: {:ok, session, page}
 
   defp session(kind, canvas, loaded, ctx, call) do
     section = Info.editor_key!(kind)
@@ -251,48 +282,8 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentKindDocument do
 
   defp current(found, _loaded), do: found
 
-  defp run_opts(%{kind: kind, page: page, ctx: ctx, session: session}, call) do
-    [
-      actor: call.actor,
-      params: ctx.params,
-      agent: call.agent,
-      page: page,
-      check: heex_check(Info.heex_fields(kind), session.document_module)
-    ]
-  end
-
-  # WHAT THE KIND NAMES AS HEEX (`Kind.Document`'s `heex_fields/0`) is held to the core's rule:
-  # every value under one of those keys that the document did not hold before.
-  defp heex_check([], _module), do: nil
-
-  defp heex_check(fields, module), do: &held_heex(module.dump(&1), module.dump(&2), fields)
-
-  defp held_heex(now, before, fields) do
-    was = heex(before, fields)
-
-    now
-    |> heex(fields)
-    |> Enum.reject(&(&1 in was))
-    |> Enum.find_value(:ok, fn source ->
-      case AgentHeex.check(source, was) do
-        :ok -> nil
-        refused -> refused
-      end
-    end)
-  end
-
-  defp heex(%{} = data, fields) when not is_struct(data) do
-    Enum.flat_map(data, fn
-      {key, value} when is_binary(value) ->
-        (to_string(key) in fields && [value]) || []
-
-      {_key, value} ->
-        heex(value, fields)
-    end)
-  end
-
-  defp heex(items, fields) when is_list(items), do: Enum.flat_map(items, &heex(&1, fields))
-  defp heex(_value, _fields), do: []
+  defp run_opts(%{page: page, ctx: ctx}, call),
+    do: [actor: call.actor, params: ctx.params, agent: call.agent, page: page, asked: call.ask]
 
   # SAVED AS THE EDITOR SAVES IT, on each change, in the Keeper's turn: a page that holds the record
   # saves the same change in the same turn, and whichever comes second finds nothing to write. A
@@ -327,9 +318,9 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentKindDocument do
   defp step_id(%{past: [%{id: id, agent: agent} | _older]}, _before, %{agent: agent}), do: id
   defp step_id(_applied, _before, _call), do: nil
 
-  defp own_step(%{past: past}, step_id, %{agent: agent}) do
+  defp own_step(%{past: past}, step_id, %{agent: agent, assistant: assistant}) do
     case Enum.find(past, &(&1.id == step_id)) do
-      %{agent: ^agent} ->
+      %{agent: ^agent, assistant: ^assistant} ->
         :ok
 
       _other ->

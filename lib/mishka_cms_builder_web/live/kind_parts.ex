@@ -32,6 +32,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsBuilder.Assistant
   alias MishkaCmsBuilder.Graph.Edge
   alias MishkaCmsBuilder.LibraryEntry
   alias MishkaCmsCore.Builder.Descriptor
@@ -51,14 +52,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
 
   The right rail is the page editor's: Layers (when `MishkaCmsCore.Builder.Kind.Info.tree?/1`),
   Assistant and Audit, the builder's own (their `render` is `nil`), then the kind's tabs that follow
-  no selection and every other plugin tab. A `builder:rails` plugin that hands a tab with the key
-  `assistant` for the kind draws the Assistant in place of the builder's empty state
-  (`MishkaCmsBuilderWeb.Live.KindAssistant`); any other seeded key stays the builder's
-  (`MishkaCmsCore.Builder.Events.collect/2`). A tab with `config.chip_of` is drawn by the tab it
-  names, as a chip, and is on neither side.
+  no selection and every other plugin tab. The Assistant tab takes the `render` of the assistant the
+  site `site_id` uses (`MishkaCmsBuilder.Assistant.pick/3`); with none it draws the builder's empty
+  state (`MishkaCmsBuilderWeb.Live.KindAssistant`), told by `config.pick` whether there is one to
+  pick. A seeded key stays the builder's (`MishkaCmsCore.Builder.Events.collect/2`). A tab with
+  `config.chip_of` is drawn by the tab it names, as a chip, and is on neither side.
   """
-  @spec rails(module(), map() | nil) :: %{left: [Descriptor.t()], right: [Descriptor.t()]}
-  def rails(kind, actor) do
+  @spec rails(module(), map() | nil, String.t() | nil) :: %{
+          left: [Descriptor.t()],
+          right: [Descriptor.t()]
+        }
+  def rails(kind, actor, site_id \\ nil) do
     key = Info.editor_key!(kind)
     tabs = Enum.reject(Info.rail(kind), &(&1.render == :assistant))
     empty = empty_tab(tabs)
@@ -74,14 +78,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
         )
       end)
 
-    collected =
-      :rails
-      |> Events.collect(seeded(key, kind) ++ own)
-      |> kept(key, actor)
+    collected = Events.collect(:rails, seeded(key, kind) ++ own)
+    pick = Assistant.pick(collected, key, site_id, actor)
 
     {left, right} =
       collected
-      |> with_assistant(key, actor)
+      |> Enum.reject(&Assistant.assistant?/1)
+      |> kept(key, actor)
+      |> Enum.map(&with_assistant(&1, pick))
       |> Enum.reject(& &1.config[:chip_of])
       |> Enum.split_with(&left?/1)
 
@@ -95,24 +99,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
         false -> []
       end
 
-    layers ++ [descriptor(key, :rail_tab, :audit, gettext_noop("Audit"), 30, icon: "shield")]
+    layers ++
+      [
+        descriptor(key, :rail_tab, :assistant, gettext_noop("Assistant"), 20, icon: "sparkle"),
+        descriptor(key, :rail_tab, :audit, gettext_noop("Audit"), 30, icon: "shield")
+      ]
   end
 
-  defp with_assistant(tabs, key, actor) do
-    case Enum.any?(tabs, &(&1.key == "assistant")) do
-      true ->
-        tabs
+  defp with_assistant(%{key: "assistant"} = tab, {:ok, %{render: render}}),
+    do: %{tab | render: render}
 
-      false ->
-        assistant =
-          descriptor(key, :rail_tab, :assistant, gettext_noop("Assistant"), 20, icon: "sparkle")
-
-        [assistant]
-        |> kept(key, actor)
-        |> Enum.concat(tabs)
-        |> Enum.sort_by(&{Descriptor.priority(&1), Descriptor.key(&1)})
-    end
-  end
+  defp with_assistant(%{key: "assistant"} = tab, pick), do: %{tab | config: %{pick: pick}}
+  defp with_assistant(tab, _pick), do: tab
 
   @doc """
   Whether a panel tab stands in the left panel: it follows the selection (so it is the

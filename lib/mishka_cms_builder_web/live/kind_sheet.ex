@@ -30,6 +30,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsBuilder.Presence
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsBuilderWeb.Live.Shell
   alias MishkaCmsCore.Builder.Descriptor
@@ -236,6 +237,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
     do: gettext("{$change} · {$part}", change: label, part: target)
 
   defp sentence(%{label: label}), do: label
+
+  defp who(%{assistant: assistant, actor_id: id}, %{actor: %{id: id}}) when is_binary(assistant),
+    do: gettext("Assistant, asked by you")
+
+  defp who(%{assistant: assistant, asked_by: person}, %{actor: reader}) when is_binary(assistant),
+    do: gettext("Assistant, asked by {$person}", person: Presence.name(person, reader))
 
   defp who(%{agent: agent, actor_id: id}, %{actor: %{id: id}}) when is_binary(agent),
     do: gettext("{$agent}, as you", agent: agent)

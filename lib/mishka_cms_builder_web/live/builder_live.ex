@@ -58,7 +58,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   alias MishkaCmsCore.Runtime.Translation
   alias MishkaCmsCore.Runtime.Translations
   alias MishkaCmsCoreWeb.Live.Admin.Components.TranslationGroup
-  alias MishkaCmsBuilder.AiBackend
+  alias MishkaCmsBuilder.Assistant
   alias MishkaCmsBuilder.Classes
   alias MishkaCmsCore.Runtime.Authoring.CodeAccess
   alias MishkaCmsCore.Runtime.Authoring.CodeCheck
@@ -1233,7 +1233,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     |> assign_new(:theme, fn -> "light" end)
     |> assign_new(:ai_messages, fn -> [] end)
     |> assign_new(:ai_prompt, fn -> "" end)
-    |> assign_new(:ai_backend, fn -> AiBackend.adapter().name() end)
+    |> assign_new(:assistant, fn -> assistant(socket) end)
     # The Studio chip counts the tokens this site added on top of the theme's own. It asked with no
     # site at all, which reads the GLOBAL sheets — the one place a site's own token can never be —
     # and `assign_new` meant it was answered once at mount and never again, so editing a token left
@@ -1244,7 +1244,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     # A PLUGIN'S ENTRY NAMES WHO MAY SEE IT (`MishkaCmsCore.Builder.Descriptor.permitted/2`), and an
     # entry the reader may not see is not drawn, so its events never fire either.
     |> assign_new(:rails, fn ->
-      permitted(Events.collect(:rails, Panels.core_rails()), socket, section(socket))
+      :rails
+      |> Events.collect(Panels.core_rails())
+      |> Enum.reject(&Assistant.assistant?/1)
+      |> permitted(socket, section(socket))
     end)
     |> assign_new(:inspector_sections, fn ->
       permitted(
@@ -5453,8 +5456,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   def handle_event("ai_change", %{"prompt" => prompt}, socket) when is_binary(prompt),
     do: {:noreply, assign(socket, :ai_prompt, prompt)}
 
-  # The Assistant rail is only honest if Send actually reaches a backend. The default one replies
-  # that no model is configured rather than inventing an edit it never made.
+  # Send is drawn only while the site has an assistant that answers here (`Assistant.pick/3`), and
+  # one the site stopped using since is not asked.
   def handle_event("ai_submit", %{"prompt" => prompt}, socket) do
     case String.trim(prompt) do
       "" -> {:noreply, socket}
@@ -6192,7 +6195,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
     message =
       text
-      |> AiBackend.user_message(scope)
+      |> Assistant.user_message(scope)
       |> Map.put(:author, author)
       |> Map.put(:attachment, attachment && attachment.label)
 
@@ -6229,7 +6232,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
            author_type: :ai,
            note: reply[:plain],
            prompt: prompt,
-           backend: socket.assigns[:ai_backend]
+           backend: reply[:from]
          ) do
       # A run leaving the very same tree is not an edit — the session records none, so neither does
       # the transcript.
@@ -7375,28 +7378,50 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # the emptiness of the box is checked here, where it is known.
   # THE PROMPT, BEFORE THE MODEL SEES IT. A plugin may rewrite it — a house style, a redaction pass —
   # or refuse it outright, which is where anything about prompt handling belongs.
+  #
+  # WHO IS ASKED is the site's assistant as it is now, not as it was when the page opened.
   defp ask_backend(socket, text, attachment, scope) do
+    case assistant(socket) do
+      {:ok, %{run: {_module, _function}} = assistant} ->
+        ask_assistant(assistant, socket, text, attachment, scope)
+
+      _none ->
+        {:error, gettext("This site does not use that assistant now, so nothing was changed.")}
+    end
+  end
+
+  defp assistant(%{assigns: %{editor: editor}} = socket) do
+    socket
+    |> section()
+    |> Section.normalize()
+    |> Assistant.pick(editor.site_id, socket.assigns[:current_user])
+  end
+
+  defp ask_assistant(assistant, socket, text, attachment, scope) do
     editor = socket.assigns.editor
+    name = Assistant.name(assistant)
 
     case Events.before_ask(%{
            prompt: prompt_with(text, attachment),
            scope: scope,
-           backend: socket.assigns[:ai_backend],
+           backend: name,
            section: editor.section,
            resource_id: editor.resource_id,
            site_id: editor.site_id,
            actor_id: actor_id(socket)
          }) do
       {:ok, prompt} ->
-        # WHICH DOCUMENT, AND WHICH SESSION. A backend that writes its own ops rather than returning
-        # them needs the token `EditorSession` is addressed by; without it the `opts` the callback
-        # declares was a keyword list nothing ever filled.
-        AiBackend.ask(prompt, scope,
-          token: editor.token,
-          section: editor.section,
-          resource_id: editor.resource_id,
-          site_id: editor.site_id
-        )
+        # WHICH DOCUMENT, AND WHICH SESSION. An assistant that reads the document for itself needs
+        # the token `EditorSession` is addressed by.
+        answer =
+          Assistant.answer(assistant, prompt, scope,
+            token: editor.token,
+            section: editor.section,
+            resource_id: editor.resource_id,
+            site_id: editor.site_id
+          )
+
+        with {:ok, reply} <- answer, do: {:ok, Map.put(reply, :from, name)}
 
       {:error, message} ->
         {:error, message}
@@ -8544,7 +8569,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
             selected_node={@selected_node}
             ai_messages={@ai_messages}
             ai_prompt={@ai_prompt}
-            ai_backend={@ai_backend}
+            assistant={@assistant}
             ai_attachment={@ai_attachment}
             agent_card={@agent_card}
             agent_activity={

@@ -763,15 +763,14 @@ defmodule MishkaCmsBuilder.LiveCase do
   end
 
   @doc """
-  A setup that connects `MishkaCmsBuilder.Test.AiBackendStub`, answering with no ops: the page
-  editor's Assistant draws its conversation only with a backend connected.
+  A setup that installs `MishkaCmsBuilder.Test.AssistantStub`, answering with no ops: the page
+  editor's Assistant draws its conversation only with an assistant that answers in it.
   """
-  def stub_ai_backend(_context) do
-    Application.put_env(:mishka_cms_builder, :ai_backend, MishkaCmsBuilder.Test.AiBackendStub)
-    MishkaCmsBuilder.Test.AiBackendStub.answer([])
+  def stub_assistant(_context) do
+    register_plugin(MishkaCmsBuilder.Test.AssistantStub, "builder:rails")
+    MishkaCmsBuilder.Test.AssistantStub.answer([])
 
     ExUnit.Callbacks.on_exit(fn ->
-      Application.delete_env(:mishka_cms_builder, :ai_backend)
       Application.delete_env(:mishka_cms_core, :test_ai_answer)
     end)
 

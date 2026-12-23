@@ -220,6 +220,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   import Phoenix.LiveView
 
   alias MishkaCmsBuilder.AgentAccess
+  alias MishkaCmsBuilder.Assistant
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Clipboard
@@ -568,7 +569,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
     single? = Info.editor_editing!(kind) == :single
 
-    rails = KindParts.rails(kind, actor)
+    rails = KindParts.rails(kind, actor, DocumentSession.record_site(session))
 
     {stage, may_publish?} =
       KindPublish.staged(kind, ctx(actor, %{"id" => session.resource_id}, session.token))
@@ -665,9 +666,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   end
 
   defp agent_section(session), do: {:kind, session.section}
-  defp agent_record(session), do: %{id: session.resource_id, site_id: record_site(session)}
 
-  defp record_site(session), do: session.meta[:site_id] || session.site_id
+  defp agent_record(session),
+    do: %{id: session.resource_id, site_id: DocumentSession.record_site(session)}
 
   # The kind's own topics, and the first overlay message once the page is connected.
   defp follow(kind, ctx) do
@@ -1572,7 +1573,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     do: %{
       user_id: assigns[:current_user] && assigns.current_user.id,
       kind: session.section,
-      site_id: record_site(session)
+      site_id: DocumentSession.record_site(session)
     }
 
   defp kept_clip(socket, token) do
@@ -1972,9 +1973,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   # WHAT THIS PAGE MAY NOT CHANGE IS THE FUNNEL'S RULE TOO. The page keeps its reason in
   # `DocumentSession.lock/2` after each render and as soon as a snapshot or a preview starts or
   # ends, so a kind's rail form, a window or a plugin that applies through the session from this
-  # page is refused with the same sentence as the canvas.
+  # page is refused with the same sentence as the canvas. The page says whose it is with it, which is
+  # what lets its person ask the site's assistant (`Assistant.ask/3`).
   defp relocked(%{assigns: %{session: %{token: token}}} = socket) do
-    if connected?(socket), do: DocumentSession.lock(token, lock_said(socket))
+    if connected?(socket) do
+      DocumentSession.lock(token, lock_said(socket))
+      Assistant.seat(token, socket.assigns[:current_user])
+    end
+
     socket
   end
 

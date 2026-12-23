@@ -47,8 +47,8 @@ end
 
 defmodule MishkaCmsBuilder.Test.Plugins.BuilderKindAssistantProbe do
   @moduledoc """
-  A third extension's plugin on `builder:rails` that hands a tab with the key `assistant` for the
-  chrome test kind's editor: it draws the Assistant in place of the builder's empty state.
+  A third extension's assistant (`MishkaCmsBuilder.Assistant`) for the chrome test kind's editor: it
+  draws the Assistant tab in place of the builder's empty state.
   """
   use Phoenix.Component
   use MishkaInstaller.Event.Hook, event: "builder:rails"
@@ -59,11 +59,9 @@ defmodule MishkaCmsBuilder.Test.Plugins.BuilderKindAssistantProbe do
   def call(%{tabs: tabs} = payload) do
     {:ok, assistant} =
       Descriptor.builder(%{
-        key: "assistant",
-        kind: :rail_tab,
+        key: "probe",
+        kind: :ai_backend,
         label: "Helper",
-        priority: 20,
-        icon: "sparkle",
         render: {__MODULE__, :body},
         editors: ["test.chrome"]
       })

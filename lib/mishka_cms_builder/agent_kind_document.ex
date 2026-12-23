@@ -70,6 +70,11 @@ defmodule MishkaCmsBuilder.AgentKindDocument do
   (`MishkaCmsBuilder.Resources.Checks.OpensEditor`, `MishkaCmsCore.Builder.Kind.allowed?/2`), and
   the record read by the kind's `load/1` as the actor, exactly as the editor page reads it.
 
+  The site's own assistant needs no switch: a call that carries what a person on the editor's page
+  asked of it (`MishkaCmsBuilder.Assistant.context/1`) is let in by
+  `MishkaCmsBuilder.Resources.Checks.AssistantAsked`, works in the session of the page that asked,
+  as that person, and is no agent in Presence. Everything else above holds for it as well.
+
   The agent is kept in `MishkaCmsBuilder.Presence` on the record (`MishkaCmsBuilder.AgentPresence`),
   named with the person it works as.
   """
@@ -79,7 +84,7 @@ defmodule MishkaCmsBuilder.AgentKindDocument do
     authorizers: [Ash.Policy.Authorizer]
 
   alias MishkaCmsBuilder.Resources.Actions.AgentKindDocument, as: Run
-  alias MishkaCmsBuilder.Resources.Checks.{AgentsOn, OpensEditor}
+  alias MishkaCmsBuilder.Resources.Checks.{AgentsOn, AssistantAsked, OpensEditor}
 
   actions do
     action :read_kind, :map do
@@ -133,7 +138,8 @@ defmodule MishkaCmsBuilder.AgentKindDocument do
     end
 
     policy action([:read_kind, :apply_ops, :undo, :check]) do
-      error_message &AgentsOn.kind_refusal/2
+      error_message &AssistantAsked.refusal/2
+      authorize_if {AssistantAsked, kind: :kind, id: :id}
       authorize_if {AgentsOn, kind: :kind, id: :id}
     end
   end

@@ -37,7 +37,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   alias MishkaCmsBuilderWeb.Live.PageAudit
   alias MishkaCmsBuilderWeb.Live.Shell
   alias MishkaCmsCore.Localized
-  alias MishkaCmsBuilder.AiBackend
+  alias MishkaCmsBuilder.Assistant
   alias MishkaCmsBuilder.Blocks
   alias MishkaCmsBuilder.CodeFlags
   alias MishkaCmsCore.Runtime.Authoring.ElementCss
@@ -9358,7 +9358,12 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   attr(:selected_node, :any, default: nil)
   attr(:ai_messages, :list, default: [])
   attr(:ai_prompt, :string, default: "")
-  attr(:ai_backend, :any, default: nil)
+
+  attr(:assistant, :any,
+    default: :none,
+    doc: "the site's assistant here (`MishkaCmsBuilder.Assistant.pick/3`)"
+  )
+
   attr(:ai_attachment, :any, default: nil)
 
   attr(:agent_card, :any,
@@ -9431,17 +9436,23 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         connect={@agent_connect}
       />
       <div
-        :if={@right_tab == :assistant and not AiBackend.connected?()}
+        :if={@right_tab == :assistant and is_atom(@assistant)}
         id="pb-assistant-scroll"
         class="flex min-h-0 flex-1 flex-col overflow-y-auto"
       >
-        <KindAssistant.empty current_user={@current_user} />
+        <KindAssistant.empty current_user={@current_user} pick={@assistant} />
       </div>
+      <.assistant_body
+        :if={@right_tab == :assistant and assistant_draws?(@assistant)}
+        assistant={elem(@assistant, 1)}
+        session={@editor}
+        current_user={@current_user}
+      />
       <.assistant
-        :if={@right_tab == :assistant and AiBackend.connected?()}
+        :if={@right_tab == :assistant and assistant_chats?(@assistant)}
         ai_messages={@ai_messages}
         ai_prompt={@ai_prompt}
-        ai_backend={@ai_backend}
+        name={Assistant.name(elem(@assistant, 1))}
         ai_attachment={@ai_attachment}
         selected_node={@selected_node}
       />
@@ -9449,6 +9460,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         :if={@right_tab == :audit}
         findings={audit_findings(@tree, @record, @editor)}
         editor={@editor}
+        ask?={assistant_chats?(@assistant)}
         current_user={@current_user}
       />
 
@@ -9460,6 +9472,38 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         {Descriptor.render(rail, assigns)}
       <% end %>
     </Shell.rail>
+    """
+  end
+
+  # An assistant that draws the tab itself, and one that answers in the editor's own chat.
+  defp assistant_draws?({:ok, %{render: render}}), do: not is_nil(render)
+  defp assistant_draws?(_none), do: false
+
+  defp assistant_chats?({:ok, _assistant} = picked), do: not assistant_draws?(picked)
+  defp assistant_chats?(_none), do: false
+
+  attr(:assistant, :map, required: true)
+  attr(:session, :any, required: true)
+  attr(:current_user, :any, required: true)
+
+  defp assistant_body(%{assistant: %{render: module}} = assigns) when is_atom(module) do
+    ~H"""
+    <div id="pb-assistant-body" class="min-h-0 flex-1 overflow-y-auto">
+      <.live_component
+        module={@assistant.render}
+        id="pb-rail-assistant-live"
+        session={@session}
+        current_user={@current_user}
+      />
+    </div>
+    """
+  end
+
+  defp assistant_body(assigns) do
+    ~H"""
+    <div id="pb-assistant-body" class="min-h-0 flex-1 overflow-y-auto">
+      {Descriptor.render(@assistant, assigns)}
+    </div>
     """
   end
 
@@ -10315,7 +10359,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           </span>
           <div class="min-w-0">
             <div class="text-[12.5px] font-bold text-[#17161a]">{gettext("AI Assistant")}</div>
-            <div class="truncate text-[10px] font-medium text-[#6d6a63]">{@ai_backend}</div>
+            <div class="truncate text-[10px] font-medium text-[#6d6a63]">{@name}</div>
           </div>
         </div>
 
@@ -10344,11 +10388,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           <span class="min-w-0 flex-1 text-left text-[10px] font-bold uppercase tracking-[0.05em] text-[#6d6a63]">
             {gettext("Advanced settings")}
           </span>
-          <span class={[
-            "rounded-[20px] px-2 py-0.5 text-[10px] font-bold",
-            (AiBackend.connected?() && "bg-[#e6f6ee] text-[#177a53]") || "bg-[#f4f3ef] text-[#6d6a63]"
-          ]}>
-            {(AiBackend.connected?() && gettext("Connected")) || gettext("Not connected")}
+          <span class="rounded-[20px] bg-[#e6f6ee] px-2 py-0.5 text-[10px] font-bold text-[#177a53]">
+            {gettext("Connected")}
           </span>
           <.icon
             name={:chevron}
@@ -10362,16 +10403,15 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           class="mt-1.5 hidden rounded-[11px] border border-[#e4e2f7] bg-[#faf9ff] px-[11px] py-2.5"
         >
           <div class="flex items-center gap-[7px]">
-            <span class={[
-              "size-1.5 flex-none rounded-full",
-              (AiBackend.connected?() && "bg-[#1f9d6b]") || "bg-[#a8a5a0]"
-            ]} />
+            <span class="size-1.5 flex-none rounded-full bg-[#1f9d6b]" />
             <span class="min-w-0 flex-1 text-[10.5px] font-semibold text-[#3a382f]">
-              {@ai_backend}
+              {@name}
             </span>
           </div>
           <p class="mt-2 text-[9.5px] font-medium leading-[1.5] text-[#6d6a63]">
-            {AiBackend.adapter_note()}
+            {gettext(
+              "Edits this assistant makes go through the same op funnel as your own, so they are undoable."
+            )}
           </p>
         </div>
       </div>

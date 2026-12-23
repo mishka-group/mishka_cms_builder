@@ -2454,13 +2454,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
     end
 
     test "Fix scopes the assistant to the finding's own element", %{conn: conn, page: page} do
-      Application.put_env(:mishka_cms_builder, :ai_backend, MishkaCmsBuilder.Test.AiBackendStub)
-      MishkaCmsBuilder.Test.AiBackendStub.answer([])
-
-      on_exit(fn ->
-        Application.delete_env(:mishka_cms_builder, :ai_backend)
-        Application.delete_env(:mishka_cms_core, :test_ai_answer)
-      end)
+      stub_assistant(%{})
 
       {:ok, view, _html} = open_builder(conn, page)
       section = node_with_tag(view, "section")

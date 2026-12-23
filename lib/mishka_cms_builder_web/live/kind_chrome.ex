@@ -859,7 +859,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
   defp rail_body(%{tab: %{key: "assistant", render: nil}} = assigns) do
     ~H"""
-    <KindAssistant.empty kind={@kind} current_user={@current_user} />
+    <KindAssistant.empty kind={@kind} current_user={@current_user} pick={@tab.config[:pick]} />
     """
   end
 

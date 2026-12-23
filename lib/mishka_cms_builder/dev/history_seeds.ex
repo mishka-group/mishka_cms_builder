@@ -9,8 +9,8 @@ defmodule MishkaCmsBuilder.Dev.HistorySeeds do
 
   Two of these states cannot be produced by using the editor at all today:
 
-    * an **assistant** row — `MishkaCmsBuilder.AiBackend` has no model configured,
-      and its `Echo` default deliberately makes no edits rather than pretending to;
+    * an **assistant** row — the builder ships no assistant (`MishkaCmsBuilder.Assistant`), so none
+      is written until an extension brings one;
     * a **payload dropped** row — that is what retention does to a document after months, or after
       500 changes.
 

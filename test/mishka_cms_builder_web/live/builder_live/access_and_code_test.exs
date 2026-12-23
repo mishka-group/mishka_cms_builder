@@ -414,7 +414,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AccessAndCodeTest do
   end
 
   describe "the assistant rail" do
-    setup :stub_ai_backend
+    setup :stub_assistant
 
     test "sending a prompt reaches the backend and renders both turns", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
@@ -454,7 +454,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AccessAndCodeTest do
   end
 
   describe "the assistant rail's chrome" do
-    setup :stub_ai_backend
+    setup :stub_assistant
 
     setup %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
@@ -507,17 +507,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AccessAndCodeTest do
     end
   end
 
-  # THE SEAM THE RAIL HAS ALWAYS CLAIMED. Echo returns no ops, so every one of the tests above passes
+  # THE SEAM THE RAIL HAS ALWAYS CLAIMED. The stub above returns no ops, so every one of the tests above passes
   # against a transcript nothing applies; these run a backend that does return one.
   describe "an assistant that edits the document" do
     setup %{conn: conn, page: page} do
-      Application.put_env(:mishka_cms_builder, :ai_backend, MishkaCmsBuilder.Test.AiBackendStub)
-      MishkaCmsBuilder.Test.AiBackendStub.answer([])
-
-      on_exit(fn ->
-        Application.delete_env(:mishka_cms_builder, :ai_backend)
-        Application.delete_env(:mishka_cms_core, :test_ai_answer)
-      end)
+      stub_assistant(%{})
 
       {:ok, view, _html} = open_builder(conn, page)
       view |> element("#pb-rail-assistant") |> render_click()
@@ -644,7 +638,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AccessAndCodeTest do
 
     # `meanwhile` is what the canvas writes while the model is answering — see the stub.
     defp ask_ai(view, ops, meanwhile \\ []) do
-      MishkaCmsBuilder.Test.AiBackendStub.answer(ops, meanwhile)
+      MishkaCmsBuilder.Test.AssistantStub.answer(ops, meanwhile)
       view |> form("#pb-ai-form", %{"prompt" => "Add a figure"}) |> render_submit()
     end
   end

@@ -437,7 +437,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
              )
     end
 
-    test "a tab with the key assistant draws the Assistant in place of the builder's empty state",
+    test "the assistant of the kind draws the Assistant tab in place of the builder's empty state",
          %{conn: conn} do
       register!(MishkaCmsBuilder.Test.Plugins.BuilderKindAssistantProbe, "builder:rails")
       {:ok, view, _html} = live(conn, @path)
