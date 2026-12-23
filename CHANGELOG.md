@@ -17,6 +17,7 @@
 - The site's assistant changes an editor kind's document for the person on the page who asked, with the outside agents' switch off: the tab opens an ask (`MishkaCmsBuilder.Assistant.ask/3`) and each change names it, `DocumentSession.apply_ops/4`'s `asked:` or, from a job, the context of an action of `MishkaCmsBuilder.AgentKindDocument` (`Assistant.context/1`). Each change is checked anew: only the assistant the site uses now, only as the person who asked, only on the document that person's page has open, may edit and is not watching, and only until the ask is done or the page closes. The change is one undo step that History names "Assistant, asked by you", and the kind's rules for an agent hold for it
 - Everything one ask of the site's assistant changes is one undo step while nothing else was changed in between, and a job on another node than the page's changes the document with `MishkaCmsBuilder.Assistant.run/4`, which runs the action where the page and its session are
 - What an editor kind names as HEEx is held to `MishkaCmsCore.Runtime.AgentHeex` for every run `DocumentSession.apply_ops/4` takes with `agent:`, not only through the agents' actions; its `check:` option is gone
+- Every dependency is on its newest Hex release (localize 1.14.4, sourceror 1.13.2, swoosh 1.32.0; plug 1.21.0 and mishka_cms_core 0.0.11-alpha.2 before them)
 
 # Changelog for MishkaCmsBuilder 0.0.5
 
