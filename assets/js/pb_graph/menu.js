@@ -189,6 +189,7 @@ export const Menu = {
   // `x`, `y` is where the menu's corner goes; it flips left of `x`, and above `above` (or `y`),
   // when it would leave the window, and scrolls inside itself past its max height.
   async openMenu(x, y, target, point, above = y, from = null, fresh = false) {
+    this.drawn = fresh ? target.id : null;
     const pop = this.el.querySelector("[data-graph-menu]");
     if (!pop) return;
     const menu = { target, point, pop, client: [x, y], from, fresh };
@@ -670,6 +671,7 @@ export const Menu = {
       this.note(this.el.dataset.noteWatching);
       return false;
     }
+    this.drawn = null;
     if (badge.dataset.chosen !== undefined) {
       event.preventDefault();
       event.stopPropagation();
@@ -703,6 +705,7 @@ export const Menu = {
       this.note(this.el.dataset.noteWatching);
       return false;
     }
+    this.drawn = null;
     if (event.defaultPrevented || event.shiftKey || event.metaKey || event.ctrlKey) return false;
     if (this.held && Date.now() - this.held < 800) return true;
     const id = hit.dataset.edgeHit;
@@ -1007,13 +1010,14 @@ export const Menu = {
 
   clipKey(event) {
     if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
-    if (this.el.dataset.editable !== "true" || event.repeat) return;
+    if (event.repeat) return;
     const target = event.target;
     if (target && (target.isContentEditable || TEXT_FIELD.test(target.tagName))) return;
     if (document.querySelector("[data-pb-modal]")) return;
     const key = (event.code || "").replace(/^Key/, "").toLowerCase() || event.key.toLowerCase();
     if (!["c", "x", "v", "d"].includes(key)) return;
     if (key !== "v" && this.chosenIds().length === 0) return;
+    if (this.el.dataset.editable !== "true") return void (["x", "d"].includes(key) && this.watching());
 
     event.preventDefault();
     event.stopImmediatePropagation();

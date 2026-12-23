@@ -24,12 +24,21 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistantTest do
     refute html =~ "<input"
     refute html =~ "<textarea"
     refute html =~ "roadmap"
-    refute html =~ "pb-kind-assistant-install"
+    refute html =~ "pb-kind-assistant-pick"
   end
 
-  test "links to the extensions for a person who may install one" do
-    html = render_component(&KindAssistant.empty/1, kind: LiveKind, install_path: "/x/extensions")
+  test "with assistants to pick it says so, and links to the form for who may change settings" do
+    master = %{id: "m", site_id: nil, permissions: [%{name: "*"}]}
 
-    assert html =~ ~s(href="/x/extensions")
+    pick =
+      &render_component(fn a -> KindAssistant.empty(a) end,
+        kind: LiveKind,
+        pick: :unpicked,
+        current_user: &1
+      )
+
+    assert pick.(master) =~ "This site has not picked an assistant"
+    assert pick.(master) =~ ~s(href="/admin/dashboard/settings?tab=assistant")
+    refute pick.(nil) =~ "/admin/dashboard/settings"
   end
 end

@@ -32,7 +32,8 @@ defmodule MishkaCmsBuilderWeb.Live.EditorSectionsTest do
   """
   use MishkaCmsCore.ConnCase
 
-  import MishkaCmsBuilder.LiveCase, only: [actor: 1, live_assigns: 1, open_audit: 1, token: 1]
+  import MishkaCmsBuilder.LiveCase,
+    only: [actor: 1, live_assigns: 1, open_audit: 1, stub_assistant: 1, token: 1]
 
   import Phoenix.LiveViewTest
   import MishkaCmsCore.Test.Factory
@@ -1797,13 +1798,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorSectionsTest do
       conn: conn,
       site: site
     } do
-      Application.put_env(:mishka_cms_builder, :ai_backend, MishkaCmsBuilder.Test.AiBackendStub)
-      MishkaCmsBuilder.Test.AiBackendStub.answer([])
-
-      on_exit(fn ->
-        Application.delete_env(:mishka_cms_builder, :ai_backend)
-        Application.delete_env(:mishka_cms_core, :test_ai_answer)
-      end)
+      stub_assistant(%{})
 
       {view, _record} = open(conn, :component, site)
 

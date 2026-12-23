@@ -4,7 +4,7 @@
 
 import { describe, expect, test } from "vitest";
 
-import { pbLocalTime, pbLocalized } from "../js/index.js";
+import PbHooks, { pbLocalTime, pbLocalized } from "../js/index.js";
 
 // "Saved · 14:05" is the admin's own clock: the server sends UTC, the browser writes it where the
 // admin sits. The test runs in UTC unless TZ says otherwise, so it compares with what Intl itself
@@ -26,6 +26,33 @@ describe("a moment in the reader's own clock", () => {
   test("a value that is not a moment leaves the server's text", () => {
     expect(pbLocalTime("not a time", "en")).toBeNull();
     expect(pbLocalTime(null, "en")).toBeNull();
+  });
+});
+
+describe("PbLocalTime", () => {
+  const at = "2026-12-01T21:48:00Z";
+  const written = (data, text) => {
+    const el = document.createElement("span");
+    Object.assign(el.dataset, { at, ...data });
+    el.title = "Saved · 21:48";
+    el.textContent = text;
+    PbHooks.PbLocalTime.mounted.call({ el, write: PbHooks.PbLocalTime.write });
+    return el;
+  };
+
+  test("the hover title of a sentence says the reader's time too", () => {
+    const local = pbLocalTime(at, document.documentElement.lang);
+    const el = written({ utc: "21:48" }, "Saved · 21:48");
+
+    expect(el.textContent).toBe(`Saved · ${local}`);
+    expect(el.title).toBe(`Saved · ${local}`);
+  });
+
+  test("with `data-attr` only that attribute is written", () => {
+    const el = written({ utc: "21:48", attr: "title" }, "21:48");
+
+    expect(el.textContent).toBe("21:48");
+    expect(el.title).toBe(`Saved · ${pbLocalTime(at, document.documentElement.lang)}`);
   });
 });
 

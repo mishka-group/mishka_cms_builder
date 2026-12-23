@@ -458,6 +458,8 @@ const PbGraph = {
     if (bend && this.el.dataset.editable === "true") return this.bendDown(event, bend);
     const handle =
       (event.target.closest && event.target.closest("[data-edge-end]")) || this.endNear(event);
+    const start = handle && this.startPort(handle);
+    if (start && this.el.dataset.editable === "true") return this.connectDown(event, start);
     if (handle && this.el.dataset.editable === "true") return this.reconnectDown(event, handle);
     const port = event.target.closest && event.target.closest("[data-port]");
     const under = port && this.gripUnder(event, port);
@@ -1047,6 +1049,13 @@ const PbGraph = {
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", stop);
+  },
+
+  // Whether the page only watches, which it says: for a press or a key that would change the draft.
+  watching() {
+    if (this.el.dataset.editable === "true") return false;
+    this.note(this.el.dataset.noteWatching);
+    return true;
   },
 
   // A short line over the canvas saying why a move did nothing, gone after NOTE_FOR ms.

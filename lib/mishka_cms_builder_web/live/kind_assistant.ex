@@ -8,11 +8,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
   empty state, with no sample chat, no input and no Send.
 
   The builder seeds the tab (key `assistant`) for every kind, and the page editor draws the same
-  body while no AI backend is connected (`kind` then `nil`). A plugin that hands a `:rail_tab`
-  descriptor with the key `assistant` on `builder:rails`, naming the kind in `editors`, replaces
-  this body with its own LiveComponent, which applies its edits through
-  `MishkaCmsBuilder.DocumentSession.apply_ops/4` so they are undo steps, and asks a model only
-  past `builder:ai:before_ask`.
+  body (`kind` then `nil`). The assistant the site uses (`MishkaCmsBuilder.Assistant`), an
+  extension's on `builder:rails`, replaces this body with its own, which changes the document only
+  for the person who asked (`MishkaCmsBuilder.Assistant.ask/3`) and asks a model only past
+  `builder:ai:before_ask`. Where assistants are installed and the site uses none of them, the body
+  says so, with a link to the form that picks one for whoever may.
 
   On a page, a layout, an error page, a component and every kind's record, the tab also leads with
   the agents banner (`agents/1`): one slim row with the state and the switch that lets agents work
@@ -36,6 +36,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsBuilder.Assistant
   alias MishkaCmsBuilderWeb.Live.{AgentConnect, Panels}
   alias MishkaCmsCore.Builder.Kind.Info
   alias Phoenix.LiveView.JS
@@ -852,25 +853,26 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
 
   attr(:current_user, :map, default: nil, doc: "who reads it: whether the link is offered")
 
-  attr(:install_path, :string,
-    default: nil,
-    doc: "the extensions page, for a person who may install one; no link when `nil`"
+  attr(:pick, :atom,
+    default: :none,
+    doc: "`:unpicked` where there is an assistant to pick (`MishkaCmsBuilder.Assistant.pick/3`)"
   )
 
   @doc "The empty state: an icon, that no assistant is connected, and what one will do."
   def empty(assigns) do
-    assigns = assign(assigns, :note, note(assigns.kind))
+    assigns = assign(assigns, note: note(assigns.kind), pick?: pick?(assigns))
 
     ~H"""
     <div
       id="pb-kind-assistant"
+      data-pick={@pick}
       class="flex flex-[1_0_auto] flex-col items-center justify-center gap-2.5 px-7 py-10 text-center"
     >
       <span class="grid size-12 place-items-center rounded-[14px] border border-(--pb-border) bg-(--pb-subtle) text-(--pb-text-faint)">
         <Panels.icon name={:sparkle} size={20} />
       </span>
       <p class="m-0 mt-1 font-['Space_Grotesk'] text-[14px] font-bold text-(--pb-text)">
-        {gettext("No assistant is connected")}
+        {title(@pick)}
       </p>
       <p class="m-0 max-w-[240px] text-[12px] font-medium leading-[1.55] text-(--pb-text-3)">
         {@note}
@@ -881,16 +883,22 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
         )}
       </p>
       <a
-        :if={@install_path}
-        id="pb-kind-assistant-install"
-        href={@install_path}
+        :if={@pick?}
+        id="pb-kind-assistant-pick"
+        href={Assistant.settings_path()}
         class="mt-1 inline-flex h-8 items-center gap-1.5 rounded-[9px] border border-(--pb-border) bg-(--pb-float) px-3 text-[12px] font-semibold text-(--pb-focus) hover:bg-(--pb-focus-soft)"
       >
-        {gettext("Find one among the extensions")}
+        {gettext("Pick this site's assistant")}
       </a>
     </div>
     """
   end
+
+  defp title(:unpicked), do: gettext("This site has not picked an assistant")
+  defp title(_none), do: gettext("No assistant is connected")
+
+  defp pick?(%{pick: :unpicked, current_user: person}), do: Assistant.picks?(person)
+  defp pick?(_assigns), do: false
 
   defp note(nil), do: note(:error)
 

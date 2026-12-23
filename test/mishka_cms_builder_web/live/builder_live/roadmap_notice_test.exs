@@ -10,8 +10,6 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.RoadmapNoticeTest do
   """
   use MishkaCmsBuilder.LiveCase
 
-  alias MishkaCmsBuilder.Test.AiBackendStub
-
   @unlabelled_link ~s(<div id="root"><h1>T</h1><a href="/x"></a></div>)
 
   @bare_form ~s(<div id="root"><.form :let={f} id="contact-form" as={:contact} for={assigns[:contact_form]} phx-change="contact_validate" phx-submit="contact_submit"><input name={f[:email].name} /></.form></div>)
@@ -19,16 +17,6 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.RoadmapNoticeTest do
   defp demo_data(enabled?) do
     Application.put_env(:mishka_cms_builder, :demo_data, enabled?)
     on_exit(fn -> Application.delete_env(:mishka_cms_builder, :demo_data) end)
-  end
-
-  defp real_backend do
-    Application.put_env(:mishka_cms_builder, :ai_backend, AiBackendStub)
-    AiBackendStub.answer([])
-
-    on_exit(fn ->
-      Application.delete_env(:mishka_cms_builder, :ai_backend)
-      Application.delete_env(:mishka_cms_core, :test_ai_answer)
-    end)
   end
 
   defp open_assistant(conn, page) do
@@ -57,7 +45,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.RoadmapNoticeTest do
       page: page
     } do
       demo_data(true)
-      real_backend()
+      stub_assistant(%{})
       view = open_assistant(conn, page)
 
       refute has_element?(view, "#pb-kind-assistant")
@@ -107,7 +95,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.RoadmapNoticeTest do
       site: site
     } do
       demo_data(false)
-      real_backend()
+      stub_assistant(%{})
       page = create_page!(site_id: site.id, template: @unlabelled_link)
       {:ok, view, _html} = open_builder(conn, page)
       open_audit(view)

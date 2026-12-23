@@ -519,7 +519,7 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
   defp recent({:kind, _key}, _record, actor, %{session: %DocumentSession{} = session}) do
     session
     |> DocumentSession.entries()
-    |> Enum.filter(&(is_binary(&1.agent) and not &1.undone?))
+    |> Enum.filter(&(is_binary(&1.agent) and is_nil(&1.assistant) and not &1.undone?))
     |> Enum.take(@recent)
     |> Enum.map(fn entry ->
       %{

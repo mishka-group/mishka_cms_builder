@@ -152,6 +152,55 @@ describe("a pipe's end, carried with a plain drag", () => {
     ]);
   });
 
+  const starts = async (chosen, drawn) => {
+    const el = markup();
+    if (!chosen) delete $("badge").dataset.chosen;
+    const { hook, pushed } = mount(el, { graph_connect_start: () => ({ targets: ["publish"] }) });
+    if (drawn) hook.lineMenuAt("p1", undefined, drawn === "fresh");
+
+    $("dot-from").dispatchEvent(pointer("pointerdown", 331, 180));
+    window.dispatchEvent(pointer("pointermove", 131, 320));
+    await settle();
+    window.dispatchEvent(pointer("pointerup", 131, 320));
+    return pushed;
+  };
+
+  it("from the dot a line starts at, draws a new line while that one is not chosen", async () => {
+    const pushed = await starts(false);
+
+    expect(named(pushed, "graph_connect")).toEqual([
+      ["graph_connect", { from: "decide", to: "publish" }],
+    ]);
+    expect(named(pushed, "graph_reconnect")).toEqual([]);
+    expect($("pipe").style.opacity).toBe("");
+  });
+
+  it("from the dot of the line just drawn, draws a new line too, though it is the chosen one", async () => {
+    const pushed = await starts(true, "fresh");
+
+    expect(named(pushed, "graph_connect")).toHaveLength(1);
+    expect(named(pushed, "graph_reconnect")).toEqual([]);
+  });
+
+  it("from the dot of a line the person chose, carries its end", async () => {
+    const pushed = await starts(true, "pressed");
+
+    expect(named(pushed, "graph_connect")).toEqual([]);
+    expect(named(pushed, "graph_reconnect")).toHaveLength(1);
+  });
+
+  it("at the end a line enters, carries it whether it is chosen or not", () => {
+    const el = markup();
+    delete $("badge").dataset.chosen;
+    const { pushed } = mount(el);
+
+    $("dot-to").dispatchEvent(pointer("pointerdown", 131, 300));
+    window.dispatchEvent(pointer("pointermove", 458, 64));
+    window.dispatchEvent(pointer("pointerup", 458, 64));
+
+    expect(named(pushed, "graph_reconnect")).toHaveLength(1);
+  });
+
   it("with Shift held, a press on the ring starts a new line from the port instead", async () => {
     const { pushed } = mount(markup(), { graph_connect_start: () => ({ targets: ["publish"] }) });
 
@@ -268,6 +317,40 @@ describe("Rename from the Inspector", () => {
       ["tree_rename", { type: "node", id: "approve", value: "If approved" }],
     ]);
     expect(document.querySelector("[data-tree-rename]")).toBeNull();
+  });
+});
+
+describe("a page that only watches", () => {
+  const watched = () => {
+    const el = markup();
+    el.dataset.editable = "false";
+    el.dataset.noteWatching = "Another tab is editing.";
+    const note = document.createElement("p");
+    note.dataset.graphNote = "";
+    el.prepend(note);
+    const mounted = mount(el);
+    $("row-a").closest("[data-graph-tree]").dataset.editable = "false";
+    return { ...mounted, note };
+  };
+
+  const press = (el, init) =>
+    el.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+
+  it.each([
+    ["Rename from the Inspector", () =>
+      $("pb-kind-inspector-name").dispatchEvent(
+        new CustomEvent("pb:graph-rename", { bubbles: true }),
+      )],
+    ["F2 on a row of Layers", () => press($("row-a"), { key: "F2" })],
+    ["Delete on a row of Layers", () => press($("row-a"), { key: "Delete" })],
+  ])("says so on %s and changes nothing", (_name, act) => {
+    const { pushed, note } = watched();
+    act();
+
+    expect(note.textContent).toBe("Another tab is editing.");
+    expect(note.dataset.shown).toBe("true");
+    expect(document.querySelector("[data-tree-rename]")).toBeNull();
+    expect(pushed).toEqual([]);
   });
 });
 

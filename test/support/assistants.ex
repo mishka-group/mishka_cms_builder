@@ -1,0 +1,126 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_cms_builder/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaCmsBuilder.Test.Assistants do
+  @moduledoc """
+  Two fake assistants of two extensions, `helper` (`Helper`) and `rival` (`Rival`), each a plugin on
+  `builder:rails` that serves the kind `test.agent` and the page editor. Each draws the Assistant tab
+  itself (`Tab`): a press of "Ask" renames a step for the person on the page, through an ask.
+
+  `switch_off/2` takes one away from a site through its `available?`, and `forget/0` puts all back.
+  """
+  use Phoenix.Component
+
+  alias MishkaCmsBuilder.{Assistant, DocumentSession}
+  alias MishkaCmsCore.Builder.Descriptor
+
+  @off {__MODULE__, :off}
+
+  @doc "Takes the assistant `key` away from the site `site_id`."
+  @spec switch_off(String.t(), String.t() | nil) :: :ok
+  def switch_off(key, site_id), do: :persistent_term.put(@off, {key, site_id})
+
+  @doc "Every assistant is there again."
+  @spec forget() :: boolean()
+  def forget, do: :persistent_term.erase(@off)
+
+  @doc "Whether `key` is there for `site_id`."
+  @spec there?(String.t(), String.t() | nil) :: boolean()
+  def there?(key, site_id), do: :persistent_term.get(@off, nil) != {key, site_id}
+
+  @doc "The descriptor of the assistant `key`, its `available?` in `module`."
+  @spec descriptor(String.t(), String.t(), module()) :: Descriptor.t()
+  def descriptor(key, label, module) do
+    {:ok, assistant} =
+      Descriptor.builder(%{
+        key: key,
+        kind: :ai_backend,
+        label: label,
+        editors: ["test.agent", "page"],
+        render: Module.concat(module, Tab),
+        config: %{available?: {module, :available?}}
+      })
+
+    assistant
+  end
+
+  @doc "The body both draw: who it is, and the press that asks it."
+  def body(assigns) do
+    ~H"""
+    <div id={"fake-assistant-#{@key}"}>
+      <button type="button" id="fake-assistant-ask" phx-click="ask" phx-target={@myself}>Ask</button>
+      <p :if={@said} id="fake-assistant-said">{@said}</p>
+    </div>
+    """
+  end
+
+  @doc "A press: the person asks, the assistant renames one step, and the ask is over."
+  def asked(%{assigns: %{session: session, current_user: person, key: key}} = socket) do
+    ops = [%{"kind" => "rename", "id" => "fetch", "label" => "From #{key}"}]
+
+    said =
+      with {:ok, ask} <- Assistant.ask(session.token, key, person),
+           {:ok, _session} <-
+             DocumentSession.apply_ops(session.token, ops, "Renamed a step",
+               asked: ask,
+               actor: person
+             ) do
+        Assistant.done(ask)
+        "Done"
+      else
+        {:error, sentence} -> sentence
+      end
+
+    assign(socket, :said, said)
+  end
+end
+
+for {name, key, label} <- [{Helper, "helper", "Helper"}, {Rival, "rival", "Rival"}] do
+  plugin = Module.concat(MishkaCmsBuilder.Test.Assistants, name)
+
+  defmodule plugin do
+    @moduledoc "The fake assistant `#{key}` (`MishkaCmsBuilder.Test.Assistants`)."
+    use MishkaInstaller.Event.Hook, event: "builder:rails"
+
+    alias MishkaCmsBuilder.Test.Assistants
+
+    @key key
+    @label label
+
+    @impl true
+    def call(%{tabs: tabs} = payload),
+      do: {:reply, %{payload | tabs: tabs ++ [Assistants.descriptor(@key, @label, __MODULE__)]}}
+
+    def call(payload), do: {:reply, payload}
+
+    @doc "Whether it is there for the site."
+    def available?(site_id, _editor), do: Assistants.there?(@key, site_id)
+  end
+
+  defmodule Module.concat(plugin, Tab) do
+    @moduledoc "The Assistant tab the fake assistant `#{key}` draws."
+    use Phoenix.LiveComponent
+
+    alias MishkaCmsBuilder.Test.Assistants
+
+    @key key
+
+    @impl true
+    def update(assigns, socket) do
+      new_socket =
+        socket
+        |> assign(assigns)
+        |> assign(:key, @key)
+        |> assign_new(:said, fn -> nil end)
+
+      {:ok, new_socket}
+    end
+
+    @impl true
+    def render(assigns), do: Assistants.body(assigns)
+
+    @impl true
+    def handle_event("ask", _params, socket), do: {:noreply, Assistants.asked(socket)}
+  end
+end

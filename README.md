@@ -168,7 +168,6 @@ All of it is optional:
 | `config :mishka_cms_builder, coalesce_ms:` | `600` | Edits of one node's text inside this many milliseconds are one undo step. The package reads it when it compiles, so after a change run `mix deps.compile mishka_cms_builder --force`. |
 | `config :mishka_cms_builder, history_bytes:` | 8 MB | The memory the history of one session may hold. |
 | `config :mishka_cms_builder, marketplace:` | `MishkaCmsBuilder.Marketplace.Kits` | The adapter behind Studio's design tokens and kit registry. A module that implements the `MishkaCmsBuilder.Marketplace` behaviour. |
-| `config :mishka_cms_builder, ai_backend:` | `MishkaCmsBuilder.AiBackend.Echo` | The backend behind the Assistant rail. The default only restates the request and says that no model is configured. |
 | `config :mishka_cms_builder, demo_data: true` | off | Shows sample history and Assistant transcripts while those rails are empty. For development only. |
 
 ## 🛠️ Development

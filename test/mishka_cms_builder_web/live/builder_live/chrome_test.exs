@@ -80,7 +80,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
     } do
       Application.put_env(:mishka_cms_builder, :demo_data, true)
       on_exit(fn -> Application.delete_env(:mishka_cms_builder, :demo_data) end)
-      stub_ai_backend(%{})
+      stub_assistant(%{})
 
       {:ok, view, _html} = open_builder(conn, page)
       view |> element("#pb-rail-assistant") |> render_click()
@@ -95,7 +95,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
 
     # The attach menu sends the SOURCE with the prompt, so each item has to produce something real.
     test "Capture selection attaches the selected element's markup", %{conn: conn, page: page} do
-      stub_ai_backend(%{})
+      stub_assistant(%{})
       {:ok, view, _html} = open_builder(conn, page)
       h1 = node_with_tag(view, "h1")
       render_click(view, "select", %{"id" => h1.id})
@@ -114,7 +114,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
     end
 
     test "Capture template attaches the whole document", %{conn: conn, page: page} do
-      stub_ai_backend(%{})
+      stub_assistant(%{})
       {:ok, view, _html} = open_builder(conn, page)
       view |> element("#pb-rail-assistant") |> render_click()
 
@@ -124,7 +124,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
     end
 
     test "Add file opens the media library rather than a dead upload", %{conn: conn, page: page} do
-      stub_ai_backend(%{})
+      stub_assistant(%{})
       {:ok, view, _html} = open_builder(conn, page)
       view |> element("#pb-rail-assistant") |> render_click()
 
@@ -1622,7 +1622,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
     end
 
     test "Ask AI and Comment open their rails in the chrome", %{conn: conn, page: page} do
-      stub_ai_backend(%{})
+      stub_assistant(%{})
       {:ok, view, _html} = open_builder(conn, page)
 
       render_click(view, "open_rail", %{"action" => "ask_ai"})

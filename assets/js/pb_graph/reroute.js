@@ -9,6 +9,9 @@
 //     goes; the release pushes `graph_route` once with `bend`, the stage px it moved, which the
 //     server adds to the line's stored bend (`MishkaCmsBuilder.Graph.Route`). Escape, or a release
 //     that did not move, puts it back.
+//   * A drag from the port a line starts at draws one more line from there, so the first stays, unless
+//     the person chose that line: then its end is carried. The line just drawn is chosen by the page,
+//     not by the person (`drawn`).
 //   * A line's end is carried with a plain drag from its ringed port (or, on a chosen line, its end
 //     handle): while it is carried the card under the pointer shows its ports and the one nearest
 //     the pointer is lit. Let go on a port of the same card and the hook pushes `graph_route`
@@ -123,6 +126,16 @@ export const Reroute = {
         return { dataset: { edgeOf: dot.dataset.edgeDot, edgeEnd: dot.dataset.dotEnd } };
     }
     return null;
+  },
+
+  // The port a new line starts from when the end `handle` pressed is where a line starts and the
+  // person did not choose that line; null when the press carries the end.
+  startPort(handle) {
+    const { edgeOf: id, edgeEnd: end } = handle.dataset;
+    const chosen = this.el.querySelector("[data-label-for][data-chosen]")?.dataset.labelFor;
+    if (end !== "from" || (id === chosen && id !== this.drawn)) return null;
+    const path = this.el.querySelector(`path[data-edge="${CSS.escape(id)}"]`);
+    return path && this.portEl(path.dataset.from, path.dataset.fromSide);
   },
 
   // The port of the card `over` nearest the pointer, lit, when it is within `reach` stage px.

@@ -92,6 +92,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
 
   alias MishkaCmsCore.Builder.Events
   alias MishkaCmsCore.Builder.Kind.Info
+  alias MishkaCmsBuilder.Assistant
   alias MishkaCmsBuilder.EditorSession
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Layout
@@ -99,9 +100,12 @@ defmodule MishkaCmsBuilder.DocumentSession do
   alias MishkaCmsBuilder.EditorSession.Journal.Stack
   alias MishkaCmsBuilder.States.EditorHistoryState
   alias MishkaCmsBuilder.States.EditorSessionState
+  alias MishkaCmsCore.Runtime.AgentHeex
 
   @typing_ms 2_000
   @notes 50
+  @label_most 160
+  @whole "document"
   @locks MishkaCmsBuilder.DocumentSession.Locks
 
   guardedstruct do
@@ -277,24 +281,32 @@ defmodule MishkaCmsBuilder.DocumentSession do
   both come within two seconds, as typing does. A run that is one field to the person but several
   ops to the document (a pipe's condition saved with its kind, tone and words) says so with
   `field: "condition"`: when every op names the same part, the run is that part's `field` edit and
-  merges with the next one of the same.
-
-  `check: fun` asks `fun.(document, before)` of the document the run made and the stored one,
-  inside the change and before anything is stored; `{:error, sentence}` refuses the run and leaves
-  the session untouched. `MishkaCmsBuilder.AgentKindDocument` holds an agent's run to the core's
-  `MishkaCmsCore.Runtime.AgentHeex` with it.
+  merges with the next one of the same. So does a run of ops that name no part, such as the whole
+  document put in place for one setting kept beside its parts: it is the document's `field` edit.
 
   `agent: name` says an agent made the run: its History row names it (`entries/1`'s `agent`), it
   never merges with a step before or after it, so it is one undo step of its own, and it chooses
   nothing on anyone's page. The kind's `check/3` finds the name as `ctx.agent`, so a kind holds
-  what an agent may write to its own rule.
+  what an agent may write to its own rule. What the kind stores as HEEx
+  (`MishkaCmsCore.Builder.Kind.Info.heex_fields/1`) is held to the core's
+  `MishkaCmsCore.Runtime.AgentHeex` inside the change: every such value the document did not hold
+  before, or the run is refused and the session left untouched.
+
+  `asked: ask` says the site's assistant made the run because `opts[:actor]`, the person on the
+  page, asked it to (`MishkaCmsBuilder.Assistant.ask/3`). Whether that still holds is asked before
+  anything else (`MishkaCmsBuilder.Assistant.standing/3`), and an ask that is over, another
+  person's or another assistant's refuses the run. It is an agent's run in every other way, named
+  after the assistant, on the page that asked, and its History row says who asked (`entries/1`'s
+  `assistant` and `asked_by`). `agent:` and `page:` are then the ask's, whatever the caller gave.
+  Runs of one ask with nothing made in between are one undo step, its label theirs joined.
   """
   @spec apply_ops(String.t(), [map()], String.t(), keyword()) :: {:ok, t()} | {:error, term()}
   def apply_ops(token, params_list, label, opts \\ []) when is_list(params_list) do
     step = make_ref()
 
     measured(token, :run, nil, fn ->
-      with :ok <- unlocked(token, opts) do
+      with {:ok, opts} <- asked(token, opts),
+           :ok <- unlocked(token, opts) do
         commit(token, &run_ops(&1, params_list, label, opts, step), steps: [step])
       end
     end)
@@ -303,15 +315,16 @@ defmodule MishkaCmsBuilder.DocumentSession do
   @doc """
   The session as `apply_ops/4` would leave it, worked out on a copy: every op through the same
   funnel (the document module's `op/1`, `builder:node:before_<kind>`, the kind's `check/3`), in
-  order, all or nothing, and `check:` asked as `apply_ops/4` asks it. Nothing is stored, nothing is
-  announced and no undo step is kept, so the answer is what an agent reads before it decides to
-  write.
+  order, all or nothing, with `agent:` and `asked:` as `apply_ops/4` takes them. Nothing is stored,
+  nothing is announced and no undo step is kept, so the answer is what an agent reads before it
+  decides to write.
   """
   @spec dry_run(String.t(), [map()], keyword()) :: {:ok, t()} | {:error, term()}
   def dry_run(token, params_list, opts \\ []) when is_list(params_list) do
     with {:ok, session} <- fetch_or_gone(token),
+         {:ok, opts} <- asked(token, opts),
          {:ok, document, _focus, _ops} <- fold(session, params_list, opts),
-         :ok <- checked(opts[:check], document, session.document) do
+         :ok <- held_heex(session, document, opts) do
       {:ok, %{session | document: document}}
     end
   end
@@ -357,6 +370,13 @@ defmodule MishkaCmsBuilder.DocumentSession do
   def record_key(%__MODULE__{section: section, resource_id: id}), do: "#{section}:#{id}"
 
   @doc """
+  The site the session's record is on: the one its kind's `load/1` named (`meta.site_id`, a
+  master's on another site), else the session's own; `nil` for a record of no site.
+  """
+  @spec record_site(t()) :: String.t() | nil
+  def record_site(%__MODULE__{meta: meta, site_id: site_id}), do: meta[:site_id] || site_id
+
+  @doc """
   Says why the calling page may not change `token`'s document (`sentence`), or that it may again
   (`nil`). The page editor of a kind keeps it current: it only watches while another holds the
   record, it looks at a version or a named draft, or a preview runs.
@@ -397,9 +417,25 @@ defmodule MishkaCmsBuilder.DocumentSession do
     end
   end
 
+  # A RUN SOMEONE ASKED THE SITE'S ASSISTANT FOR is an agent's run in the assistant's name, on the
+  # page that asked.
+  defp asked(token, opts) do
+    case Keyword.pop(opts, :asked) do
+      {nil, opts} ->
+        {:ok, opts}
+
+      {ask, opts} ->
+        with {:ok, session} <- fetch_or_gone(token),
+             {:ok, asked} <- Assistant.standing(ask, session, opts[:actor]) do
+          by = Map.put(asked, :ask, ask)
+          {:ok, Keyword.merge(opts, agent: asked.name, page: asked.page, by: by)}
+        end
+    end
+  end
+
   defp run_ops(session, params_list, label, opts, step) do
     with {:ok, document, focus, ops} <- fold(session, params_list, opts),
-         :ok <- checked(opts[:check], document, session.document) do
+         :ok <- held_heex(session, document, opts) do
       next =
         session
         |> record(document, run_entry(session, params_list, label, step, opts))
@@ -410,8 +446,43 @@ defmodule MishkaCmsBuilder.DocumentSession do
     end
   end
 
-  defp checked(nil, _document, _before), do: :ok
-  defp checked(check, document, before) when is_function(check, 2), do: check.(document, before)
+  # WHAT THE KIND NAMES AS HEEX is held to the core's rule in an agent's run: every value under one
+  # of those keys that the document did not hold before.
+  defp held_heex(session, document, opts) do
+    case {opts[:agent], Info.heex_fields(session.kind)} do
+      {nil, _fields} -> :ok
+      {_agent, []} -> :ok
+      {_agent, fields} -> new_heex(session, document, fields)
+    end
+  end
+
+  defp new_heex(%{document_module: module} = session, document, fields) do
+    was = session.document |> module.dump() |> heex(fields)
+
+    document
+    |> module.dump()
+    |> heex(fields)
+    |> Enum.reject(&(&1 in was))
+    |> Enum.find_value(:ok, fn source ->
+      case AgentHeex.check(source, was) do
+        :ok -> nil
+        refused -> refused
+      end
+    end)
+  end
+
+  defp heex(%{} = data, fields) when not is_struct(data) do
+    Enum.flat_map(data, fn
+      {key, value} when is_binary(value) ->
+        (to_string(key) in fields && [value]) || []
+
+      {_key, value} ->
+        heex(value, fields)
+    end)
+  end
+
+  defp heex(items, fields) when is_list(items), do: Enum.flat_map(items, &heex(&1, fields))
+  defp heex(_value, _fields), do: []
 
   # AN AGENT CHOOSES NOTHING: its run lands on the pages of the people watching it, and what each
   # of them has chosen stays theirs.
@@ -562,23 +633,37 @@ defmodule MishkaCmsBuilder.DocumentSession do
 
   defp run_entry(session, params_list, label, ref, opts) do
     {node_id, field} = run_field(session, params_list, opts)
+    ask = opts[:by][:ask]
 
     %{
       id: Ecto.UUID.generate(),
-      label: label,
+      label: joined(session.last_entry, label, ask),
       kind: :run,
       node_id: node_id,
       field: field,
       target: nil,
-      actor_id: session.actor_id,
+      actor_id: opts[:by][:person_id] || session.actor_id,
       agent: opts[:agent],
+      assistant: opts[:by][:assistant],
+      asked_by: opts[:by][:person],
+      ask: ask,
       ref: ref,
       at: DateTime.utc_now(),
       monotonic: now(opts)
     }
   end
 
-  # An agent's run names no field, so it never merges with the step before it or after it.
+  # WHAT ONE ASK MADE IS ONE STEP (`Stack.coalesce?/3`), so its label says every run of it.
+  defp joined(%{ask: ask, label: made}, label, ask) when is_binary(ask) do
+    case String.contains?(made, label) do
+      true -> made
+      false -> String.slice("#{made}; #{label}", 0, @label_most)
+    end
+  end
+
+  defp joined(_last, label, _ask), do: label
+
+  # An agent's run names no field, so it merges with no other step but one of its own ask.
   defp run_field(session, params_list, opts) do
     case opts[:agent] do
       nil -> one_field(session, params_list, opts[:field])
@@ -591,7 +676,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
       params_list
       |> Enum.map(fn params ->
         case module.op(params) do
-          {:ok, op} -> Map.get(op, :id)
+          {:ok, op} -> Map.get(op, :id) || :document
           _refused -> nil
         end
       end)
@@ -599,6 +684,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
 
     case ids do
       [id] when is_binary(id) -> {id, field}
+      [:document] -> {@whole, field}
       _many -> {nil, nil}
     end
   end
@@ -774,9 +860,10 @@ defmodule MishkaCmsBuilder.DocumentSession do
   @typedoc """
   One row of the history list: its `index` (the oldest step is `1`; `nil` for a `note/3`), the sentence that names it
   (`label`, and `target` the name of the part it changed, when it has one), when it was made, who
-  made it (`actor_id`, and `agent` the agent's name when an agent made it as that person), whether
-  it is the step the document stands at now (`current?`) and whether it was undone (`undone?`, a
-  redo brings it back).
+  made it (`actor_id`, and `agent` the agent's name when an agent made it as that person;
+  `assistant`, its key, and `asked_by`, the person who asked, when it is the site's assistant,
+  named to a reader with `MishkaCmsBuilder.Presence.name/2`), whether it is the step the document
+  stands at now (`current?`) and whether it was undone (`undone?`, a redo brings it back).
   """
   @type entry :: %{
           index: pos_integer() | nil,
@@ -785,6 +872,8 @@ defmodule MishkaCmsBuilder.DocumentSession do
           at: DateTime.t(),
           actor_id: String.t() | nil,
           agent: String.t() | nil,
+          assistant: String.t() | nil,
+          asked_by: map() | nil,
           current?: boolean(),
           undone?: boolean()
         }
@@ -829,6 +918,8 @@ defmodule MishkaCmsBuilder.DocumentSession do
         at: note.at,
         actor_id: note.actor_id,
         agent: nil,
+        assistant: nil,
+        asked_by: nil,
         current?: false,
         undone?: false
       }
@@ -846,6 +937,8 @@ defmodule MishkaCmsBuilder.DocumentSession do
       at: entry.at,
       actor_id: entry[:actor_id],
       agent: entry[:agent],
+      assistant: entry[:assistant],
+      asked_by: entry[:asked_by],
       current?: index == done,
       undone?: index > done
     }

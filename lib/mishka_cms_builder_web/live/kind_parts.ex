@@ -23,7 +23,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   | ⌘K | `builder:commands` | Undo, Redo, one per view, the bars' buttons, Fit, History, Shortcuts, Preview, the publish menu |
   | canvas toolbar | `builder:canvas:toolbar` | the kind's `toolbar` actions |
   | Audit | `builder:audit:checks`, `builder:audit:fixes`, `builder:audit:insights` | the document's `problems/2` (collected by `MishkaCmsBuilderWeb.Live.KindAudit`) |
-  | library | `builder:components` | the entries of the kind's `palette` tabs |
+  | library | `builder:components` | the entries of the kind's `palette` tabs, or the body one draws itself (`palette/2`) |
   | view switch | `builder:views` | the kind's `editor views` |
   | History sheet | `builder:sheet:tabs` | History |
   | right-press menu | `builder:context:actions` | the builder's own items, below |
@@ -32,7 +32,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsBuilder.Assistant
   alias MishkaCmsBuilder.Graph.Edge
+  alias MishkaCmsBuilder.LibraryEntry
   alias MishkaCmsCore.Builder.Descriptor
   alias MishkaCmsCore.Builder.Events
   alias MishkaCmsCore.Builder.Kind.Info
@@ -50,14 +52,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
 
   The right rail is the page editor's: Layers (when `MishkaCmsCore.Builder.Kind.Info.tree?/1`),
   Assistant and Audit, the builder's own (their `render` is `nil`), then the kind's tabs that follow
-  no selection and every other plugin tab. A `builder:rails` plugin that hands a tab with the key
-  `assistant` for the kind draws the Assistant in place of the builder's empty state
-  (`MishkaCmsBuilderWeb.Live.KindAssistant`); any other seeded key stays the builder's
-  (`MishkaCmsCore.Builder.Events.collect/2`). A tab with `config.chip_of` is drawn by the tab it
-  names, as a chip, and is on neither side.
+  no selection and every other plugin tab. The Assistant tab takes the `render` of the assistant the
+  site `site_id` uses (`MishkaCmsBuilder.Assistant.pick/3`); with none it draws the builder's empty
+  state (`MishkaCmsBuilderWeb.Live.KindAssistant`), told by `config.pick` whether there is one to
+  pick. A seeded key stays the builder's (`MishkaCmsCore.Builder.Events.collect/2`). A tab with
+  `config.chip_of` is drawn by the tab it names, as a chip, and is on neither side.
   """
-  @spec rails(module(), map() | nil) :: %{left: [Descriptor.t()], right: [Descriptor.t()]}
-  def rails(kind, actor) do
+  @spec rails(module(), map() | nil, String.t() | nil) :: %{
+          left: [Descriptor.t()],
+          right: [Descriptor.t()]
+        }
+  def rails(kind, actor, site_id \\ nil) do
     key = Info.editor_key!(kind)
     tabs = Enum.reject(Info.rail(kind), &(&1.render == :assistant))
     empty = empty_tab(tabs)
@@ -73,14 +78,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
         )
       end)
 
-    collected =
-      :rails
-      |> Events.collect(seeded(key, kind) ++ own)
-      |> kept(key, actor)
+    collected = Events.collect(:rails, seeded(key, kind) ++ own)
+    pick = Assistant.pick(collected, key, site_id, actor)
 
     {left, right} =
       collected
-      |> with_assistant(key, actor)
+      |> Enum.reject(&Assistant.assistant?/1)
+      |> kept(key, actor)
+      |> Enum.map(&with_assistant(&1, pick))
       |> Enum.reject(& &1.config[:chip_of])
       |> Enum.split_with(&left?/1)
 
@@ -94,24 +99,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
         false -> []
       end
 
-    layers ++ [descriptor(key, :rail_tab, :audit, gettext_noop("Audit"), 30, icon: "shield")]
+    layers ++
+      [
+        descriptor(key, :rail_tab, :assistant, gettext_noop("Assistant"), 20, icon: "sparkle"),
+        descriptor(key, :rail_tab, :audit, gettext_noop("Audit"), 30, icon: "shield")
+      ]
   end
 
-  defp with_assistant(tabs, key, actor) do
-    case Enum.any?(tabs, &(&1.key == "assistant")) do
-      true ->
-        tabs
+  defp with_assistant(%{key: "assistant"} = tab, {:ok, %{render: render}}),
+    do: %{tab | render: render}
 
-      false ->
-        assistant =
-          descriptor(key, :rail_tab, :assistant, gettext_noop("Assistant"), 20, icon: "sparkle")
-
-        [assistant]
-        |> kept(key, actor)
-        |> Enum.concat(tabs)
-        |> Enum.sort_by(&{Descriptor.priority(&1), Descriptor.key(&1)})
-    end
-  end
+  defp with_assistant(%{key: "assistant"} = tab, pick), do: %{tab | config: %{pick: pick}}
+  defp with_assistant(tab, _pick), do: tab
 
   @doc """
   Whether a panel tab stands in the left panel: it follows the selection (so it is the
@@ -262,10 +261,22 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   How the library draws an entry comes from its map too: entries that name a `section` are drawn
   under its `section_label`, in the order they come; an entry with a `tile` colour (and its `ink`)
   is a tile, two in a row; an `svg` is the `d` of its icon's path, drawn in place of a builder
-  icon; and `line` is the hint shown over it. An entry with `pick: false` is made at once when
+  icon; `line` is the hint shown over it; and `badge` is a word or two in a chip after its label,
+  such as "Later" on one that cannot be added yet. An entry with `pick: false` is made at once when
   pressed, never picked or dragged: its `new_node/3` answers the ops it makes
   (`MishkaCmsCore.Builder.Kind.Document`). Carried a little, it shows a note on the canvas: its
   `drag_tip` when it has one, else the builder's own.
+
+  A tab may draw its own body instead of a list of entries, for one whose rows follow what is
+  chosen, are searched where they are kept or come a page at a time: its entry carries a `render`,
+  a `Phoenix.LiveComponent` or `{module, function}`, drawn under the tabs with the assigns a
+  `rail` tab gets (`session`, `kind`, `current_user`, `overlay`, `editable?`), only while the tab
+  is open (`drawn/2`). The Library has one search for all its tabs: such a tab gets its words as
+  `query` and, for a box of its own (`MishkaCmsBuilderWeb.UIAdapters.Library.library_search/1`),
+  the table to send them to as `search_target`, so what is typed in one tab narrows the others too.
+  It changes the document as a rail tab does, with
+  `MishkaCmsBuilder.DocumentSession.apply_ops/4`. A plugin's `:palette_entry` with a `render` does
+  the same for the tab its `group` names.
   """
   @spec palette(module(), map()) :: [{String.t(), String.t(), [Descriptor.t()]}]
   def palette(kind, ctx) do
@@ -280,7 +291,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
         descriptor(key, :palette_entry, "#{tab.name}:#{name}", entry[:label] || name, index,
           icon: entry[:icon],
           group: to_string(tab.name),
-          config: entry
+          render: entry[:render],
+          config: Map.put(entry, :own, true)
         )
       end
 
@@ -292,6 +304,42 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
     for tab <- tabs do
       name = to_string(tab.name)
       {name, tab.label, Enum.filter(entries, &(&1.group == name))}
+    end
+  end
+
+  @doc """
+  The entry that draws the body of the tab of `palette` the Library shows for `tab`
+  (`MishkaCmsBuilder.LibraryEntry.shown_tab/2`), its first one with a `render`; `nil` for a tab
+  whose entries are listed, and for a kind with no library.
+  """
+  @spec drawn([{String.t(), String.t(), [Descriptor.t()]}], String.t() | nil) ::
+          Descriptor.t() | nil
+  def drawn([], _tab), do: nil
+
+  def drawn(palette, tab) do
+    {_name, _label, entries} = LibraryEntry.shown_tab(palette, tab)
+    Enum.find(entries, & &1.render)
+  end
+
+  @doc """
+  What the Inspector's head says of the chosen part, from the optional `head/1` of the module that
+  draws `tab` (its `render`, a LiveComponent or the module of `{module, function}`), called with
+  `session` and `kind`: `%{line:, svg:, tile:, ink:}`, the line under the part's name (text, or a
+  template with a link in it), the `d` of its icon's path and the colours of the icon's tile. `nil`
+  for a module without one, or one that answers `nil`: the head then says the tab's own label and
+  icon.
+  """
+  @spec head(Descriptor.t(), map()) :: map() | nil
+  def head(%{render: {module, _function}}, assigns), do: head_of(module, assigns)
+  def head(%{render: module}, assigns) when is_atom(module), do: head_of(module, assigns)
+  def head(_tab, _assigns), do: nil
+
+  defp head_of(nil, _assigns), do: nil
+
+  defp head_of(module, assigns) do
+    case Code.ensure_loaded?(module) and function_exported?(module, :head, 1) do
+      true -> module.head(Map.take(assigns, [:session, :kind]))
+      false -> nil
     end
   end
 

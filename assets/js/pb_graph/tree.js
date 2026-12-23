@@ -237,7 +237,8 @@ export const Tree = {
   treeRename(row) {
     if (!row || row.dataset.treeType === "edge") return;
     const tree = row.closest("[data-graph-tree]");
-    if (!tree || tree.dataset.editable !== "true") return;
+    if (!tree) return;
+    if (tree.dataset.editable !== "true") return void this.watching();
     const pick = row.querySelector("[data-tree-pick]");
     if (!pick || document.querySelector("[data-tree-rename]")) return;
 
@@ -258,7 +259,7 @@ export const Tree = {
     const at = event.target?.closest?.("[data-rename-id]") || event.target;
     const id = event.detail?.id || at?.dataset?.renameId;
     const type = event.detail?.type || at?.dataset?.renameType;
-    if (!id || !type || type === "edge" || this.el.dataset.editable !== "true") return;
+    if (!id || !type || type === "edge" || this.watching()) return;
     if (document.querySelector("[data-tree-rename]")) return;
     this.renameField(at.getBoundingClientRect(), {
       id,
@@ -374,7 +375,7 @@ export const Tree = {
         break;
       case "Delete":
       case "Backspace":
-        if (!editable) return;
+        if (!editable) return void this.watching();
         event.preventDefault();
         event.stopImmediatePropagation();
         this.pushEvent("ctx", {

@@ -345,8 +345,8 @@ const PbCopy = {
 // know where the admin sits; the browser does. The element names the moment (`datetime` on a
 // `<time>`, or `data-at`) and, when the time sits inside a sentence ("Saved · 21:48"), the words
 // the server wrote for it in `data-utc`; this hook puts the browser's hours and minutes, in the
-// page's language (`<html lang>`), in their place: in the text, or in the attribute `data-attr`
-// names (a `title`). It runs again after every patch, since a patch puts the server's words back.
+// page's language (`<html lang>`), in their place: in the text and its `title`, or only in the
+// attribute `data-attr` names. It runs again after every patch, since a patch puts the server's words back.
 export function pbLocalTime(iso, lang) {
   if (!iso) return null;
   const at = new Date(iso);
@@ -379,6 +379,7 @@ const PbLocalTime = {
       this.el.setAttribute(attr, pbLocalized(text, utc, local));
     } else {
       this.el.textContent = pbLocalized(this.el.textContent, utc, local);
+      if (utc && this.el.title) this.el.title = pbLocalized(this.el.title, utc, local);
     }
   },
 };

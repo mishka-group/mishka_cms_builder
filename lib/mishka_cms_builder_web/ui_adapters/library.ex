@@ -18,7 +18,7 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Library do
 
   How an entry is drawn comes from its map (`MishkaCmsBuilderWeb.Live.KindParts.palette/2`): a
   `tile` colour (and its `ink`) makes it a tile, an `svg` is the `d` of its icon's path, drawn in
-  place of a builder icon, `line` is the hint over it, `drag_tip` the note a drag shows, and
+  place of a builder icon, `line` is the hint over it, `badge` a chip after its label, `drag_tip` the note a drag shows, and
   `pick: false` makes it at once when pressed, never picked or dragged.
 
   Every other component is `MishkaCmsCoreWeb.UIAdapters.Admin`'s.
@@ -64,6 +64,12 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Library do
     """
   end
 
+  attr(:id, :string,
+    default: "pb-kind-library-search",
+    doc:
+      "the form's id: a tab that draws its own body and searches it with this box gives its own, as both are on the page while the tabs change"
+  )
+
   attr(:query, :string, default: "", doc: "the words the table searches by now")
   attr(:target, :any, required: true, doc: "the table, whose `filter` event the form pushes")
 
@@ -71,7 +77,7 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Library do
   def library_search(assigns) do
     ~H"""
     <form
-      id="pb-kind-library-search"
+      id={@id}
       phx-change="filter"
       phx-submit="filter"
       phx-target={@target}
@@ -165,6 +171,13 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Library do
         (@entry.config[:tile] && "break-words [hyphens:auto]") || "truncate"
       ]}>
         {translate(@entry.label)}
+        <span
+          :if={@entry.config[:badge]}
+          class="ml-1 inline-block whitespace-nowrap rounded-full bg-(--pb-fill) px-1.5 py-px align-middle text-[9.5px] font-bold text-(--pb-text-muted)"
+          data-testid="kind-entry-badge"
+        >
+          {translate(@entry.config[:badge])}
+        </span>
       </span>
     </button>
     """

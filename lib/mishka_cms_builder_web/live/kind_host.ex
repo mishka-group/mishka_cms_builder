@@ -180,6 +180,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   last change, lets the hold go without a word and tells the page taking it
   (`:kind_hold_yielded`), which claims it, as an admin's own newer page does.
 
+  A page that watches, looks at a snapshot or runs a preview changes nothing: every change through
+  the session is refused with the reason (`MishkaCmsBuilder.DocumentSession.lock/2`), and no
+  window or drawer of the kind's opens there, since a window may write to the record itself (a
+  rename). One that only shows something exports `watching?/0` answering `true` and opens
+  everywhere; what it saves, if anything, asks `MishkaCmsBuilder.DocumentSession.locked/2` first.
+  A window left open closes when another page takes the draft.
+
   ## Toasts
 
   A kind's rail tab, window or form runs in the builder page's process but cannot reach its flash:
@@ -213,6 +220,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   import Phoenix.LiveView
 
   alias MishkaCmsBuilder.AgentAccess
+  alias MishkaCmsBuilder.Assistant
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Clipboard
@@ -561,7 +569,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
     single? = Info.editor_editing!(kind) == :single
 
-    rails = KindParts.rails(kind, actor)
+    rails = KindParts.rails(kind, actor, DocumentSession.record_site(session))
 
     {stage, may_publish?} =
       KindPublish.staged(kind, ctx(actor, %{"id" => session.resource_id}, session.token))
@@ -658,9 +666,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   end
 
   defp agent_section(session), do: {:kind, session.section}
-  defp agent_record(session), do: %{id: session.resource_id, site_id: record_site(session)}
 
-  defp record_site(session), do: session.meta[:site_id] || session.site_id
+  defp agent_record(session),
+    do: %{id: session.resource_id, site_id: DocumentSession.record_site(session)}
 
   # The kind's own topics, and the first overlay message once the page is connected.
   defp follow(kind, ctx) do
@@ -720,6 +728,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
         socket
         |> update(:hold, &%{&1 | holder: holder, mine?: false, asked: nil})
+        |> unwindowed()
         |> adopt_from(holder)
     end
   end
@@ -1272,8 +1281,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     {:halt, next}
   end
 
-  def handle_event("toggle_agents", _params, %{assigns: %{session: session}} = socket),
-    do: {:halt, PageAgents.toggle(socket, agent_section(session), agent_record(session))}
+  def handle_event("toggle_agents", _params, %{assigns: %{session: session}} = socket) do
+    case may_change(socket) do
+      :ok -> {:halt, PageAgents.toggle(socket, agent_section(session), agent_record(session))}
+      {:error, refused} -> {:halt, refused}
+    end
+  end
 
   def handle_event("agent_connect", params, socket),
     do: {:halt, PageAgents.connect_event(socket, params)}
@@ -1560,7 +1573,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     do: %{
       user_id: assigns[:current_user] && assigns.current_user.id,
       kind: session.section,
-      site_id: record_site(session)
+      site_id: DocumentSession.record_site(session)
     }
 
   defp kept_clip(socket, token) do
@@ -1776,8 +1789,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp press(socket, %{run: :zoom_in}), do: zoomed(socket, 1)
   defp press(socket, %{run: :zoom_out}), do: zoomed(socket, -1)
 
-  defp press(socket, %{run: {kind, module}}) when kind in [:window, :drawer],
-    do: assign(socket, :window, %{module: module, as: kind})
+  defp press(socket, %{run: {kind, module}}) when kind in [:window, :drawer] do
+    {_opened?, next} = opened(socket, %{module: module, as: kind})
+    next
+  end
 
   defp press(socket, %{run: nil} = action) do
     Events.toolbar_invoked(%{
@@ -1852,7 +1867,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   end
 
   defp made(socket, {:window, module, params}),
-    do: {true, assign(socket, :window, %{module: module, as: :window, params: params})}
+    do: opened(socket, %{module: module, as: :window, params: params})
 
   defp made(socket, {:select, selection}) do
     before = socket.assigns.session.selection
@@ -1878,6 +1893,30 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp made(socket, {:error, reason}), do: {false, put_flash(socket, :error, refused(reason))}
   defp made(socket, :none), do: {true, socket}
+
+  # A WINDOW SAVES WHAT IT HOLDS, at once or through the session, so a page that may not change the
+  # document opens none and says why, but one that only shows (`watching?/0`).
+  defp opened(socket, %{module: module} = window) do
+    case watching?(module) or may_change(socket) do
+      {:error, refused} -> {false, refused}
+      _may -> {true, assign(socket, :window, window)}
+    end
+  end
+
+  defp watching?(module),
+    do:
+      Code.ensure_loaded?(module) and function_exported?(module, :watching?, 0) and
+        module.watching?()
+
+  # Another page has the draft now: a window left open here would later save over what is done there.
+  defp unwindowed(%{assigns: %{window: %{module: module}}} = socket) do
+    case watching?(module) do
+      true -> socket
+      false -> assign(socket, :window, nil)
+    end
+  end
+
+  defp unwindowed(socket), do: socket
 
   defp funnelled(socket, result), do: {match?({:ok, _session}, result), applied(socket, result)}
 
@@ -1934,9 +1973,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   # WHAT THIS PAGE MAY NOT CHANGE IS THE FUNNEL'S RULE TOO. The page keeps its reason in
   # `DocumentSession.lock/2` after each render and as soon as a snapshot or a preview starts or
   # ends, so a kind's rail form, a window or a plugin that applies through the session from this
-  # page is refused with the same sentence as the canvas.
+  # page is refused with the same sentence as the canvas. The page says whose it is with it, which is
+  # what lets its person ask the site's assistant (`Assistant.ask/3`).
   defp relocked(%{assigns: %{session: %{token: token}}} = socket) do
-    if connected?(socket), do: DocumentSession.lock(token, lock_said(socket))
+    if connected?(socket) do
+      DocumentSession.lock(token, lock_said(socket))
+      Assistant.seat(token, socket.assigns[:current_user])
+    end
+
     socket
   end
 
@@ -2454,14 +2498,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   # canvas type's own structs (`MishkaCmsCore.Builder.Kind.Document`).
   defp plain(%{document_module: module, document: document}), do: module.dump(document)
 
+  # The session is read as stored, not as the write left it: a change made while the write's word
+  # was on its way is already in it, and an older one put in its place would read as saved.
   @doc false
-  def handle_async(:kind_keep, {:ok, {:ok, _saved, session}}, socket),
-    do:
-      {:halt,
-       socket |> assign(keeping?: false, save_error: nil) |> put_session(session) |> restaged()}
+  def handle_async(:kind_keep, {:ok, {:ok, _saved, _session}}, socket),
+    do: {:halt, socket |> assign(keeping?: false, save_error: nil) |> refreshed() |> restaged()}
 
   def handle_async(:kind_keep, {:ok, {:clean, _session}}, socket),
-    do: {:halt, assign(socket, :keeping?, false)}
+    do: {:halt, socket |> assign(:keeping?, false) |> refreshed()}
 
   def handle_async(:kind_keep, {:ok, {:error, reason}}, socket) when is_binary(reason),
     do: {:halt, assign(socket, keeping?: false, save_error: reason)}

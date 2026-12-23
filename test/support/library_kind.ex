@@ -6,7 +6,7 @@ defmodule MishkaCmsBuilder.Test.LibraryKind.Document do
   @moduledoc """
   Test document: the graph demo's, with a second library tab, Triggers, whose entries are a
   form, a timer and "Mark it urgent", which is made at once when pressed (`pick: false`), and an
-  Inspector tab for nothing chosen.
+  Inspector tab for nothing chosen. A third library tab, Notes, draws its own body.
   """
   @behaviour MishkaCmsCore.Builder.Kind.Document
 
@@ -36,21 +36,69 @@ defmodule MishkaCmsBuilder.Test.LibraryKind.Document do
     """
   end
 
+  @doc "What the Inspector's head says of a chosen node; the tab's own head for anything else."
+  @spec head(map()) :: map() | nil
+  def head(%{session: %{selection: {:node, id}}}),
+    do: %{svg: "M4 12h16", tile: "rgb(1,2,3)", ink: "rgb(4,5,6)", line: "Fetches · #{id}"}
+
+  def head(_nothing_chosen), do: nil
+
+  @doc "The Notes tab's one entry, which draws the tab's body."
+  @spec notes(map()) :: [map()]
+  def notes(_ctx), do: [%{key: "body", render: MishkaCmsBuilder.Test.LibraryKind.Notes}]
+
   @doc "The Triggers tab's entries."
   @spec triggers(map()) :: [map()]
   def triggers(_ctx) do
     [
       %{type: "form", label: "A form is sent", icon: "form", line: "Form"},
-      %{type: "timer", label: "On a timer", icon: "history", line: "Timer"},
+      %{type: "timer", label: "On a timer", icon: "history", line: "Timer", badge: "Later"},
       %{type: "urgent", label: "Mark it urgent", icon: "bolt", pick: false, drag_tip: "Press it."}
     ]
+  end
+end
+
+defmodule MishkaCmsBuilder.Test.LibraryKind.Notes do
+  @moduledoc """
+  The body of the Notes tab: the chosen node's id, a button that names it in one undo step,
+  off while the page may not change the document, and the library's search box under an id of its
+  own, which searches the whole Library, whose words it shows.
+  """
+  use Phoenix.LiveComponent
+
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilderWeb.UIAdapters.Library
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <div id="library-kind-notes">
+      <Library.library_search id="library-kind-notes-search" query={@query} target={@search_target} />
+      <output>{@query}</output>
+      <p>{inspect(@session.selection)}</p>
+      <button type="button" phx-click="name" phx-target={@myself} disabled={not @editable?}>
+        Name it
+      </button>
+    </div>
+    """
+  end
+
+  @impl true
+  def handle_event("name", _params, %{assigns: %{session: session}} = socket) do
+    {:node, id} = session.selection
+
+    ops = [%{"kind" => "rename", "id" => id, "label" => "Noted"}]
+    {:ok, _session} = DocumentSession.apply_ops(session.token, ops, "Named it")
+
+    {:noreply, socket}
   end
 end
 
 defmodule MishkaCmsBuilder.Test.LibraryKind do
   @moduledoc """
   Test editor kind for the Library: the graph demo's steps in a Steps tab, and a Triggers tab
-  (`MishkaCmsBuilder.Test.LibraryKind.Document.triggers/1`), and the Inspector beside it.
+  (`MishkaCmsBuilder.Test.LibraryKind.Document.triggers/1`), a Notes tab that draws its own body
+  (`MishkaCmsBuilder.Test.LibraryKind.Notes`), and the Inspector beside it.
   """
   use MishkaCmsCore.Builder.Kind
 
@@ -68,6 +116,7 @@ defmodule MishkaCmsBuilder.Test.LibraryKind do
   palette do
     tab(:steps, label: "Steps", entries: {MishkaCmsBuilder.Dev.GraphDemo.Document, :entries})
     tab(:triggers, label: "Triggers", entries: {Document, :triggers})
+    tab(:notes, label: "Notes", entries: {Document, :notes})
   end
 
   rail do

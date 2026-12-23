@@ -585,12 +585,23 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
 
   attr(:dirty?, :boolean, default: false)
   attr(:title, :string, required: true, doc: "the saved state in words, read on hover")
+  attr(:id, :string, default: nil, doc: "needed with `at`")
+  attr(:at, :string, default: nil, doc: "the moment the title names, in ISO 8601")
+  attr(:utc, :string, default: nil, doc: "that moment as the title says it, in UTC")
 
-  @doc "The saved-state dot: amber while there are unsaved changes, green once they are saved."
+  @doc """
+  The saved-state dot: amber while there are unsaved changes, green once they are saved. Given `at`,
+  the time in its title is put in the reader's own clock (`PbLocalTime`).
+  """
   def saved_state(assigns) do
     ~H"""
     <span
+      id={@id}
       title={@title}
+      phx-hook={@at && "PbLocalTime"}
+      data-attr={@at && "title"}
+      data-at={@at}
+      data-utc={@utc}
       class={[
         "size-[5px] flex-none rounded-full",
         (@dirty? && "bg-(--pb-warning-solid)") || "bg-(--pb-success-solid)"

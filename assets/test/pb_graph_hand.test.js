@@ -1316,6 +1316,30 @@ describe("PbGraph says why a move did nothing", () => {
     expect(pushed).toEqual([]);
   });
 
+  it.each([
+    ["F2", { key: "F2" }],
+    ["Group", { key: "g", code: "KeyG", metaKey: true }],
+    ["Cut", { key: "x", code: "KeyX", metaKey: true }],
+    ["Duplicate", { key: "d", code: "KeyD", metaKey: true }],
+  ])("says the page only watches on %s with a part chosen, and nothing with none", (_name, init) => {
+    const el = withNote(markup());
+    el.dataset.editable = "false";
+    const { pushed } = mount(el);
+    const press = () =>
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }),
+      );
+
+    press();
+    expect($("note").dataset.shown).toBeUndefined();
+
+    el.querySelector("[data-card]").dataset.selected = "";
+    press();
+    expect($("note").textContent).toBe("You are only watching.");
+    expect($("note").dataset.shown).toBe("true");
+    expect(pushed).toEqual([]);
+  });
+
   it("says the page only watches when a step or a library entry is dragged there", () => {
     const el = withNote(withPieces());
     el.dataset.editable = "false";

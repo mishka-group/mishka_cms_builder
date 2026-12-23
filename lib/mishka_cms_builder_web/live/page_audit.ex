@@ -13,8 +13,8 @@ defmodule MishkaCmsBuilderWeb.Live.PageAudit do
     * a finding that names its `fixes` offers each by name;
     * a Forms finding (`MishkaCmsCore.Runtime.Authoring.PageForms.FormChecks`) offers one Fix, which
       the editor makes itself;
-    * any other finding offers "Ask the assistant" when an AI backend is connected
-      (`MishkaCmsBuilder.AiBackend.connected?/0`), and "Show me" when none is.
+    * any other finding offers "Ask the assistant" when the site's assistant answers in the page
+      editor's chat (`MishkaCmsBuilder.Assistant`), and "Show me" when it does not.
 
   A sample finding (`demo?: true`, `MishkaCmsBuilder.Demo`) is not drawn: the Audit lists only what
   is true of the page.
@@ -22,7 +22,6 @@ defmodule MishkaCmsBuilderWeb.Live.PageAudit do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaCmsBuilder.AiBackend
   alias MishkaCmsBuilderWeb.Live.KindAudit
   alias MishkaCmsCore.Runtime.Authoring.PageForms.FormChecks
   alias MishkaCmsCore.Runtime.Authoring.Section
@@ -34,12 +33,13 @@ defmodule MishkaCmsBuilderWeb.Live.PageAudit do
   )
 
   attr(:editor, :map, required: true, doc: "the editor's state; its `section` names the heading")
+  attr(:ask?, :boolean, default: false, doc: "whether an assistant answers in the editor's chat")
   attr(:current_user, :any, default: nil, doc: "who reads it, for what plugins add")
 
   @doc "The Audit tab's body."
   def panel(assigns) do
     section = Section.normalize(assigns.editor.section)
-    connected? = AiBackend.connected?()
+    connected? = assigns.ask?
     findings = for finding <- assigns.findings, !finding[:demo?], do: fixes(finding, connected?)
 
     assigns =

@@ -10,7 +10,9 @@ defmodule MishkaCmsBuilderWeb.Templates.Library do
   Top to bottom: the palette tabs (only when the kind has more than one), the search box, the
   entries of the tab shown under their section headings ("Nothing in the library matches." when
   none is left), and, while an entry is picked, the note that floats over the panel's foot, so no
-  entry moves under the pointer.
+  entry moves under the pointer. A tab whose body the kind draws itself
+  (`MishkaCmsBuilderWeb.Live.KindParts.drawn/2`) shows the palette tabs alone, and its body stands
+  under them.
 
   ## What it reads
 
@@ -40,6 +42,7 @@ defmodule MishkaCmsBuilderWeb.Templates.Library do
   import MishkaGervaz.Helpers, only: [dynamic_component: 1]
 
   alias MishkaCmsBuilder.LibraryEntry
+  alias MishkaCmsBuilderWeb.Live.KindParts
 
   @impl true
   def name, do: :builder_library
@@ -92,12 +95,20 @@ defmodule MishkaCmsBuilderWeb.Templates.Library do
         tab: shown_tab(palette, filters[:tab]),
         query: filters[:search] || "",
         picked: context[:picked],
+        drawn?: KindParts.drawn(palette, filters[:tab]) != nil,
         class: context[:class],
         sections: sections(assigns.rows)
       )
 
     ~H"""
-    <div id={@id} class={["relative flex min-h-0 flex-1 flex-col", @class]}>
+    <div
+      id={@id}
+      class={[
+        "relative flex min-h-0 flex-col",
+        (@drawn? && ["flex-none", @picked && "pb-14"]) || "flex-1",
+        @class
+      ]}
+    >
       <div :if={length(@palette) > 1} class="flex flex-none gap-0.5 px-3.5 pt-3">
         <div class="flex min-w-0 flex-1 gap-0.5 rounded-[10px] bg-(--pb-fill) p-[3px]">
           <.dynamic_component
@@ -112,8 +123,17 @@ defmodule MishkaCmsBuilderWeb.Templates.Library do
           />
         </div>
       </div>
-      <.dynamic_component module={@ui} function={:library_search} query={@query} target={@myself} />
-      <div class={["min-h-0 flex-1 space-y-1 overflow-y-auto px-3.5 py-3", @picked && "pb-14"]}>
+      <.dynamic_component
+        :if={not @drawn?}
+        module={@ui}
+        function={:library_search}
+        query={@query}
+        target={@myself}
+      />
+      <div
+        :if={not @drawn?}
+        class={["min-h-0 flex-1 space-y-1 overflow-y-auto px-3.5 py-3", @picked && "pb-14"]}
+      >
         <.dynamic_component
           :if={@rows == []}
           module={@ui}
