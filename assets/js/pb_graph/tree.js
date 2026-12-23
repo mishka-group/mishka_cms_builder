@@ -25,6 +25,9 @@
 //     and Right (fold, unfold), Enter (choose, the Inspector opens), Escape (choose nothing, and the
 //     row lets go of the focus, so no ring stays on it) and Delete (`ctx` `remove`). ⌘F puts the
 //     cursor in the filter box.
+//   * Alt+Up and Alt+Down on a step's row send the `tree_drop` a drag past the row above or below
+//     sends (`treeStep`): at the end of its group the step goes to the group before or after. The
+//     focus stays on the step.
 //   * `pb:graph-rename` on the page (a kind's Rename button) opens the same name field over the
 //     Inspector's name, at once (`renameFrom`).
 
@@ -317,6 +320,47 @@ export const Tree = {
     input.addEventListener("blur", () => finish(true));
   },
 
+  // A step moved with the keyboard, by the rules of a drag: a page that watches and a row the kind
+  // keeps where it is say why, and the server refuses a place the step may not go to. Rows hidden by
+  // the Find box would be counted wrong, so nothing moves while it holds words.
+  treeStep(event, row) {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    event.preventDefault();
+    if (row.dataset.treeType !== "node") return;
+    if (!this.treeEditable(row)) return void this.watching();
+
+    const { treeRow: id, treeParent: parent, treeFixed: fixed } = row.dataset;
+    if (fixed === "true") return this.treeFixed({ id });
+
+    const tree = row.closest("[data-graph-tree]");
+    if (tree.querySelector("[data-tree-filter]")?.value) return;
+
+    const drop = this.treePlace(tree, row, parent, event.key === "ArrowUp" ? -1 : 1);
+    if (!drop) return;
+    const back = () => {
+      const moved = document.querySelector(`[data-graph-tree] [data-tree-row="${CSS.escape(id)}"]`);
+      if (moved && !moved.contains(document.activeElement)) moved.focus();
+    };
+    Promise.resolve(this.pushEvent("tree_drop", { type: "node", id, ...drop })).then(back, back);
+  },
+
+  // One place up or down among what the group holds, counted without the step itself, else the end
+  // of the group drawn before (a null index is the end) or the start of the one after.
+  treePlace(tree, row, parent, by) {
+    const rows = Array.from(tree.querySelectorAll("[data-tree-row]"));
+    const inside = rows.filter(
+      (other) => other.dataset.treeType !== "edge" && other.dataset.treeParent === parent,
+    );
+    const index = inside.indexOf(row) + by;
+    if (index >= 0 && index < inside.length) return { parent, index };
+
+    const groups = rows.filter((other) => other.dataset.treeType === "container");
+    const own = groups.findIndex((group) => group.dataset.treeRow === parent);
+    const next =
+      by < 0 ? groups[own - 1] : groups.find((group) => rows.indexOf(group) > rows.indexOf(row));
+    return next && { parent: next.dataset.treeRow, index: by < 0 ? null : 0 };
+  },
+
   treeDouble(event) {
     const row = rowOf(event.target);
     if (row && !event.target.closest("[data-tree-toggle]")) this.treeRename(row);
@@ -333,7 +377,8 @@ export const Tree = {
     }
 
     const row = typed(event.target) ? null : rowOf(event.target);
-    if (!row || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!row || event.metaKey || event.ctrlKey) return;
+    if (event.altKey) return this.treeStep(event, row);
     const rows = Array.from(row.closest("[data-graph-tree]").querySelectorAll("[data-tree-row]"));
     const at = rows.indexOf(row);
     const editable = row.closest("[data-graph-tree]").dataset.editable === "true";

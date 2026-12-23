@@ -18,6 +18,7 @@
 - Everything one ask of the site's assistant changes is one undo step while nothing else was changed in between, and a job on another node than the page's changes the document with `MishkaCmsBuilder.Assistant.run/4`, which runs the action where the page and its session are
 - What an editor kind names as HEEx is held to `MishkaCmsCore.Runtime.AgentHeex` for every run `DocumentSession.apply_ops/4` takes with `agent:`, not only through the agents' actions; its `check:` option is gone
 - An editor opened on its Code view (`?view=code`, by a link or a reload) has Apply and takes typing as it does when the view is opened from the canvas: the page drew the view before it held the draft and never drew it again (`MishkaCmsBuilderWeb.Live.KindHost`). The code of one part, in its drawer, is written in too once a page takes the draft with "Edit here"
+- Alt+Up and Alt+Down on a step's row in Layers move the step past the row above or below, and at the end of its group into the group before or after: the `tree_drop` a drag sends, with its rules, and the focus stays on the step (`PbGraph`)
 - Every dependency is on its newest Hex release (localize 1.14.4, sourceror 1.13.2, swoosh 1.32.0; plug 1.21.0 and mishka_cms_core 0.0.11-alpha.2 before them)
 
 # Changelog for MishkaCmsBuilder 0.0.5

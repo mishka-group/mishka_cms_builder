@@ -24,7 +24,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindTree do
   label gets them) or `rule_text/1` (the edge), with the rule its words leave out or `nil`, the
   rule shows under them, cut to the row, so a named pipe
   still says when a run takes it. The focused row answers the arrow keys (Up and Down move, Left folds, Right unfolds), Enter
-  (choose), F2 (rename) and Delete (remove). A row shows a dot for what is wrong with its part
+  (choose), F2 (rename) and Delete (remove), and Alt+Up and Alt+Down move a step past the row above
+  or below it, out of its group at the group's ends (the same `tree_drop` a drag sends). A row shows a dot for what is wrong with its part
   (`findings`, the kind's problems) and for its run state (the row's `dots`). A node's row that
   carries its node (`item`) is drawn with the kind's `graph` `node_component`, handed the node,
   `selected?: false`, the `overlay`, its `marks` and `tree?: true`, the same face its card has,
