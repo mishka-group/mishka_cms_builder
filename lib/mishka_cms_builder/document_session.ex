@@ -104,6 +104,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
 
   @typing_ms 2_000
   @notes 50
+  @label_most 160
   @whole "document"
   @locks MishkaCmsBuilder.DocumentSession.Locks
 
@@ -297,6 +298,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
   person's or another assistant's refuses the run. It is an agent's run in every other way, named
   after the assistant, on the page that asked, and its History row says who asked (`entries/1`'s
   `assistant` and `asked_by`). `agent:` and `page:` are then the ask's, whatever the caller gave.
+  Runs of one ask with nothing made in between are one undo step, its label theirs joined.
   """
   @spec apply_ops(String.t(), [map()], String.t(), keyword()) :: {:ok, t()} | {:error, term()}
   def apply_ops(token, params_list, label, opts \\ []) when is_list(params_list) do
@@ -425,7 +427,8 @@ defmodule MishkaCmsBuilder.DocumentSession do
       {ask, opts} ->
         with {:ok, session} <- fetch_or_gone(token),
              {:ok, asked} <- Assistant.standing(ask, session, opts[:actor]) do
-          {:ok, Keyword.merge(opts, agent: asked.name, page: asked.page, by: asked)}
+          by = Map.put(asked, :ask, ask)
+          {:ok, Keyword.merge(opts, agent: asked.name, page: asked.page, by: by)}
         end
     end
   end
@@ -630,10 +633,11 @@ defmodule MishkaCmsBuilder.DocumentSession do
 
   defp run_entry(session, params_list, label, ref, opts) do
     {node_id, field} = run_field(session, params_list, opts)
+    ask = opts[:by][:ask]
 
     %{
       id: Ecto.UUID.generate(),
-      label: label,
+      label: joined(session.last_entry, label, ask),
       kind: :run,
       node_id: node_id,
       field: field,
@@ -642,13 +646,24 @@ defmodule MishkaCmsBuilder.DocumentSession do
       agent: opts[:agent],
       assistant: opts[:by][:assistant],
       asked_by: opts[:by][:person],
+      ask: ask,
       ref: ref,
       at: DateTime.utc_now(),
       monotonic: now(opts)
     }
   end
 
-  # An agent's run names no field, so it never merges with the step before it or after it.
+  # WHAT ONE ASK MADE IS ONE STEP (`Stack.coalesce?/3`), so its label says every run of it.
+  defp joined(%{ask: ask, label: made}, label, ask) when is_binary(ask) do
+    case String.contains?(made, label) do
+      true -> made
+      false -> String.slice("#{made}; #{label}", 0, @label_most)
+    end
+  end
+
+  defp joined(_last, label, _ask), do: label
+
+  # An agent's run names no field, so it merges with no other step but one of its own ask.
   defp run_field(session, params_list, opts) do
     case opts[:agent] do
       nil -> one_field(session, params_list, opts[:field])

@@ -73,12 +73,15 @@ defmodule MishkaCmsBuilder.EditorSession.Journal.Stack do
 
   @doc """
   Whether `entry` is the same gesture as `previous`: same kind, node and field, at most `within`
-  milliseconds after it.
+  milliseconds after it, or a change the site's assistant made for the same `:ask`
+  (`MishkaCmsBuilder.Assistant.ask/3`), however long it worked.
   """
   @spec coalesce?(map() | nil, map(), pos_integer()) :: boolean()
   def coalesce?(previous, entry, within \\ @coalesce_ms)
 
   def coalesce?(nil, _entry, _within), do: false
+
+  def coalesce?(%{ask: ask}, %{ask: ask}, _within) when is_binary(ask), do: true
 
   def coalesce?(
         %{kind: kind, node_id: id, field: field, monotonic: was},

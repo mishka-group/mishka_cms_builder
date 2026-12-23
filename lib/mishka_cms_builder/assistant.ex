@@ -70,8 +70,8 @@ defmodule MishkaCmsBuilder.Assistant do
 
       DocumentSession.apply_ops(session.token, ops, "Added a step", asked: ask, actor: person)
 
-  A job that uses `MishkaCmsBuilder.AgentKindDocument`'s actions gives them the ask in the call's
-  context (`context/1`), which no agent with a key can set.
+  A job that uses `MishkaCmsBuilder.AgentKindDocument`'s actions runs them with `run/4`, which puts
+  the ask in the call's context (`context/1`), where no agent with a key can set it.
 
   An ask is one page's and one person's. It ends with `done/1`, when the same page asks again, and
   when the page closes. Until then `standing/3` checks each change anew, with no query for an actor
@@ -89,7 +89,16 @@ defmodule MishkaCmsBuilder.Assistant do
   agent's to the kind: `check/3` finds the assistant's name as `ctx.agent`, and what the kind keeps
   from an agent it keeps from the assistant.
 
-  Asks are kept on the node of the page, as the session is.
+  Changes of one ask with nothing made in between are one undo step, so one undo takes back what
+  one message made.
+
+  ## On several nodes
+
+  An ask is kept on the node of its page, as the session is, and its name says which node that is.
+  A job may run on any node, so it changes the document with `run/4`, which runs the action where
+  the page is: here with no hop, elsewhere as one call of that node. Every check above is made
+  there, beside the page and the session. A node that is gone took the page with it, so the ask is
+  over.
 
   ## Telemetry
 
@@ -308,13 +317,15 @@ defmodule MishkaCmsBuilder.Assistant do
            {:ok, seat} <- seated(token, person),
            {:ok, _assistant} <- allowed(session, key, person) do
         ended()
-        ask = 24 |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
+        ask = named(:crypto.strong_rand_bytes(24)) <> "." <> named(Atom.to_string(node()))
         put({:ask, ask}, Map.put(seat, :assistant, key))
         {:ok, ask}
       end
 
     told(opened, token, key)
   end
+
+  defp named(bytes), do: Base.url_encode64(bytes, padding: false)
 
   defp session(token) do
     case DocumentSession.fetch(token) do
@@ -442,4 +453,55 @@ defmodule MishkaCmsBuilder.Assistant do
       _elsewhere -> {:error, over()}
     end
   end
+
+  @doc """
+  Runs `action` of `MishkaCmsBuilder.AgentKindDocument` with `args` for `ask`, on the node of the
+  page that asked. `opts` are the `:actor`, the `:tenant` and the call's own `:context`, as
+  `Ash.ActionInput.for_action/4` takes them.
+  """
+  @spec run(ask(), atom(), map(), keyword()) :: {:ok, term()} | {:error, term()}
+  def run(ask, action, args, opts) when is_binary(ask) and is_atom(action) do
+    case page_node(ask) do
+      nil ->
+        {:error, over()}
+
+      page_node when page_node == node() ->
+        run_here(ask, action, args, opts)
+
+      page_node ->
+        page_node
+        |> :rpc.call(__MODULE__, :run_here, [ask, action, args, opts])
+        |> reached()
+    end
+  end
+
+  @doc false
+  @spec run_here(ask(), atom(), map(), keyword()) :: {:ok, term()} | {:error, term()}
+  def run_here(ask, action, args, opts) do
+    opts = Keyword.update(opts, :context, context(ask), &Map.merge(&1, context(ask)))
+
+    MishkaCmsBuilder.AgentKindDocument
+    |> Ash.ActionInput.for_action(action, args, opts)
+    |> Ash.run_action()
+  end
+
+  # A node is looked for among those that are there: its name is a caller's text, never an atom.
+  defp page_node(ask) do
+    with [_random, name] <- String.split(ask, "."),
+         {:ok, name} <- Base.url_decode64(name, padding: false) do
+      Enum.find([node() | Node.list()], &(Atom.to_string(&1) == name))
+    else
+      _not_an_ask -> nil
+    end
+  end
+
+  # The node went away in the middle of the call, or runs another release.
+  defp reached({:badrpc, _reason}) do
+    {:error,
+     gettext(
+       "The editor that asked could not be reached, so this change may not have been made. Read the document again."
+     )}
+  end
+
+  defp reached(answer), do: answer
 end

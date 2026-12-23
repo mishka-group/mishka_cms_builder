@@ -181,6 +181,35 @@ defmodule MishkaCmsBuilder.AssistantTest do
       assert undone.document == session.document
     end
 
+    test "is one undo step with the others of its ask, until the person changes something", %{
+      session: session,
+      person: person
+    } do
+      {:ok, ask} = Assistant.ask(session.token, "helper", person)
+      again = [asked: ask, actor: person]
+      {:ok, first} = change(session, ask, person)
+
+      {:ok, both} =
+        DocumentSession.apply_ops(session.token, rename("save", "Keep it"), "Named save", again)
+
+      assert [%{id: step_id}] = first.past
+      assert [%{id: ^step_id}] = both.past
+      assert [%{label: "Renamed; Named save"}] = DocumentSession.entries(both)
+
+      assert {:ok, undone} = DocumentSession.undo(session.token)
+      assert undone.document == session.document
+      assert {:ok, redone} = DocumentSession.redo(session.token)
+      assert redone.document == both.document
+
+      {:ok, _typed} = DocumentSession.apply_op(session.token, hd(rename("Fetch them")))
+      {:ok, last} = change(session, ask, person)
+      assert length(last.past) == 3
+
+      {:ok, next} = Assistant.ask(session.token, "helper", person)
+      {:ok, anew} = change(session, next, person, rename("save", "Save it"))
+      assert length(anew.past) == 4
+    end
+
     test "never merges with the person's own typing", %{session: session, person: person} do
       {:ok, _typed} = DocumentSession.apply_op(session.token, hd(rename("Fetch")), now: 0)
       {:ok, ask} = Assistant.ask(session.token, "helper", person)
@@ -474,6 +503,79 @@ defmodule MishkaCmsBuilder.AssistantTest do
     test "an ask on one record opens no other", %{person: person, context: context} do
       args = %{id: "asked-2", label: "Renamed", ops: rename("Fetch it")}
       assert {:error, %Ash.Error.Forbidden{}} = through_action(:apply_ops, args, person, context)
+    end
+  end
+
+  describe "from a job on another node" do
+    setup %{person: person} do
+      install([Assistants.Helper])
+      session = opened(person)
+      peer = peer!()
+      {:ok, ask} = Assistant.ask(session.token, "helper", person)
+      %{session: session, ask: ask, peer: peer}
+    end
+
+    # The peer runs the call, this node holds the page and its session.
+    defp there(peer, ask, action, args, actor) do
+      args = Map.merge(%{kind: @kind, id: @id}, args)
+      opts = [actor: actor, tenant: actor.site_id]
+      :rpc.call(peer, Assistant, :run, [ask, action, args, opts])
+    end
+
+    defp peer! do
+      name = ~c"asked#{System.pid()}"
+
+      if not Node.alive?() do
+        {_said, 0} = System.cmd("epmd", ["-daemon"])
+        {:ok, _net} = Node.start(:"page#{System.pid()}@127.0.0.1", :longnames)
+        on_exit(&Node.stop/0)
+      end
+
+      {:ok, pid, peer} =
+        :peer.start(%{
+          name: name,
+          host: ~c"127.0.0.1",
+          longnames: true,
+          args: [~c"-setcookie", Atom.to_charlist(Node.get_cookie())]
+        })
+
+      on_exit(fn -> :peer.stop(pid) end)
+      :ok = :rpc.call(peer, :code, :add_paths, [:code.get_path()])
+      {:ok, _started} = :rpc.call(peer, Application, :ensure_all_started, [:gettext])
+      peer
+    end
+
+    test "the change lands in the page's session, and only while its ask stands", %{
+      session: session,
+      person: person,
+      site: site,
+      ask: ask,
+      peer: peer
+    } do
+      args = %{label: "Renamed", ops: rename("Fetch it")}
+      assert {:ok, %{document: _read}} = there(peer, ask, :read_kind, %{}, person)
+      assert {:ok, %{saved: true, step_id: step_id}} = there(peer, ask, :apply_ops, args, person)
+
+      assert {:ok, %{past: [%{id: ^step_id, assistant: "helper"}]}} =
+               DocumentSession.fetch(session.token)
+
+      colleague = create_user_with_permissions!([@page], site_id: site.id)
+      assert {:error, refused} = there(peer, ask, :apply_ops, args, colleague)
+      assert Exception.message(refused) =~ "no longer being asked for"
+
+      :ok = Assistant.done(ask)
+      assert {:error, over} = there(peer, ask, :apply_ops, args, person)
+      assert Exception.message(over) =~ "no longer being asked for"
+    end
+
+    test "an ask of a node that is gone, or of none, is over", %{person: person, ask: ask} do
+      [random, _here] = String.split(ask, ".")
+      gone = random <> "." <> Base.url_encode64("gone@127.0.0.1", padding: false)
+
+      for ask <- [gone, random, "made.up", ""] do
+        assert {:error, "This is no longer being asked for here" <> _rest} =
+                 Assistant.run(ask, :read_kind, %{kind: @kind, id: @id}, actor: person)
+      end
     end
   end
 end
