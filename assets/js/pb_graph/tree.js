@@ -25,6 +25,15 @@
 //     and Right (fold, unfold), Enter (choose, the Inspector opens), Escape (choose nothing, and the
 //     row lets go of the focus, so no ring stays on it) and Delete (`ctx` `remove`). ⌘F puts the
 //     cursor in the filter box.
+//   * Alt+Up and Alt+Down on a step's row send the `tree_drop` a drag past the row above or below
+//     sends (`treeStep`): at the end of its group the step goes to the group before or after. The
+//     focus stays on the step.
+//   * A row under the mouse, or one the keyboard's focus is on, previews its part on the canvas
+//     (`data-hover-preview`, drawn as a dashed outline): a step's card; a group's with everything
+//     inside it, folded in the list or not; a pipe with the parts at its two ends. It is a preview
+//     only, drawn in the browser alone: nothing is chosen, scrolled or asked of the server. It
+//     goes as the pointer or the focus leaves, and while anything is carried; a finger previews
+//     nothing. After a patch it is drawn again, or gone with its row.
 //   * `pb:graph-rename` on the page (a kind's Rename button) opens the same name field over the
 //     Inspector's name, at once (`renameFrom`).
 
@@ -33,6 +42,7 @@ import { dropIndex } from "./geometry.js";
 const TRAVEL = 4;
 
 const rowOf = (el) => el?.closest?.("[data-tree-row]");
+const treeRowOf = (el) => el?.closest?.("[data-graph-tree] [data-tree-row]") || null;
 const typed = (el) => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 
 export const Tree = {
@@ -68,6 +78,7 @@ export const Tree = {
       if (drag.fixed) return this.treeFixed(drag);
       drag.moved = true;
       drag.row.dataset.treeLifted = "true";
+      this.hoverPaint();
     }
     event.preventDefault();
     this.treeTo(drag, event.clientX, event.clientY);
@@ -185,6 +196,95 @@ export const Tree = {
     window.removeEventListener("pointerup", this.onTreeUp);
     window.removeEventListener("pointercancel", this.onTreeCancel);
     window.removeEventListener("keydown", this.onTreeKeyCancel, true);
+    this.hoverSoon();
+  },
+
+  // A tap fires the pointer's events too, and shows nothing.
+  hoverOver(event) {
+    const mouse = !event.pointerType || event.pointerType === "mouse";
+    this.hoverRow("hoverPointed", mouse ? treeRowOf(event.target) : null);
+  },
+
+  // The pointer left the page: no other element takes it over.
+  hoverOut(event) {
+    if (!event.relatedTarget) this.hoverRow("hoverPointed", null);
+  },
+
+  // The focus a mouse press leaves on a row previews nothing, or the preview would stay as the
+  // pointer goes.
+  hoverFocus(event) {
+    const row = treeRowOf(event.target);
+    this.hoverRow("hoverFocused", row && event.target.matches(":focus-visible") ? row : null);
+  },
+
+  hoverBlur(event) {
+    if (!event.relatedTarget) this.hoverRow("hoverFocused", null);
+  },
+
+  hoverAway() {
+    this.hoverRow("hoverPointed", null);
+    this.hoverRow("hoverFocused", null);
+  },
+
+  hoverRow(by, row) {
+    if ((this[by] || null) === row) return;
+    this[by] = row;
+    this.hoverSoon();
+  },
+
+  // Many rows crossed in one frame are one write.
+  hoverSoon() {
+    this.hoverFrame ||= requestAnimationFrame(() => {
+      this.hoverFrame = null;
+      this.hoverPaint();
+    });
+  },
+
+  // The pointer's row first, then the focused one. The marks are only ever added and taken away
+  // here, so what is chosen is never touched.
+  hoverPaint() {
+    const carried =
+      this.treeDrag?.moved || this.drag || this.piece || this.connecting || this.marquee;
+    const row = carried
+      ? null
+      : [this.hoverPointed, this.hoverFocused].find((shown) => shown?.isConnected);
+    const lit = new Set(row ? this.hoverParts(row.dataset.treeType, row.dataset.treeRow) : []);
+    for (const el of this.hovered || []) if (!lit.has(el)) el.removeAttribute("data-hover-preview");
+    for (const el of lit) el.setAttribute("data-hover-preview", "");
+    this.hovered = lit;
+  },
+
+  hoverParts(type, id) {
+    const byId = (kind, of) => document.getElementById(`pb-graph-${kind}-${of}`);
+    if (type === "node") return [byId("node", id)].filter(Boolean);
+    if (type === "container") return this.hoverInside(byId("container", id));
+    const edge = byId("edge", id);
+    if (!edge) return [];
+    const end = (of) => (byId("node", of) ? [byId("node", of)] : this.hoverInside(byId("container", of)));
+    const trunks = Array.from(this.el.querySelectorAll("[data-trunk-of]"));
+    const shared = trunks.filter((trunk) => trunk.dataset.trunkOf.split(" ").includes(id));
+    return [edge, ...shared, ...end(edge.dataset.from), ...end(edge.dataset.to)];
+  },
+
+  // A group with the groups inside it, at any depth; each lights its own steps (`group/card`).
+  hoverInside(card) {
+    if (!card) return [];
+    const cards = Array.from(this.el.querySelectorAll("[data-card]"));
+    const inside = new Map([[card.dataset.id, card]]);
+    for (let found = true; found; ) {
+      const more = cards.filter(
+        (one) => inside.has(one.dataset.parent) && !inside.has(one.dataset.id),
+      );
+      more.forEach((one) => inside.set(one.dataset.id, one));
+      found = more.length > 0;
+    }
+    return Array.from(inside.values());
+  },
+
+  hoverEnd() {
+    if (this.hoverFrame) cancelAnimationFrame(this.hoverFrame);
+    this.hoverFrame = this.hoverPointed = this.hoverFocused = null;
+    this.hoverPaint();
   },
 
   // The chosen part's row scrolled to the middle of the Layers list, a frame after the patch that
@@ -317,6 +417,47 @@ export const Tree = {
     input.addEventListener("blur", () => finish(true));
   },
 
+  // A step moved with the keyboard, by the rules of a drag: a page that watches and a row the kind
+  // keeps where it is say why, and the server refuses a place the step may not go to. Rows hidden by
+  // the Find box would be counted wrong, so nothing moves while it holds words.
+  treeStep(event, row) {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    event.preventDefault();
+    if (row.dataset.treeType !== "node") return;
+    if (!this.treeEditable(row)) return void this.watching();
+
+    const { treeRow: id, treeParent: parent, treeFixed: fixed } = row.dataset;
+    if (fixed === "true") return this.treeFixed({ id });
+
+    const tree = row.closest("[data-graph-tree]");
+    if (tree.querySelector("[data-tree-filter]")?.value) return;
+
+    const drop = this.treePlace(tree, row, parent, event.key === "ArrowUp" ? -1 : 1);
+    if (!drop) return;
+    const back = () => {
+      const moved = document.querySelector(`[data-graph-tree] [data-tree-row="${CSS.escape(id)}"]`);
+      if (moved && !moved.contains(document.activeElement)) moved.focus();
+    };
+    Promise.resolve(this.pushEvent("tree_drop", { type: "node", id, ...drop })).then(back, back);
+  },
+
+  // One place up or down among what the group holds, counted without the step itself, else the end
+  // of the group drawn before (a null index is the end) or the start of the one after.
+  treePlace(tree, row, parent, by) {
+    const rows = Array.from(tree.querySelectorAll("[data-tree-row]"));
+    const inside = rows.filter(
+      (other) => other.dataset.treeType !== "edge" && other.dataset.treeParent === parent,
+    );
+    const index = inside.indexOf(row) + by;
+    if (index >= 0 && index < inside.length) return { parent, index };
+
+    const groups = rows.filter((other) => other.dataset.treeType === "container");
+    const own = groups.findIndex((group) => group.dataset.treeRow === parent);
+    const next =
+      by < 0 ? groups[own - 1] : groups.find((group) => rows.indexOf(group) > rows.indexOf(row));
+    return next && { parent: next.dataset.treeRow, index: by < 0 ? null : 0 };
+  },
+
   treeDouble(event) {
     const row = rowOf(event.target);
     if (row && !event.target.closest("[data-tree-toggle]")) this.treeRename(row);
@@ -333,7 +474,8 @@ export const Tree = {
     }
 
     const row = typed(event.target) ? null : rowOf(event.target);
-    if (!row || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!row || event.metaKey || event.ctrlKey) return;
+    if (event.altKey) return this.treeStep(event, row);
     const rows = Array.from(row.closest("[data-graph-tree]").querySelectorAll("[data-tree-row]"));
     const at = rows.indexOf(row);
     const editable = row.closest("[data-graph-tree]").dataset.editable === "true";

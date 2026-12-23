@@ -499,6 +499,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
 
       render_hook(view, "snapshot_look", %{"ref" => "version:v2"})
       assert has_text?(view, "[data-testid=kind-looking-bar]", "v2")
+      # The sentence wraps on a narrow canvas and is never cut.
+      refute has_element?(view, "[data-testid=kind-looking-bar] .truncate", "You are looking")
       assert Graph.get(session(view).document, "fetch").label == "From v2"
 
       before = done_at(view)

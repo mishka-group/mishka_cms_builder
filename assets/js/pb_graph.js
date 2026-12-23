@@ -297,6 +297,14 @@ const PbGraph = {
       else if (this.el.contains(event.target)) this.quickDouble(event);
     };
     this.onDocKey = (event) => this.treeKey(event);
+    this.onHoverOver = (event) => this.hoverOver(event);
+    this.onHoverOut = (event) => this.hoverOut(event);
+    this.onHoverFocus = (event) => this.hoverFocus(event);
+    this.onHoverBlur = (event) => this.hoverBlur(event);
+    this.onHoverAway = () => this.hoverAway();
+    this.onPatched = () => {
+      if (this.hoverPointed || this.hoverFocused) this.hoverPaint();
+    };
     this.onQuickAway = (event) => this.quickAway(event);
     this.onMenuAway = (event) => this.menuAway(event);
     this.onMenuKey = (event) => this.menuKey(event);
@@ -348,6 +356,12 @@ const PbGraph = {
     document.addEventListener("click", this.onDocClick);
     document.addEventListener("dblclick", this.onDocDouble);
     document.addEventListener("keydown", this.onDocKey);
+    document.addEventListener("pointerover", this.onHoverOver);
+    document.addEventListener("pointerout", this.onHoverOut);
+    document.addEventListener("focusin", this.onHoverFocus);
+    document.addEventListener("focusout", this.onHoverBlur);
+    document.addEventListener("phx:update", this.onPatched);
+    window.addEventListener("blur", this.onHoverAway);
     document.addEventListener("contextmenu", this.onContext);
     this.el.addEventListener("click", this.onPlusClick, true);
     this.el.addEventListener("pointerdown", this.onHold);
@@ -430,6 +444,12 @@ const PbGraph = {
     document.removeEventListener("click", this.onDocClick);
     document.removeEventListener("dblclick", this.onDocDouble);
     document.removeEventListener("keydown", this.onDocKey);
+    document.removeEventListener("pointerover", this.onHoverOver);
+    document.removeEventListener("pointerout", this.onHoverOut);
+    document.removeEventListener("focusin", this.onHoverFocus);
+    document.removeEventListener("focusout", this.onHoverBlur);
+    document.removeEventListener("phx:update", this.onPatched);
+    window.removeEventListener("blur", this.onHoverAway);
     document.removeEventListener("contextmenu", this.onContext);
     this.el.removeEventListener("click", this.onPlusClick, true);
     this.el.removeEventListener("keydown", this.onPlusKey);
@@ -441,6 +461,7 @@ const PbGraph = {
     this.closeMenu();
     this.closeAskFirst();
     this.endTree();
+    this.hoverEnd();
     if (this.drag?.scrolling) cancelAnimationFrame(this.drag.scrolling);
     this.unlisten();
     this.unlistenPan();

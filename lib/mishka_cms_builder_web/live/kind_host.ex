@@ -719,6 +719,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         )
         |> hold_since()
         |> reselected()
+        |> written_here()
         |> idle_soon()
 
       {:held, pid, holder} ->
@@ -730,6 +731,25 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         |> update(:hold, &%{&1 | holder: holder, mine?: false, asked: nil})
         |> unwindowed()
         |> adopt_from(holder)
+    end
+  end
+
+  # THE CODE OF A PAGE THAT TAKES THE HOLD IS WRITTEN IN. A page opened on `view=code` drew its box
+  # read-only, before it held the draft, and a drawn box keeps what it was made with
+  # (`phx-update="ignore"`), so its round goes up and a new one is drawn. The drawer of one part's
+  # code likewise. A box already written in stays, with what is typed in it.
+  defp written_here(socket) do
+    socket
+    |> new_box(:code_view, :code_state, {:from_code, 3})
+    |> new_box(:part_code, :part_state, {:from_part_code, 4})
+    |> coded()
+  end
+
+  defp new_box(socket, view, state, {callback, arity}) do
+    case Map.get(socket.assigns[view], :writable?) == false and
+           writes_code?(socket, callback, arity) do
+      true -> update(socket, state, &%{&1 | round: &1.round + 1})
+      false -> socket
     end
   end
 

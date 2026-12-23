@@ -617,7 +617,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       refute has_element?(view, "#pb-kind-footer")
     end
 
-    test "the bars over the canvas shorten a long line, so their buttons stay on a narrow one" do
+    test "a long line in the bars over the canvas never pushes their buttons off a narrow one" do
       long = String.duplicate("a long sentence ", 20)
 
       bars = [
@@ -628,10 +628,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       for bar <- bars do
         doc = LazyHTML.from_fragment(bar)
         [box] = doc |> LazyHTML.query("[role=status] > div") |> LazyHTML.attribute("class")
-        [line] = doc |> LazyHTML.query("[role=status] .truncate") |> LazyHTML.attribute("class")
+        [line] = doc |> LazyHTML.query("[role=status] .flex-1") |> LazyHTML.attribute("class")
 
         assert "min-w-0" in String.split(box)
         assert "min-w-0" in String.split(line)
+        assert line =~ "truncate" or line =~ "[overflow-wrap:anywhere]"
       end
     end
 
@@ -648,7 +649,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       for bar <- bars do
         doc = LazyHTML.from_fragment(bar)
         [box] = doc |> LazyHTML.query("[role=status] > div") |> LazyHTML.attribute("class")
-        [line] = doc |> LazyHTML.query("[role=status] .truncate") |> LazyHTML.attribute("class")
+        [line] = doc |> LazyHTML.query("[role=status] .flex-1") |> LazyHTML.attribute("class")
 
         assert "@max-[560px]/canvas:flex-wrap" in String.split(box)
         assert line =~ "@max-[560px]/canvas:basis-"

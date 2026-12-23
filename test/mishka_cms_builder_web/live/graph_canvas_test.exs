@@ -884,6 +884,31 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       assert row =~ "color:#1d3a8a"
     end
 
+    test "a row's part is on the canvas under the row's own id, a pipe naming its two ends, for the row's preview",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      for %{id: id, from: from, to: to} <- graph().edges do
+        assert has_element?(view, "[data-tree-row='#{id}'][data-tree-type=edge]")
+
+        assert has_element?(
+                 view,
+                 "#pb-graph-edge-#{id}[data-from='#{from}'][data-to='#{to}'][class*='data-[hover-preview]:']"
+               )
+      end
+
+      for {type, part} <- [{"container", "work"}, {"node", "fetch"}] do
+        assert has_element?(view, "[data-tree-row=#{part}][data-tree-type=#{type}]")
+
+        assert has_element?(
+                 view,
+                 "#pb-graph-#{type}-#{part}[class*='data-[hover-preview]:outline-dashed']"
+               )
+      end
+
+      refute has_element?(view, "[data-hover-preview]")
+    end
+
     test "a row's trash button removes its part", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path <> "?left=layers")
 
@@ -921,6 +946,19 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       undo(view)
       undo(view)
       assert Graph.get(graph(), "save").container == "work"
+    end
+
+    test "Alt+Up past the first place of a group sends a step to the end of the group before",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      place = %{"type" => "node", "id" => "end", "parent" => "work", "index" => nil}
+
+      render_hook(view, "tree_drop", place)
+      assert graph() |> Graph.nodes_of("work") |> List.last() |> Map.fetch!(:id) == "end"
+
+      undo(view)
+      render_hook(view, "tree_drop", %{place | "id" => "save", "index" => 0})
+      assert %{id: "save"} = graph() |> Graph.nodes_of("work") |> hd()
     end
 
     test "a row the kind keeps in place is drawn fixed, the rest move", %{conn: conn} do
