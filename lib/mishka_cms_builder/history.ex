@@ -68,14 +68,38 @@ defmodule MishkaCmsBuilder.History do
   actor's. `people: :owner` writes an entry that names nobody as the session's own person instead:
   what an outside agent passes, since the person's changes it flushes from a session somebody else
   has open are that person's, not the agent's.
+
+  One flush of a session runs at a time, so an answer means every entry queued before the call is
+  stored, those another flush had already drained too. A draft made for the session while its rows
+  were written takes them in (`adopt_draft/3`).
   """
   @spec flush(String.t(), map() | nil, keyword()) :: {:ok, non_neg_integer()} | {:error, term()}
   def flush(token, actor, opts \\ []) do
+    :global.trans(
+      {{__MODULE__, token}, self()},
+      fn -> flush_now(token, actor, opts[:people]) end,
+      [node()]
+    )
+  end
+
+  defp flush_now(token, actor, people) do
     with {:ok, entries} <- EditorSession.drain_pending(token),
-         {:ok, session} <- EditorSession.fetch(token) do
-      write_all(token, session, Enum.map(entries, &authored(&1, session, opts[:people])), actor)
+         {:ok, session} <- EditorSession.fetch(token),
+         {:ok, written} <-
+           write_all(token, session, Enum.map(entries, &authored(&1, session, people)), actor),
+         {:ok, _adopted} <- adopt_later(token, session, written, actor) do
+      {:ok, written}
     end
   end
+
+  defp adopt_later(token, %{draft_id: nil}, written, actor) when written > 0 do
+    case EditorSession.fetch(token) do
+      {:ok, %{draft_id: draft_id}} -> adopt_draft(token, draft_id, actor)
+      :error -> {:ok, 0}
+    end
+  end
+
+  defp adopt_later(_token, _session, _written, _actor), do: {:ok, 0}
 
   defp authored(%{author_id: id} = entry, _session, _people) when is_binary(id), do: entry
 

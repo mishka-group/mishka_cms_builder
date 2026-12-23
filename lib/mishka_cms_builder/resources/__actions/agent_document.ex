@@ -142,7 +142,7 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
   defp step(:apply, %{source: "component", id: id, ops: ops, dry_run: true}, call) do
     with {:ok, record} <- document("component", id, call),
          {:ok, session} <- watched("component", record, call),
-         {:ok, tried} <- refused(EditorSession.dry_run(session.token, ops, check: @check)),
+         {:ok, tried} <- tried(session.token, ops),
          {:ok, heex} <- stored_heex(tried) do
       {:ok,
        %{
@@ -158,17 +158,7 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
   defp step(:apply, %{source: "component", id: id, label: label, ops: ops}, call) do
     with {:ok, record} <- document("component", id, call),
          {:ok, session} <- watched("component", record, call),
-         {:ok, applied} <-
-           refused(
-             EditorSession.apply_ops(session.token, ops, label,
-               author_type: :agent,
-               backend: call.agent,
-               app: call.client.app,
-               via: call.via,
-               author_id: call.actor.id,
-               check: @check
-             )
-           ),
+         {:ok, applied} <- applied(session.token, ops, label, call),
          {:ok, _rows} <- flushed(History.flush(applied.token, call.actor, people: :owner)) do
       history_id = entry_id(applied.past, session.past)
       did(record, "component", %{label: label, entry: history_id}, call)
@@ -180,7 +170,7 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
     with {:ok, record} <- document(source, id, call),
          {:ok, draft} <- draft(source, record, args[:draft_id], call.actor),
          {:ok, session} <- session(source, record, draft, status(source, record, args), call),
-         {:ok, tried} <- refused(EditorSession.dry_run(session.token, ops, check: @check)),
+         {:ok, tried} <- tried(session.token, ops),
          {:ok, heex} <- stored_heex(tried) do
       {:ok,
        %{
@@ -197,18 +187,8 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
     with {:ok, record} <- document(source, id, call),
          {:ok, draft} <- draft(source, record, args[:draft_id], call.actor),
          {:ok, session} <- session(source, record, draft, status(source, record, args), call),
-         {:ok, applied} <-
-           refused(
-             EditorSession.apply_ops(session.token, ops, label,
-               author_type: :agent,
-               backend: call.agent,
-               app: call.client.app,
-               via: call.via,
-               author_id: call.actor.id,
-               check: @check
-             )
-           ),
-         {:ok, kept} <- written(applied.token, source, record, draft, call) do
+         {:ok, applied} <- applied(session.token, ops, label, call),
+         {:ok, kept} <- written(applied, source, record, draft, call) do
       history_id = entry_id(applied.past, session.past)
       did(record, source, %{label: label, entry: history_id}, call)
 
@@ -239,7 +219,7 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
          {:ok, draft} <- draft(source, record, row.draft_id, call.actor),
          {:ok, session} <- session(source, record, draft, status(source, record, args), call),
          {:ok, reverted} <- reverted(session.token, row, call),
-         {:ok, kept} <- written(reverted.token, source, record, draft, call) do
+         {:ok, kept} <- written(reverted, source, record, draft, call) do
       history_id = entry_id(reverted.past, session.past)
       did(record, source, %{label: undone_label(row), entry: history_id}, call)
 
@@ -265,6 +245,23 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
       {:ok, snippet} -> {:ok, %{id: snippet.id, name: snippet.name, site_id: snippet.site_id}}
       error -> error
     end
+  end
+
+  defp tried(token, ops),
+    do: refused(EditorSession.dry_run(token, ops, check: @check, refused: refusal(ops)))
+
+  defp applied(token, ops, label, call) do
+    token
+    |> EditorSession.apply_ops(ops, label,
+      author_type: :agent,
+      backend: call.agent,
+      app: call.client.app,
+      via: call.via,
+      author_id: call.actor.id,
+      check: @check,
+      refused: refusal(ops)
+    )
+    |> refused()
   end
 
   defp template(attrs, %{actor: %{site_id: nil} = actor, tenant: tenant, shared: shared}) do
@@ -540,20 +537,91 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
     {:error,
      InvalidArgument.exception(
        field: :ops,
-       message: gettext("One of the edits is not valid, so none was made."),
+       message: gettext("The document could not take the edits, so none was made."),
        value: nil
      )}
   end
 
-  defp written(token, source, record, draft, %{actor: actor} = call) do
+  # WHICH EDIT, WHICH PART AND WHY, so an agent mends the one edit instead of guessing among them.
+  defp refusal(ops) do
+    all = length(ops)
+
+    fn at, op, reason ->
+      gettext("Edit {$at} of {$all} ({$kind}): {$why} None was made.",
+        at: Integer.to_string(at),
+        all: Integer.to_string(all),
+        kind: word(op["kind"]) || gettext("no kind"),
+        why: why(reason, op)
+      )
+    end
+  end
+
+  defp why([%{message: message} | _more], _op), do: sentence(message)
+  defp why(message, _op) when is_binary(message), do: sentence(message)
+
+  defp why(%{line: line, message: message}, _op) when is_binary(message),
+    do:
+      gettext("its template cannot be read, line {$line}: {$why}",
+        line: to_string(line),
+        why: sentence(message)
+      )
+
+  defp why(:unknown_node, op),
+    do:
+      gettext(
+        "the document has no element {$id}. Read it again and take the data-node-id from there.",
+        id: named_nodes(op)
+      )
+
+  defp why(:invalid_parent, op),
+    do:
+      gettext("{$id} is no element of the document that takes others inside it.",
+        id: word(op["parent_id"]) || "parent_id"
+      )
+
+  defp why(:cyclic_move, _op),
+    do: gettext("an element cannot be moved into itself or into a part of itself.")
+
+  defp why(:not_siblings, _op),
+    do: gettext("the elements wrapped together must have the same parent.")
+
+  defp why(:document_root, _op),
+    do: gettext("the document's own outermost element cannot be changed this way.")
+
+  defp why(:empty_template, _op), do: gettext("its template holds no element.")
+  defp why(_reason, _op), do: gettext("the document cannot take it.")
+
+  defp named_nodes(op) do
+    [op["node_id"], op["node_ids"]]
+    |> List.flatten()
+    |> Enum.filter(&is_binary/1)
+    |> Enum.join(", ")
+  end
+
+  defp word(value) when is_binary(value), do: value
+  defp word(value) when is_atom(value) and not is_nil(value), do: Atom.to_string(value)
+  defp word(_other), do: nil
+
+  defp sentence(message), do: String.trim_trailing(String.trim(message), ".") <> "."
+
+  # THE DRAFT TAKES IN THE ROWS WRITTEN BEFORE IT WAS MADE: an editor open on the document writes the
+  # history the moment the change lands, so on the document's first draft the agent's own row may be
+  # there with no draft, and `:undo` finds a draft's rows only.
+  defp written(%{token: token} = session, source, record, draft, %{actor: actor} = call) do
     label = label(draft, call)
     write = &Keeper.write_draft(&1, source, record, actor, label, actor.id)
 
     with {:ok, kept} <- token |> Keeper.keep(write) |> kept(source, actor),
-         {:ok, _rows} <- flushed(History.flush(token, actor, people: :owner)) do
+         {:ok, _rows} <- flushed(History.flush(token, actor, people: :owner)),
+         {:ok, _adopted} <- session |> adopted(kept, actor) |> flushed() do
       {:ok, kept}
     end
   end
+
+  defp adopted(%{draft_id: nil, token: token}, kept, actor),
+    do: History.adopt_draft(token, kept.id, actor)
+
+  defp adopted(_drafted, _kept, _actor), do: {:ok, 0}
 
   defp label(%{label: label}, _call) when is_binary(label), do: label
 

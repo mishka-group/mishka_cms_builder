@@ -500,6 +500,9 @@ defmodule MishkaCmsBuilder.EditorSession do
   change and before anything is stored; `{:error, message}` refuses the run and leaves the session
   untouched. `MishkaCmsBuilder.AgentDocument` holds an agent's run to the core's
   `MishkaCmsCore.Runtime.AgentHeex` with it.
+
+  `refused: fun` words the refusal of an op that will not apply: `fun.(at, params, reason)`, `at`
+  counted from 1, answers what comes back as the error in the reason's place.
   """
   @spec apply_ops(String.t(), [map()], String.t(), keyword()) :: {:ok, t()} | {:error, term()}
   def apply_ops(token, params_list, label, opts \\ []) when is_list(params_list),
@@ -509,12 +512,13 @@ defmodule MishkaCmsBuilder.EditorSession do
   The session as `apply_ops/4` would leave it, worked out on a copy: every op built by `Op.build/1`,
   refused on a locked node and checked for containment, in order, all or nothing, exactly as a real
   run. Nothing is stored, nothing is broadcast and no undo step is kept, so the answer is what an
-  agent or a preview reads before it decides to write. `check:` is asked as `apply_ops/4` asks it.
+  agent or a preview reads before it decides to write. `check:` and `refused:` are asked as
+  `apply_ops/4` asks them.
   """
   @spec dry_run(String.t(), [map()], keyword()) :: {:ok, t()} | {:error, term()}
   def dry_run(token, params_list, opts \\ []) when is_list(params_list) do
     with {:ok, session} <- fetch_session(token),
-         {:ok, tree, focus} <- fold_ops(session, params_list),
+         {:ok, tree, focus} <- fold_ops(session, params_list, opts[:refused]),
          :ok <- checked(opts[:check], tree, session.tree) do
       tried =
         %{session | tree: tree}
@@ -535,7 +539,7 @@ defmodule MishkaCmsBuilder.EditorSession do
       token,
       fn session ->
         with {:ok, params_list, label} <- plan.(session),
-             {:ok, tree, focus} <- fold_ops(session, params_list),
+             {:ok, tree, focus} <- fold_ops(session, params_list, opts[:refused]),
              :ok <- checked(opts[:check], tree, session.tree) do
           next =
             session
@@ -557,8 +561,10 @@ defmodule MishkaCmsBuilder.EditorSession do
   # AGAINST THE TREE AS IT IS BECOMING, not as it was: an op that inserts into a node an earlier op
   # created has to see it. The session is threaded too, because containment and id generation both
   # read the palette off it.
-  defp fold_ops(session, params_list) do
-    Enum.reduce_while(params_list, {:ok, session.tree, nil}, fn params, {:ok, tree, _focus} ->
+  defp fold_ops(session, params_list, refused) do
+    params_list
+    |> Enum.with_index(1)
+    |> Enum.reduce_while({:ok, session.tree, nil}, fn {params, at}, {:ok, tree, _focus} ->
       staged = %{session | tree: tree}
 
       with {:ok, built} <- Op.build(params),
@@ -568,11 +574,14 @@ defmodule MishkaCmsBuilder.EditorSession do
            {:ok, next, focus} <- run(op, tree) do
         {:cont, {:ok, settled(next, op, focus, staged, session.tree), focus}}
       else
-        {:error, reason} -> {:halt, {:error, reason}}
+        {:error, reason} -> {:halt, {:error, worded(refused, at, params, reason)}}
         error -> {:halt, error}
       end
     end)
   end
+
+  defp worded(nil, _at, _params, reason), do: reason
+  defp worded(refused, at, params, reason), do: refused.(at, params, reason)
 
   # The tree as it will be STORED: an id for what was just created, and one form name per form.
   # `start` is the tree the whole change began from, which a run's later ops still compare against.

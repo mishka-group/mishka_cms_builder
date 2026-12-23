@@ -592,6 +592,24 @@ defmodule MishkaCmsBuilder.HistoryTest do
       assert adopted == draft.id
     end
 
+    test "a draft made while the history is written takes in what that write stores", context do
+      {:ok, _} = text_edit(context.token, heading(context.session), "Talk to us")
+      %{id: draft_id} = draft_for(context.page)
+      handler = "draft-in-between-#{System.unique_integer([:positive])}"
+
+      :telemetry.attach(
+        handler,
+        [:mishka_cms_builder, :repo, :query],
+        &__MODULE__.draft_in_between/4,
+        %{handler: handler, token: context.token, draft_id: draft_id}
+      )
+
+      on_exit(fn -> :telemetry.detach(handler) end)
+
+      assert {:ok, 1} = History.flush(context.token, context.author)
+      assert [%{draft_id: ^draft_id}] = rows(context.page)
+    end
+
     test "leaves changes made before this sitting where they are", context do
       older =
         HistoryEvent
@@ -622,6 +640,13 @@ defmodule MishkaCmsBuilder.HistoryTest do
       untouched = Enum.find(rows(context.page), &(&1.id == older.id))
       assert untouched.draft_id == nil
     end
+  end
+
+  # The session gets its draft at the first query of the flush, once the flush has read the session.
+  @doc false
+  def draft_in_between(_event, _measurements, _metadata, %{handler: handler} = config) do
+    :ok = :telemetry.detach(handler)
+    {:ok, _session} = EditorSession.mark_saved(config.token, draft_id: config.draft_id)
   end
 
   describe "collect/5" do
