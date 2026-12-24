@@ -72,6 +72,15 @@ defmodule MishkaCmsBuilder.AgentDocument do
   (`MishkaCmsBuilder.EditorSession.apply_ops/4`'s `check:`), so a refused one leaves the session
   as it was.
 
+  ## The site's assistant
+
+  A call of the site's assistant at work on what the actor asked of it
+  (`MishkaCmsBuilder.Assistant.run/4`) reads and applies with the agents' switch off
+  (`MishkaCmsBuilder.Resources.Checks.AssistantAsked`): only on the document that person's page has
+  open, in that page's own session, and only until the ask is over. The page keeps the draft, so
+  the answer holds the history row's id, the nodes `touched` and what the page's Audit says of the
+  result, and no `preview_url`. A `draft_id` is refused, and so is a `status` other than the open one.
+
   ## Who may
 
   A person has turned agents on for the document (`MishkaCmsBuilder.AgentAccess`, the switch in
@@ -95,7 +104,7 @@ defmodule MishkaCmsBuilder.AgentDocument do
     authorizers: [Ash.Policy.Authorizer]
 
   alias MishkaCmsBuilder.Resources.Actions.AgentDocument, as: Run
-  alias MishkaCmsBuilder.Resources.Checks.{AgentsOn, OpensEditor}
+  alias MishkaCmsBuilder.Resources.Checks.{AgentsOn, AssistantAsked, OpensEditor}
   alias MishkaCmsCore.Runtime.Authoring.Section
 
   @sources [:page, :layout, :error_page, :component]
@@ -160,7 +169,13 @@ defmodule MishkaCmsBuilder.AgentDocument do
       authorize_if {OpensEditor, argument: :source}
     end
 
-    policy action([:read_document, :apply_ops, :undo]) do
+    policy action([:read_document, :apply_ops]) do
+      error_message &AssistantAsked.refusal/2
+      authorize_if {AssistantAsked, section: :source, id: :id}
+      authorize_if {AgentsOn, section: :source, id: :id}
+    end
+
+    policy action(:undo) do
       error_message &AgentsOn.refusal/2
       authorize_if {AgentsOn, section: :source, id: :id}
     end

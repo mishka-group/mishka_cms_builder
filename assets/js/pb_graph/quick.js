@@ -7,9 +7,10 @@
 //
 //   * A double press on the bare canvas opens it at the pointer; a pick there is a new container
 //     at that point holding the step (`graph_quick_add`, `entry`, `x`, `y`).
-//   * Tab with nothing focused opens it beside the chosen container, and a pick is a new
-//     container after it, joined by a plain edge (`graph_add_after`, `container`, `entry`); with
-//     nothing chosen it opens in the middle of the view, as a double press there.
+//   * Tab with nothing focused, by a person who is not going through the page with Tab, opens it
+//     beside the chosen container, and a pick is a new container after it, joined by a plain edge
+//     (`graph_add_after`, `container`, `entry`); with nothing chosen it opens in the middle of the
+//     view, as a double press there.
 //   * The round "+" on an arrow (shown when the arrow is hovered or focused) opens it on the arrow,
 //     and a pick goes between the two cards (`graph_insert`, `edge`, `entry`); the "+" by a card's
 //     out port opens it after that card.
@@ -151,6 +152,7 @@ export const Quick = {
     const quick = this.quick;
     if (!quick) return;
     this.quick = null;
+    this.tabbing = false;
     quick.pop.hidden = true;
     quick.pop.replaceChildren();
     window.removeEventListener("pointerdown", this.onQuickAway, true);
@@ -183,13 +185,16 @@ export const Quick = {
   },
 
   // Only with nothing focused (the page or the bare canvas), so Tab still moves focus from a
-  // card, a step, a line, a port, a handle or a field.
+  // card, a step, a line, a port, a handle or a field. A person going through the page with Tab
+  // goes on: past its last control nothing is focused either, until another key or a press.
   quickTab(event) {
+    const going = this.tabbing;
+    this.tabbing = event.key === "Tab" || (event.key === "Shift" && going);
     if (event.key !== "Tab" || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey)
       return;
     if (this.quick || this.el.dataset.editable !== "true") return;
     const active = document.activeElement;
-    if (active && active !== document.body && active !== this.viewport()) return;
+    if (going || (active && active !== document.body && active !== this.viewport())) return;
     event.preventDefault();
 
     const chosen =

@@ -10,9 +10,10 @@ defmodule MishkaCmsBuilderWeb.Live.AssistantTabTest do
   """
   use MishkaCmsBuilder.LiveCase
 
-  alias MishkaCmsBuilder.{AgentAccess, Assistant, DocumentSession}
+  alias MishkaCmsBuilder.{AgentAccess, Assistant, DocumentSession, EditorSession}
   alias MishkaCmsBuilder.Test.{AgentKind, Assistants}
   alias MishkaCmsBuilderWeb.Live.{KindParts, KindSheet}
+  alias MishkaCmsCore.Runtime.Authoring.Tree.Serializer
   alias MishkaCmsCore.Settings
 
   setup %{site: site} do
@@ -46,6 +47,18 @@ defmodule MishkaCmsBuilderWeb.Live.AssistantTabTest do
       :master -> conn
       :site_admin -> narrow_conn(site, ["*"])
     end
+  end
+
+  defp page_session(page) do
+    Enum.find_value(MishkaCmsBuilder.States.EditorSessionState.tokens(), :error, fn token ->
+      with {:ok, %{resource_id: id} = session} when id == page.id <- EditorSession.fetch(token),
+           do: {:ok, session},
+           else: (_another -> nil)
+    end)
+  end
+
+  defp published(page) do
+    Ash.get!(MishkaCmsCore.Runtime.Page, page.id, action: :master_get, authorize?: false).template
   end
 
   defp ask(view), do: view |> element("#fake-assistant-ask") |> render_click()
@@ -193,6 +206,56 @@ defmodule MishkaCmsBuilderWeb.Live.AssistantTabTest do
       refute has_element?(view, "#pb-ai-form")
       refute has_element?(view, "#pb-kind-assistant")
       refute has_element?(view, "#pb-rail-helper")
+    end
+
+    for who <- [:master, :site_admin] do
+      test "#{who}: what it changes for the person lands in the draft, and one Undo takes it back",
+           %{
+             conn: conn,
+             site: site,
+             page: page
+           } do
+        install([Assistants.Helper])
+        {:ok, view, _html} = unquote(who) |> person(conn, site) |> open_builder(page)
+        view |> element("#pb-rail-assistant") |> render_click()
+        ask(view)
+
+        assert has_text?(view, "#fake-assistant-said", "Done")
+        assert {:ok, session} = page_session(page)
+        assert Serializer.serialize(session.tree) =~ "From helper"
+
+        assert [%{author_type: :ai, backend: "Helper", label: "Added a line"}] = session.past
+
+        refute AgentAccess.on(:page, page.id, nil)
+        refute has_element?(view, "#pb-agents-activity [data-kind=agent]")
+        refute published(page) =~ "From helper"
+
+        render_click(view, "undo")
+        assert {:ok, undone} = page_session(page)
+        refute Serializer.serialize(undone.tree) =~ "From helper"
+      end
+    end
+
+    test "with the editor on Published it changes nothing and says why", %{conn: conn, page: page} do
+      install([Assistants.Helper])
+      {:ok, view, _html} = open_builder(conn, page)
+      view |> element("#pb-rail-assistant") |> render_click()
+      {:ok, session} = page_session(page)
+      {:ok, _session} = EditorSession.set_stage(session.token, :published)
+      ask(view)
+
+      assert has_text?(view, "#fake-assistant-said", "Switch to Draft")
+      assert {:ok, %{past: []}} = page_session(page)
+    end
+
+    test "its tab hears what the page hears", %{conn: conn, page: page} do
+      install([Assistants.Helper])
+      {:ok, view, _html} = open_builder(conn, page)
+      view |> element("#pb-rail-assistant") |> render_click()
+      ask(view)
+      send(view.pid, {:news, "Half way"})
+
+      assert has_text?(view, "#fake-assistant-said", "Half way")
     end
 
     test "one that answers in the editor's chat is not asked once the site stopped using it", %{

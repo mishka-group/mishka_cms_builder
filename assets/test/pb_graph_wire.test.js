@@ -222,8 +222,29 @@ describe("a line chosen and carried with the keyboard", () => {
     expect(document.querySelector("[data-graph-quick]").hidden).toBe(true);
 
     document.activeElement.blur();
+    press(document.body, "Escape");
     expect(tab()).toBe(true);
     expect(document.querySelector("[data-graph-quick]").hidden).toBe(false);
+  });
+
+  it("Tab past the last control of the page goes on, and opens Add a step again after a press", () => {
+    mount(markup());
+    const quick = document.querySelector("[data-graph-quick]");
+    const tab = () => {
+      const event = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+      (document.activeElement || document.body).dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    document.querySelector("#a [data-grip]").focus();
+    tab();
+    document.activeElement.blur();
+    expect(tab()).toBe(false);
+    expect(quick.hidden).toBe(true);
+
+    document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    expect(tab()).toBe(true);
+    expect(quick.hidden).toBe(false);
   });
 
   it("Enter on a line's stop in its source card chooses the line and opens its menu; Escape gives the focus back to the stop", async () => {

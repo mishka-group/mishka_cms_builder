@@ -1487,7 +1487,15 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     |> assign_snippet_defaults()
     |> assign_snippet_source()
     |> PageAgents.on_node(editor)
+    |> seated(editor)
     |> draft_the_change(editor)
+  end
+
+  # WHOSE PAGE THIS IS, on which session: what lets its person ask the site's assistant
+  # (`Assistant.ask/3`). The first render has no session of its own to say it for.
+  defp seated(socket, editor) do
+    if connected?(socket), do: Assistant.seat(editor.token, socket.assigns[:current_user])
+    socket
   end
 
   # A REFUSED APPLY'S ERROR IS ABOUT THE MARKUP IT REFUSED. An undo, any other edit or another
@@ -2710,6 +2718,24 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   def handle_info({:asset_build, _bundle, _type}, socket) do
     %{editor: editor, current_user: actor} = socket.assigns
     {:noreply, assign(socket, :asset_failures, asset_failures(editor, actor))}
+  end
+
+  # THE ASSISTANT'S TAB FOLLOWS ITS OWN WORK (`MishkaCmsBuilder.Assistant.hear/2`): each message the
+  # page hears goes to it too, but the session's own, which the tab gets as its `session`.
+  def handle_info({:assistant_hears, {module, id} = tab}, socket) do
+    new_socket =
+      socket
+      |> detach_hook({:assistant_hears, tab}, :handle_info)
+      |> attach_hook({:assistant_hears, tab}, :handle_info, fn
+        message, socket when elem(message, 0) == :builder_session ->
+          {:cont, socket}
+
+        message, socket ->
+          send_update(module, id: id, heard: message)
+          {:cont, socket}
+      end)
+
+    {:noreply, new_socket}
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}

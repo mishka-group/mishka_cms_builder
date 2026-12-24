@@ -59,6 +59,7 @@ defmodule MishkaCmsBuilder.EditorSession.Journal do
   alias MishkaCmsCore.Localized
 
   @isolates ~r/[\x{2066}-\x{2069}]/u
+  @label_most 160
 
   alias MishkaCmsCore.Runtime.Authoring.Op
   alias MishkaCmsCore.Runtime.Authoring.Tree
@@ -210,6 +211,10 @@ defmodule MishkaCmsBuilder.EditorSession.Journal do
   written for, when that is not whoever writes the session's pending rows (an outside agent's, in a
   session somebody else has open). Defaulting to `:human` leaves every other caller what
   it was. A run producing the very same tree is not an edit, for the reason `record/4` gives.
+
+  `:ask` is the ask of the site's assistant the run belongs to (`MishkaCmsBuilder.Assistant.ask/3`):
+  its runs with nothing made in between are one entry (`Stack.coalesce?/3`), its label theirs
+  joined.
   """
   @spec record_run(map(), Tree.t(), String.t(), reference(), keyword()) :: map()
   def record_run(%{tree: tree} = session, tree, _label, _ref, _opts), do: session
@@ -223,7 +228,7 @@ defmodule MishkaCmsBuilder.EditorSession.Journal do
   def record_run(session, tree, label, ref, opts) do
     entry = %{
       id: Ecto.UUID.generate(),
-      label: label,
+      label: joined(session.last_entry, label, opts[:ask]),
       kind: :run,
       node_id: nil,
       field: nil,
@@ -237,23 +242,37 @@ defmodule MishkaCmsBuilder.EditorSession.Journal do
       app: Keyword.get(opts, :app),
       via: Keyword.get(opts, :via),
       author_id: Keyword.get(opts, :author_id),
-      ref: EditorHistoryState.put(session.token, ref, session.tree, tree, Document.Tree),
+      ask: opts[:ask],
+      ref: ref,
       at: DateTime.utc_now(),
       monotonic: System.monotonic_time(:millisecond)
     }
+
+    past = Stack.push(session, session.tree, entry, tree, Document.Tree)
 
     %{
       session
       | tree: tree,
         revision: session.revision + 1,
-        past: Stack.trim([entry | session.past], session.token),
+        past: past,
         future: [],
-        pending: Stack.queue(session.pending, entry),
+        pending: Stack.queue(session.pending, hd(past)),
         step_run: nil,
-        last_entry: nil,
+        last_entry: entry,
         dirty?: true
     }
   end
+
+  @doc "What the entry of one ask is called: every run of it, `label` the newest, at most 160 letters."
+  @spec joined(map() | nil, String.t(), String.t() | nil) :: String.t()
+  def joined(%{ask: ask, label: made}, label, ask) when is_binary(ask) do
+    case String.contains?(made, label) do
+      true -> made
+      false -> String.slice("#{made}; #{label}", 0, @label_most)
+    end
+  end
+
+  def joined(_last, label, _ask), do: label
 
   # WHICH field of the node an op touches, for the rule above. A style override is identified by its
   # property AND the bucket it sits in, or hovering and resting states of one property would merge.

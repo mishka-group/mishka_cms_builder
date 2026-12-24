@@ -275,6 +275,7 @@ const PbGraph = {
     this.onPieceCancel = () => this.endPiece();
     this.onPieceKey = (event) => event.key === "Escape" && this.endPiece();
     this.onDocDown = (event) => {
+      this.tabbing = false;
       const entry = event.target.closest && event.target.closest("[data-graph-entry]");
       if (entry && this.el.dataset.editable !== "true") this.watchDown(event);
       else if (entry && entry.getAttribute("draggable") !== "false")
@@ -1103,10 +1104,11 @@ const PbGraph = {
   },
 
   // THE ARROW KEYS. A drag with no pointer: each press moves the chosen containers by a step, and
-  // the drag is let go once the keys rest.
+  // the drag is let go once the keys rest. An arrow that Layers took (a row folded, opened or
+  // chosen, `./pb_graph/tree.js`) moves nothing here.
   nudge(event) {
     const step = NUDGE[event.key];
-    if (!step || this.el.dataset.editable !== "true") return;
+    if (!step || event.defaultPrevented || this.el.dataset.editable !== "true") return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const target = event.target;
     if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)))

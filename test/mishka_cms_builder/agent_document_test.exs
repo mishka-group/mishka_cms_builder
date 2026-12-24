@@ -14,8 +14,18 @@ defmodule MishkaCmsBuilder.AgentDocumentTest do
   use ExUnit.Case, async: false
 
   import MishkaCmsCore.Test.Factory
+  import MishkaCmsCore.Test.Installer, only: [register!: 2]
 
-  alias MishkaCmsBuilder.{AgentAccess, AgentDocument, EditorSession, HistoryEvent, Snippet}
+  alias MishkaCmsBuilder.{
+    AgentAccess,
+    AgentDocument,
+    EditorSession,
+    History,
+    HistoryEvent,
+    Snippet
+  }
+
+  alias MishkaCmsBuilder.Test.Plugins.BuilderDraftPausePlugin
   alias MishkaCmsCore.Agent.{Operation, Receipts}
   alias MishkaCmsCore.Runtime.Authoring.{Drafts, Tree}
   alias MishkaCmsCore.Runtime.Authoring.Tree.Serializer
@@ -325,6 +335,50 @@ defmodule MishkaCmsBuilder.AgentDocumentTest do
       assert Drafts.list("page", page, admin) == []
     end
 
+    test "a refused edit is named by its place and kind, and says what the document has not", %{
+      page: page,
+      admin: admin,
+      site: site
+    } do
+      document = read!(page, admin, site.id)
+      [_, h1_id] = Regex.run(~r/<h1 data-node-id="(n[a-z0-9]{8})">/, document.heex)
+      fits = %{"kind" => "set_text", "node_id" => title_id(document), "text" => "Hi"}
+      gone = "n00000000"
+
+      for {op, words} <- [
+            {%{"kind" => "delete", "node_id" => gone},
+             "Edit 2 of 2 (delete): the document has no element #{gone}."},
+            {%{"kind" => "insert", "template" => "<p>x</p>", "parent_id" => gone},
+             "Edit 2 of 2 (insert): That drop target no longer exists."},
+            {%{"kind" => "move", "node_id" => h1_id, "parent_id" => h1_id}, "Edit 2 of 2 (move)"},
+            {%{"kind" => "insert", "template" => "<p", "parent_id" => "root"},
+             "Edit 2 of 2 (insert)"},
+            {%{"kind" => "set_style", "node_id" => h1_id}, "bucket is required for set_style."},
+            {%{"kind" => %{}}, "Edit 2 of 2 (no kind)"}
+          ],
+          dry_run <- [true, false] do
+        assert {:error, refused} =
+                 call(
+                   :apply_ops,
+                   %{
+                     source: "page",
+                     id: page.id,
+                     label: "Two edits",
+                     ops: [fits, op],
+                     dry_run: dry_run
+                   },
+                   admin,
+                   site.id
+                 )
+
+        said = refused |> Exception.message() |> String.replace("[ar] ", "")
+        assert said =~ words
+        assert said =~ "None was made."
+      end
+
+      assert Drafts.list("page", page, admin) == []
+    end
+
     test "a template about another site's page is refused with no bidi isolates", %{
       admin: admin,
       site: site
@@ -380,6 +434,29 @@ defmodule MishkaCmsBuilder.AgentDocumentTest do
       assert {:ok, _} = call(:undo, undo, admin, site.id)
       assert draft_template(first.draft_id, admin) == page.template
       assert live(page).template == page.template
+    end
+
+    test "the first change on a document whose history an open editor wrote before the draft was made",
+         %{page: page, admin: admin, site: site} do
+      Process.register(self(), BuilderDraftPausePlugin.waiter())
+      register!(BuilderDraftPausePlugin, "builder:draft:before_save")
+
+      document = read!(page, admin, site.id)
+      {:ok, editor} = editor_on(page, admin)
+      change = Task.async(fn -> heading(document, page, admin, site.id, "First") end)
+
+      assert_receive {:draft_write_paused, write}
+      assert {:ok, 1} = History.flush(editor.token, admin)
+      assert [%{draft_id: nil}] = history_rows(site, page)
+      send(write, :release)
+
+      {:ok, %{history_id: history_id, draft_id: draft_id}} = Task.await(change)
+      Process.unregister(BuilderDraftPausePlugin.waiter())
+
+      assert [%{id: ^history_id, draft_id: ^draft_id}] = history_rows(site, page)
+      undo = %{source: "page", id: page.id, history_id: history_id}
+      assert {:ok, %{draft_id: ^draft_id}} = call(:undo, undo, admin, site.id)
+      assert draft_template(draft_id, admin) == page.template
     end
 
     test "another person's change is not the caller's to undo", %{

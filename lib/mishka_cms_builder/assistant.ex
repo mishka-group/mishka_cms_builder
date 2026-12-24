@@ -92,6 +92,26 @@ defmodule MishkaCmsBuilder.Assistant do
   Changes of one ask with nothing made in between are one undo step, so one undo takes back what
   one message made.
 
+  ## A page, a layout, an error page, a component
+
+  The page editor has the same door. Its page is seated as an editor kind's is, and an ask opened
+  there stands for the document of its section, named `"page"`, `"layout"`, `"error-page"` or
+  `"component"` as a kind is named by its key. A change goes through
+  `MishkaCmsBuilder.EditorSession.apply_ops/4` with `asked:`, or from a job through
+  `MishkaCmsBuilder.AgentDocument`'s `:read_document` and `:apply_ops` with `run/4`:
+
+      Assistant.run(ask, :apply_ops, %{source: "page", id: id, ops: ops, label: "A shorter title"},
+        actor: person, tenant: site_id)
+
+  It lands in the editor the person has open and nowhere else: that page keeps the draft as it keeps
+  the person's own changes, and nothing here publishes. The person may open the section's editor
+  (`MishkaCmsCore.Runtime.Authoring.Section.allowed?/2`) and reads the document as the actor, or the
+  change is refused; so is one while the editor stands on Published, where a change belongs to no
+  draft. What it writes is held to `MishkaCmsCore.Runtime.AgentHeex`, as an agent's is.
+
+  A `render` that follows something live, such as the work of a job, subscribes and calls `hear/2`:
+  the page then hands it each message it hears.
+
   ## On several nodes
 
   An ask is kept on the node of its page, as the session is, and its name says which node that is.
@@ -107,7 +127,7 @@ defmodule MishkaCmsBuilder.Assistant do
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.{DocumentSession, EditorSession}
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Builder.{Descriptor, Events, Kind}
@@ -124,6 +144,9 @@ defmodule MishkaCmsBuilder.Assistant do
   and the site uses none of them, or `:none` when there is none.
   """
   @type pick :: {:ok, Descriptor.t()} | :unpicked | :none
+
+  @typedoc "The session of an open editor: an editor kind's, or the page editor's."
+  @type session :: DocumentSession.t() | EditorSession.t()
 
   @typedoc "What a person asked for: opaque, handed on to each change."
   @type ask :: String.t()
@@ -305,6 +328,18 @@ defmodule MishkaCmsBuilder.Assistant do
   def seat(_token, _nobody), do: :ok
 
   @doc """
+  Has the page editor hand each message its page hears to the LiveComponent `module` with the id
+  `id`, as `update(%{heard: message}, socket)`: for a `render` that subscribes to a topic of its own.
+  Called from the component, once however often its tab is drawn. An editor kind's page hands
+  messages on itself.
+  """
+  @spec hear(module(), String.t()) :: :ok
+  def hear(module, id) when is_atom(module) and is_binary(id) do
+    send(self(), {:assistant_hears, {module, id}})
+    :ok
+  end
+
+  @doc """
   Opens an ask of the assistant `key` for `person`, whose page is the calling process, on the
   document it has open. The page's ask before it is over. `{:error, sentence}` when the calling
   process is not that person's editor page on that session, the person may not change the document,
@@ -328,11 +363,18 @@ defmodule MishkaCmsBuilder.Assistant do
   defp named(bytes), do: Base.url_encode64(bytes, padding: false)
 
   defp session(token) do
-    case DocumentSession.fetch(token) do
-      {:ok, session} -> {:ok, session}
-      :error -> {:error, over()}
-    end
+    with :error <- DocumentSession.fetch(token),
+         :error <- EditorSession.fetch(token),
+         do: {:error, over()}
   end
+
+  @doc "The editor `session` belongs to: its kind's key, or its section as an address spells it."
+  @spec editor(session()) :: String.t()
+  def editor(%DocumentSession{section: key}), do: key
+  def editor(%EditorSession{section: section}), do: Section.normalize(section)
+
+  defp site(%DocumentSession{} = session), do: DocumentSession.record_site(session)
+  defp site(%EditorSession{site_id: site_id}), do: site_id
 
   defp seated(token, %{id: person_id}) do
     case Registry.lookup(@asks, {:page, self()}) do
@@ -350,9 +392,9 @@ defmodule MishkaCmsBuilder.Assistant do
 
   defp told(opened, token, key) do
     section =
-      case DocumentSession.fetch(token) do
-        {:ok, session} -> session.section
-        :error -> nil
+      case session(token) do
+        {:ok, session} -> editor(session)
+        {:error, _gone} -> nil
       end
 
     outcome = if match?({:ok, _ask}, opened), do: :open, else: :refused
@@ -378,10 +420,10 @@ defmodule MishkaCmsBuilder.Assistant do
   Whether `ask` lets `actor` change `session`'s document now, by the rules of "A change the person
   asked for" above: `{:ok, asked}`, or `{:error, sentence}` that says why not.
   """
-  @spec standing(ask(), DocumentSession.t(), map() | nil) :: {:ok, asked()} | {:error, String.t()}
+  @spec standing(ask(), session(), map() | nil) :: {:ok, asked()} | {:error, String.t()}
   # The registry drops a closed page's ask a moment after the page ends, so this asks the page
   # itself.
-  def standing(ask, %DocumentSession{token: token} = session, %{id: actor_id} = actor)
+  def standing(ask, %{token: token} = session, %{id: actor_id} = actor)
       when is_binary(ask) do
     with [{page, %{token: ^token, person_id: ^actor_id} = asked}] <-
            Registry.lookup(@asks, {:ask, ask}),
@@ -401,18 +443,30 @@ defmodule MishkaCmsBuilder.Assistant do
   end
 
   defp may_edit(session, actor) do
-    case Kind.allowed?(session.kind, actor) and reaches?(actor, session) do
-      true -> :ok
+    case opens?(session, actor) and reaches?(actor, session) do
+      true -> on_draft(session)
       false -> {:error, gettext("You may not change this document, so its assistant may not.")}
     end
   end
 
+  defp opens?(%DocumentSession{kind: kind}, actor), do: Kind.allowed?(kind, actor)
+  defp opens?(%EditorSession{section: section}, actor), do: Section.allowed?(actor, section)
+
   defp reaches?(actor, session),
-    do: AdminSite.master?(actor) or actor.site_id == DocumentSession.record_site(session)
+    do: AdminSite.master?(actor) or actor.site_id == site(session)
+
+  defp on_draft(%EditorSession{stage: :published}) do
+    {:error,
+     gettext(
+       "The editor stands on Published, and the assistant changes a draft only. Switch to Draft, then ask again."
+     )}
+  end
+
+  defp on_draft(_session), do: :ok
 
   defp used(session, key, actor) do
     with {:ok, assistant} <-
-           pick(session.section, DocumentSession.record_site(session), actor),
+           pick(editor(session), site(session), actor),
          ^key <- Descriptor.key(assistant) do
       {:ok, assistant}
     else
@@ -426,8 +480,8 @@ defmodule MishkaCmsBuilder.Assistant do
   def over, do: gettext("This is no longer being asked for here, so nothing was changed.")
 
   @doc """
-  The context that carries `ask` to an action of `MishkaCmsBuilder.AgentKindDocument`, given by
-  code as `Ash.ActionInput.for_action/4`'s `:context`. An agent's call sets arguments only.
+  The context that carries `ask` to an action of `MishkaCmsBuilder.AgentKindDocument` or
+  `MishkaCmsBuilder.AgentDocument`, given by code as `Ash.ActionInput.for_action/4`'s `:context`. An agent's call sets arguments only.
   """
   @spec context(ask()) :: map()
   def context(ask) when is_binary(ask), do: %{builder_assistant: %{ask: ask}}
@@ -438,14 +492,15 @@ defmodule MishkaCmsBuilder.Assistant do
   def asked_in(_context), do: nil
 
   @doc """
-  `standing/3` for the record an action names, `id` of the editor kind `kind`: an ask made on
-  another record is refused. Answers the session with it.
+  `standing/3` for the record an action names, `id` of the editor `editor` (`editor/1`): an ask made
+  on another record is refused. Answers the session with it.
   """
   @spec standing_on(ask(), String.t(), String.t(), map() | nil) ::
-          {:ok, asked(), DocumentSession.t()} | {:error, String.t()}
-  def standing_on(ask, kind, id, actor) do
+          {:ok, asked(), session()} | {:error, String.t()}
+  def standing_on(ask, editor, id, actor) do
     with [{_page, %{token: token}}] <- Registry.lookup(@asks, {:ask, ask}),
-         {:ok, %{section: ^kind, resource_id: ^id} = session} <- DocumentSession.fetch(token),
+         {:ok, %{resource_id: ^id} = session} <- session(token),
+         ^editor <- editor(session),
          {:ok, asked} <- standing(ask, session, actor) do
       {:ok, asked, session}
     else
@@ -455,8 +510,9 @@ defmodule MishkaCmsBuilder.Assistant do
   end
 
   @doc """
-  Runs `action` of `MishkaCmsBuilder.AgentKindDocument` with `args` for `ask`, on the node of the
-  page that asked. `opts` are the `:actor`, the `:tenant` and the call's own `:context`, as
+  Runs `action` with `args` for `ask`, on the node of the page that asked: one of
+  `MishkaCmsBuilder.AgentDocument` when `args` name a `source`, a section of the page editor, else one
+  of `MishkaCmsBuilder.AgentKindDocument`. `opts` are the `:actor`, the `:tenant` and the call's own `:context`, as
   `Ash.ActionInput.for_action/4` takes them.
   """
   @spec run(ask(), atom(), map(), keyword()) :: {:ok, term()} | {:error, term()}
@@ -480,10 +536,18 @@ defmodule MishkaCmsBuilder.Assistant do
   def run_here(ask, action, args, opts) do
     opts = Keyword.update(opts, :context, context(ask), &Map.merge(&1, context(ask)))
 
-    MishkaCmsBuilder.AgentKindDocument
+    {resource, args} = changed_through(args)
+
+    resource
     |> Ash.ActionInput.for_action(action, args, opts)
     |> Ash.run_action()
   end
+
+  # The actions spell a section with an underscore, an editor's key with a dash.
+  defp changed_through(%{source: section} = args),
+    do: {MishkaCmsBuilder.AgentDocument, %{args | source: Section.to_underscored(section)}}
+
+  defp changed_through(args), do: {MishkaCmsBuilder.AgentKindDocument, args}
 
   # A node is looked for among those that are there: its name is a caller's text, never an atom.
   defp page_node(ask) do
