@@ -95,7 +95,9 @@ defmodule MishkaCmsBuilder.EditorSession do
   alias MishkaCmsCore.Runtime.Authoring.PageForms
   alias MishkaCmsCore.Runtime.Authoring.PageStarter
   alias MishkaCmsCore.Runtime.Authoring.PageForms.FormPlacement
+  alias MishkaCmsBuilder.Assistant
   alias MishkaCmsBuilder.Ids
+  alias MishkaCmsCore.Runtime.AgentHeex
   alias MishkaCmsCore.Runtime.Authoring.PageForms.Naming
   alias MishkaCmsBuilder.Presets
   alias MishkaCmsCore.Runtime.Authoring.Strict
@@ -503,10 +505,39 @@ defmodule MishkaCmsBuilder.EditorSession do
 
   `refused: fun` words the refusal of an op that will not apply: `fun.(at, params, reason)`, `at`
   counted from 1, answers what comes back as the error in the reason's place.
+
+  `asked: ask` says the site's assistant made the run because `opts[:actor]`, the person on the page,
+  asked it to (`MishkaCmsBuilder.Assistant.ask/3`). Whether that still holds is asked before anything
+  else (`MishkaCmsBuilder.Assistant.standing/3`), and an ask that is over, another person's or for
+  another document changes nothing. The run is then an `:ai` one in the assistant's name, its row that
+  person's, held to `MishkaCmsCore.Runtime.AgentHeex` as an agent's is, whatever the caller gave. Runs
+  of one ask with nothing made in between are one undo step.
   """
   @spec apply_ops(String.t(), [map()], String.t(), keyword()) :: {:ok, t()} | {:error, term()}
-  def apply_ops(token, params_list, label, opts \\ []) when is_list(params_list),
-    do: run_ops(token, fn _session -> {:ok, params_list, label} end, opts)
+  def apply_ops(token, params_list, label, opts \\ []) when is_list(params_list) do
+    with {:ok, opts} <- asked(token, opts),
+         do: run_ops(token, fn _session -> {:ok, params_list, label} end, opts)
+  end
+
+  defp asked(token, opts) do
+    case Keyword.pop(opts, :asked) do
+      {nil, opts} ->
+        {:ok, opts}
+
+      {ask, opts} ->
+        with {:ok, session} <- fetch_session(token),
+             {:ok, asked} <- Assistant.standing(ask, session, opts[:actor]) do
+          {:ok,
+           Keyword.merge(opts,
+             ask: ask,
+             author_type: :ai,
+             backend: asked.name,
+             author_id: asked.person_id,
+             check: &AgentHeex.check/2
+           )}
+        end
+    end
+  end
 
   @doc """
   The session as `apply_ops/4` would leave it, worked out on a copy: every op built by `Op.build/1`,

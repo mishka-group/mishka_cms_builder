@@ -97,6 +97,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Layout
   alias MishkaCmsBuilder.Graph.Scene
+  alias MishkaCmsBuilder.EditorSession.Journal
   alias MishkaCmsBuilder.EditorSession.Journal.Stack
   alias MishkaCmsBuilder.States.EditorHistoryState
   alias MishkaCmsBuilder.States.EditorSessionState
@@ -104,7 +105,6 @@ defmodule MishkaCmsBuilder.DocumentSession do
 
   @typing_ms 2_000
   @notes 50
-  @label_most 160
   @whole "document"
   @locks MishkaCmsBuilder.DocumentSession.Locks
 
@@ -637,7 +637,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
 
     %{
       id: Ecto.UUID.generate(),
-      label: joined(session.last_entry, label, ask),
+      label: Journal.joined(session.last_entry, label, ask),
       kind: :run,
       node_id: node_id,
       field: field,
@@ -652,16 +652,6 @@ defmodule MishkaCmsBuilder.DocumentSession do
       monotonic: now(opts)
     }
   end
-
-  # WHAT ONE ASK MADE IS ONE STEP (`Stack.coalesce?/3`), so its label says every run of it.
-  defp joined(%{ask: ask, label: made}, label, ask) when is_binary(ask) do
-    case String.contains?(made, label) do
-      true -> made
-      false -> String.slice("#{made}; #{label}", 0, @label_most)
-    end
-  end
-
-  defp joined(_last, label, _ask), do: label
 
   # An agent's run names no field, so it merges with no other step but one of its own ask.
   defp run_field(session, params_list, opts) do

@@ -12,7 +12,7 @@ defmodule MishkaCmsBuilder.Test.Assistants do
   """
   use Phoenix.Component
 
-  alias MishkaCmsBuilder.{Assistant, DocumentSession}
+  alias MishkaCmsBuilder.{Assistant, DocumentSession, EditorSession}
   alias MishkaCmsCore.Builder.Descriptor
 
   @off {__MODULE__, :off}
@@ -37,7 +37,7 @@ defmodule MishkaCmsBuilder.Test.Assistants do
         key: key,
         kind: :ai_backend,
         label: label,
-        editors: ["test.agent", "page"],
+        editors: ["test.agent", "page", "layout", "error-page", "component"],
         render: Module.concat(module, Tab),
         config: %{available?: {module, :available?}}
       })
@@ -55,17 +55,14 @@ defmodule MishkaCmsBuilder.Test.Assistants do
     """
   end
 
-  @doc "A press: the person asks, the assistant renames one step, and the ask is over."
+  @doc """
+  A press: the person asks, the assistant renames one step, or adds a paragraph to a page, and the ask
+  is over. From then on the tab hears what its page hears (`Assistant.hear/2`).
+  """
   def asked(%{assigns: %{session: session, current_user: person, key: key}} = socket) do
-    ops = [%{"kind" => "rename", "id" => "fetch", "label" => "From #{key}"}]
-
     said =
       with {:ok, ask} <- Assistant.ask(session.token, key, person),
-           {:ok, _session} <-
-             DocumentSession.apply_ops(session.token, ops, "Renamed a step",
-               asked: ask,
-               actor: person
-             ) do
+           {:ok, _session} <- changed(session, key, asked: ask, actor: person) do
         Assistant.done(ask)
         "Done"
       else
@@ -73,6 +70,19 @@ defmodule MishkaCmsBuilder.Test.Assistants do
       end
 
     assign(socket, :said, said)
+  end
+
+  defp changed(%DocumentSession{token: token}, key, opts) do
+    ops = [%{"kind" => "rename", "id" => "fetch", "label" => "From #{key}"}]
+    DocumentSession.apply_ops(token, ops, "Renamed a step", opts)
+  end
+
+  defp changed(%EditorSession{token: token}, key, opts) do
+    ops = [
+      %{"kind" => "insert", "parent_id" => nil, "index" => 0, "template" => "<p>From #{key}</p>"}
+    ]
+
+    EditorSession.apply_ops(token, ops, "Added a line", opts)
   end
 end
 
@@ -102,11 +112,15 @@ for {name, key, label} <- [{Helper, "helper", "Helper"}, {Rival, "rival", "Rival
     @moduledoc "The Assistant tab the fake assistant `#{key}` draws."
     use Phoenix.LiveComponent
 
+    alias MishkaCmsBuilder.Assistant
     alias MishkaCmsBuilder.Test.Assistants
 
     @key key
 
     @impl true
+    def update(%{heard: {:news, said}}, socket), do: {:ok, assign(socket, :said, said)}
+    def update(%{heard: _another}, socket), do: {:ok, socket}
+
     def update(assigns, socket) do
       new_socket =
         socket
@@ -121,6 +135,9 @@ for {name, key, label} <- [{Helper, "helper", "Helper"}, {Rival, "rival", "Rival
     def render(assigns), do: Assistants.body(assigns)
 
     @impl true
-    def handle_event("ask", _params, socket), do: {:noreply, Assistants.asked(socket)}
+    def handle_event("ask", _params, socket) do
+      :ok = Assistant.hear(__MODULE__, socket.assigns.id)
+      {:noreply, Assistants.asked(socket)}
+    end
   end
 end
