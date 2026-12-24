@@ -1430,6 +1430,34 @@ describe("PbGraph moves the chosen container with the arrow keys", () => {
     expect(sent(pushed, "graph_place")).toEqual([["graph_place", { id: "work", x: 116, y: 72 }]]);
   });
 
+  it("stays where it is when the arrow folds, opens or walks the rows of Layers", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { pushed } = mount(markup());
+    $("work").dataset.selected = "true";
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      `<div data-graph-tree data-editable="true">
+        <div data-tree-row="work" data-tree-type="container" aria-expanded="true" tabindex="0">
+          <button data-tree-toggle></button>
+        </div>
+      </div>`,
+    );
+    const row = document.querySelector("[data-tree-row]");
+    const toggled = vi.fn();
+    row.querySelector("[data-tree-toggle]").addEventListener("click", toggled);
+    row.focus();
+
+    row.dispatchEvent(key("ArrowLeft"));
+    row.setAttribute("aria-expanded", "false");
+    row.dispatchEvent(key("ArrowRight"));
+    row.dispatchEvent(key("ArrowDown"));
+    vi.advanceTimersByTime(1000);
+
+    expect(toggled).toHaveBeenCalledTimes(2);
+    expect($("work").style.transform).toBe("");
+    expect(sent(pushed, "graph_place")).toEqual([]);
+  });
+
   it("moves the card just pressed, before the server has marked it chosen", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { hook } = mount(markup());
