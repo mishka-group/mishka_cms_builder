@@ -24,6 +24,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
   `%{label, pill, locked, state}` (`MishkaCmsBuilderWeb.Live.KindPublish.stage/2`), `nil` for a kind with
   no stage, or `:read` to read the kind's `stage` section here.
 
+  The time of the last save is in the reader's own clock, or in the site's where the kind's `load/1`
+  names it with `zone` (`MishkaCmsBuilderWeb.Live.KindParts.clock/2`).
+
   The ••• menu holds the kind's `place: :more` actions (their icon and label), the status chips
   again for a narrow bar, which hides them, then the steps of this session, the sheet, the palette
   and the views. An action whose `shown` does not answer `true` with the editor's ctx is drawn
@@ -35,6 +38,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
 
   alias MishkaCmsBuilderWeb.Live.KindHold
   alias MishkaCmsBuilderWeb.Live.KindHost
+  alias MishkaCmsBuilderWeb.Live.KindParts
   alias MishkaCmsBuilderWeb.Live.KindPublish
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsBuilderWeb.Live.Shell
@@ -85,8 +89,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
     hidden = KindHost.hidden_actions(every, ctx)
     topbar = Enum.reject(every, &(&1.key in hidden))
 
+    {whose, at} = assigns.session |> saved_at() |> KindParts.clock(loaded[:zone])
+
     assigns =
       assign(assigns,
+        saved_iso: if(at && whose == :reader, do: DateTime.to_iso8601(at)),
+        saved_utc: at && Localized.time(at, :Hm),
+        saved_line: saved_line(assigns.session, at, assigns.keeping?, assigns.save_error),
         errors: Enum.count(assigns.findings, &(&1[:level] == :error)),
         warnings: Enum.count(assigns.findings, &(&1[:level] == :warning)),
         stage_words: stage_words(assigns),
@@ -137,23 +146,23 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
         <:status>
           <Shell.saved_state
             id="pb-kind-saved-dot"
-            at={saved_at(@session) && DateTime.to_iso8601(saved_at(@session))}
-            utc={saved_at(@session) && Localized.time(saved_at(@session), :Hm)}
+            at={@saved_iso}
+            utc={@saved_iso && @saved_utc}
             dirty?={@session.dirty? or @save_error != nil}
-            title={saved_line(@session, @keeping?, @save_error)}
+            title={@saved_line}
           />
           <span
             id="pb-kind-saved"
-            phx-hook="PbLocalTime"
-            data-at={saved_at(@session) && DateTime.to_iso8601(saved_at(@session))}
-            data-utc={saved_at(@session) && Localized.time(saved_at(@session), :Hm)}
-            title={saved_line(@session, @keeping?, @save_error)}
+            phx-hook={@saved_iso && "PbLocalTime"}
+            data-at={@saved_iso}
+            data-utc={@saved_iso && @saved_utc}
+            title={@saved_line}
             class={[
               "min-w-0 truncate",
               (@save_error && "font-semibold text-(--pb-warning-5)") || "max-[1180px]:hidden"
             ]}
           >
-            {saved_line(@session, @keeping?, @save_error)}
+            {@saved_line}
           </span>
           <Shell.status_chip
             :if={@stage_words && @stage_words[:pill]}
@@ -423,20 +432,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
   # THE SAVED STATE IN WORDS, beside the dot: what the last save said, or that one is running, or
   # that a change is not saved yet. The server writes the time in UTC
   # (`MishkaCmsCore.Localized.time/2`, in the admin's language) and names the moment in `data-at`;
-  # the `PbLocalTime` hook puts it in the admin's own time zone, as the page editor's draft chip.
+  # the `PbLocalTime` hook puts it in the admin's own time zone, as the page editor's draft chip. A
+  # time in the kind's own zone is written as it is and names no moment for the hook.
   defp saved_at(%{saved_at: %DateTime{} = at}), do: at
   defp saved_at(_session), do: nil
 
-  defp saved_line(_session, _keeping?, error) when is_binary(error),
+  defp saved_line(_session, _at, _keeping?, error) when is_binary(error),
     do: gettext("Not saved: {$reason}", reason: error)
 
-  defp saved_line(_session, true, _error), do: gettext("Saving…")
-  defp saved_line(%{dirty?: true}, _keeping?, _error), do: gettext("Unsaved changes")
+  defp saved_line(_session, _at, true, _error), do: gettext("Saving…")
+  defp saved_line(%{dirty?: true}, _at, _keeping?, _error), do: gettext("Unsaved changes")
 
-  defp saved_line(%{saved_at: %DateTime{} = at, kind: kind}, _keeping?, _error),
-    do: kept(Info.editor_persists!(kind), Localized.time(at, :Hm))
-
-  defp saved_line(%{kind: kind}, _keeping?, _error), do: kept(Info.editor_persists!(kind), nil)
+  defp saved_line(%{kind: kind}, at, _keeping?, _error),
+    do: kept(Info.editor_persists!(kind), at && Localized.time(at, :Hm))
 
   # A kind whose `save/2` writes nowhere (`persists false`) keeps its changes only in the editing
   # session, so it never says they are saved.

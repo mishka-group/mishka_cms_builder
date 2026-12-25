@@ -6,7 +6,7 @@ defmodule MishkaCmsBuilder.Test.TopbarKind.Document do
   @moduledoc """
   Test document: the graph demo's, loaded with two crumbs and a scope chip, and the words and tint
   of the kind's top bar controls (`MishkaCmsBuilder.Test.TopbarKind`). `level/1` and `tone/1`
-  read what a test set with `level/2`, `may?/1` what it set with `may/2`.
+  read what a test set with `level/2`, `may?/1` what it set with `may/2`, `load/1` the zone it set with `zone/1`.
   """
   @behaviour MishkaCmsCore.Builder.Kind.Document
 
@@ -18,6 +18,8 @@ defmodule MishkaCmsBuilder.Test.TopbarKind.Document do
 
     {:ok,
      Map.merge(loaded, %{
+       saved_at: ~U[2026-01-05 20:30:00.000000Z],
+       zone: :persistent_term.get({__MODULE__, :zone}, nil),
        title: "Walk C",
        crumbs: [{"Automation", "/admin/dashboard/automation"}, {"Workflows", "/admin/workflows"}],
        back: "/admin/workflows",
@@ -36,6 +38,9 @@ defmodule MishkaCmsBuilder.Test.TopbarKind.Document do
 
   @impl true
   defdelegate new_node(entry, document, ctx), to: GraphDemo.Document
+
+  @doc "The time zone `load/1` names from now on, `nil` for none."
+  def zone(zone), do: :persistent_term.put({__MODULE__, :zone}, zone)
 
   @doc "The Level chip's words, from the ctx's session and what a test set."
   def level(%{session: %{resource_id: _id}}),
