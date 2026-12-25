@@ -34,6 +34,7 @@
 - A change of Record history older than two days says its day and time in the reader's own clock, as "Saved" does; it said the stored UTC time. The same holds for the draft chip, the two sentences about an older draft, the Assistant tab's Recent and who turned agents on (`MishkaCmsBuilderWeb.Live.Panels.own_clock/1`; the `PbLocalTime` hook takes `data-day`)
 - An agent that names an editor kind nobody added to `builder:kind:read`, `apply`, `undo` or `check` is told that there is no such kind and which it may name; it read that it may not do this (`MishkaCmsBuilder.Resources.Checks.OpensEditor.kind_refusal/2`)
 - An editor kind that raises on a document no longer closes its own editor (`MishkaCmsBuilder.KindReading`): Apply in the Code view, the code of one part and an agent's whole document are refused with a sentence, and the session stays as it was. A session that holds such a document all the same opens, the Audit says it and stops a publish, and "Take the last saved draft" or Undo mends it. Telemetry: `[:mishka_cms, :builder, :kind, :unreadable]`
+- An agent's `set_text` takes the element it reads in the page: one that holds exactly one text, at any depth, changes that text; one with several or none is refused with the ids to use. It answered ok, wrote a History row and changed nothing. Any edit of `builder:document:apply` that changes nothing is refused by its place in the list, tried or made, and so is a list that leaves the document as it was (`MishkaCmsBuilder.EditorSession.ReadText`)
 
 # Changelog for MishkaCmsBuilder 0.0.5
 

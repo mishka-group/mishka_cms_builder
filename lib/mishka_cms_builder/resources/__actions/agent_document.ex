@@ -30,7 +30,7 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
   alias Ash.Error.Query.NotFound
   alias MishkaCmsBuilder.{AgentAccess, AgentPresence, Assistant, EditorSession, History}
   alias MishkaCmsBuilder.{HistoryEvent, Presence, Snippet}
-  alias MishkaCmsBuilder.EditorSession.Keeper
+  alias MishkaCmsBuilder.EditorSession.{Keeper, ReadText}
   alias MishkaCmsBuilder.States.EditorSessionState
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsCore.Localized
@@ -42,6 +42,7 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
 
   @marked [:tag, :component, :slot]
   @check &MishkaCmsCore.Runtime.AgentHeex.check/2
+  @most_texts 20
   @isolates ~r/[\x{2066}-\x{2069}]/u
 
   @impl true
@@ -604,8 +605,7 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
   end
 
   defp texts(tree) do
-    for %Node{kind: :text, meta: meta} = node <- Tree.walk(tree),
-        meta[:whitespace?] != true,
+    for node <- ReadText.seen(tree),
         do: %{node_id: node.id, parent_id: node.parent_id, text: node.text}
   end
 
@@ -613,6 +613,12 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
 
   defp refused({:error, message}) when is_binary(message),
     do: {:error, InvalidArgument.exception(field: :ops, message: message, value: nil)}
+
+  defp refused({:error, :unchanged}),
+    do:
+      refused(
+        {:error, gettext("The edits together leave the document as it was, so none was made.")}
+      )
 
   defp refused(_refused) do
     {:error,
@@ -666,6 +672,25 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
     do: gettext("the document's own outermost element cannot be changed this way.")
 
   defp why(:empty_template, _op), do: gettext("its template holds no element.")
+
+  defp why(:unchanged, _op),
+    do: gettext("it changes nothing, the document is like that already.")
+
+  defp why({:no_text, id}, _op),
+    do:
+      gettext(
+        "the element {$id} holds no words to change. Put some in it with an insert whose parent_id is {$id}.",
+        id: id
+      )
+
+  defp why({:several_texts, id, texts}, _op),
+    do:
+      gettext("the element {$id} holds {$n} texts. Name the one you mean as node_id: {$texts}.",
+        id: id,
+        n: texts |> length() |> Integer.to_string(),
+        texts: texts |> Enum.take(@most_texts) |> Enum.map_join(", ", &named_text/1)
+      )
+
   defp why(_reason, _op), do: gettext("the document cannot take it.")
 
   defp unknown(id),
@@ -674,6 +699,9 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
         "the document has no element {$id}. Read it again and take the data-node-id from there.",
         id: id
       )
+
+  defp named_text(%{id: id, text: text}),
+    do: ~s(#{id} "#{text |> String.trim() |> String.slice(0, 40)}")
 
   defp named_nodes(op) do
     [op["node_id"], op["node_ids"]]

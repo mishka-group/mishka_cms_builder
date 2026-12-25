@@ -283,6 +283,99 @@ defmodule MishkaCmsBuilder.AgentDocumentTest do
     end
   end
 
+  describe "a set_text that names an element" do
+    setup %{site: site, admin: admin} do
+      page =
+        create_page!(
+          site_id: site.id,
+          template:
+            ~s(<div><h1>Contact Us</h1> <a href="/x"><span>Read on</span></a> <p>Say <b>hello</b></p> <hr class="mt-2" /></div>)
+        )
+
+      {:ok, _on} = AgentAccess.turn_on(:page, page, admin)
+      %{page: page}
+    end
+
+    defp element_id(document, tag) do
+      [_, id] = Regex.run(~r/<#{tag} data-node-id="(n[a-z0-9]{8})"/, document.heex)
+      id
+    end
+
+    defp edit(ops, ctx, dry_run) do
+      args = %{source: "page", id: ctx.page.id, label: "Edited", ops: ops, dry_run: dry_run}
+      call(:apply_ops, args, ctx.admin, ctx.site.id)
+    end
+
+    test "changes its one text, however deep, tried and made", ctx do
+      document = read!(ctx.page, ctx.admin, ctx.site.id)
+
+      ops =
+        for {tag, words} <- [{"h1", "Write to us"}, {"a", "More"}],
+            do: %{"kind" => "set_text", "node_id" => element_id(document, tag), "text" => words}
+
+      assert {:ok, %{heex: tried, touched: %{changed: [_h1, _a]}}} = edit(ops, ctx, true)
+      assert tried =~ "<h1>Write to us</h1>"
+
+      assert {:ok, %{history_id: "" <> _id, draft_id: draft_id}} = edit(ops, ctx, false)
+      made = draft_template(draft_id, ctx.admin)
+      assert made =~ "<h1>Write to us</h1>"
+      assert made =~ "<span>More</span>"
+    end
+
+    test "is refused with the ids to use when it holds several texts, or none", ctx do
+      document = read!(ctx.page, ctx.admin, ctx.site.id)
+      {p, hr} = {element_id(document, "p"), element_id(document, "hr")}
+
+      for dry_run <- [true, false] do
+        assert {:error, several} =
+                 edit([%{"kind" => "set_text", "node_id" => p, "text" => "x"}], ctx, dry_run)
+
+        said = Exception.message(several)
+        assert said =~ "Edit 1 of 1 (set_text): the element #{p} holds 2 texts."
+
+        assert said =~
+                 ~s(#{text_id(document, "Say")} "Say", #{text_id(document, "hello")} "hello")
+
+        assert {:error, none} =
+                 edit([%{"kind" => "set_text", "node_id" => hr, "text" => "x"}], ctx, dry_run)
+
+        assert Exception.message(none) =~ "the element #{hr} holds no words to change"
+      end
+
+      assert Drafts.list("page", ctx.page, ctx.admin) == []
+      assert history_rows(ctx.site, ctx.page) == []
+    end
+
+    test "or any other edit that changes nothing is refused by its place, and writes no row",
+         ctx do
+      document = read!(ctx.page, ctx.admin, ctx.site.id)
+      [h1, hr, a] = Enum.map(["h1", "hr", "a"], &element_id(document, &1))
+      fits = %{"kind" => "set_text", "node_id" => h1, "text" => "Hi"}
+
+      for op <- [
+            %{"kind" => "set_text", "node_id" => h1, "text" => "Hi"},
+            %{"kind" => "delete_attr", "node_id" => h1, "name" => "title"},
+            %{"kind" => "set_attr", "node_id" => a, "name" => "href", "value" => "/x"},
+            %{"kind" => "reset_styles", "node_id" => h1, "bucket" => "base"},
+            %{"kind" => "move", "node_id" => hr, "after" => element_id(document, "p")}
+          ],
+          dry_run <- [true, false] do
+        assert {:error, refused} = edit([fits, op], ctx, dry_run)
+        assert Exception.message(refused) =~ "Edit 2 of 2 (#{op["kind"]}): it changes nothing"
+      end
+
+      back = %{"kind" => "set_text", "node_id" => h1, "text" => "Contact Us"}
+
+      for ops <- [[], [fits, back]], dry_run <- [true, false] do
+        assert {:error, refused} = edit(ops, ctx, dry_run)
+        assert Exception.message(refused) =~ "leave the document as it was"
+      end
+
+      assert Drafts.list("page", ctx.page, ctx.admin) == []
+      assert history_rows(ctx.site, ctx.page) == []
+    end
+  end
+
   # An agent reads an answer as plain text: the bidi isolates a page puts around a value in a
   # right-to-left language are characters to it. Arabic is where they are written.
   describe "a refusal an agent reads" do
