@@ -28,6 +28,7 @@
 - An agent can take back the first change it makes on a page nobody has a draft of, with the page open in an editor: that editor wrote the change to History before the draft was made, the row stayed without it, and `builder:document:undo` answered that there is no such change. One flush of a session runs at a time, and a draft takes in the rows written before it (`MishkaCmsBuilder.History.flush/3`)
 - A refused edit of `builder:document:apply` is named by its place in the list and its kind, with what is wrong with it ("Edit 2 of 3 (delete): the document has no element n1a2b3c4d. …"), in place of "One of the edits is not valid" (`MishkaCmsBuilder.EditorSession.apply_ops/4` and `dry_run/3` take `refused:`)
 - The Publish button of an editor kind keeps its word on an upright tablet (768px); it was an icon alone below 820px, and is now below 700px (`MishkaCmsBuilderWeb.Live.Shell.stage/1`)
+- The Library of an editor kind finds an entry by its hint and its section too, as Quick add on the canvas does, and both by `words`, a text of other names people know it by ("http, api, rest") that an entry may carry: "http" found no step whose name says "Call a web address" (`MishkaCmsBuilder.LibraryEntry`)
 
 # Changelog for MishkaCmsBuilder 0.0.5
 

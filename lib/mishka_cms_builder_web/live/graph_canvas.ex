@@ -537,7 +537,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             key: entry.key,
             label: translate(entry.label),
             line: translate(entry.config[:line]),
-            section: translate(entry.config[:section_label])
+            section: translate(entry.config[:section_label]),
+            words: translate(entry.config[:words])
           }
 
     {:reply, %{entries: entries}}

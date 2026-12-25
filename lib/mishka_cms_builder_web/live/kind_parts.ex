@@ -262,7 +262,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   under its `section_label`, in the order they come; an entry with a `tile` colour (and its `ink`)
   is a tile, two in a row; an `svg` is the `d` of its icon's path, drawn in place of a builder
   icon; `line` is the hint shown over it; and `badge` is a word or two in a chip after its label,
-  such as "Later" on one that cannot be added yet. An entry with `pick: false` is made at once when
+  such as "Later" on one that cannot be added yet. `words` is a text of other names people know it
+  by ("http, api, rest"), never shown: the Library's search and Quick add find an entry by them, as
+  by its label, its `line` and its section. An entry with `pick: false` is made at once when
   pressed, never picked or dragged: its `new_node/3` answers the ops it makes
   (`MishkaCmsCore.Builder.Kind.Document`). Carried a little, it shows a note on the canvas: its
   `drag_tip` when it has one, else the builder's own.

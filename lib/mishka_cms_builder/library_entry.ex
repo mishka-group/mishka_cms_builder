@@ -34,8 +34,9 @@ defmodule MishkaCmsBuilder.LibraryEntry do
   The tabs are the table's `:tab` filter. It has `visible false`, so the search box's form keeps
   it when it changes, and the tab buttons set it with the table's `set_filter` event. Its value
   reaches the read as the `tab` argument (its `apply`): a tab the palette no longer holds, or none,
-  is the first tab, as before. The search is the `:search` text filter over each entry's label in
-  the reader's language, matched without case.
+  is the first tab, as before. The search is the `:search` text filter over what each entry is
+  found by, in the reader's language and matched without case, as Quick add on the canvas finds it:
+  its label, its hint (`line`), its section and the other `words` people know it by.
 
   The table's `on_filter` hook sends the page `{MishkaCmsBuilder.LibraryEntry, :filtered, values}`,
   and the kind's host keeps them: the Library is taken out of the DOM while another left tab is
@@ -110,7 +111,7 @@ defmodule MishkaCmsBuilder.LibraryEntry do
         end
 
         filter :search, :text do
-          fields [:label]
+          fields [:found_by]
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Search the library") end
@@ -165,6 +166,7 @@ defmodule MishkaCmsBuilder.LibraryEntry do
 
     attribute :tab, :string, public?: true
     attribute :label, :string, public?: true
+    attribute :found_by, :string, public?: true
     attribute :position, :integer, public?: true
     attribute :entry, :term, public?: true
   end
@@ -197,7 +199,7 @@ defmodule MishkaCmsBuilder.LibraryEntry do
   @doc """
   The rows of the tab named `tab` of `palette`, in the order the kind gives them; the first tab's
   when `palette` has no tab of that name. Each row's `label` is the entry's label in the reader's
-  language, which the search matches.
+  language, and its `found_by` the text the search matches.
   """
   @spec rows([{String.t(), String.t(), [map()]}], String.t() | nil) :: [Ash.Resource.Record.t()]
   def rows([], _tab), do: []
@@ -210,10 +212,18 @@ defmodule MishkaCmsBuilder.LibraryEntry do
         id: entry.key,
         tab: name,
         label: translate(entry.label) || "",
+        found_by: found_by(entry),
         position: position,
         entry: entry
       })
     end
+  end
+
+  defp found_by(%{label: label, config: config}) do
+    [label, config[:line], config[:section_label], config[:words]]
+    |> Enum.map(&translate/1)
+    |> Enum.filter(&is_binary/1)
+    |> Enum.join(" ")
   end
 
   @doc "The tab of `palette` the Library shows for the `tab` filter's value: that tab, else the first."
