@@ -134,6 +134,7 @@ defmodule MishkaCmsBuilder.AgentKindDocument do
 
   policies do
     policy action([:read_kind, :apply_ops, :undo, :check]) do
+      error_message &OpensEditor.kind_refusal/2
       authorize_if {OpensEditor, kind: :kind}
     end
 

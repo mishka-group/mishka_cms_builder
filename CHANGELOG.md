@@ -31,6 +31,7 @@
 - The Publish button of an editor kind keeps its word on an upright tablet (768px); it was an icon alone below 820px, and is now below 700px (`MishkaCmsBuilderWeb.Live.Shell.stage/1`)
 - The Library of an editor kind finds an entry by its hint and its section too, as Quick add on the canvas does, and both by `words`, a text of other names people know it by ("http, api, rest") that an entry may carry: "http" found no step whose name says "Call a web address" (`MishkaCmsBuilder.LibraryEntry`)
 - An editor kind may name the time zone its times are in: when its `load/1` answers a `zone`, "Saved" on the top bar and the rows of History are in that zone, as the rest of its pages write a time. Without one they stay in the reader's own clock (`MishkaCmsBuilderWeb.Live.KindParts.clock/2`)
+- An agent that names an editor kind nobody added to `builder:kind:read`, `apply`, `undo` or `check` is told that there is no such kind and which it may name; it read that it may not do this (`MishkaCmsBuilder.Resources.Checks.OpensEditor.kind_refusal/2`)
 
 # Changelog for MishkaCmsBuilder 0.0.5
 
