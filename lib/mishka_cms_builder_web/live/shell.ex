@@ -1736,7 +1736,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         ]}
       >
         <Panels.icon name={stage_icon(@look)} size={14} />
-        <span data-role="pb-lbl" class="max-[820px]:sr-only">
+        <span data-role="pb-lbl" class="max-[700px]:sr-only">
           {(@look == :locked && gettext("Publish")) || @label}
         </span>
         <span
