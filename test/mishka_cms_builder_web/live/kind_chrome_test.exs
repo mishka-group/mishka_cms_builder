@@ -621,18 +621,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       long = String.duplicate("a long sentence ", 20)
 
       bars = [
-        render_component(&KindPreview.bar/1, preview: %{said: long}, overlay: %{}),
-        render_component(&KindPreview.looking_bar/1, looking: %{ref: "v2", label: long})
+        {render_component(&KindPreview.bar/1, preview: %{said: long}, overlay: %{}), "truncate"},
+        {render_component(&KindPreview.looking_bar/1, looking: %{ref: "v2", label: long}),
+         "[overflow-wrap:anywhere]"}
       ]
 
-      for bar <- bars do
+      for {bar, kept_in} <- bars do
         doc = LazyHTML.from_fragment(bar)
         [box] = doc |> LazyHTML.query("[role=status] > div") |> LazyHTML.attribute("class")
         [line] = doc |> LazyHTML.query("[role=status] .flex-1") |> LazyHTML.attribute("class")
 
         assert "min-w-0" in String.split(box)
-        assert "min-w-0" in String.split(line)
-        assert line =~ "truncate" or line =~ "[overflow-wrap:anywhere]"
+        assert ["min-w-0", kept_in] -- String.split(line) == []
       end
     end
 
