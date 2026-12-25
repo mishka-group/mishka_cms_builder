@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
 
 import PbHooks, { pbLocalTime, pbLocalized } from "../js/index.js";
 
@@ -53,6 +53,24 @@ describe("PbLocalTime", () => {
 
     expect(el.textContent).toBe("21:48");
     expect(el.title).toBe(`Saved · ${pbLocalTime(at, document.documentElement.lang)}`);
+  });
+});
+
+describe("a moment of another day", () => {
+  const zone = process.env.TZ;
+  afterEach(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+
+  test("the day goes with the time, so late evening in UTC is the next day in Dubai", () => {
+    process.env.TZ = "Asia/Dubai";
+    const el = document.createElement("span");
+    Object.assign(el.dataset, { at: "2026-12-18T20:40:07Z", utc: "Dec 18, 20:40", day: "" });
+    el.textContent = "saved Dec 18, 20:40.";
+    PbHooks.PbLocalTime.mounted.call({ el, write: PbHooks.PbLocalTime.write });
+
+    expect(el.textContent).toMatch(/^saved Dec 19, .*:40/);
   });
 });
 

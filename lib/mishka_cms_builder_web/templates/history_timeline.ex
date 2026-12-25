@@ -186,7 +186,11 @@ defmodule MishkaCmsBuilderWeb.Templates.HistoryTimeline do
                   {author(record, @reader)}
                 </span>
                 <span class="size-[3px] flex-none rounded-full bg-[#d5d3cc]"></span>
-                <span class="font-['Space_Grotesk'] text-[10px] font-medium text-[#6d6a63]">
+                <span
+                  id={"pb-history-at-#{record.id}"}
+                  class="font-['Space_Grotesk'] text-[10px] font-medium text-[#6d6a63]"
+                  {Panels.own_clock(record.inserted_at)}
+                >
                   {Panels.ago(record.inserted_at)}
                 </span>
                 <span class="flex-1"></span>

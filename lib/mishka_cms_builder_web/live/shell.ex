@@ -739,6 +739,11 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   attr(:label, :string, required: true)
   attr(:title, :string, default: nil, doc: "read on hover")
 
+  attr(:at, :any,
+    default: nil,
+    doc: "the moment the label says with `Panels.ago/1`, put in the reader's own clock"
+  )
+
   attr(:tone, :atom,
     default: :neutral,
     values: [:neutral, :info, :ok, :warning, :error],
@@ -762,7 +767,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   def status_chip(%{event: nil} = assigns) do
     ~H"""
     <span id={@id} title={@title} class={[chip_class(@tone), @class]} {@rest}>
-      <.chip_face label={@label} tone={@tone} icon={@icon} dot={@dot} caret={false} />
+      <.chip_face id={@id} at={@at} label={@label} tone={@tone} icon={@icon} dot={@dot} caret={false} />
     </span>
     """
   end
@@ -777,11 +782,21 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       class={[chip_class(@tone), "hover:brightness-[.97]", @class]}
       {@rest}
     >
-      <.chip_face label={@label} tone={@tone} icon={@icon} dot={@dot} caret={@caret} />
+      <.chip_face
+        id={@id}
+        at={@at}
+        label={@label}
+        tone={@tone}
+        icon={@icon}
+        dot={@dot}
+        caret={@caret}
+      />
     </button>
     """
   end
 
+  attr(:id, :string, required: true)
+  attr(:at, :any, required: true)
   attr(:label, :string, required: true)
   attr(:tone, :atom, required: true)
   attr(:icon, :atom, default: nil)
@@ -792,7 +807,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
     ~H"""
     <span :if={@dot} class={["size-[6px] flex-none rounded-full", chip_dot(@tone)]} />
     <Panels.icon :if={@icon} name={@icon} size={10} class="flex-none" />
-    <span class="truncate">{@label}</span>
+    <span id={@at && "#{@id}-words"} class="truncate" {Panels.own_clock(@at)}>{@label}</span>
     <Panels.icon :if={@caret} name={:chevron} size={9} class="flex-none rotate-90" />
     """
   end

@@ -17,9 +17,13 @@ defmodule MishkaCmsBuilder.Resources.Checks.OpensEditor do
 
   For an editor kind (`MishkaCmsCore.Builder.Kind`), `kind:` names the argument holding the kind's
   key, and the check is the kind's own: `MishkaCmsCore.Builder.Kind.allowed?/2`, the check its
-  editor page asks. A key no kind has is refused.
+  editor page asks. A key no kind has is refused, and `kind_refusal/2` says so with the keys the
+  actor may name.
 
-      authorize_if {MishkaCmsBuilder.Resources.Checks.OpensEditor, kind: :kind}
+      policy action(:read_kind) do
+        error_message &MishkaCmsBuilder.Resources.Checks.OpensEditor.kind_refusal/2
+        authorize_if {MishkaCmsBuilder.Resources.Checks.OpensEditor, kind: :kind}
+      end
 
   ## Options
 
@@ -28,8 +32,11 @@ defmodule MishkaCmsBuilder.Resources.Checks.OpensEditor do
     * `:kind` — the argument holding an editor kind's key.
   """
   use Ash.Policy.SimpleCheck
+  use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias Ash.Error.Action.InvalidArgument
   alias MishkaCmsCore.Builder.Kind
+  alias MishkaCmsCore.Builder.Kind.Info
   alias MishkaCmsCore.Runtime.Authoring.Section
 
   @impl true
@@ -53,4 +60,35 @@ defmodule MishkaCmsBuilder.Resources.Checks.OpensEditor do
   end
 
   defp opens_kind?(_actor, _key), do: false
+
+  @doc """
+  What a caller refused by `kind:` reads: for a key no kind has, an error on the argument that names
+  the kinds the actor may open; for a kind of theirs to ask for, that they may not open its editor.
+  """
+  @spec kind_refusal(Ash.ActionInput.t(), Ash.Policy.Policy.error_message_context()) ::
+          String.t() | Exception.t()
+  def kind_refusal(%{arguments: %{kind: key}}, %{actor: actor}) do
+    kinds = Kind.all()
+
+    case Enum.any?(kinds, &(Info.editor_key!(&1) == key)) do
+      true ->
+        gettext("You may not open the editor of {$key}.", key: key)
+
+      false ->
+        InvalidArgument.exception(field: :kind, message: unknown(kinds, actor, key), value: key)
+    end
+  end
+
+  defp unknown(kinds, actor, key) do
+    case for(kind <- kinds, Kind.allowed?(kind, actor), do: Info.editor_key!(kind)) do
+      [] ->
+        gettext("No editor kind is called {$key}.", key: key)
+
+      keys ->
+        gettext("No editor kind is called {$key}. Name one of: {$keys}.",
+          key: key,
+          keys: Enum.join(keys, ", ")
+        )
+    end
+  end
 end

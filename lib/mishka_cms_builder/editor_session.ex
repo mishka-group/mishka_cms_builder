@@ -104,6 +104,7 @@ defmodule MishkaCmsBuilder.EditorSession do
   alias MishkaCmsCore.Runtime.Authoring.Tree
   alias MishkaCmsBuilder.ControlNames
   alias MishkaCmsBuilder.EditorSession.Journal
+  alias MishkaCmsBuilder.EditorSession.ReadPlace
   alias MishkaCmsBuilder.PartPlacement
   alias MishkaCmsBuilder.Placement
   alias MishkaCmsBuilder.TablePlacement
@@ -506,6 +507,10 @@ defmodule MishkaCmsBuilder.EditorSession do
   `refused: fun` words the refusal of an op that will not apply: `fun.(at, params, reason)`, `at`
   counted from 1, answers what comes back as the error in the reason's place.
 
+  `place: :as_read` takes the place of an `insert` and a `move` as an agent says it, by what it read of
+  the document (`MishkaCmsBuilder.EditorSession.ReadPlace`); without it an index counts every child of
+  the parent, the blank text between two elements too, as the canvas sends it.
+
   `asked: ask` says the site's assistant made the run because `opts[:actor]`, the person on the page,
   asked it to (`MishkaCmsBuilder.Assistant.ask/3`). Whether that still holds is asked before anything
   else (`MishkaCmsBuilder.Assistant.standing/3`), and an ask that is over, another person's or for
@@ -543,13 +548,13 @@ defmodule MishkaCmsBuilder.EditorSession do
   The session as `apply_ops/4` would leave it, worked out on a copy: every op built by `Op.build/1`,
   refused on a locked node and checked for containment, in order, all or nothing, exactly as a real
   run. Nothing is stored, nothing is broadcast and no undo step is kept, so the answer is what an
-  agent or a preview reads before it decides to write. `check:` and `refused:` are asked as
-  `apply_ops/4` asks them.
+  agent or a preview reads before it decides to write. `check:`, `refused:` and `place:` are
+  as in `apply_ops/4`.
   """
   @spec dry_run(String.t(), [map()], keyword()) :: {:ok, t()} | {:error, term()}
   def dry_run(token, params_list, opts \\ []) when is_list(params_list) do
     with {:ok, session} <- fetch_session(token),
-         {:ok, tree, focus} <- fold_ops(session, params_list, opts[:refused]),
+         {:ok, tree, focus} <- fold_ops(session, params_list, opts),
          :ok <- checked(opts[:check], tree, session.tree) do
       tried =
         %{session | tree: tree}
@@ -570,7 +575,7 @@ defmodule MishkaCmsBuilder.EditorSession do
       token,
       fn session ->
         with {:ok, params_list, label} <- plan.(session),
-             {:ok, tree, focus} <- fold_ops(session, params_list, opts[:refused]),
+             {:ok, tree, focus} <- fold_ops(session, params_list, opts),
              :ok <- checked(opts[:check], tree, session.tree) do
           next =
             session
@@ -592,24 +597,28 @@ defmodule MishkaCmsBuilder.EditorSession do
   # AGAINST THE TREE AS IT IS BECOMING, not as it was: an op that inserts into a node an earlier op
   # created has to see it. The session is threaded too, because containment and id generation both
   # read the palette off it.
-  defp fold_ops(session, params_list, refused) do
+  defp fold_ops(session, params_list, opts) do
     params_list
     |> Enum.with_index(1)
     |> Enum.reduce_while({:ok, session.tree, nil}, fn {params, at}, {:ok, tree, _focus} ->
       staged = %{session | tree: tree}
 
-      with {:ok, built} <- Op.build(params),
+      with {:ok, params} <- stored_place(opts[:place], params, tree),
+           {:ok, built} <- Op.build(params),
            {:ok, op} <- Events.before_node(built.kind, built, node_meta(staged)),
            :ok <- authorize(staged, op),
            :ok <- check_containment(staged, op),
            {:ok, next, focus} <- run(op, tree) do
         {:cont, {:ok, settled(next, op, focus, staged, session.tree), focus}}
       else
-        {:error, reason} -> {:halt, {:error, worded(refused, at, params, reason)}}
+        {:error, reason} -> {:halt, {:error, worded(opts[:refused], at, params, reason)}}
         error -> {:halt, error}
       end
     end)
   end
+
+  defp stored_place(:as_read, params, tree), do: ReadPlace.params(params, tree)
+  defp stored_place(_as_stored, params, _tree), do: {:ok, params}
 
   defp worded(nil, _at, _params, reason), do: reason
   defp worded(refused, at, params, reason), do: refused.(at, params, reason)

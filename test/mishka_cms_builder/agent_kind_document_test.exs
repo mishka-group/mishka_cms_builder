@@ -283,13 +283,29 @@ defmodule MishkaCmsBuilder.AgentKindDocumentTest do
                call(:read_kind, %{id: "flow-2"}, admin)
     end
 
-    test "without the kind's permission, or for a kind nobody added, it is refused", %{
+    test "without the kind's permission it is refused, and says which editor", %{site: site} do
+      other = create_user_with_permissions!(["admin:dashboard:runtime:layout"], site_id: site.id)
+      assert {:error, %Ash.Error.Forbidden{} = refused} = call(:read_kind, %{}, other)
+      assert Exception.message(refused) =~ "You may not open the editor of"
+    end
+
+    test "a kind nobody added is named, with the kinds the caller may name", %{
       admin: admin,
       site: site
     } do
+      nobody = %{kind: "test.nobody"}
+      changes = %{label: "Rename", ops: rename("X")}
+
+      for {action, args} <- [read_kind: %{}, apply_ops: changes, check: %{}] do
+        assert {:error, refused} = call(action, Map.merge(args, nobody), admin)
+        assert Exception.message(refused) =~ "No editor kind is called"
+        assert Exception.message(refused) =~ @kind
+      end
+
       other = create_user_with_permissions!(["admin:dashboard:runtime:layout"], site_id: site.id)
-      assert {:error, %Ash.Error.Forbidden{}} = call(:read_kind, %{}, other)
-      assert {:error, %Ash.Error.Forbidden{}} = call(:read_kind, %{kind: "test.nobody"}, admin)
+      assert {:error, refused} = call(:read_kind, nobody, other)
+      assert Exception.message(refused) =~ "No editor kind is called"
+      refute Exception.message(refused) =~ @kind
     end
 
     test "only a person with the kind's permission turns it on", %{site: site} do

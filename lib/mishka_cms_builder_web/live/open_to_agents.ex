@@ -206,7 +206,11 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgents do
     ~H"""
     <span class="flex min-w-0 flex-col">
       <span class="break-words text-[12.5px] font-semibold text-[#17161a]">{@name}</span>
-      <span class="whitespace-nowrap text-[11.5px] font-medium text-[#7c7a75]">{@ago}</span>
+      <span
+        id={"pb-agents-on-at-#{@record.id}"}
+        class="whitespace-nowrap text-[11.5px] font-medium text-[#7c7a75]"
+        {Panels.own_clock(@record.inserted_at)}
+      >{@ago}</span>
     </span>
     """
   end

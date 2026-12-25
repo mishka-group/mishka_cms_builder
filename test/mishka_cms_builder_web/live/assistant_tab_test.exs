@@ -51,9 +51,10 @@ defmodule MishkaCmsBuilderWeb.Live.AssistantTabTest do
 
   defp page_session(page) do
     Enum.find_value(MishkaCmsBuilder.States.EditorSessionState.tokens(), :error, fn token ->
-      with {:ok, %{resource_id: id} = session} when id == page.id <- EditorSession.fetch(token),
-           do: {:ok, session},
-           else: (_another -> nil)
+      case EditorSession.fetch(token) do
+        {:ok, %{resource_id: id} = session} when id == page.id -> {:ok, session}
+        _another -> nil
+      end
     end)
   end
 

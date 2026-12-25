@@ -287,13 +287,17 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
   end
 
   defp tried(token, ops),
-    do: refused(EditorSession.dry_run(token, ops, check: @check, refused: refusal(ops)))
+    do:
+      token
+      |> EditorSession.dry_run(ops, check: @check, place: :as_read, refused: refusal(ops))
+      |> refused()
 
   defp applied(token, ops, label, %{asked: _session} = call) do
     token
     |> EditorSession.apply_ops(ops, label,
       asked: call.ask,
       actor: call.actor,
+      place: :as_read,
       refused: refusal(ops)
     )
     |> refused()
@@ -308,6 +312,7 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
       via: call.via,
       author_id: call.actor.id,
       check: @check,
+      place: :as_read,
       refused: refusal(ops)
     )
     |> refused()
@@ -642,12 +647,8 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
         why: sentence(message)
       )
 
-  defp why(:unknown_node, op),
-    do:
-      gettext(
-        "the document has no element {$id}. Read it again and take the data-node-id from there.",
-        id: named_nodes(op)
-      )
+  defp why(:unknown_node, op), do: unknown(named_nodes(op))
+  defp why({:unknown_neighbour, id}, _op), do: unknown(id)
 
   defp why(:invalid_parent, op),
     do:
@@ -666,6 +667,13 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentDocument do
 
   defp why(:empty_template, _op), do: gettext("its template holds no element.")
   defp why(_reason, _op), do: gettext("the document cannot take it.")
+
+  defp unknown(id),
+    do:
+      gettext(
+        "the document has no element {$id}. Read it again and take the data-node-id from there.",
+        id: id
+      )
 
   defp named_nodes(op) do
     [op["node_id"], op["node_ids"]]
