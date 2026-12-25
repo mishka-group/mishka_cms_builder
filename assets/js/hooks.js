@@ -346,13 +346,16 @@ const PbCopy = {
 // `<time>`, or `data-at`) and, when the time sits inside a sentence ("Saved · 21:48"), the words
 // the server wrote for it in `data-utc`; this hook puts the browser's hours and minutes, in the
 // page's language (`<html lang>`), in their place: in the text and its `title`, or only in the
-// attribute `data-attr` names. It runs again after every patch, since a patch puts the server's words back.
-export function pbLocalTime(iso, lang) {
+// attribute `data-attr` names. With `data-day` it is the day and the time ("Dec 19, 00:40"), for a
+// moment of another day. It runs again after every patch, since a patch puts the server's words back.
+export function pbLocalTime(iso, lang, day = false) {
   if (!iso) return null;
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return null;
 
-  return new Intl.DateTimeFormat(lang || undefined, { hour: "2-digit", minute: "2-digit" }).format(at);
+  const time = { hour: "2-digit", minute: "2-digit" };
+  const format = day ? { month: "short", day: "numeric", ...time } : time;
+  return new Intl.DateTimeFormat(lang || undefined, format).format(at);
 }
 
 // The server's sentence with its UTC time put in the reader's: the whole text when `utc` is not
@@ -371,8 +374,9 @@ const PbLocalTime = {
     this.write();
   },
   write() {
-    const { at, utc, attr } = this.el.dataset;
-    const local = pbLocalTime(this.el.getAttribute("datetime") || at, document.documentElement.lang);
+    const { at, utc, attr, day } = this.el.dataset;
+    const iso = this.el.getAttribute("datetime") || at;
+    const local = pbLocalTime(iso, document.documentElement.lang, day !== undefined);
 
     if (attr) {
       const text = this.el.getAttribute(attr) || "";

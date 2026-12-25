@@ -800,6 +800,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             :if={@drafts_enabled?}
             id="pb-draft-target"
             label={draft_chip_label(@editor, @section)}
+            at={Map.get(@editor, :saved_at)}
             title={gettext("Choose a draft")}
             tone={:info}
             caret
@@ -8396,7 +8397,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           <span class="grid size-[22px] flex-none place-items-center rounded-[7px] bg-[#f6e5c6] text-[#8a5514]">
             <.icon name={:history} size={12} />
           </span>
-          <span class="min-w-0 flex-1 text-[11.5px] font-semibold text-[#8a5514]">
+          <span
+            id="pb-resume-words"
+            class="min-w-0 flex-1 text-[11.5px] font-semibold text-[#8a5514]"
+            {own_clock(@resumable.updated_at)}
+          >
             {gettext("“{$label}” — {$ago}, never published. You are looking at the live page.",
               label: @resumable.label,
               ago: ago(@resumable.updated_at)
@@ -15137,7 +15142,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         id="pb-draft-conflict"
         class="rounded-[10px] border border-[#f0e3c9] bg-[#fbf1df] px-3 py-2.5"
       >
-        <p class="text-[11.5px] font-semibold leading-[1.5] text-[#8a5514]">
+        <p
+          id="pb-draft-conflict-words"
+          class="text-[11.5px] font-semibold leading-[1.5] text-[#8a5514]"
+          {own_clock(@draft_conflict.draft.updated_at)}
+        >
           {gettext("A draft called “{$label}” already exists, saved {$ago}.",
             label: @draft_conflict.label,
             ago: ago(@draft_conflict.draft.updated_at)
@@ -15277,12 +15286,34 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   """
   @spec ago(DateTime.t() | term()) :: String.t()
   def ago(%DateTime{} = at) do
-    if DateTime.diff(DateTime.utc_now(), at, :second) < 172_800,
+    if recent?(at),
       do: Localized.ago(at, format: :narrow),
       else: Localized.datetime(at, :MMMdHm)
   end
 
   def ago(_missing), do: ""
+
+  @doc """
+  The attributes that put the day and time of `ago/1` in the reader's own clock, on the element that
+  says it (alone or in a sentence), which needs an id: the server writes it in UTC and the
+  `PbLocalTime` hook of the browser puts its own in its place. None while `ago/1` counts from now
+  ("2h ago"), which is the same in every clock.
+  """
+  @spec own_clock(DateTime.t() | term()) :: map()
+  def own_clock(%DateTime{} = at) do
+    if recent?(at),
+      do: %{},
+      else: %{
+        "phx-hook" => "PbLocalTime",
+        "data-at" => DateTime.to_iso8601(at),
+        "data-utc" => ago(at),
+        "data-day" => true
+      }
+  end
+
+  def own_clock(_missing), do: %{}
+
+  defp recent?(at), do: DateTime.diff(DateTime.utc_now(), at, :second) < 172_800
 
   # ONE BAR, TWO ARRIVALS, and the live page is underneath both of them — reopening a document
   # DETACHES the session from whatever draft it was in (`detach_draft/4` in `BuilderLive`), so the

@@ -141,7 +141,7 @@ defmodule MishkaCmsBuilder.AgentAccess do
 
         column :turned_on do
           static true
-          requires [:turned_on_by_id, :turned_on_by, :inserted_at]
+          requires [:id, :turned_on_by_id, :turned_on_by, :inserted_at]
           label fn -> dgettext("mishka_gervaz", "Turned on") end
           sortable true
           sort_field [:inserted_at]

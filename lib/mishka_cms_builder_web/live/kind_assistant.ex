@@ -181,6 +181,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
             <p
               id="pb-agents-by"
               class="m-0 text-[11.5px] font-semibold leading-[1.45] text-(--pb-text-2)"
+              {Panels.own_clock(@card.on? && @card[:at])}
             >
               {by(@card)}
             </p>
@@ -326,7 +327,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
                 >
                   {change.label}
                 </span>
-                <span class="flex-none text-[10.5px] font-semibold text-(--pb-text-faint) tabular-nums">
+                <span
+                  id={"pb-activity-recent-at-#{:erlang.phash2(change.id)}"}
+                  class="flex-none text-[10.5px] font-semibold text-(--pb-text-faint) tabular-nums"
+                  {Panels.own_clock(change.at)}
+                >
                   {Panels.ago(change.at)}
                 </span>
               </button>

@@ -89,6 +89,40 @@ defmodule MishkaCmsBuilder.HistoryTimelineTest do
     |> String.trim()
   end
 
+  describe "when a row says the change was made" do
+    defp time_of(html, record) do
+      [{"span", attrs, [words]}] =
+        html
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("#pb-history-at-#{record.id}")
+        |> LazyHTML.to_tree()
+
+      {Map.new(attrs), String.trim(words)}
+    end
+
+    test "older than two days it is a moment the browser puts in the reader's own clock" do
+      record = row(%{inserted_at: ~U[2025-12-18 20:40:07Z]})
+      {attrs, words} = record |> render_row(master()) |> time_of(record)
+
+      assert words =~ "20:40"
+
+      assert %{
+               "phx-hook" => "PbLocalTime",
+               "data-at" => "2025-12-18T20:40:07Z",
+               "data-utc" => ^words,
+               "data-day" => _on
+             } = attrs
+    end
+
+    test "a younger one counts from now, the same in every clock" do
+      record = row(%{inserted_at: DateTime.add(DateTime.utc_now(), -47, :hour)})
+      {attrs, words} = record |> render_row(master()) |> time_of(record)
+
+      assert words == "2d ago"
+      refute is_map_key(attrs, "phx-hook")
+    end
+  end
+
   describe "who a row says made the change" do
     test "a master is shown every address", _context do
       html =
