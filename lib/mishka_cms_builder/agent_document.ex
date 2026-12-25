@@ -32,6 +32,10 @@ defmodule MishkaCmsBuilder.AgentDocument do
   `:read_document` answered are the ones `:apply_ops` finds. A session that went is opened again
   from the draft, with new ids: the agent reads again.
 
+  An `insert` and a `move` say their place as the agent read the document: beside a node (`after` or
+  `before`), or by an index that leaves out the blank text between two elements
+  (`MishkaCmsBuilder.EditorSession.ReadPlace`).
+
   ## Drafts only
 
   Without `draft_id` the agent works on the live document's copy: its first change makes a draft,
@@ -123,7 +127,7 @@ defmodule MishkaCmsBuilder.AgentDocument do
     end
 
     action :apply_ops, :map do
-      description "Changes a draft of a page, layout or error page, or a component's open editor, with a list of editor ops (insert, move, delete, duplicate, set_attr, delete_attr, set_text, set_style, reset_styles, wrap, wrap_many, unwrap), as one undoable step named by label. Node ids come from the last read. Without draft_id the change goes into the draft of the person who turned agents on, or makes a new one. Answers the history row's id, the draft's id and its preview_url; never changes what visitors see. A component keeps no draft: the change goes into the editor a person has open on it, the answer says saved false, and it is not done until that person presses Publish; with nobody in its editor the call is refused. With dry_run true nothing is written: it answers the HEEx the draft would hold, the nodes touched and the audit's findings. Expressions may read assigns, use :if and :for, and call t, site_path and component; any other call (System, File, apply, send) refuses the change."
+      description "Changes a draft of a page, layout or error page, or a component's open editor, with a list of editor ops (insert, move, delete, duplicate, set_attr, delete_attr, set_text, set_style, reset_styles, wrap, wrap_many, unwrap), as one undoable step named by label. Node ids come from the last read. An insert and a move say their place with after or before, the node id of an element or of words they go beside, or with parent_id and index, which counts the elements, words, expressions and comments in that parent from 0 and not the blank text between them. Without draft_id the change goes into the draft of the person who turned agents on, or makes a new one. Answers the history row's id, the draft's id and its preview_url; never changes what visitors see. A component keeps no draft: the change goes into the editor a person has open on it, the answer says saved false, and it is not done until that person presses Publish; with nobody in its editor the call is refused. With dry_run true nothing is written: it answers the HEEx the draft would hold, the nodes touched and the audit's findings. Expressions may read assigns, use :if and :for, and call t, site_path and component; any other call (System, File, apply, send) refuses the change."
 
       argument :source, :atom, allow_nil?: false, constraints: [one_of: @sources]
       argument :id, :uuid, allow_nil?: false

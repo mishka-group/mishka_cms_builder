@@ -583,6 +583,110 @@ defmodule MishkaCmsBuilder.AgentDocumentTest do
   defp code_of(%{code: code}), do: code
   defp code_of(%{"code" => code}), do: code
 
+  describe "the place of an insert and a move" do
+    setup ctx do
+      # Blank text between the elements, as every saved page has it, and a page with none.
+      parts = ~w(<h1>Bakery</h1> <p>Bread</p> <h2>Prices</h2>)
+
+      pages =
+        for {key, between} <- [spaced: "\n  ", tight: ""], into: %{} do
+          inside = Enum.map_join(parts, &(between <> &1))
+          page = create_page!(site_id: ctx.site.id, template: "<div>#{inside}#{between}</div>")
+          {:ok, _on} = AgentAccess.turn_on(:page, page, ctx.admin)
+          {key, page}
+        end
+
+      Map.merge(ctx, pages)
+    end
+
+    # The elements of the draft in order after `ops` were made, and the same said by a dry run.
+    defp order!(ctx, page, ops) do
+      args = %{source: "page", id: page.id, label: "Place", ops: ops}
+      dry = Map.put(args, :dry_run, true)
+      assert {:ok, %{heex: heex}} = call(:apply_ops, dry, ctx.admin, ctx.site.id)
+      assert {:ok, %{draft_id: draft_id}} = call(:apply_ops, args, ctx.admin, ctx.site.id)
+      assert draft_template(draft_id, ctx.admin) == heex
+      ~r/<(h1|h2|p)[ >][^<]*?(\w+)\s*</ |> Regex.scan(heex) |> Enum.map(&List.last/1)
+    end
+
+    defp node_id(document, tag) do
+      [_, id] = Regex.run(~r/<#{tag}[^>]* data-node-id="(n[a-z0-9]{8})"/, document.heex)
+      id
+    end
+
+    defp line(place),
+      do: Map.merge(%{"kind" => "insert", "template" => "<p>Free delivery</p>"}, place)
+
+    test "an index counts what the read shows, with blank text between the elements or none",
+         ctx do
+      for page <- [ctx.spaced, ctx.tight] do
+        root = page |> read!(ctx.admin, ctx.site.id) |> node_id("div")
+
+        assert order!(ctx, page, [line(%{"parent_id" => root, "index" => 1})]) ==
+                 ~w(Bakery delivery Bread Prices)
+      end
+
+      root = ctx.spaced |> read!(ctx.admin, ctx.site.id) |> node_id("div")
+
+      ops = [
+        line(%{"parent_id" => root, "index" => "0"}),
+        line(%{"parent_id" => root, "index" => 99, "template" => "<p>Closed</p>"})
+      ]
+
+      assert order!(ctx, ctx.spaced, ops) ==
+               ~w(delivery Bakery delivery Bread Prices Closed)
+    end
+
+    test "after and before name the neighbour, words too, and a later op sees an earlier one",
+         ctx do
+      document = read!(ctx.spaced, ctx.admin, ctx.site.id)
+      [h1, h2, p] = Enum.map(~w(h1 h2 p), &node_id(document, &1))
+
+      assert order!(ctx, ctx.spaced, [
+               line(%{"after" => h1}),
+               line(%{"before" => h1, "parent_id" => p, "template" => "<p>Hello</p>"}),
+               %{"kind" => "move", "node_id" => h2, "after" => h1}
+             ]) == ~w(Hello Bakery Prices delivery Bread)
+
+      ops = [%{"kind" => "move", "node_id" => h1, "parent_id" => "root", "index" => 0}]
+      page = %{source: "page", id: ctx.spaced.id, label: "Top", ops: ops, dry_run: true}
+      assert {:ok, %{heex: "<h1>" <> _rest}} = call(:apply_ops, page, ctx.admin, ctx.site.id)
+    end
+
+    test "a neighbour that is not there, or the moved element itself, is refused by name", ctx do
+      h1 = ctx.spaced |> read!(ctx.admin, ctx.site.id) |> node_id("h1")
+
+      for {op, why} <- [
+            {line(%{"after" => "nzzzzzzzz"}), "nzzzzzzzz"},
+            {%{"kind" => "move", "node_id" => h1, "after" => h1}, "into itself"}
+          ] do
+        args = %{source: "page", id: ctx.spaced.id, label: "Place", ops: [op]}
+        assert {:error, error} = call(:apply_ops, args, ctx.admin, ctx.site.id)
+        assert Exception.message(error) =~ why
+      end
+
+      assert Drafts.list("page", ctx.spaced, ctx.admin) == []
+    end
+
+    test "an index the canvas sends counts every child, as before", ctx do
+      {:ok, session} =
+        EditorSession.open(%{
+          section: "page",
+          resource_id: ctx.spaced.id,
+          site_id: ctx.site.id,
+          actor_id: ctx.admin.id,
+          template: ctx.spaced.template
+        })
+
+      [root] = Enum.filter(session.tree.roots, &(Tree.get(session.tree, &1).tag == "div"))
+      ops = [line(%{"parent_id" => root, "index" => 1})]
+      {:ok, session} = EditorSession.apply_ops(session.token, ops, "Dropped")
+
+      assert ["p", "h1" | _rest] =
+               for(%{kind: :tag, tag: tag} <- Tree.children(session.tree, root), do: tag)
+    end
+  end
+
   describe "a dry run" do
     test "writes no draft, no history row and tells nobody; its HEEx is what a real apply stores",
          %{page: page, admin: admin, site: site} do
