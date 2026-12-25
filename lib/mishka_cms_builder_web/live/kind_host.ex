@@ -227,6 +227,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   alias MishkaCmsBuilder.Graph.Scene
   alias MishkaCmsBuilder.EditorSession.Keeper
   alias MishkaCmsBuilder.Hold
+  alias MishkaCmsBuilder.KindReading
   alias MishkaCmsBuilder.LibraryEntry
   alias MishkaCmsBuilder.EditorSession
   alias MishkaCmsBuilder.Presence
@@ -991,9 +992,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp findings(socket, %{kind: kind} = session, scene) do
     document = plain(session)
     ctx = session_ctx(socket, session)
-    problems = kind |> Info.editor_document!() |> apply(:problems, [document, ctx])
 
-    KindAudit.findings(kind, problems ++ drawn_problems(scene, session.document), document, ctx)
+    case KindReading.problems(kind, document, ctx) do
+      {:ok, problems} ->
+        KindAudit.findings(
+          kind,
+          problems ++ drawn_problems(scene, session.document),
+          document,
+          ctx
+        )
+
+      :error ->
+        [KindReading.finding()]
+    end
   end
 
   # THE AUDIT IS WORKED OUT AGAIN ONLY WHEN WHAT IT LOOKS AT CHANGED: the document, or a save
@@ -1019,17 +1030,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
        ),
        do: marks
 
-  defp kept_marks(socket, %{kind: kind} = session) do
-    case Info.marks?(kind) do
-      true ->
-        kind
-        |> Info.editor_document!()
-        |> apply(:marks, [plain(session), session_ctx(socket, session)])
-
-      false ->
-        %{}
-    end
-  end
+  defp kept_marks(socket, %{kind: kind} = session),
+    do: KindReading.marks(kind, plain(session), session_ctx(socket, session))
 
   defp editors(socket, session) do
     case connected?(socket) do
@@ -2703,7 +2705,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
              session.token,
              [%{"kind" => "replace", "graph" => read}],
              gettext("Edited the code"),
-             op_opts(socket)
+             [read: true] ++ op_opts(socket)
            ) do
       next =
         socket
@@ -2780,7 +2782,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
           part: part_label(session, target) || elem(target, 1)
         )
 
-      result = DocumentSession.apply_ops(session.token, ops, label, op_opts(socket))
+      result =
+        DocumentSession.apply_ops(session.token, ops, label, [read: true] ++ op_opts(socket))
 
       case result do
         {:ok, _session} ->

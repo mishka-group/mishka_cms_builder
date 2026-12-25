@@ -99,6 +99,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
   alias MishkaCmsBuilder.Graph.Scene
   alias MishkaCmsBuilder.EditorSession.Journal
   alias MishkaCmsBuilder.EditorSession.Journal.Stack
+  alias MishkaCmsBuilder.KindReading
   alias MishkaCmsBuilder.States.EditorHistoryState
   alias MishkaCmsBuilder.States.EditorSessionState
   alias MishkaCmsCore.Runtime.AgentHeex
@@ -299,6 +300,10 @@ defmodule MishkaCmsBuilder.DocumentSession do
   after the assistant, on the page that asked, and its History row says who asked (`entries/1`'s
   `assistant` and `asked_by`). `agent:` and `page:` are then the ask's, whatever the caller gave.
   Runs of one ask with nothing made in between are one undo step, its label theirs joined.
+
+  `read: true` stores nothing the kind itself cannot read (`MishkaCmsBuilder.KindReading`): the run
+  is refused with a sentence and the session stays as it was. The page asks it for a document a
+  person wrote as code; an agent's whole document is always asked.
   """
   @spec apply_ops(String.t(), [map()], String.t(), keyword()) :: {:ok, t()} | {:error, term()}
   def apply_ops(token, params_list, label, opts \\ []) when is_list(params_list) do
@@ -324,7 +329,8 @@ defmodule MishkaCmsBuilder.DocumentSession do
     with {:ok, session} <- fetch_or_gone(token),
          {:ok, opts} <- asked(token, opts),
          {:ok, document, _focus, _ops} <- fold(session, params_list, opts),
-         :ok <- held_heex(session, document, opts) do
+         :ok <- held_heex(session, document, opts),
+         :ok <- read_by_kind(session, params_list, document, opts) do
       {:ok, %{session | document: document}}
     end
   end
@@ -435,7 +441,8 @@ defmodule MishkaCmsBuilder.DocumentSession do
 
   defp run_ops(session, params_list, label, opts, step) do
     with {:ok, document, focus, ops} <- fold(session, params_list, opts),
-         :ok <- held_heex(session, document, opts) do
+         :ok <- held_heex(session, document, opts),
+         :ok <- read_by_kind(session, params_list, document, opts) do
       next =
         session
         |> record(document, run_entry(session, params_list, label, step, opts))
@@ -469,6 +476,22 @@ defmodule MishkaCmsBuilder.DocumentSession do
         refused -> refused
       end
     end)
+  end
+
+  defp read_by_kind(session, params_list, document, opts) do
+    whole? = Enum.any?(params_list, &(&1["kind"] == "replace"))
+
+    case opts[:read] || (opts[:agent] && whole?) do
+      true ->
+        KindReading.readable(
+          session.kind,
+          session.document_module.dump(document),
+          ctx(session, opts)
+        )
+
+      _no ->
+        :ok
+    end
   end
 
   defp heex(%{} = data, fields) when not is_struct(data) do
