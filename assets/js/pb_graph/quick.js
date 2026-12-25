@@ -78,7 +78,9 @@ export const Quick = {
     quick.shown = (quick.entries || []).filter(
       (entry) =>
         needle === "" ||
-        `${entry.label} ${entry.line || ""} ${entry.section || ""}`.toLowerCase().includes(needle),
+        `${entry.label} ${entry.line || ""} ${entry.section || ""} ${entry.words || ""}`
+          .toLowerCase()
+          .includes(needle),
     );
     quick.active = 0;
     quick.list.replaceChildren(

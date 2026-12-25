@@ -87,6 +87,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindLibraryTest do
     assert entries(view) == ~w(triggers:form triggers:timer triggers:urgent)
   end
 
+  test "an entry is found by its hint and by the other words people know it by", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    view |> element("#pb-kind-library-tab-triggers") |> render_click()
+
+    for words <- ["cron", "TIMER"] do
+      search(view, words)
+      assert entries(view) == ["triggers:timer"]
+    end
+  end
+
   test "the tab and the words stay while another left tab is open", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
     view |> element("#pb-kind-library-tab-triggers") |> render_click()

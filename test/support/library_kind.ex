@@ -52,7 +52,14 @@ defmodule MishkaCmsBuilder.Test.LibraryKind.Document do
   def triggers(_ctx) do
     [
       %{type: "form", label: "A form is sent", icon: "form", line: "Form"},
-      %{type: "timer", label: "On a timer", icon: "history", line: "Timer", badge: "Later"},
+      %{
+        type: "timer",
+        label: "On a timer",
+        icon: "history",
+        line: "Timer",
+        badge: "Later",
+        words: "cron, every day"
+      },
       %{type: "urgent", label: "Mark it urgent", icon: "bolt", pick: false, drag_tip: "Press it."}
     ]
   end

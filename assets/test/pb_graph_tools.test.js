@@ -287,7 +287,7 @@ describe("quick add", () => {
     graph_quick_entries: () => ({
       entries: [
         { key: "steps:log", label: "Write a log line" },
-        { key: "steps:delay", label: "Wait", line: "Delay" },
+        { key: "steps:delay", label: "Wait", line: "Delay", words: "pause, sleep" },
       ],
     }),
   };
@@ -318,9 +318,11 @@ describe("quick add", () => {
     expect($("quick").querySelectorAll("[data-graph-quick-entry]").length).toBe(2);
 
     const input = $("quick").querySelector("input");
-    input.value = "wai";
-    input.dispatchEvent(new Event("input"));
-    expect($("quick").querySelectorAll("[data-graph-quick-entry]").length).toBe(1);
+    for (const words of ["SLEEP", "wai"]) {
+      input.value = words;
+      input.dispatchEvent(new Event("input"));
+      expect($("quick").querySelectorAll("[data-graph-quick-entry]").length).toBe(1);
+    }
 
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(named(pushed, "graph_quick_add")).toEqual([
