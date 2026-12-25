@@ -41,6 +41,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbarTest do
     on_exit(fn ->
       TopbarKind.Document.level(nil, :set)
       TopbarKind.Document.may(nil, :set)
+      TopbarKind.Document.zone(nil)
       StageKind.Document.state(nil, :set)
       StageKind.Document.may(true, :set)
       StageKind.Document.say(nil, nil, nil)
@@ -59,6 +60,51 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbarTest do
 
   defp attribute(view, selector, name),
     do: view |> query(selector) |> LazyHTML.attribute(name) |> List.first()
+
+  describe "the time of the last save" do
+    test "is put in the reader's own clock when the kind names no zone, or one nobody knows", %{
+      conn: conn
+    } do
+      for zone <- [nil, "Nowhere/Town"] do
+        TopbarKind.Document.zone(zone)
+        {:ok, view, _html} = live(conn, @path)
+
+        assert unmarked(attribute(view, "#pb-kind-saved", "title")) == "Saved · 20:30"
+        assert has_element?(view, "#pb-kind-saved[phx-hook=PbLocalTime][data-at][data-utc]")
+        assert has_element?(view, "#pb-kind-saved-dot[phx-hook=PbLocalTime][data-at][data-utc]")
+      end
+    end
+
+    test "is in the zone the kind names, on the bar and in History, with no hook to change it", %{
+      conn: conn
+    } do
+      for {zone, time} <- [{"Asia/Tokyo", "05:30"}, {"Etc/UTC", "20:30"}] do
+        TopbarKind.Document.zone(zone)
+        {:ok, view, _html} = live(conn, @path)
+
+        assert unmarked(attribute(view, "#pb-kind-saved", "title")) == "Saved · " <> time
+        assert unmarked(attribute(view, "#pb-kind-saved-dot", "title")) == "Saved · " <> time
+        refute has_element?(view, "#pb-kind-saved[phx-hook], #pb-kind-saved[data-at]")
+        refute has_element?(view, "#pb-kind-saved-dot[phx-hook], #pb-kind-saved-dot[data-at]")
+      end
+
+      TopbarKind.Document.zone("Asia/Tokyo")
+      {:ok, view, _html} = live(conn, @path)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_place", %{"id" => "done", "x" => 640, "y" => 520})
+
+      render_click(view, "open_sheet", %{"tab" => "history"})
+
+      assert "+09:00" ==
+               view
+               |> attribute("[data-testid=kind-history-row] time", "datetime")
+               |> String.slice(-6..-1//1)
+
+      refute has_element?(view, "[data-testid=kind-history-row] time[phx-hook]")
+    end
+  end
 
   describe "the title block" do
     test "leads with the last crumb alone, as a link, with no separator after it", %{conn: conn} do

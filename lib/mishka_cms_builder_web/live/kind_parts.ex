@@ -382,6 +382,21 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   end
 
   @doc """
+  Whose clock a moment of the kind's page is written in: `{:zone, at}`, moved into the time zone the
+  kind's `load/1` names with `zone` (such as its site's), else `{:reader, at}`, which the
+  `PbLocalTime` hook puts in the reader's own. A zone nobody knows is no zone.
+  """
+  @spec clock(DateTime.t() | nil, String.t() | nil) :: {:zone | :reader, DateTime.t() | nil}
+  def clock(%DateTime{} = at, zone) when is_binary(zone) do
+    case DateTime.shift_zone(at, zone) do
+      {:ok, local} -> {:zone, local}
+      {:error, _unknown} -> {:reader, at}
+    end
+  end
+
+  def clock(at, _none), do: {:reader, at}
+
+  @doc """
   The items of the menu a right press opens in `kind`, that `actor` may see; `on?/2` says
   where each one shows (on a `:node`, a `:container`, an `:edge` or the `:canvas`). The
   builder's own items have no `run`: the canvas answers them as a `ctx` event

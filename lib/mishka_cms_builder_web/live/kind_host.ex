@@ -2566,6 +2566,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         editable?={@hold.mine? and is_nil(@frozen)}
         session={@session}
         current_user={@current_user}
+        zone={@kind_host.loaded[:zone]}
       />
       <KindSheet.shortcuts
         open?={@shortcuts?}

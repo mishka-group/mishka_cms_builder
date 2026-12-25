@@ -31,6 +31,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaCmsBuilder.Presence
+  alias MishkaCmsBuilderWeb.Live.KindParts
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsBuilderWeb.Live.Shell
   alias MishkaCmsCore.Builder.Descriptor
@@ -51,6 +52,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
   attr(:editable?, :boolean, default: true, doc: "`false` for a watcher: nothing can be changed")
   attr(:session, :any, default: nil, doc: "the open session, for a plugin's tab")
   attr(:current_user, :any, default: nil, doc: "who looks, for a plugin's tab")
+
+  attr(:zone, :string,
+    default: nil,
+    doc: "the time zone the times are in; `nil` puts them in the reader's own clock"
+  )
 
   @doc "The sheet, open on `tab`; nothing while `tab` is `nil` or names no tab."
   def sheet(assigns) do
@@ -120,6 +126,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
             entries={@entries}
             editable?={@editable?}
             ctx={@ctx}
+            zone={@zone}
           />
           <.plugin_tab
             :if={@open.render != nil}
@@ -137,6 +144,30 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
     """
   end
 
+  attr(:id, :string, required: true)
+  attr(:clock, :any, required: true, doc: "`MishkaCmsBuilderWeb.Live.KindParts.clock/2`")
+
+  defp moment(%{clock: {:reader, at}} = assigns) do
+    assigns = assign(assigns, :at, at)
+
+    ~H"""
+    <time
+      id={@id}
+      phx-hook="PbLocalTime"
+      datetime={DateTime.to_iso8601(@at)}
+      data-utc={Localized.time(@at, :Hms)}
+    >{Localized.time(@at, :Hms)}</time>
+    """
+  end
+
+  defp moment(%{clock: {:zone, at}} = assigns) do
+    assigns = assign(assigns, :at, at)
+
+    ~H"""
+    <time id={@id} datetime={DateTime.to_iso8601(@at)}>{Localized.time(@at, :Hms)}</time>
+    """
+  end
+
   defp tab_label(%{key: "history"}), do: gettext("History")
 
   defp tab_label(%{label: label}) when is_binary(label),
@@ -148,6 +179,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
   attr(:entries, :list, required: true)
   attr(:editable?, :boolean, required: true)
   attr(:ctx, :map, required: true)
+  attr(:zone, :string, required: true)
 
   defp history(assigns) do
     ~H"""
@@ -192,12 +224,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
           </span>
           <span class="mt-0.5 block truncate text-[10.5px] font-medium text-(--pb-text-muted-2)">
             {who(entry, @ctx)} ·
-            <time
+            <.moment
               id={"#{@id}-history-#{entry.index || "note-#{entry[:id]}"}-at"}
-              phx-hook="PbLocalTime"
-              datetime={DateTime.to_iso8601(entry.at)}
-              data-utc={Localized.time(entry.at, :Hms)}
-            >{Localized.time(entry.at, :Hms)}</time>
+              clock={KindParts.clock(entry.at, @zone)}
+            />
             <span :if={entry.undone?}>· {gettext("undone")}</span>
           </span>
         </span>
