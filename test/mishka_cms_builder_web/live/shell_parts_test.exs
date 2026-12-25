@@ -93,6 +93,8 @@ defmodule MishkaCmsBuilderWeb.Live.ShellPartsTest do
       assert attribute(html, "#pb-x-stage", "data-state") == "changes"
       assert attribute(html, "#pb-x-stage-main", "class") =~ "h-8"
       assert attribute(html, "#pb-x-stage-main", "class") =~ "linear-gradient"
+      # An upright tablet (768px) keeps the word.
+      assert attribute(html, "[data-role=pb-lbl]", "class") == "max-[700px]:sr-only"
       assert html |> doc() |> LazyHTML.query("#pb-x-stage-blocked") |> Enum.count() == 0
     end
 
