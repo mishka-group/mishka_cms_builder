@@ -168,7 +168,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
 
   The fix is the finding's own `run`, else a `builder:audit:fixes` plugin's whose key is `fix`,
   else the kind's `fix/5`; `run` functions are handed
-  `%{rule, fix, targets, findings, document, ctx}`. The answer is the `fix/5` one; its label is
+  `%{kind, rule, fix, targets, findings, document, ctx}`. The answer is the `fix/5` one; its label is
   the History row as it is ("Fixed: removed 2 empty groups"). A refusal is told to the panel,
   which says it under the row, and answers `:refused`.
   """
@@ -181,6 +181,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
     editor = Info.editor_key!(kind)
 
     asked = %{
+      kind: kind,
       rule: rule,
       fix: fix,
       targets: targets,
