@@ -84,6 +84,9 @@ defmodule MishkaCmsBuilderWeb.Templates.AssetsChrome do
   @doc """
   Select-all and the bulk bar, compacted for the sheet.
 
+  The box is shut over a sheet with no file, as there is none to pick. One still on over an empty
+  sheet stays open, so it can be put off.
+
   `Shared.render_bulk_actions/1` forwards no class, so the bar arrives at the page's size; the
   wrapper's descendant utilities bring it down. They win on specificity without `!` — `[&>div]:mb-0`
   is `.…>div`, one class more than the `.mb-[14px]` it overrides.
@@ -101,6 +104,7 @@ defmodule MishkaCmsBuilderWeb.Templates.AssetsChrome do
         name="select_all_assets"
         value="all"
         checked={@state.select_all?}
+        disabled={@state.total_count == 0 and not @state.select_all?}
         class="gervaz-select-all-checkbox size-[15px] cursor-pointer rounded accent-[#5b57d6]"
         label={dgettext("mishka_gervaz", "Select all")}
         phx-click={toggle_all_js(@state.select_all?, @static.id)}
