@@ -126,16 +126,23 @@ defmodule MishkaCmsBuilderWeb.Templates.AssetsChrome do
   attr :myself, :any, required: true
   attr :empty?, :boolean, required: true
 
-  @doc "Nothing here, and the way to ask for the next page."
+  @doc "Nothing here: the folder is empty, or no file of it matches what is searched for."
   def empty(assigns) do
     ~H"""
     <.dynamic_component
       :if={@empty?}
       module={@static.ui_adapter}
       function={:empty_state}
-      message={gettext("No files in this folder yet")}
+      message={empty_words(@state)}
     />
     """
+  end
+
+  defp empty_words(state) do
+    case search_value(state) do
+      "" -> gettext("No files in this folder yet")
+      _typed -> gettext("No file matches your search")
+    end
   end
 
   attr :static, :map, required: true
