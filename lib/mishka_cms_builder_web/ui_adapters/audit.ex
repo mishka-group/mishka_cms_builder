@@ -482,7 +482,7 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Audit do
       data-fix={@fix}
       phx-click={@event}
       class={[
-        "inline-flex h-[26px] items-center gap-1 rounded-[8px] px-2.5 text-[11px] font-bold transition-colors",
+        "inline-flex min-h-[26px] items-center gap-1 rounded-[8px] px-2.5 py-1 text-start text-[11px] leading-[1.4] font-bold transition-colors",
         (@kind == :fix &&
            "border border-[#d9d7f6] bg-white text-[#4f4bcc] shadow-[0_1px_2px_rgba(30,28,24,.06)] hover:bg-[#f2f1fc]") ||
           "text-[#6d6a63] hover:bg-[#f2f1ec] hover:text-[#1b1a18]"
