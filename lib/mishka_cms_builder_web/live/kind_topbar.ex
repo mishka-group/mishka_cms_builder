@@ -36,6 +36,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsBuilder.AuditFinding
   alias MishkaCmsBuilderWeb.Live.KindHold
   alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsBuilderWeb.Live.KindParts
@@ -96,8 +97,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
         saved_iso: if(at && whose == :reader, do: DateTime.to_iso8601(at)),
         saved_utc: at && Localized.time(at, :Hm),
         saved_line: saved_line(assigns.session, at, assigns.keeping?, assigns.save_error),
-        errors: Enum.count(assigns.findings, &(&1[:level] == :error)),
-        warnings: Enum.count(assigns.findings, &(&1[:level] == :warning)),
+        errors: Enum.count(assigns.findings, &AuditFinding.stops?/1),
+        warnings:
+          Enum.count(assigns.findings, &(&1[:level] == :warning and not AuditFinding.stops?(&1))),
         stage_words: stage_words(assigns),
         crumb: List.last(Map.get(loaded, :crumbs, [])),
         crumbs: Map.get(loaded, :crumbs, []),
@@ -167,7 +169,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
           <Shell.status_chip
             :if={@stage_words && @stage_words[:pill]}
             id="pb-kind-stage-pill"
-            class="flex-none"
+            class="shrink"
             label={@stage_words.pill}
             title={gettext("Drafts and versions")}
             tone={:info}
@@ -265,7 +267,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbar do
   attr(:warnings, :integer, required: true)
   attr(:stage?, :boolean, required: true)
 
-  # THE COUNT OF WHAT TO FIX, ONCE in the bar: the errors that stop a publish (red), else the
+  # THE COUNT OF WHAT TO FIX, ONCE in the bar: what stops a publish (red), else the
   # warnings (amber), else "Ready" (green) for a kind that publishes. A press opens the Audit.
   defp count_chip(%{errors: 0, warnings: 0, stage?: false} = assigns), do: ~H""
 

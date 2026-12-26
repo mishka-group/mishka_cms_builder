@@ -37,6 +37,10 @@ defmodule MishkaCmsBuilder.AuditFinding do
   | the heading | `group` (a string) | `group` (an atom) |
   | the rest | `rule`, `message`, `detail`, `suggestion`, `fixes` | `rule`, `message`, `detail`, `fixes` |
 
+  A `:warning` with `holds: true` stops a publish and not a preview, such as a first try that is due or a
+  service nobody connected yet (`stops?/1`): the Audit and the top bar count and draw it as an error, while
+  Preview still starts.
+
   `rows/2` folds them: findings with the same group, level, rule, message and part name are one
   row with every part in `targets` and their number in `count`, worst first (errors, warnings,
   notes, then what passed), each level in the order its findings came. Two rows can still share a
@@ -243,6 +247,13 @@ defmodule MishkaCmsBuilder.AuditFinding do
     }
   end
 
+  @doc "Whether a finding of an editor kind stops a publish: an error, or a warning that says `holds: true`."
+  @spec stops?(map()) :: boolean()
+  def stops?(%{level: :error}), do: true
+  def stops?(%{level: :warning, holds: true}), do: true
+  def stops?(_finding), do: false
+
+  defp level(%{level: :warning, holds: true}), do: :error
   defp level(%{level: level}) when level in @levels, do: level
   defp level(%{severity: :blocker}), do: :error
   defp level(%{severity: severity}) when severity in [:warning, :note, :ok], do: severity
