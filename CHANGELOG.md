@@ -40,6 +40,7 @@
 - On a narrow top bar of an editor kind the chip with the version gives way to the count of what to fix, which ran under the ••• button at about 600px
 - "Open to agents" on the MCP hub names an archived page, layout, error page or component with an "Archived" mark, and a kind's record whose package says `archived: true` on `"builder:agent:documents"`; both read "Gone or archived" with no name. A document deleted for good loses its agents' switch and leaves the list (`MishkaCmsBuilder.Plugins.CloseToAgents`, `MishkaCmsBuilder.AgentAccess.forget/2`). A site admin reads "A master" for a switch a master turned on, as the rest of the hub says it
 - "Open to agents" finds a page by its title too, and shows the title with the short name under it; its document picker names both. A search or a filter that keeps no row says "No document open to agents matches", where it said that none is open. The picker says "Pick a kind first." and stays shut until one is picked, then "No document matches" for a search and "No document of this kind is left to open" when all are open (`MishkaCmsBuilderWeb.Live.OpenToAgents`)
+- The message of a refused publish of an editor kind counts what the Audit and the top bar count: beside an error, each warning that holds the publish (`holds: true`) too. It said "Fix 1 thing first" and opened an Audit with four
 
 # Changelog for MishkaCmsBuilder 0.0.5
 
