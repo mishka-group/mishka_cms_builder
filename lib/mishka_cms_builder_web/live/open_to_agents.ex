@@ -11,8 +11,8 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgents do
 
   It is two gervaz pieces of `MishkaCmsBuilder.AgentAccess`:
 
-    * the table: kind, name, site (for a master), who turned agents on and when, with a search by
-      name, a Kind filter, Open in its editor and Turn off. It follows every switch as it moves
+    * the table: kind, name (a page's title with its short name under it), site (for a master), who
+      turned agents on and when, with a search by title or name, a Kind filter, Open in its editor and Turn off. It follows every switch as it moves
       (`"builder_agent_access:created"`, `…:destroyed`), so a switch turned in an editor shows here
       at once, and one turned off here closes the agents' way in the editor at once;
     * "Open to agents…", a form under the head that opens and closes in the browser: a kind, then
@@ -162,12 +162,23 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgents do
 
   defp kind_label(%{section: section}), do: section |> Section.normalize() |> Section.label()
 
-  @doc "The Name cell: the document's name, marked when it is archived, or that it is gone."
+  @doc """
+  The Name cell: the document's name, or a page's title with the short name under it, marked when it
+  is archived; or that it is gone.
+  """
   def name_cell(assigns) do
     ~H"""
     <span :if={@record.document[:name]} class="flex min-w-0 items-center gap-2">
-      <span class="min-w-0 truncate text-[13px] font-semibold text-[#17161a]">
-        {@record.document.name}
+      <span class="flex min-w-0 flex-col">
+        <span class="min-w-0 truncate text-[13px] font-semibold text-[#17161a]">
+          {@record.document[:title] || @record.document.name}
+        </span>
+        <span
+          :if={@record.document[:title]}
+          class="min-w-0 truncate text-[11.5px] font-medium text-[#7c7a75]"
+        >
+          {@record.document.name}
+        </span>
       </span>
       <span
         :if={@record.document[:archived]}

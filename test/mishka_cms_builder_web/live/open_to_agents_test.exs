@@ -100,6 +100,42 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgentsTest do
     view
   end
 
+  defp search(view, words) do
+    view
+    |> element(~s(#open-to-agents-table form[phx-change="filter"]))
+    |> render_change(%{"search" => words})
+
+    render_async(view)
+  end
+
+  defp pick_kind(view, kind) do
+    view
+    |> element("#open-to-agents-form-form")
+    |> render_change(%{"form" => %{"target" => kind}})
+
+    render_async(view)
+  end
+
+  defp search_picker(view, kind, words) do
+    view
+    |> element("#open-to-agents-form-form")
+    |> render_change(%{
+      "_target" => ["_search_document_id"],
+      "_search_document_id" => words,
+      "form" => %{"target" => kind}
+    })
+
+    render_async(view)
+  end
+
+  defp open_picker(view) do
+    view
+    |> element("#search-select-open-to-agents-form-document_id")
+    |> render_hook("relation_focus", %{"filter" => "document_id"})
+
+    render_async(view)
+  end
+
   defp on!(section, record, actor) do
     {:ok, access} = AgentAccess.turn_on(section, record, actor)
     access
@@ -377,6 +413,103 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgentsTest do
       gone = %AgentAccess{section: :kind, kind: "test.agent", document_id: "hidden-gone"}
       assert [%{name: nil, noun: "Flow", path: nil}] = OpenToAgents.name_all([gone], master)
       refute MishkaCmsBuilderWeb.Live.OpenToAgents.editor_path(%{gone | document: nil})
+    end
+  end
+
+  describe "a page's title beside its short name" do
+    setup %{site: site} do
+      n = System.unique_integer([:positive])
+
+      %{
+        titled:
+          create_page!(
+            site_id: site.id,
+            name: "spring-#{n}",
+            title: "Everything for the garden #{n}"
+          )
+      }
+    end
+
+    test "the list shows both and its search finds the page by either", %{
+      titled: titled,
+      page: page,
+      admin: admin
+    } do
+      on!(:page, titled, admin)
+      on!(:page, page, admin)
+      view = list(admin)
+
+      assert has_element?(view, "#open-to-agents-table", titled.title)
+      assert has_element?(view, "#open-to-agents-table", titled.name)
+
+      for words <- [String.upcase(titled.title), titled.name] do
+        search(view, words)
+        assert has_element?(view, "#open-to-agents-table", titled.title)
+        refute has_element?(view, "#open-to-agents-table", page.name)
+      end
+    end
+
+    test "the picker names a page by both, so what is typed there finds either", %{
+      titled: titled,
+      admin: admin
+    } do
+      options =
+        OpenToAgents.candidate_options(%{
+          current_user: admin,
+          form: %Phoenix.HTML.Form{params: %{"target" => "page"}}
+        })
+
+      assert {"#{titled.title} · #{titled.name}", titled.id} in options
+    end
+  end
+
+  describe "an empty list says why" do
+    test "nothing is open, or nothing open matches, with a button that clears the search", %{
+      page: page,
+      admin: admin
+    } do
+      view = list(admin)
+      assert has_element?(view, "#open-to-agents-table", "No document is open to agents")
+
+      on!(:page, page, admin)
+      view = list(admin)
+      search(view, "no such words")
+
+      assert has_element?(view, "#open-to-agents-table", "No document open to agents matches")
+      refute has_element?(view, "#open-to-agents-table", "No document is open to agents")
+
+      assert has_element?(view, "#open-to-agents-table button[type=reset]", "Clear filters")
+
+      search(view, "")
+      assert has_element?(view, "#open-to-agents-table", page.name)
+    end
+
+    test "the picker asks for a kind, then says that nothing matches or that none is left", %{
+      page: page,
+      admin: admin
+    } do
+      view = list(admin)
+      assert has_element?(view, "#open-to-agents-form-box", "Pick a kind first")
+
+      pick_kind(view, "page")
+      refute has_element?(view, "#open-to-agents-form-box", "Pick a kind first")
+      search_picker(view, "page", "no such words")
+      assert has_element?(view, "#open-to-agents-form-box", "No document matches")
+
+      for %{id: id} <- OpenToAgents.candidates(:page, admin),
+          do: on!(:page, %{id: id, site_id: page.site_id}, admin)
+
+      view = list(admin)
+      pick_kind(view, "page")
+      open_picker(view)
+
+      assert has_element?(
+               view,
+               "#open-to-agents-form-box",
+               "No document of this kind is left to open"
+             )
+
+      refute has_element?(view, "#open-to-agents-form-box", "No document matches")
     end
   end
 
