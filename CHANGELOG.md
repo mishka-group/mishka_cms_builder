@@ -1,6 +1,7 @@
 # Changelog for MishkaCmsBuilder 0.0.6
 
 - Escape closes the command palette while its search has the caret, and the palette opens with an empty search each time
+- The Audit's title counts what its ring counts, errors and warnings; the line under it says how many of them stop a publish
 - A line of a graph kind's canvas with no label of its own shows its badge without being chosen when it has words among the lines beside it: the module of the kind's `edge_label_component` answers them with `label_text/2` (the edge and its siblings), such as "Otherwise" beside a condition
 - The Assets sheet says "No file matches your search" when a search finds none; it said that the folder is empty
 - "Select all" of the Assets sheet is shut while the sheet holds no file, or a search finds none: there is nothing to pick

@@ -422,7 +422,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
           ]
         })
 
-      assert has_element?(view, "#pb-kind-checks-title", "1 thing to fix")
+      assert has_element?(view, "#pb-kind-checks-title", "2 things to fix")
       assert has_element?(view, "#pb-kind-checks-summary", "1 stops a publish · 1 warning")
     end
 
@@ -435,7 +435,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
           ]
         })
 
-      assert has_element?(view, "#pb-kind-checks-title", "1 thing to fix")
+      assert has_element?(view, "#pb-kind-checks-title", "2 things to fix")
       assert has_element?(view, "#pb-kind-checks-summary", "1 stops a publish · 1 warning")
     end
 
@@ -735,7 +735,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
       {:ok, view, _html} = live(conn, @builder)
       open_kind_audit(view)
 
-      assert has_element?(view, "#pb-kind-checks-title", "2 things to fix")
+      assert has_element?(view, "#pb-kind-checks-title", "4 things to fix")
 
       assert view
              |> element("[data-testid=rail-tab-count-audit]")
@@ -876,7 +876,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
 
       refute has_element?(view, "#pb-kind-checks-row-empty-group-empty1")
       assert has_element?(view, "#pb-kind-checks-row-empty-group-empty2")
-      assert has_element?(view, "#pb-kind-checks-title", "1 thing to fix")
+      assert has_element?(view, "#pb-kind-checks-title", "3 things to fix")
     end
 
     test "a refused fix pressed in the editor is said under its row", %{conn: conn} do
@@ -1004,7 +1004,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
       assert has_element?(view, "#pb-kind-checks[data-filter=errors]")
       assert count(view, "#pb-kind-checks [data-testid=kind-finding]") == 1
       refute has_element?(view, "#pb-kind-checks-row-empty-group-empty2")
-      assert has_element?(view, "#pb-kind-checks-title", "1 thing to fix")
+      assert has_element?(view, "#pb-kind-checks-title", "3 things to fix")
     end
   end
 
@@ -1028,7 +1028,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
       audit_read(view)
 
       assert has_element?(view, "#pb-kind-checks-group-groups-head[data-own-adapter]", "Groups")
-      assert has_element?(view, "#pb-kind-checks-title", "2 things to fix")
+      assert has_element?(view, "#pb-kind-checks-title", "4 things to fix")
       assert has_element?(view, "#pb-kind-checks-group-groups [data-testid=kind-finding]")
     end
 
