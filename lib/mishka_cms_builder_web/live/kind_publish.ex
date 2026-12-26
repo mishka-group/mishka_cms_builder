@@ -53,6 +53,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish do
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsBuilder.AuditFinding
   alias MishkaCmsCore.Builder.Events
   alias MishkaCmsCore.Builder.Kind.Info
   alias MishkaCmsCore.Localized
@@ -160,21 +161,24 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish do
 
   @doc """
   Why a press of the stage is refused before anything is asked, or `nil`: the page only watches,
-  or the document has `:error` problems.
+  or the document has `:error` problems. The sentence names the first of them and counts every
+  finding that stops a publish (`MishkaCmsBuilder.AuditFinding.stops?/1`), as the Audit it opens and
+  the top bar do. A document with only warnings that hold is not refused here: the kind's window
+  names them.
   """
   @spec refusal([map()], boolean()) :: {:watching, String.t()} | {:fix, String.t()} | nil
   def refusal(_findings, false), do: {:watching, gettext("Only the editor publishes.")}
 
   def refusal(findings, true) do
-    case Enum.filter(findings, &(&1[:level] == :error)) do
-      [] -> nil
-      [first | _more] = errors -> {:fix, fix(length(errors), first[:message])}
+    case Enum.find(findings, &(&1[:level] == :error)) do
+      nil -> nil
+      first -> {:fix, fix(Enum.count(findings, &AuditFinding.stops?/1), first[:message])}
     end
   end
 
   @doc """
-  What stops a publish or a preview while the document has `count` errors, naming the first one's
-  `message`: "Fix 3 things first: URL is required, and 2 more."
+  What stops a publish or a preview while the document has `count` things to fix, naming the first
+  error's `message`: "Fix 3 things first: URL is required, and 2 more."
   """
   @spec fix(pos_integer(), String.t() | nil) :: String.t()
   def fix(count, first) when is_binary(first) and first != "" do
