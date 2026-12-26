@@ -45,25 +45,27 @@ defmodule MishkaCmsBuilder.Application do
   # notification (`settings:register`); `AgentOperations` and `AgentActions` declare the editor's
   # tools and actions for an agent (`agent:operations`, `agent:actions`); `HubOpenToAgents` adds the
   # documents open to agents to the MCP hub (`dashboard:page_parts`); the six
-  # `ReleaseDraftHistory` modules release a deleted draft's history on the draft's destroy events.
-  @plugins [
-    MishkaCmsBuilder.Plugins.CardPreviewInvalidator,
-    MishkaCmsBuilderWeb.SidebarMenu,
-    MishkaCmsBuilder.Plugins.EditorUrl,
-    MishkaCmsBuilder.Plugins.ProvisionSnippet,
-    MishkaCmsBuilder.Activity.EditorHistory,
-    MishkaCmsBuilder.Plugins.Settings,
-    MishkaCmsBuilder.Plugins.AgentOperations,
-    MishkaCmsBuilder.Plugins.AgentActions,
-    MishkaCmsBuilder.Plugins.HubOpenToAgents,
-    MishkaCmsBuilder.Plugins.ReleaseDraftHistory.PageDraftDestroy,
-    MishkaCmsBuilder.Plugins.ReleaseDraftHistory.PageDraftMasterDestroy,
-    MishkaCmsBuilder.Plugins.ReleaseDraftHistory.LayoutDraftDestroy,
-    MishkaCmsBuilder.Plugins.ReleaseDraftHistory.LayoutDraftMasterDestroy,
-    MishkaCmsBuilder.Plugins.ReleaseDraftHistory.ErrorPageDraftDestroy,
-    MishkaCmsBuilder.Plugins.ReleaseDraftHistory.ErrorPageDraftMasterDestroy,
-    MishkaCmsBuilder.Dev.GraphDemo.Kinds
-  ]
+  # `ReleaseDraftHistory` modules release a deleted draft's history on the draft's destroy events; the
+  # `CloseToAgents` modules turn agents off for a document deleted for good.
+  @plugins MishkaCmsBuilder.Plugins.CloseToAgents.plugins() ++
+             [
+               MishkaCmsBuilder.Plugins.CardPreviewInvalidator,
+               MishkaCmsBuilderWeb.SidebarMenu,
+               MishkaCmsBuilder.Plugins.EditorUrl,
+               MishkaCmsBuilder.Plugins.ProvisionSnippet,
+               MishkaCmsBuilder.Activity.EditorHistory,
+               MishkaCmsBuilder.Plugins.Settings,
+               MishkaCmsBuilder.Plugins.AgentOperations,
+               MishkaCmsBuilder.Plugins.AgentActions,
+               MishkaCmsBuilder.Plugins.HubOpenToAgents,
+               MishkaCmsBuilder.Plugins.ReleaseDraftHistory.PageDraftDestroy,
+               MishkaCmsBuilder.Plugins.ReleaseDraftHistory.PageDraftMasterDestroy,
+               MishkaCmsBuilder.Plugins.ReleaseDraftHistory.LayoutDraftDestroy,
+               MishkaCmsBuilder.Plugins.ReleaseDraftHistory.LayoutDraftMasterDestroy,
+               MishkaCmsBuilder.Plugins.ReleaseDraftHistory.ErrorPageDraftDestroy,
+               MishkaCmsBuilder.Plugins.ReleaseDraftHistory.ErrorPageDraftMasterDestroy,
+               MishkaCmsBuilder.Dev.GraphDemo.Kinds
+             ]
 
   @doc """
   Every mishka_installer plugin this package ships, all of which `start/2` supervises. A plugin left

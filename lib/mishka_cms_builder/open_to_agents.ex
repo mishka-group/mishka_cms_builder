@@ -23,7 +23,8 @@ defmodule MishkaCmsBuilder.OpenToAgents do
   The kind's package answers for its own `kind` only: `noun`, the word for one record ("Workflow",
   marked with `gettext_noop/1`), and in `documents` the records `actor` may open, each
   `%{id: String.t(), name: String.t(), site_id: String.t() | nil, path: String.t()}`, `path` the
-  record's editor. `ids` names the records wanted (`[]` asks for the noun alone, with no read);
+  record's editor. An archived record is named too, with `archived: true`: the list marks it, and the
+  picker leaves it out. `ids` names the records wanted (`[]` asks for the noun alone, with no read);
   `nil` asks for every record `actor` may open whose name holds `search`, for the picker and the
   search. `site_id` is the reader's site, `nil` for a master, who reaches every site's.
 
@@ -38,14 +39,18 @@ defmodule MishkaCmsBuilder.OpenToAgents do
         def call(payload), do: {:reply, payload}
       end
 
+  A package that deletes a record for good turns agents off for it with
+  `MishkaCmsBuilder.AgentAccess.forget/2`.
+
   A document of another shape is dropped. A kind no package answers for has no noun: its records
   are listed by their id and are not offered in the picker.
 
   ## Queries
 
   Naming a page of rows reads once per section on the page (pages, layouts, error pages,
-  components) and asks once per kind, whatever the number of rows. Searching reads once per
-  section the person may open and asks once per kind; the picker reads one section.
+  components), once more for a section with an archived one among them, and asks once per kind, whatever
+  the number of rows. Searching reads each section the person may open twice, the archived ones too, and
+  asks once per kind; the picker reads one section.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -66,6 +71,7 @@ defmodule MishkaCmsBuilder.OpenToAgents do
           required(:name) => String.t(),
           required(:site_id) => String.t() | nil,
           required(:path) => String.t() | nil,
+          required(:archived) => boolean(),
           optional(:noun) => String.t() | nil
         }
 
@@ -116,7 +122,7 @@ defmodule MishkaCmsBuilder.OpenToAgents do
   @doc """
   The names of the documents of `switches` (rows of `MishkaCmsBuilder.AgentAccess`), as the
   `:document` calculation hands them: one `t:document/0` or `nil` per row, in order, `nil` for a
-  document that is gone or archived. A kind's record that is gone keeps the kind's `noun`, with a
+  document that is gone; an archived one says so (`archived`). A kind's record that is gone keeps the kind's `noun`, with a
   `nil` name and path. Read as the system: the rows were read as `actor`, and only
   their documents are named.
   """
@@ -135,7 +141,12 @@ defmodule MishkaCmsBuilder.OpenToAgents do
 
   defp named({:kind, key} = group, ids, actor) do
     %{noun: noun, documents: documents} = ask(key, actor, ids, nil)
-    gone = Map.new(ids, &{{group, &1}, %{id: &1, name: nil, site_id: nil, path: nil, noun: noun}})
+
+    gone =
+      Map.new(
+        ids,
+        &{{group, &1}, %{id: &1, name: nil, site_id: nil, path: nil, archived: false, noun: noun}}
+      )
 
     documents
     |> Map.new(&{{group, &1.id}, Map.put(&1, :noun, noun)})
@@ -143,11 +154,23 @@ defmodule MishkaCmsBuilder.OpenToAgents do
   end
 
   defp named(section, ids, _actor) do
+    ids = uuids(ids)
+    live = of_ids(section, :read_any, ids)
+
+    archived =
+      case ids -- Enum.map(live, & &1.id) do
+        [] -> []
+        missing -> of_ids(section, :master_archived, missing)
+      end
+
+    Map.new(live ++ archived, &{{section, &1.id}, &1})
+  end
+
+  defp of_ids(section, action, ids) do
     section
-    |> builder_query()
-    |> Ash.Query.filter(id in ^uuids(ids))
+    |> builder_query(action)
+    |> Ash.Query.filter(id in ^ids)
     |> read()
-    |> Map.new(&{{section, &1.id}, &1})
   end
 
   @doc """
@@ -181,7 +204,7 @@ defmodule MishkaCmsBuilder.OpenToAgents do
 
         target
         |> listed(actor, nil)
-        |> Enum.reject(&MapSet.member?(on, &1.id))
+        |> Enum.reject(&(&1.archived or MapSet.member?(on, &1.id)))
         |> Enum.sort_by(&String.downcase(&1.name))
 
       false ->
@@ -191,33 +214,41 @@ defmodule MishkaCmsBuilder.OpenToAgents do
 
   @doc """
   The ids of the documents `actor` may open whose name holds `search`, any case, across every
-  section and kind `actor` may open: what the list's search keeps.
+  section and kind `actor` may open, the archived ones too: what the list's search keeps.
   """
   @spec matching(String.t(), map() | nil) :: [String.t()]
   def matching(search, actor) when is_binary(search) do
     for {target, _label} <- targets(actor),
-        document <- listed(target, actor, String.trim(search)),
+        document <- searched_in(target, actor, String.trim(search)),
         do: document.id
   end
 
   def matching(_search, _actor), do: []
 
-  defp listed({:kind, key}, actor, search), do: ask(key, actor, nil, search).documents
+  defp searched_in({:kind, _key} = kind, actor, search), do: listed(kind, actor, search)
 
-  defp listed(section, actor, search) do
+  defp searched_in(section, actor, search),
+    do: listed(section, actor, search) ++ listed(section, actor, search, :master_archived)
+
+  defp listed(target, actor, search, action \\ :read_any)
+
+  defp listed({:kind, key}, actor, search, _action), do: ask(key, actor, nil, search).documents
+
+  defp listed(section, actor, search, action) do
     section
-    |> builder_query()
+    |> builder_query(action)
     |> reach(actor)
     |> named_like(search)
     |> read()
   end
 
-  defp builder_query(section) do
+  # `:read_any` leaves the archived ones out; `:master_archived` reads them alone.
+  defp builder_query(section, action) do
     section
     |> Section.normalize()
     |> Section.resource()
-    |> Ash.Query.for_read(:read_any, %{}, authorize?: false)
-    |> Ash.Query.select([:id, :name, :site_id])
+    |> Ash.Query.for_read(action, %{}, authorize?: false)
+    |> Ash.Query.select([:id, :name, :site_id, :archived_at])
   end
 
   defp reach(query, %{site_id: nil}), do: query
@@ -231,7 +262,16 @@ defmodule MishkaCmsBuilder.OpenToAgents do
   defp read(query) do
     case EveryPage.read(query, authorize?: false) do
       {:ok, records} ->
-        Enum.map(records, &%{id: &1.id, name: &1.name || &1.id, site_id: &1.site_id, path: nil})
+        Enum.map(
+          records,
+          &%{
+            id: &1.id,
+            name: &1.name || &1.id,
+            site_id: &1.site_id,
+            path: nil,
+            archived: not is_nil(&1.archived_at)
+          }
+        )
 
       {:error, _reason} ->
         []
@@ -392,7 +432,8 @@ defmodule MishkaCmsBuilder.OpenToAgents do
         id: id,
         name: name,
         site_id: Map.get(document, :site_id),
-        path: path(Map.get(document, :path))
+        path: path(Map.get(document, :path)),
+        archived: Map.get(document, :archived) == true
       }
     ]
 

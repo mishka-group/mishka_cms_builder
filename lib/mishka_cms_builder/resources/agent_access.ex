@@ -28,6 +28,12 @@ defmodule MishkaCmsBuilder.AgentAccess do
   (`MishkaCmsCore.Runtime.Resources.Validations.SameSiteReference`); a kind's record is the kind's
   to read, and the switch is turned from its editor, which the kind opened for that person.
 
+  ## An archived document, and one deleted for good
+
+  An archived document keeps its switch, since it may come back. One deleted for good loses it
+  (`forget/2`, from `MishkaCmsBuilder.Plugins.CloseToAgents`); the package of a kind calls it for the
+  records it deletes.
+
   ## Realtime
 
   Each change is published on `"builder_agent_access:<document_id>"`, so every editor open on the
@@ -64,6 +70,7 @@ defmodule MishkaCmsBuilder.AgentAccess do
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   require Ash.Query
+  require Logger
 
   @sections [:page, :layout, :error_page, :component, :kind]
 
@@ -446,7 +453,7 @@ defmodule MishkaCmsBuilder.AgentAccess do
               fn switches, context -> OpenToAgents.name_all(switches, context.actor) end do
       load [:section, :kind, :document_id]
 
-      description "The document's name and, for a kind's record, its editor's address; nil once it is gone"
+      description "The document's name and, for a kind's record, its editor's address, and whether it is archived; nil once it is gone"
     end
   end
 
@@ -554,6 +561,33 @@ defmodule MishkaCmsBuilder.AgentAccess do
       %Ash.BulkResult{status: :success} -> :ok
       %Ash.BulkResult{errors: [error | _rest]} -> {:error, error}
       %Ash.BulkResult{} -> {:error, :not_turned_off}
+    end
+  end
+
+  @doc """
+  Turns agents off for the document `document_id` of `section` on every site, as the system: it was
+  deleted for good. Always `:ok`, since the delete is done; a failure is logged, and leaves a row the list
+  still turns off.
+  """
+  @spec forget(section(), String.t()) :: :ok
+  def forget(section, document_id) when is_binary(document_id) do
+    __MODULE__
+    |> of_document(section, document_id)
+    |> Ash.bulk_destroy(:master_turn_off, %{},
+      authorize?: false,
+      strategy: [:stream],
+      notify?: true,
+      return_errors?: true
+    )
+    |> case do
+      %Ash.BulkResult{status: :success} ->
+        :ok
+
+      %Ash.BulkResult{errors: errors} ->
+        Logger.warning(
+          "[AgentAccess] agents were not turned off for the deleted document #{document_id}: " <>
+            inspect(errors)
+        )
     end
   end
 

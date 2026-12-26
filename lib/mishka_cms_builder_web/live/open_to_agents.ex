@@ -136,12 +136,12 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgents do
   @doc """
   The address of the editor `access`'s document opens in: the builder's for a page, a layout, an
   error page or a component, the kind's own for a kind's record (from `"builder:agent:documents"`),
-  `nil` for one that is gone.
+  `nil` for one that is gone, and for an archived one of the builder's own, which its editor does not open.
   """
   @spec editor_path(struct()) :: String.t() | nil
   def editor_path(%{section: :kind, document: %{path: path}}) when is_binary(path), do: path
   def editor_path(%{section: :kind}), do: nil
-  def editor_path(%{document: nil}), do: nil
+  def editor_path(%{document: document}) when is_nil(document) or document.archived, do: nil
   def editor_path(%{section: section, document_id: id}), do: Paths.builder_path(section, id)
 
   @doc "The Kind cell: Page, Layout, Error page, Component, or the kind's own word."
@@ -162,20 +162,25 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgents do
 
   defp kind_label(%{section: section}), do: section |> Section.normalize() |> Section.label()
 
-  @doc "The Name cell: the document's name, or that it is gone."
+  @doc "The Name cell: the document's name, marked when it is archived, or that it is gone."
   def name_cell(assigns) do
     ~H"""
-    <span
-      :if={@record.document[:name]}
-      class="block min-w-0 truncate text-[13px] font-semibold text-[#17161a]"
-    >
-      {@record.document.name}
+    <span :if={@record.document[:name]} class="flex min-w-0 items-center gap-2">
+      <span class="min-w-0 truncate text-[13px] font-semibold text-[#17161a]">
+        {@record.document.name}
+      </span>
+      <span
+        :if={@record.document[:archived]}
+        class="flex-none rounded-full bg-[#f2f1ec] px-2 py-0.5 text-[10.5px] font-bold text-[#5c5a55]"
+      >
+        {gettext("Archived")}
+      </span>
     </span>
     <span
       :if={!@record.document[:name]}
       class="block text-[12.5px] font-medium text-[#7c7a75] italic"
     >
-      {gettext("Gone or archived")}
+      {gettext("Gone")}
     </span>
     """
   end
@@ -191,8 +196,8 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgents do
 
   @doc """
   The Turned on cell: who turned agents on, as `viewer` may see them, and when. The viewer's own
-  switch reads You. An account the viewer's read did not return is a master's, so it reads Master,
-  as the editor's banner says. An account of the viewer's site whose address the viewer may not
+  switch reads You. An account the viewer's read did not return is a master's, so it reads "A master",
+  as the rest of the hub's page says. An account of the viewer's site whose address the viewer may not
   read (a site admin without the user area, under the core's field policy) reads "Another admin of
   this site"; anyone else reads their address.
   """
@@ -218,13 +223,12 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgents do
   defp by_name(%{turned_on_by_id: id}, %{id: id}) when is_binary(id), do: gettext("You")
 
   defp by_name(%{turned_on_by: nil, turned_on_by_id: id}, _viewer) when is_binary(id),
-    do: Helper.label(:master)
+    do: gettext("A master")
 
   defp by_name(%{turned_on_by: user}, viewer) do
-    with nil <- Helper.visible_to(user, viewer),
-         false <- Helper.master_user?(user) do
-      gettext("Another admin of this site")
-    else
+    case {Helper.visible_to(user, viewer), Helper.master_user?(user)} do
+      {nil, true} -> gettext("A master")
+      {nil, false} -> gettext("Another admin of this site")
       _named -> Presence.name(user, viewer)
     end
   end
