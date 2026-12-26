@@ -130,7 +130,9 @@ defmodule MishkaCmsBuilderWeb.Live.GraphPipesTest do
         |> Enum.map(& &1.id)
         |> Kernel.--(~w(p1 p2 p3 p4))
 
-      assert has_element?(view, "#pb-graph-edge-label-#{drawn}[data-ghost]", "Otherwise")
+      view |> element("#pb-graph-stage") |> render_click()
+      otherwise = "#pb-graph-edge-label-#{drawn}:not([data-ghost]):not([data-chosen])"
+      assert has_element?(view, otherwise, "Otherwise")
       assert has_element?(view, "#pb-graph-edge-label-#{drawn} [data-test-place='3/3']")
       assert has_element?(view, "[data-tree-row=#{drawn}] [data-tree-rule]", "otherwise")
       assert has_element?(view, "#pb-graph-edge-label-p3 [data-test-place='2/3']")
@@ -140,6 +142,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphPipesTest do
       assert has_element?(view, "#pb-graph-edge-label-#{drawn} [data-test-place='2/2']")
 
       {:ok, _session} = DocumentSession.apply_op(token, %{"kind" => "remove_edge", "id" => "p3"})
+      refute has_element?(view, "#pb-graph-edge-label-#{drawn}")
+      choose(view, drawn)
       assert has_element?(view, "#pb-graph-edge-label-#{drawn}[data-ghost]", "Always")
       refute has_element?(view, "[data-tree-row=#{drawn}] [data-tree-rule]")
     end
