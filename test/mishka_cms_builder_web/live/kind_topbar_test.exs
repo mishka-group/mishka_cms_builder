@@ -271,6 +271,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindTopbarTest do
       {:ok, view, _html} = live(conn, @stage)
       assert has_element?(view, "#pb-kind-stage[data-state=changes]")
       assert has_element?(view, "#pb-kind-stage-pill", "v3 draft · v2 live")
+      # On a narrow bar the pill gives way, and the count beside it stays whole.
+      assert has_element?(view, "#pb-kind-stage-pill.shrink")
+      assert has_element?(view, "#pb-kind-problems.flex-none")
       refute has_element?(view, "#pb-kind-stage-main #pb-kind-stage-pill")
 
       :ok = StageKind.Document.state(:live, :set)

@@ -743,6 +743,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
 
       refute_received {:preview, :start, _params}
     end
+
+    test "a warning that holds the publish is counted as one to fix, and the preview starts", %{
+      conn: conn
+    } do
+      {:ok, view, _html} = live(conn, @path)
+      edit(view, "work", "Untried")
+
+      assert has_element?(view, "#pb-kind-problems", "1 to fix")
+      assert has_element?(view, "#pb-kind-stage[data-state=blocked]")
+
+      render_hook(view, "preview_toggle", %{})
+      assert_receive {:preview, :start, _params}
+    end
   end
 
   describe "a refused open" do

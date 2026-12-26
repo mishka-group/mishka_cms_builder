@@ -426,6 +426,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
       assert has_element?(view, "#pb-kind-checks-summary", "1 stops a publish · 1 warning")
     end
 
+    test "a warning that holds the publish counts and reads as what stops it", %{conn: conn} do
+      view =
+        panel(conn, %{
+          findings: [
+            %{message: "Never tried.", level: :warning, holds: true},
+            %{message: "Careful.", level: :warning}
+          ]
+        })
+
+      assert has_element?(view, "#pb-kind-checks-title", "1 thing to fix")
+      assert has_element?(view, "#pb-kind-checks-summary", "1 stops a publish · 1 warning")
+    end
+
     test "notes have a chip of their own, so the chips add up to All", %{conn: conn} do
       view =
         panel(conn, %{
