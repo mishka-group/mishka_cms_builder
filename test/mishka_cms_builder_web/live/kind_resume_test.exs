@@ -11,6 +11,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindResumeTest do
   use MishkaCmsBuilder.LiveCase
 
   alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.EditorSession.Keeper
   alias MishkaCmsBuilder.Test.KeptKind
 
   @kept "/admin/dashboard/runtime/builder/test.kept/aba"
@@ -252,6 +253,30 @@ defmodule MishkaCmsBuilderWeb.Live.KindResumeTest do
 
   defp label({:ok, %{document: document}}),
     do: Enum.find_value(document.nodes, &(&1.id == "fetch" && &1.label))
+
+  test "a change whose save ends while the page opens again is kept, on the page and in the record",
+       %{conn: conn} do
+    {:ok, a, _html} = live(conn, @kept)
+    [token] = kept_tokens()
+    renamed(a, token, "From A")
+    leave(a)
+    page = get(conn, @kept)
+
+    KeptKind.Document.after_next_load("aba", fn ->
+      dirty(token, "Saved while it opens")
+      {:ok, _saved, _session} = Keeper.keep(token, &save/1, :infinity, DocumentSession)
+    end)
+
+    {:ok, back, _html} = live(page)
+    assert shows?(back, "Saved while it opens")
+    assert [_step | _older] = stored(token).past
+    assert label(KeptKind.Document.load(%{id: "aba"})) == "Saved while it opens"
+
+    renamed(back, token, "And the next")
+    assert label(KeptKind.Document.load(%{id: "aba"})) == "And the next"
+  end
+
+  defp save(session), do: DocumentSession.save(session, %{id: session.resource_id, actor: nil})
 
   test "a session no one wrote after goes on with its history", %{conn: conn} do
     {:ok, a, _html} = live(conn, @kept)

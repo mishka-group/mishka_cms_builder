@@ -21,8 +21,20 @@ defmodule MishkaCmsBuilder.Test.KeptKind.Document do
   @spec forget(String.t()) :: boolean()
   def forget(id), do: :persistent_term.erase({__MODULE__, id})
 
+  @doc "Runs `work` once, right after the next `load/1` of `id` read the record."
+  @spec after_next_load(String.t(), (-> term())) :: :ok
+  def after_next_load(id, work), do: :persistent_term.put({__MODULE__, :after_load, id}, work)
+
   @impl true
   def load(%{id: id} = ctx) do
+    read = read(ctx)
+    work = :persistent_term.get({__MODULE__, :after_load, id}, nil)
+    :persistent_term.erase({__MODULE__, :after_load, id})
+    if work, do: work.()
+    read
+  end
+
+  defp read(%{id: id} = ctx) do
     {:ok, loaded} = GraphDemo.Document.load(ctx)
 
     case :persistent_term.get({__MODULE__, id}, nil) do
