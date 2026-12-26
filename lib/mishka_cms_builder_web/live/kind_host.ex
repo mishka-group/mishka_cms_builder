@@ -473,17 +473,35 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
     case connected?(socket) do
       false -> opened(DocumentSession.build(attrs))
-      true -> resumed(Info.editor_key!(kind), attrs, catch_up(actor, params))
+      true -> resumed(kind, attrs, actor, params)
     end
   end
 
   defp opened({:ok, session}), do: {:ok, session, nil}
   defp opened({:error, reason}), do: {:error, reason}
 
-  defp resumed(section, attrs, opts) do
-    case DocumentSession.resume(section, attrs.resource_id, attrs.actor_id) do
-      {:ok, session} -> caught_up(session, attrs, opts)
+  defp resumed(kind, attrs, actor, params) do
+    with {:ok, session} <-
+           DocumentSession.resume(Info.editor_key!(kind), attrs.resource_id, attrs.actor_id),
+         {:newer, token} <- compared(session, attrs) do
+      Keeper.turn(token, fn -> read_again(token, kind, attrs, actor, params) end)
+    else
+      {:same, session} -> {:ok, session, nil}
       :error -> opened(DocumentSession.open(attrs))
+    end
+  end
+
+  # THE RECORD WAS READ BEFORE THE SESSION, so a save that ended in between makes the older one of
+  # the two look newer. Only when they differ are both read again, in the session's own turn, where
+  # no save runs: what differs then was written by someone else.
+  defp read_again(token, kind, attrs, actor, params) do
+    with {:ok, session} <- DocumentSession.fetch(token),
+         {:ok, loaded} <- load(kind, actor, params) do
+      now = %{document: loaded.document, saved_at: loaded[:saved_at], stamp: loaded[:stamp]}
+      caught_up(session, Map.merge(attrs, now), catch_up(actor, params))
+    else
+      :error -> opened(DocumentSession.open(attrs))
+      {:error, reason} -> {:error, reason}
     end
   end
 
@@ -501,25 +519,23 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   # with `load/1`'s `stamp` (another one than the session's is newer), or when it was written with
   # `saved_at`; without either the session goes on as it was. A catch-up refused anyway leaves the
   # session as it was and answers why, so the page says it instead of refusing every save after.
-  defp caught_up(%{stamp: kept} = session, %{stamp: written} = attrs, opts) when written != nil do
-    case written do
-      ^kept -> {:ok, session, nil}
-      _newer -> newer(session, attrs, opts)
+  defp caught_up(session, attrs, opts) do
+    case compared(session, attrs) do
+      {:same, session} -> {:ok, session, nil}
+      {:newer, _token} -> newer(session, attrs, opts)
     end
   end
 
-  defp caught_up(
-         %{saved_at: %DateTime{} = kept} = session,
-         %{saved_at: %DateTime{} = written} = attrs,
-         opts
-       ) do
-    case DateTime.compare(written, kept) do
-      :gt -> newer(session, attrs, opts)
-      _same_or_older -> {:ok, session, nil}
-    end
-  end
+  defp compared(%{stamp: kept} = session, %{stamp: written}) when written != nil,
+    do: said_newer(written != kept, session)
 
-  defp caught_up(session, _attrs, _opts), do: {:ok, session, nil}
+  defp compared(%{saved_at: %DateTime{} = kept} = session, %{saved_at: %DateTime{} = written}),
+    do: said_newer(DateTime.after?(written, kept), session)
+
+  defp compared(session, _attrs), do: {:same, session}
+
+  defp said_newer(true, session), do: {:newer, session.token}
+  defp said_newer(false, session), do: {:same, session}
 
   defp newer(%{dirty?: false} = session, attrs, _opts) do
     with {:ok, document} <- session.document_module.cast(attrs.document) do

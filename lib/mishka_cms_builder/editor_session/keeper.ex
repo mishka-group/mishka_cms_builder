@@ -42,7 +42,8 @@ defmodule MishkaCmsBuilder.EditorSession.Keeper do
 
   A page that takes over another session's document reads it with `fetch/2`, which waits for the
   write running for that session, so it starts from what the write settled (its stamp included),
-  not from the moment before.
+  not from the moment before. A page that comes back to its own session reads the record again in
+  `turn/2` when the two differ, for the same reason.
   """
 
   alias MishkaCmsBuilder.EditorSession
@@ -92,7 +93,16 @@ defmodule MishkaCmsBuilder.EditorSession.Keeper do
   """
   @spec fetch(String.t(), module()) :: {:ok, struct()} | :error
   def fetch(token, session \\ EditorSession) when is_binary(token),
-    do: :global.trans({{__MODULE__, token}, self()}, fn -> session.fetch(token) end, [node()])
+    do: turn(token, fn -> session.fetch(token) end)
+
+  @doc """
+  Runs `work` in the session's next turn: after the write running for it, if any, and before the
+  next one. What `work` reads of the session and of its record is then one state, never the record
+  from before a write beside the session from after it.
+  """
+  @spec turn(String.t(), (-> result)) :: result when result: term()
+  def turn(token, work) when is_binary(token) and is_function(work, 0),
+    do: :global.trans({{__MODULE__, token}, self()}, work, [node()])
 
   @doc """
   The write `keep/4` runs for a page editor's session: the session as stored, written into its
@@ -172,9 +182,7 @@ defmodule MishkaCmsBuilder.EditorSession.Keeper do
 
   # ONE WRITER PER SESSION. The lock is the session's, so the chrome's write, the one asked for on
   # the way out and the one a reopen asks for queue behind each other instead of racing to the row.
-  defp in_turn(token, write, module),
-    do:
-      :global.trans({{__MODULE__, token}, self()}, fn -> now(token, write, module) end, [node()])
+  defp in_turn(token, write, module), do: turn(token, fn -> now(token, write, module) end)
 
   # READ AFTER THE TURN COMES, so whatever the previous writer carried is already marked and only
   # the rest is written.

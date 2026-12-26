@@ -115,7 +115,8 @@ defmodule MishkaCmsBuilder.HistoryTimelineTest do
     end
 
     test "a younger one counts from now, the same in every clock" do
-      record = row(%{inserted_at: DateTime.add(DateTime.utc_now(), -47, :hour)})
+      last_moment = Date.utc_today() |> Date.add(-2) |> DateTime.new!(~T[23:59:59.999999])
+      record = row(%{inserted_at: last_moment})
       {attrs, words} = record |> render_row(master()) |> time_of(record)
 
       assert words == "2d ago"
