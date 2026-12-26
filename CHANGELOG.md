@@ -1,5 +1,7 @@
 # Changelog for MishkaCmsBuilder 0.0.6
 
+- A line of a graph kind's canvas with no label of its own shows its badge without being chosen when it has words among the lines beside it: the module of the kind's `edge_label_component` answers them with `label_text/2` (the edge and its siblings), such as "Otherwise" beside a condition
+- The Assets sheet says "No file matches your search" when a search finds none; it said that the folder is empty
 - "Select all" of the Assets sheet is shut while the sheet holds no file, or a search finds none: there is nothing to pick
 - A tab of an editor kind's Library may draw its own body instead of a list of entries, for rows that follow what is chosen on the canvas, are searched where they are kept or come a page at a time: its `palette` entry (or a `builder:components` plugin's) carries a `render`, a LiveComponent or `{module, function}`, drawn under the tabs while the tab is open with the assigns a rail tab gets (`MishkaCmsBuilderWeb.Live.KindParts.palette/2` and `drawn/2`)
 - The Library's search box (`MishkaCmsBuilderWeb.UIAdapters.Library.library_search/1`) takes an `id`, so a tab that draws its own body and searches it with the same box never puts two elements of one id on the page while the tabs change

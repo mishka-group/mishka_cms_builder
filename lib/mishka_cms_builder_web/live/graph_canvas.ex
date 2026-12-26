@@ -52,7 +52,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   `border` and `ink`); without `edge_colours` the builder draws its plain ones. The badge is a
   24 px pill; the chosen edge's badge has a violet ring and a caret, and a press on it opens the
   edge's right-press menu under it. An editor's chosen edge with no label shows a ghost badge
-  (dashed), worded by the kind's `edge_label_component`, so there is always something to press.
+  (dashed), worded by the kind's `edge_label_component`, so there is always something to press. An
+  edge with no label of its own shows its badge unchosen too, for a reader as well, when the module
+  of that component answers words for it among its siblings with `label_text/2` (the edge and its
+  `siblings`), such as "Otherwise" beside a condition.
   A port is a 24 px press area round its dot; a free port shows on hover and on the chosen card. A
   drag from the port a line starts at draws one more line, so the kind says whether there may be
   two; on a line the person chose it carries that line's end.
@@ -1686,6 +1689,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   def canvas(%{session: session} = assigns) do
     scene = assigns.scene || scene(session.document, assigns.kind)
 
+    siblings = siblings(session.document)
+
     assigns =
       assign(assigns,
         graph: session.document,
@@ -1699,7 +1704,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
           for(edge <- session.document.edges, route = scene.routes[edge.id], do: {edge, route}),
         pluses: Map.new(scene.routes, fn {id, route} -> {id, plus_at(route)} end),
         lines_out: lines_out(session.document, scene.routes),
-        siblings: siblings(session.document),
+        siblings: siblings,
         node_component: assigns.kind |> Info.graph_node_component() |> set(),
         container_component: assigns.kind |> Info.graph_container_component() |> set(),
         edge_label_component: assigns.kind |> Info.graph_edge_label_component() |> set(),
@@ -1715,7 +1720,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         edge_bend:
           edge_bend(assigns.editable?, session.selection, scene, Scene.options(assigns.kind)),
         trunks: trunks(scene),
-        badges: badges(session.document.edges, session.selection, assigns.editable?),
+        badges: badges(session, siblings, beside_words(assigns.kind), assigns.editable?),
         connect?: assigns.editable? and Info.graph_connect!(assigns.kind),
         join: Info.graph_edges_join!(assigns.kind),
         sides: Info.graph_ports!(assigns.kind)[:sides],
@@ -3168,13 +3173,28 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   defp stroke(width, true), do: max(width + 1, 3)
   defp stroke(width, false), do: width
 
-  # Which edges show a badge: those with a label, and the chosen one for an editor even without
-  # one (a ghost badge, worded by the kind's `edge_label_component`), so there is something to
-  # press for its menu.
-  defp badges(edges, selection, editable?),
-    do: Map.new(edges, &{&1.id, badge(&1, editable? and selected?(selection, :edge, &1.id))})
+  # Which edges show a badge: those with a label or with words among their siblings, and the chosen
+  # one for an editor even without either (a ghost badge, worded by the kind's
+  # `edge_label_component`), so there is something to press for its menu.
+  defp badges(%{document: %{edges: edges}, selection: selection}, siblings, words, editable?) do
+    Map.new(edges, fn edge ->
+      text = edge.label || words.(edge, siblings[edge.id])
+      {edge.id, badge(text, editable? and selected?(selection, :edge, edge.id))}
+    end)
+  end
 
-  defp badge(%{label: label}, _chosen?) when is_binary(label) and label != "", do: :label
+  # A kind's words for an edge beside the others that leave its card, when its component's module
+  # says them (`label_text/2`).
+  defp beside_words(kind) do
+    with {:ok, {module, _function}} <- Info.graph_edge_label_component(kind),
+         true <- Code.ensure_loaded?(module) and function_exported?(module, :label_text, 2) do
+      &module.label_text/2
+    else
+      _none -> fn _edge, _siblings -> nil end
+    end
+  end
+
+  defp badge(text, _chosen?) when is_binary(text) and text != "", do: :label
   defp badge(_edge, true), do: :ghost
   defp badge(_edge, false), do: nil
 

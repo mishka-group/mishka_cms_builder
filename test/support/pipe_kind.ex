@@ -37,6 +37,10 @@ defmodule MishkaCmsBuilder.Test.PipeKind do
   def rule_text(%{tone: :ok}, _siblings), do: "when: saved"
   def rule_text(edge, siblings), do: (otherwise?(edge, siblings) && "otherwise") || nil
 
+  @doc "The words of a pipe among its siblings, so an otherwise path has its badge unchosen."
+  def label_text(edge, siblings),
+    do: edge.label || (otherwise?(edge, siblings) && "Otherwise") || nil
+
   @doc """
   A pipe's badge: its label, "Otherwise" for an unnamed plain one beside a named one, or
   "Always", with its place among its siblings (`data-test-place`, such as `2/3`).
