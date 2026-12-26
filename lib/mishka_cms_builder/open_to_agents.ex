@@ -65,13 +65,17 @@ defmodule MishkaCmsBuilder.OpenToAgents do
   @event "builder:agent:documents"
   @sections [:page, :layout, :error_page, :component]
 
-  @typedoc "A document as the list names it; a kind's record also carries its kind's `noun`."
+  @typedoc """
+  A document as the list names it. A page carries its `title` beside its short `name`; the other
+  sections have none. A kind's record also carries its kind's `noun`.
+  """
   @type document :: %{
           required(:id) => String.t(),
           required(:name) => String.t(),
           required(:site_id) => String.t() | nil,
           required(:path) => String.t() | nil,
           required(:archived) => boolean(),
+          optional(:title) => String.t() | nil,
           optional(:noun) => String.t() | nil
         }
 
@@ -191,7 +195,7 @@ defmodule MishkaCmsBuilder.OpenToAgents do
   @doc """
   The documents of `target` that `actor` may turn agents on for and has not yet: a site user's own
   site's (a shared component is not one a site user edits), every site's and the shared ones for a
-  master. Each is `t:document/0`, sorted by name. One read of the target, one of its switches.
+  master. Each is `t:document/0`, sorted by what it is read by, its title or its name. One read of the target, one of its switches.
   """
   @spec candidates(target() | nil, map() | nil) :: [document()]
   def candidates(nil, _actor), do: []
@@ -205,7 +209,7 @@ defmodule MishkaCmsBuilder.OpenToAgents do
         target
         |> listed(actor, nil)
         |> Enum.reject(&(&1.archived or MapSet.member?(on, &1.id)))
-        |> Enum.sort_by(&String.downcase(&1.name))
+        |> Enum.sort_by(&String.downcase(&1[:title] || &1.name))
 
       false ->
         []
@@ -213,8 +217,8 @@ defmodule MishkaCmsBuilder.OpenToAgents do
   end
 
   @doc """
-  The ids of the documents `actor` may open whose name holds `search`, any case, across every
-  section and kind `actor` may open, the archived ones too: what the list's search keeps.
+  The ids of the documents `actor` may open whose name, or a page's title, holds `search`, any case,
+  across every section and kind `actor` may open, the archived ones too: what the list's search keeps.
   """
   @spec matching(String.t(), map() | nil) :: [String.t()]
   def matching(search, actor) when is_binary(search) do
@@ -238,7 +242,7 @@ defmodule MishkaCmsBuilder.OpenToAgents do
     section
     |> builder_query(action)
     |> reach(actor)
-    |> named_like(search)
+    |> named_like(search, section)
     |> read()
   end
 
@@ -248,15 +252,28 @@ defmodule MishkaCmsBuilder.OpenToAgents do
     |> Section.normalize()
     |> Section.resource()
     |> Ash.Query.for_read(action, %{}, authorize?: false)
-    |> Ash.Query.select([:id, :name, :site_id, :archived_at])
+    |> Ash.Query.select([:id, :name, :site_id, :archived_at] ++ title(section))
   end
+
+  # A page alone has a title beside its name.
+  defp title(:page), do: [:title]
+  defp title(_section), do: []
 
   defp reach(query, %{site_id: nil}), do: query
   defp reach(query, %{site_id: site_id}), do: Ash.Query.filter(query, site_id == ^site_id)
 
-  defp named_like(query, search) when search in [nil, ""], do: query
+  defp named_like(query, search, _section) when search in [nil, ""], do: query
 
-  defp named_like(query, search),
+  defp named_like(query, search, :page) do
+    words = String.downcase(search)
+
+    Ash.Query.filter(
+      query,
+      contains(string_downcase(name), ^words) or contains(string_downcase(title), ^words)
+    )
+  end
+
+  defp named_like(query, search, _section),
     do: Ash.Query.filter(query, contains(string_downcase(name), ^String.downcase(search)))
 
   defp read(query) do
@@ -267,6 +284,7 @@ defmodule MishkaCmsBuilder.OpenToAgents do
           &%{
             id: &1.id,
             name: &1.name || &1.id,
+            title: titled(&1),
             site_id: &1.site_id,
             path: nil,
             archived: not is_nil(&1.archived_at)
@@ -277,6 +295,11 @@ defmodule MishkaCmsBuilder.OpenToAgents do
         []
     end
   end
+
+  defp titled(%{title: title, name: name}) when is_binary(title) and title not in ["", name],
+    do: title
+
+  defp titled(_record), do: nil
 
   defp switched_on(target, actor) do
     AgentAccess
@@ -308,7 +331,7 @@ defmodule MishkaCmsBuilder.OpenToAgents do
     end
   end
 
-  @doc "The table's search: `query` kept to the switches whose document's name holds `value`."
+  @doc "The table's search: `query` kept to the switches whose document's name or title holds `value`."
   @spec searched(Ash.Query.t(), String.t(), map()) :: Ash.Query.t()
   def searched(query, value, context) do
     ids = matching(value, context[:current_user])
@@ -322,17 +345,32 @@ defmodule MishkaCmsBuilder.OpenToAgents do
 
   @doc """
   The form's document picker: the `candidates/2` of the kind picked in it (the form's own params, so
-  the list follows a new pick), as `{label, id}`, a master's under the name of each document's site
+  the list follows a new pick), as `{label, id}`, the label a page's title with its short name after
+  it, so a search in the picker finds either, a master's under the name of each document's site
   (Shared for a shared one). None before a kind is picked.
   """
   @spec candidate_options(map()) :: list()
   def candidate_options(%{current_user: actor} = state) do
     state
-    |> picked(:target)
-    |> target()
+    |> picked_target()
     |> candidates(actor)
     |> options(actor)
   end
+
+  @doc "Whether the form names a kind yet: its document picker opens only then."
+  @spec kind_picked?(map()) :: boolean()
+  def kind_picked?(state), do: not is_nil(picked_target(state))
+
+  @doc "The line under the form's document picker: to pick a kind while none is picked, else nil."
+  @spec pick_help(map()) :: String.t() | nil
+  def pick_help(state) do
+    case kind_picked?(state) do
+      true -> nil
+      false -> gettext("Pick a kind first.")
+    end
+  end
+
+  defp picked_target(state), do: state |> picked(:target) |> target()
 
   defp options(documents, %{site_id: nil}) do
     names = site_names(documents)
@@ -341,11 +379,16 @@ defmodule MishkaCmsBuilder.OpenToAgents do
     |> Enum.group_by(&Map.get(names, &1.site_id))
     |> Enum.sort_by(fn {site, _documents} -> {not is_nil(site), site} end)
     |> Enum.map(fn {site, documents} ->
-      {site || gettext("Shared"), Enum.map(documents, &{&1.name, &1.id})}
+      {site || gettext("Shared"), Enum.map(documents, &option/1)}
     end)
   end
 
-  defp options(documents, _site_user), do: Enum.map(documents, &{&1.name, &1.id})
+  defp options(documents, _site_user), do: Enum.map(documents, &option/1)
+
+  defp option(%{title: title} = document) when is_binary(title),
+    do: {"#{title} · #{document.name}", document.id}
+
+  defp option(document), do: {document.name, document.id}
 
   defp site_names(documents) do
     ids = documents |> Enum.map(& &1.site_id) |> Enum.reject(&is_nil/1) |> Enum.uniq()

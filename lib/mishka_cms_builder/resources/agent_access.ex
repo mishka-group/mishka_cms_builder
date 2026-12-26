@@ -165,7 +165,7 @@ defmodule MishkaCmsBuilder.AgentAccess do
           apply fn query, value, context -> OpenToAgents.searched(query, value, context) end
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "Search by name") end
+            label fn -> dgettext("mishka_gervaz", "Search by title or name") end
           end
         end
 
@@ -226,6 +226,8 @@ defmodule MishkaCmsBuilder.AgentAccess do
       end
 
       empty_state message: dgettext_noop("mishka_gervaz", "No document is open to agents"),
+                  filtered_message:
+                    dgettext_noop("mishka_gervaz", "No document open to agents matches"),
                   icon: "hero-sparkles"
     end
 
@@ -257,16 +259,19 @@ defmodule MishkaCmsBuilder.AgentAccess do
 
         field :document_id, :select do
           required true
+          readonly fn state -> not OpenToAgents.kind_picked?(state) end
           mode :search
           page_size 15
           options fn state -> OpenToAgents.candidate_options(state) end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Document") end
-            placeholder fn -> dgettext("mishka_gervaz", "Search by name") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search by title or name") end
+            description fn state -> OpenToAgents.pick_help(state) end
+            no_match_text fn -> dgettext("mishka_gervaz", "No document matches") end
 
             empty_text fn ->
-              dgettext("mishka_gervaz", "Pick a kind first, or none is left to open")
+              dgettext("mishka_gervaz", "No document of this kind is left to open")
             end
           end
         end
