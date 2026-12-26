@@ -287,11 +287,12 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
         count: warnings
       )
 
-  defp title(%{error: errors}),
+  # As the ring counts: the line under it says how many of them stop a publish.
+  defp title(%{error: errors, warning: warnings}),
     do:
       gettext(
         ".input {$count :number}\n.match $count\none {{1 thing to fix}}\n* {{{$count} things to fix}}",
-        count: errors
+        count: errors + warnings
       )
 
   defp summary_line(%{error: 0, warning: 0}, _publish, live) when is_binary(live),

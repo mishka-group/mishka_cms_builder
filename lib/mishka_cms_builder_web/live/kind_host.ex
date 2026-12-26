@@ -1189,8 +1189,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_event("panes", params, socket) when is_map(params),
     do: {:halt, restore_panes(socket, params)}
 
+  def handle_event("toggle_command", %{"open" => false}, socket),
+    do: {:halt, assign(socket, :command_open, false)}
+
   def handle_event("toggle_command", _params, socket),
-    do: {:halt, update(socket, :command_open, &(not &1))}
+    do: {:halt, assign(socket, command_open: not socket.assigns.command_open, command_query: "")}
 
   def handle_event("command_query", %{"value" => value}, socket),
     do: {:halt, assign(socket, :command_query, value)}
@@ -1203,7 +1206,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   end
 
   def handle_event("shortcut", %{"key" => "command"}, socket),
-    do: {:halt, assign(socket, :command_open, true)}
+    do: {:halt, assign(socket, command_open: true, command_query: "")}
 
   def handle_event("shortcut", %{"key" => "escape"}, socket),
     do: {:halt, assign(socket, command_open: false, window: nil)}
