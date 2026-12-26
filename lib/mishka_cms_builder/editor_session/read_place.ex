@@ -16,7 +16,7 @@ defmodule MishkaCmsBuilder.EditorSession.ReadPlace do
   that node, in its parent, whatever `parent_id` says.
 
   For a `move` the moved node itself is not counted, as `MishkaCmsCore.Runtime.Authoring.Tree.move/4`
-  counts.
+  counts. A move to where the node stands already keeps the blank text around it, so it changes nothing.
   """
 
   alias MishkaCmsCore.Runtime.Authoring.Tree
@@ -35,7 +35,7 @@ defmodule MishkaCmsBuilder.EditorSession.ReadPlace do
 
     case named["kind"] do
       kind when kind in ["insert", :insert] -> named |> Map.delete("node_id") |> placed(tree)
-      kind when kind in ["move", :move] -> placed(named, tree)
+      kind when kind in ["move", :move] -> named |> placed(tree) |> staying(tree)
       _another -> {:ok, params}
     end
   end
@@ -69,6 +69,27 @@ defmodule MishkaCmsBuilder.EditorSession.ReadPlace do
          |> Map.merge(%{"parent_id" => parent_id || "root", "index" => at + on})}
     end
   end
+
+  # The blank text between two elements is on one side of the place or on the other, which a reader
+  # cannot tell apart, so a node that stays among the same neighbours stays where it is stored.
+  defp staying({:ok, %{"node_id" => id, "index" => index} = op}, tree) when is_binary(id) do
+    parent = parent(tree, op)
+
+    with %{parent_id: held} <- Tree.get(tree, id),
+         true <- (held || :root) == parent,
+         stands when is_integer(stands) <- tree |> Tree.children(parent) |> at(id),
+         others = siblings(tree, parent, id),
+         true <- seen_before(others, stands) == seen_before(others, index) do
+      {:ok, %{op | "index" => stands}}
+    else
+      _moves -> {:ok, op}
+    end
+  end
+
+  defp staying(placed, _tree), do: placed
+
+  defp seen_before(siblings, index),
+    do: siblings |> Enum.take(index) |> Enum.count(&(not blank?(&1)))
 
   defp siblings(tree, parent, moved),
     do: tree |> Tree.children(parent) |> Enum.reject(&(&1.id == moved))

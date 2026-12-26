@@ -357,7 +357,8 @@ defmodule MishkaCmsBuilder.AgentDocumentTest do
             %{"kind" => "delete_attr", "node_id" => h1, "name" => "title"},
             %{"kind" => "set_attr", "node_id" => a, "name" => "href", "value" => "/x"},
             %{"kind" => "reset_styles", "node_id" => h1, "bucket" => "base"},
-            %{"kind" => "move", "node_id" => hr, "after" => element_id(document, "p")}
+            %{"kind" => "move", "node_id" => hr, "after" => element_id(document, "p")},
+            %{"kind" => "move", "node_id" => a, "before" => element_id(document, "p")}
           ],
           dry_run <- [true, false] do
         assert {:error, refused} = edit([fits, op], ctx, dry_run)
