@@ -105,6 +105,7 @@ defmodule MishkaCmsBuilder.EditorSession do
   alias MishkaCmsBuilder.ControlNames
   alias MishkaCmsBuilder.EditorSession.Journal
   alias MishkaCmsBuilder.EditorSession.ReadPlace
+  alias MishkaCmsBuilder.EditorSession.ReadText
   alias MishkaCmsBuilder.PartPlacement
   alias MishkaCmsBuilder.Placement
   alias MishkaCmsBuilder.TablePlacement
@@ -507,9 +508,12 @@ defmodule MishkaCmsBuilder.EditorSession do
   `refused: fun` words the refusal of an op that will not apply: `fun.(at, params, reason)`, `at`
   counted from 1, answers what comes back as the error in the reason's place.
 
-  `place: :as_read` takes the place of an `insert` and a `move` as an agent says it, by what it read of
-  the document (`MishkaCmsBuilder.EditorSession.ReadPlace`); without it an index counts every child of
-  the parent, the blank text between two elements too, as the canvas sends it.
+  `place: :as_read` takes an op as an agent says it, by what it read of the document: the place of an
+  `insert` and a `move` (`MishkaCmsBuilder.EditorSession.ReadPlace`), and the element that holds the
+  words of a `set_text` (`MishkaCmsBuilder.EditorSession.ReadText`). An op that leaves the document as
+  it was is then refused with `:unchanged`, and so is a run that does. Without it an index counts every
+  child of the parent, the blank text between two elements too, as the canvas sends it, and an op that
+  changes nothing passes, as a field left without an edit does.
 
   `asked: ask` says the site's assistant made the run because `opts[:actor]`, the person on the page,
   asked it to (`MishkaCmsBuilder.Assistant.ask/3`). Whether that still holds is asked before anything
@@ -598,18 +602,26 @@ defmodule MishkaCmsBuilder.EditorSession do
   # created has to see it. The session is threaded too, because containment and id generation both
   # read the palette off it.
   defp fold_ops(session, params_list, opts) do
+    with {:ok, tree, focus} <- folded(session, params_list, opts),
+         :ok <- changed(opts[:place], tree, session.tree),
+         do: {:ok, tree, focus}
+  end
+
+  defp folded(session, params_list, opts) do
     params_list
     |> Enum.with_index(1)
     |> Enum.reduce_while({:ok, session.tree, nil}, fn {params, at}, {:ok, tree, _focus} ->
       staged = %{session | tree: tree}
 
-      with {:ok, params} <- stored_place(opts[:place], params, tree),
+      with {:ok, params} <- as_stored(opts[:place], params, tree),
            {:ok, built} <- Op.build(params),
            {:ok, op} <- Events.before_node(built.kind, built, node_meta(staged)),
            :ok <- authorize(staged, op),
            :ok <- check_containment(staged, op),
-           {:ok, next, focus} <- run(op, tree) do
-        {:cont, {:ok, settled(next, op, focus, staged, session.tree), focus}}
+           {:ok, next, focus} <- run(op, tree),
+           settled = settled(next, op, focus, staged, session.tree),
+           :ok <- changed(opts[:place], settled, tree) do
+        {:cont, {:ok, settled, focus}}
       else
         {:error, reason} -> {:halt, {:error, worded(opts[:refused], at, params, reason)}}
         error -> {:halt, error}
@@ -617,8 +629,37 @@ defmodule MishkaCmsBuilder.EditorSession do
     end)
   end
 
-  defp stored_place(:as_read, params, tree), do: ReadPlace.params(params, tree)
-  defp stored_place(_as_stored, params, _tree), do: {:ok, params}
+  defp as_stored(:as_read, params, tree) do
+    with {:ok, params} <- ReadPlace.params(params, tree), do: ReadText.params(params, tree)
+  end
+
+  defp as_stored(_as_stored, params, _tree), do: {:ok, params}
+
+  # AN AGENT READS "ok" AS "IT IS DONE", so what left the document as it was is said to be nothing.
+  # Told by the HEEx each changed node writes, since a node may hold what is never written.
+  defp changed(:as_read, tree, before),
+    do: if(same?(tree, before), do: {:error, :unchanged}, else: :ok)
+
+  defp changed(_as_stored, _tree, _before), do: :ok
+
+  defp same?(%{roots: roots} = tree, %{roots: roots} = before)
+       when map_size(tree.nodes) == map_size(before.nodes),
+       do: Enum.all?(tree.nodes, fn {id, node} -> alike?(node, before.nodes[id]) end)
+
+  defp same?(_tree, _before), do: false
+
+  defp alike?(node, node), do: true
+
+  defp alike?(
+         %{parent_id: parent, children: children} = node,
+         %{parent_id: parent, children: children} = was
+       ),
+       do: alone(node) == alone(was)
+
+  defp alike?(_node, _was), do: false
+
+  defp alone(%{id: id} = node),
+    do: Serializer.serialize_node(%Tree{nodes: %{id => %{node | children: []}}, roots: [id]}, id)
 
   defp worded(nil, _at, _params, reason), do: reason
   defp worded(refused, at, params, reason), do: refused.(at, params, reason)
