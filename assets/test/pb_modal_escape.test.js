@@ -105,12 +105,12 @@ describe("escape with no modal of that kind open", () => {
     expect(ctx.pushed).toEqual([["shortcut", { key: "escape", node_id: "h1" }]]);
   });
 
-  // The command palette and the media preview bind no escape of their own, and Settings drops its
+  // The media preview binds no escape of its own, and Settings drops its
   // binding while a sheet is over it: the editor's `shortcut("escape", …)` is what closes each, so
-  // none carries the mark and the hook must still push.
+  // neither carries the mark and the hook must still push.
   it("still reaches the editor for an overlay that does not close itself", () => {
     const ctx = chrome(
-      '<div id="pb-command"><div></div></div>' +
+      '<div id="pb-media-preview"><div></div></div>' +
         '<div id="pb-settings-modal" class="hidden" phx-key="escape"><section></section></div>',
     );
 

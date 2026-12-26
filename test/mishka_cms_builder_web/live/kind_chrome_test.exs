@@ -735,6 +735,23 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       assert view |> query("[data-testid=graph-container]") |> Enum.count() == before + 1
       assert has_element?(view, "#pb-command")
     end
+
+    test "Escape closes it, and it opens again with no words in its search", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      for again <- [["shortcut", %{"key" => "command"}], ["toggle_command", %{}]] do
+        render_hook(view, "shortcut", %{"key" => "command"})
+        view |> element("#pb-command-form") |> render_change(%{"value" => "undo"})
+        assert has_element?(view, "#pb-command-input[value=undo]")
+
+        for _press <- 1..2, do: render_hook(view, "toggle_command", %{"open" => false})
+        refute has_element?(view, "#pb-command")
+
+        apply(Phoenix.LiveViewTest, :render_hook, [view | again])
+        assert has_element?(view, "#pb-command[data-pb-modal][phx-key=escape]")
+        refute has_element?(view, "#pb-command-input[value=undo]")
+      end
+    end
   end
 
   test "the ••• menu lists the session's steps, the sheet, the palette and the code",

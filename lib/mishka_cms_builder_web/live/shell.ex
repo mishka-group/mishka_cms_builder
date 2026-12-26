@@ -2103,12 +2103,16 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
   @doc """
   ⌘K — actions first, then the admin routes to jump to. A command is pushed as its key, which the
   editor answers by that name; one whose `config` names an `event` is pushed as that event with
-  its `value` and closes the palette, so it does what the button it stands for does.
+  its `value` and closes the palette, so it does what the button it stands for does. Escape closes
+  it, from its search too, so it is marked `data-pb-modal`: the keyboard hook leaves the key to it.
   """
   def command_palette(assigns) do
     ~H"""
     <div
       id="pb-command"
+      data-pb-modal
+      phx-window-keydown={JS.push("toggle_command", value: %{open: false})}
+      phx-key="escape"
       class={[
         "fixed inset-0 z-[95] flex items-start justify-center bg-(--pb-scrim)/[.44] px-5 pt-[11vh]",
         full_bleed(:shade)

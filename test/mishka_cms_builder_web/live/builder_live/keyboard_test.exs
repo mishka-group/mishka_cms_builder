@@ -239,18 +239,17 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.KeyboardTest do
       refute has_element?(view, "[data-pb-modal]")
     end
 
-    test "and the command palette, which the editor's escape closes, does not", %{
-      conn: conn,
-      page: page
-    } do
+    test "and the command palette, whose search has the caret, opened again with no words in it",
+         %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
 
       render_click(view, "toggle_command", %{})
-      assert has_element?(view, "#pb-command")
-      refute has_element?(view, "[data-pb-modal]")
-
-      render_click(view, "shortcut", %{"key" => "escape"})
+      view |> element("#pb-command-form") |> render_change(%{"value" => "undo"})
+      view |> element("#pb-command[data-pb-modal]") |> render_keydown(%{"key" => "Escape"})
       refute has_element?(view, "#pb-command")
+
+      render_click(view, "toggle_command", %{})
+      refute has_element?(view, "#pb-command-input[value=undo]")
     end
   end
 end

@@ -3929,8 +3929,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     end
   end
 
+  def handle_event("toggle_command", %{"open" => false}, socket),
+    do: {:noreply, assign(socket, :command_open, false)}
+
   def handle_event("toggle_command", _params, socket),
-    do: {:noreply, update(socket, :command_open, &(!&1))}
+    do: {:noreply, assign(socket, command_open: !socket.assigns.command_open, command_query: "")}
 
   def handle_event("command_query", %{"value" => value}, socket),
     do: {:noreply, assign(socket, :command_query, value)}
