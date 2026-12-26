@@ -138,6 +138,19 @@ defmodule MishkaCmsBuilderWeb.Live.KindHoldTest do
     refute has_element?(second, "#pb-kind-who-drawer")
   end
 
+  test "a press outside closes a drawer, and a window with a field but no button that closes it",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    for {key, body} <- [{"about", "About it"}, {"rename", "Rename it"}] do
+      render_click(view, "kind_action", %{"key" => key})
+      assert has_text?(view, "#pb-kind-window", body)
+
+      press_outside(view)
+      refute has_element?(view, "#pb-kind-window")
+    end
+  end
+
   test "a page that watches opens no window that saves, by its button or a sent event, and says why",
        %{conn: conn, site: site} do
     {first, second, _holder} = two(conn, site)

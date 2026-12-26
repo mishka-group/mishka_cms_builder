@@ -214,15 +214,21 @@ defmodule MishkaCmsBuilder.Test.StageKind.Document do
 end
 
 defmodule MishkaCmsBuilder.Test.StageKind.PublishWindow do
-  @moduledoc "The kind's publish form: one line; the test sends its answer."
+  @moduledoc "The kind's publish form: the note of what changed and Cancel; the test sends its answer."
   use Phoenix.LiveComponent
+
+  @impl true
+  def handle_event("noted", %{"note" => note}, socket),
+    do: {:noreply, assign(socket, :note, note)}
 
   @impl true
   def render(assigns) do
     ~H"""
-    <p id={@id}>
+    <form id={@id} phx-change="noted" phx-target={@myself}>
       What changed? <span :if={@params[:typed]} data-typed>{@params.typed["note"]}</span>
-    </p>
+      <textarea name="note">{assigns[:note]}</textarea>
+      <button type="button" phx-click="close_window">Cancel</button>
+    </form>
     """
   end
 end

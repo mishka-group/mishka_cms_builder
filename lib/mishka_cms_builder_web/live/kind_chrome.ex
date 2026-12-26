@@ -969,11 +969,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
   # A kind's `{:window, module}` or `{:drawer, module}` button: its LiveComponent, over the page. A
   # window is the kind's `chrome` `window` box (its width and corners), in the middle of the page
-  # and never taller than the screen; below 680px it takes the whole screen. A press outside it
-  # or Escape closes it. Escape is its own (`data-pb-modal`), as the sheet's is: the editor's keys
-  # stand back in a field, and a window's form puts the focus in its first one.
+  # and never taller than the screen; below 680px it takes the whole screen. Escape closes it, and
+  # so does a press outside it unless that would lose what is typed (`outside/1`). Escape is its own
+  # (`data-pb-modal`), as the sheet's is: the editor's keys stand back in a field, and a window's
+  # form puts the focus in its first one.
   defp window(assigns) do
-    assigns = assign(assigns, :box, Info.chrome_window!(assigns.kind))
+    assigns =
+      assign(assigns,
+        box: Info.chrome_window!(assigns.kind),
+        outside: outside(assigns.window)
+      )
 
     ~H"""
     <div
@@ -990,7 +995,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       <div
         id="pb-kind-window-box"
         data-pb-island={Shell.island?(@kind)}
-        phx-click-away="close_window"
+        phx-click-away={@outside}
+        data-close={JS.push("close_window")}
         style={
           @window.as != :drawer && "max-width:#{@box[:width]}px; border-radius:#{@box[:radius]}px"
         }
@@ -1018,6 +1024,21 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       </div>
     </div>
     """
+  end
+
+  # A press beside a window with a field loses what is typed without a word, so it closes only a
+  # window with none, such as a yes or no, and one that draws no button of its own that closes it.
+  # The box is asked as it stands at the press, so a kind says nothing about its windows.
+  @field "form, input, select, textarea, [contenteditable]"
+  @kept ":has(#{@field}):has([phx-click*=close_window])"
+
+  defp outside(%{as: :drawer}), do: JS.push("close_window")
+
+  defp outside(%{module: module}) do
+    case KindHost.watching?(module) do
+      true -> JS.push("close_window")
+      false -> JS.exec("data-close", to: "#pb-kind-window-box:not(#{@kept})")
+    end
   end
 
   defp footer(kind) do

@@ -203,7 +203,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   made, and closes the toast.
 
   A window a `{:window, module}` or `{:drawer, module}` button opened closes itself once its work
-  is done with `close_window/0`.
+  is done with `close_window/0`. Escape closes any of them, and a press outside closes a drawer, a
+  window that only shows something (`watching?/0`) and one with no field to fill in. A window with a
+  field stays, so nothing typed is lost by a press beside it: it draws a Cancel or an X of its own,
+  a button with `phx-click="close_window"`. One that draws none closes by a press outside too.
 
   ## Smaller rules
 
@@ -1944,7 +1947,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     end
   end
 
-  defp watching?(module),
+  @doc false
+  @spec watching?(module()) :: boolean()
+  def watching?(module),
     do:
       Code.ensure_loaded?(module) and function_exported?(module, :watching?, 0) and
         module.watching?()
