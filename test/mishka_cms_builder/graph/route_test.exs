@@ -319,6 +319,22 @@ defmodule MishkaCmsBuilder.Graph.RouteTest do
       end
     end
 
+    test "an outer lane between two ports on one line goes round both boxes, out of each side" do
+      beside = %{@box | x: 123}
+      above = %{@box | y: 245}
+
+      for {to, side} <- [{beside, :right}, {beside, :left}, {above, :top}, {above, :bottom}] do
+        route = Route.path(@box, to, ports: [sides: [side]])
+        [first, second | _rest] = route.points
+        [last, before | _rest] = Enum.reverse(route.points)
+
+        assert {route.from_side, route.to_side} == {side, side}
+        assert straight?(route.points)
+        assert leaves?(first, second, side)
+        assert leaves?(last, before, side)
+      end
+    end
+
     test "corners are rounded in d, and the points keep the square corners" do
       route = Route.path(@box, %{@box | x: 900, y: 700})
 
