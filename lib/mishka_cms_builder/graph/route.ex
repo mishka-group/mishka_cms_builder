@@ -30,7 +30,8 @@ defmodule MishkaCmsBuilder.Graph.Route do
   moves none of its side ports. Edges that share a side each get their own slot on it, in the
   order of their other ends (`MishkaCmsBuilder.Graph.Route.Slots`). A line turns halfway between
   the two ports. Two boxes too close to turn between take the outer lane: out of one side, along
-  the outside of both boxes, and back into the same side (`shape: :loop`). An edge from a box to
+  the outside of both boxes, and back into the same side (`shape: :loop`); under both boxes when
+  its two ports lie on one line. An edge from a box to
   itself is an arc round the box's top right corner, out of its right side under the header and
   into its top, its label on the arc above the box (`shape: :self`,
   `MishkaCmsBuilder.Graph.Route.SelfLoop`); it is routed after the other lines, its far leg moved
@@ -459,6 +460,14 @@ defmodule MishkaCmsBuilder.Graph.Route do
     end
   end
 
+  # Two ports on one line leave the lane no room beside the boxes: it would run back over its own
+  # stubs, so it goes under both boxes (beside both, for a top or a bottom side).
+  defp outer({_sx, y} = from, {_tx, y} = to, side, boxes, stub) when side in [:left, :right],
+    do: wrapped(from, to, side, boxes, stub)
+
+  defp outer({x, _sy} = from, {x, _ty} = to, side, boxes, stub) when side in [:top, :bottom],
+    do: wrapped(from, to, side, boxes, stub)
+
   defp outer({sx, sy}, {tx, ty}, side, {a, b}, stub) do
     across = &[{sx, sy}, {&1, sy}, {&1, ty}, {tx, ty}]
     along = &[{sx, sy}, {sx, &1}, {tx, &1}, {tx, ty}]
@@ -470,6 +479,18 @@ defmodule MishkaCmsBuilder.Graph.Route do
       :top -> {along, {:y, max(min(min(a.y, b.y) - stub, min(sy, ty)), 0)}}
     end
   end
+
+  defp wrapped({sx, sy}, {tx, ty}, side, {a, b}, stub) when side in [:left, :right],
+    do: {
+      &[{sx, sy}, {sx, &1}, {tx, &1}, {tx, ty}],
+      {:y, max(a.y + a.h, b.y + b.h) + stub}
+    }
+
+  defp wrapped({sx, sy}, {tx, ty}, _side, {a, b}, stub),
+    do: {
+      &[{sx, sy}, {&1, sy}, {&1, ty}, {tx, ty}],
+      {:x, max(a.x + a.w, b.x + b.w) + stub}
+    }
 
   @doc """
   `points` with the repeated points and the corners that do not turn taken out, so every point

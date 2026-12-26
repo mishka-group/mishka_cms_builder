@@ -1,6 +1,8 @@
 # Changelog for MishkaCmsBuilder 0.0.6
 
 - Escape closes the command palette while its search has the caret, and the palette opens with an empty search each time
+- A line between two cards that stand close side by side, their ports on one line, leaves and enters its ports straight and
+  goes round under both cards; it ran back over the first card (`MishkaCmsBuilder.Graph.Route`).
 - The Audit's title counts what its ring counts, errors and warnings; the line under it says how many of them stop a publish
 - A line of a graph kind's canvas with no label of its own shows its badge without being chosen when it has words among the lines beside it: the module of the kind's `edge_label_component` answers them with `label_text/2` (the edge and its siblings), such as "Otherwise" beside a condition
 - The Assets sheet says "No file matches your search" when a search finds none; it said that the folder is empty
