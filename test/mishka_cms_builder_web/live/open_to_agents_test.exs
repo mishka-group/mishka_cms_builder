@@ -41,7 +41,7 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgentsTest.Harness do
 end
 
 defmodule MishkaCmsBuilderWeb.Live.OpenToAgentsTest.KindDocuments do
-  @moduledoc "Answers `builder:agent:documents` for `test.agent`: one shared record per id, named after it, but none for an id that starts with `hidden-`."
+  @moduledoc "Answers `builder:agent:documents` for `test.agent`: one shared record per id, named after it and archived when the id starts with `old-`, but none for an id that starts with `hidden-`."
   use MishkaInstaller.Event.Hook, event: "builder:agent:documents"
 
   @impl true
@@ -49,7 +49,13 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgentsTest.KindDocuments do
     named =
       for id <- ids || [],
           not String.starts_with?(id, "hidden-"),
-          do: %{id: id, name: "Flow " <> id, site_id: nil, path: "/flows/#{id}/edit"}
+          do: %{
+            id: id,
+            name: "Flow " <> id,
+            site_id: nil,
+            path: "/flows/#{id}/edit",
+            archived: String.starts_with?(id, "old-")
+          }
 
     {:reply, %{payload | noun: "Flow", documents: documents ++ named}}
   end
@@ -132,7 +138,7 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgentsTest do
       assert text =~ shared.name
       refute text =~ "Other site"
       refute text =~ master.email |> to_string()
-      assert text =~ "Master"
+      assert text =~ "A master"
 
       assert view
              |> element("#open-to-agents-table [phx-value-action=\"turn_off\"]")
@@ -371,6 +377,61 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgentsTest do
       gone = %AgentAccess{section: :kind, kind: "test.agent", document_id: "hidden-gone"}
       assert [%{name: nil, noun: "Flow", path: nil}] = OpenToAgents.name_all([gone], master)
       refute MishkaCmsBuilderWeb.Live.OpenToAgents.editor_path(%{gone | document: nil})
+    end
+  end
+
+  describe "an archived document, and one deleted for good" do
+    test "an archived page keeps its name with a mark, is found by it, and is not offered again",
+         %{
+           page: page,
+           admin: admin
+         } do
+      on!(:page, page, admin)
+      Ash.destroy!(page, action: :destroy, actor: admin, tenant: page.site_id)
+
+      view = list(admin)
+      assert has_element?(view, "#open-to-agents-table", page.name)
+      assert has_element?(view, "#open-to-agents-table span", ~r/^\s*Archived\s*$/)
+      refute has_element?(view, "#open-to-agents-table", "Open in its editor")
+
+      assert page.id in OpenToAgents.matching(page.name, admin)
+
+      :ok = AgentAccess.turn_off(:page, page, admin)
+      refute page.id in Enum.map(OpenToAgents.candidates(:page, admin), & &1.id)
+    end
+
+    test "a kind's archived record is marked as its package says" do
+      register_plugin(KindDocuments, "builder:agent:documents")
+      old = %AgentAccess{section: :kind, kind: "test.agent", document_id: "old-1"}
+      live = %{old | document_id: "new-1"}
+
+      assert [%{name: "Flow old-1", archived: true}, %{archived: false}] =
+               OpenToAgents.name_all([old, live], nil)
+    end
+
+    test "a page or a component deleted for good leaves the list, on every site it was open on",
+         %{
+           page: page,
+           shared: shared,
+           admin: admin,
+           master: master
+         } do
+      on!(:page, page, admin)
+      on!(:component, shared, master)
+      view = list(master)
+      assert has_element?(view, "#open-to-agents-table", page.name)
+
+      :ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, AgentAccess.topic(page.id))
+      Ash.destroy!(page, action: :permanent_destroy, actor: admin, tenant: page.site_id)
+      Ash.destroy!(shared, action: :master_permanent_destroy, actor: master)
+
+      assert_received %Phoenix.Socket.Broadcast{topic: "builder_agent_access:" <> _id}
+      refute AgentAccess.on(:page, page.id, nil)
+      refute AgentAccess.on(:component, shared.id, nil)
+
+      render_async(view)
+      refute has_element?(view, "#open-to-agents-table", page.name)
+      refute has_element?(view, "#open-to-agents-table", shared.name)
     end
   end
 

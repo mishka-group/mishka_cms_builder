@@ -55,6 +55,7 @@ The core names no module of this package. Every link between them is an event, a
 | `sidebar:menus` | `MishkaCmsBuilderWeb.SidebarMenu` | Declares the editor and its canvas as admin pages. Neither is a link in the sidebar. |
 | `runtime:after_module_compile` | `MishkaCmsBuilder.Plugins.CardPreviewInvalidator` | Drops the cached card previews, because a recompiled component can draw differently. |
 | `cms_core:page_draft:after_destroy` and `after_master_destroy`, and the same two for `layout_draft` and `error_page_draft` | `MishkaCmsBuilder.Plugins.ReleaseDraftHistory` | Detaches the history of the deleted draft from it. |
+| `cms_core:page:after_permanent_destroy` and `after_master_permanent_destroy`, and the same two for `layout`, `error_page` and `component` | `MishkaCmsBuilder.Plugins.CloseToAgents` | Turns agents off for the document deleted for good. An archived one keeps its switch. |
 
 These settings belong to the package:
 
