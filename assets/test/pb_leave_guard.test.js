@@ -376,4 +376,265 @@ describe("the leave guard", () => {
       expect(ask).not.toHaveBeenCalled();
     });
   });
+
+  // A page of gervaz forms, another extension's: `data-forms="true"`.
+  describe("on a page of forms", () => {
+    const page = `
+      <div data-dirty="false">
+        <input id="name" value="Links" />
+        <button id="add" phx-click="add_row">Add</button>
+        <button id="plain">Plain</button>
+      </div>
+      <input id="search" />
+      <a id="out" href="/admin/dashboard/runtime/pages">Out</a>
+      <a id="tab" href="/x?tab=runs" data-phx-link="patch">Runs</a>
+      <a id="busy" href="/x?tab=runs" data-phx-link="patch" phx-click="[]">Runs</a>`;
+
+    const forms = (data = {}) => {
+      document.body.innerHTML = `<span id="pb-leave-guard" data-armed="false"></span>${page}`;
+      const el = document.getElementById("pb-leave-guard");
+      Object.assign(el.dataset, { forms: "true", asking: "false", ...data });
+      const heard = {};
+      const ctx = {
+        el,
+        pushEvent: vi.fn(),
+        handleEvent: (name, run) => (heard[name] = run),
+        letGo: () => heard["pb:leave-step"]({}),
+      };
+      hooks.PbLeaveGuard.mounted.call(ctx);
+      live.push(ctx);
+      return ctx;
+    };
+
+    const type = (selector) =>
+      document.querySelector(selector).dispatchEvent(new Event("input", { bubbles: true }));
+
+    const set = (ctx, data) => {
+      Object.assign(ctx.el.dataset, data);
+      hooks.PbLeaveGuard.updated.call(ctx);
+    };
+
+    const traverse = (detail = {}) => {
+      const event = new CustomEvent("phx:before-navigate", {
+        cancelable: true,
+        detail: {
+          href: `${window.location.origin}/x?tab=runs`,
+          pop: true,
+          patch: false,
+          direction: "backward",
+          ...detail,
+        },
+      });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    const restored = () => window.dispatchEvent(new PopStateEvent("popstate"));
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      delete window.navigation;
+    });
+
+    it("hands a link over as soon as something is typed, before the page armed it", () => {
+      const ctx = forms();
+      type("#name");
+
+      click("#out");
+
+      expect(ctx.pushEvent.mock.calls).toEqual([
+        ["leaving", { to: "/admin/dashboard/runtime/pages" }],
+      ]);
+      expect(reached).toBe(false);
+    });
+
+    it("counts a press of a form's own button that changes it, and no other press", () => {
+      const ctx = forms();
+
+      click("#plain");
+      click("#out");
+      expect(ctx.pushEvent).not.toHaveBeenCalled();
+
+      click("#add");
+      click("#out");
+      expect(ctx.pushEvent).toHaveBeenCalledTimes(1);
+    });
+
+    it("holds nothing while nothing is typed in a form of the page", () => {
+      const ctx = forms();
+      type("#search");
+
+      click("#out");
+      click("#tab");
+
+      expect(traverse()).toBe(false);
+      expect(ctx.pushEvent).not.toHaveBeenCalled();
+    });
+
+    it("hands a patch link over too, since another tab drops the form", () => {
+      const ctx = forms({ armed: "true" });
+
+      click("#tab");
+      expect(ctx.pushEvent).toHaveBeenCalledWith("leaving", { to: "/x?tab=runs", patch: true });
+
+      reached = false;
+      click("#busy");
+      expect(ctx.pushEvent).toHaveBeenCalledTimes(1);
+      expect(reached).toBe(true);
+    });
+
+    for (const patch of [true, false]) {
+      it(`holds Back and tells the page where it goes (patch: ${patch})`, () => {
+        const ctx = forms({ armed: "true" });
+
+        expect(traverse({ patch })).toBe(true);
+        expect(ctx.pushEvent.mock.calls).toEqual([
+          ["leaving", { to: "/x?tab=runs", step: true, patch }],
+        ]);
+      });
+    }
+
+    it("sends the field's own change before it asks", () => {
+      const ctx = forms();
+      const name = document.querySelector("#name");
+      name.focus();
+      type("#name");
+      const order = [];
+      name.addEventListener("blur", () => order.push("blur"));
+      ctx.pushEvent.mockImplementation((event) => order.push(event));
+
+      traverse();
+
+      expect(order).toEqual(["blur", "leaving"]);
+    });
+
+    it("takes the held step once the page's own entry is back, and lets it through", async () => {
+      const back = vi.spyOn(window.history, "back").mockImplementation(() => {});
+      const ctx = forms({ armed: "true" });
+      traverse();
+
+      const taken = ctx.letGo();
+      await Promise.resolve();
+      expect(back).not.toHaveBeenCalled();
+
+      restored();
+      await taken;
+      expect(back).toHaveBeenCalledTimes(1);
+      expect(traverse()).toBe(false);
+
+      // The next one is a step of its own.
+      expect(traverse()).toBe(true);
+    });
+
+    it("takes a held Forward forward", async () => {
+      const forward = vi.spyOn(window.history, "forward").mockImplementation(() => {});
+      const ctx = forms({ armed: "true" });
+      traverse({ direction: "forward" });
+      restored();
+
+      await ctx.letGo();
+
+      expect(forward).toHaveBeenCalledTimes(1);
+    });
+
+    it("goes to the very entry where the browser names it, several steps back too", async () => {
+      const traverseTo = vi.fn(() => ({
+        committed: Promise.resolve(),
+        finished: Promise.resolve(),
+      }));
+      window.navigation = { currentEntry: { key: "k3" }, traverseTo };
+      const ctx = forms({ armed: "true" });
+      traverse();
+      restored();
+
+      await ctx.letGo();
+
+      expect(traverseTo).toHaveBeenCalledWith("k3");
+      expect(traverse()).toBe(false);
+    });
+
+    it("holds the next Back when the browser refused the step", async () => {
+      window.navigation = {
+        currentEntry: { key: "gone" },
+        traverseTo: () => ({ committed: Promise.reject(), finished: Promise.reject() }),
+      };
+      const ctx = forms({ armed: "true" });
+      traverse();
+      restored();
+
+      await ctx.letGo();
+
+      expect(traverse()).toBe(true);
+    });
+
+    it("lets a second Back go while the question is open", () => {
+      const ctx = forms({ armed: "true" });
+      type("#name");
+      traverse();
+
+      set(ctx, { armed: "false", asking: "true" });
+
+      expect(traverse()).toBe(false);
+    });
+
+    it("asks again after Keep editing", () => {
+      const ctx = forms({ armed: "true" });
+      type("#name");
+      set(ctx, { armed: "false", asking: "true" });
+      set(ctx, { armed: "true", asking: "false" });
+
+      expect(traverse()).toBe(true);
+    });
+
+    it("holds nothing once the changes are saved", () => {
+      const ctx = forms();
+      type("#name");
+      set(ctx, { armed: "true" });
+      set(ctx, { armed: "false" });
+
+      click("#out");
+
+      expect(traverse()).toBe(false);
+      expect(ctx.pushEvent).not.toHaveBeenCalled();
+    });
+
+    it("holds nothing while the page is not connected, since nobody would ask", () => {
+      const ctx = forms({ armed: "true" });
+      hooks.PbLeaveGuard.disconnected.call(ctx);
+
+      click("#out");
+      expect(traverse()).toBe(false);
+      expect(ctx.pushEvent).not.toHaveBeenCalled();
+
+      hooks.PbLeaveGuard.reconnected.call(ctx);
+      expect(traverse()).toBe(true);
+    });
+
+    it("stops guarding once the hook is torn down", () => {
+      const ctx = forms({ armed: "true" });
+      hooks.PbLeaveGuard.destroyed.call(live.pop());
+
+      type("#name");
+
+      expect(traverse()).toBe(false);
+      expect(ctx.pushEvent).not.toHaveBeenCalled();
+    });
+  });
+
+  it("holds no Back, patch or fresh typing for a page that does not ask for it", () => {
+    const ctx = guard({
+      links: `<div data-dirty="true"><input id="name" /></div>
+              <a id="tab" href="/x?tab=a" data-phx-link="patch">A</a>`,
+    });
+    const event = new CustomEvent("phx:before-navigate", {
+      cancelable: true,
+      detail: { href: "/x", pop: true, patch: false, direction: "backward" },
+    });
+
+    click("#tab");
+    window.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(ctx.pushEvent).not.toHaveBeenCalled();
+  });
 });
