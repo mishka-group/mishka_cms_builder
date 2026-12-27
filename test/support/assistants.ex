@@ -6,7 +6,8 @@ defmodule MishkaCmsBuilder.Test.Assistants do
   @moduledoc """
   Two fake assistants of two extensions, `helper` (`Helper`) and `rival` (`Rival`), each a plugin on
   `builder:rails` that serves the kind `test.agent` and the page editor. Each draws the Assistant tab
-  itself (`Tab`): a press of "Ask" renames a step for the person on the page, through an ask.
+  itself (`Tab`): a press of "Ask" renames a step for the person on the page, through an ask. `helper` also
+  takes a wish of the editor's (`take/3`): it writes the wish's words where they are about.
 
   `switch_off/2` takes one away from a site through its `available?`, and `forget/0` puts all back.
   """
@@ -37,12 +38,34 @@ defmodule MishkaCmsBuilder.Test.Assistants do
         key: key,
         kind: :ai_backend,
         label: label,
-        editors: ["test.agent", "page", "layout", "error-page", "component"],
+        editors: ["test.agent", "test.audit", "page", "layout", "error-page", "component"],
         render: Module.concat(module, Tab),
-        config: %{available?: {module, :available?}}
+        config: Map.merge(%{available?: {module, :available?}}, takes(key))
       })
 
     assistant
+  end
+
+  defp takes("helper"), do: %{take: {__MODULE__, :take}}
+  defp takes(_another), do: %{}
+
+  @doc "The wish the editor hands on: the part it is about is renamed to its words, or a page gets them."
+  def take(%{token: token} = session, wish, person) do
+    with {:ok, ask} <- Assistant.ask(token, "helper", person),
+         {:ok, _session} <- wished(session, wish, asked: ask, actor: person) do
+      Assistant.done(ask)
+    end
+  end
+
+  defp wished(%DocumentSession{token: token}, wish, opts) do
+    ops = [%{"kind" => "rename", "id" => wish.node_id, "label" => wish.text}]
+    DocumentSession.apply_ops(token, ops, "Took a wish", opts)
+  end
+
+  defp wished(%EditorSession{token: token}, wish, opts) do
+    template = ~s(<p id="wished" data-about="#{wish.node_id}">#{wish.text}</p>)
+    ops = [%{"kind" => "insert", "parent_id" => nil, "index" => 0, "template" => template}]
+    EditorSession.apply_ops(token, ops, "Took a wish", opts)
   end
 
   @doc "The body both draw: who it is, and the press that asks it."

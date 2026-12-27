@@ -2387,7 +2387,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
       assert unmarked(html) =~ "SEO &amp; Meta"
       assert unmarked(html) =~ "Performance"
       assert unmarked(html) =~ "healthy"
-      assert unmarked(html) =~ "Page audit"
+      assert unmarked(html) =~ "Page score"
 
       # SEO is measured from the page's own fields: this fixture has a description but no social
       # image and a short title, and that is exactly what the rail reports.

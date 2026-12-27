@@ -877,6 +877,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         refusal={@refusal}
         locked={@stage[:locked]}
         stage={@stage}
+        asks?={@tab.config[:asks?] == true and @editable?}
       />
     </.island>
     """

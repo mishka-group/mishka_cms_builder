@@ -1486,8 +1486,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_event("tree_toggle", %{"id" => id}, socket),
     do: {:halt, update(socket, :tree, &%{&1 | collapsed: toggled(&1.collapsed, id)})}
 
-  def handle_event("audit_fix", params, socket),
-    do: {:halt, outcome(socket, context_outcome(KindAudit.fix(params, socket.assigns)))}
+  def handle_event("audit_fix", params, socket) do
+    case KindAudit.assistant_fix?(params) do
+      true ->
+        {:halt, assistant_shown(socket, KindAudit.ask(params, socket.assigns))}
+
+      false ->
+        {:halt, outcome(socket, context_outcome(KindAudit.fix(params, socket.assigns)))}
+    end
+  end
 
   def handle_event("ctx", %{"action" => action} = params, socket) do
     found = Enum.find(socket.assigns.kind_host.context_actions, &(&1.key == action))
@@ -1515,6 +1522,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         canvas_event(socket, event, params)
     end
   end
+
+  defp assistant_shown(socket, :refused), do: socket
+
+  defp assistant_shown(socket, :ok),
+    do: socket |> update(:rail, &%{&1 | tab: "assistant", hidden?: false}) |> kept_panes()
 
   defp pane_width(value), do: value |> max(260) |> min(560)
 

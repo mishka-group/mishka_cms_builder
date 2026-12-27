@@ -13,8 +13,11 @@ defmodule MishkaCmsBuilderWeb.Live.PageAudit do
     * a finding that names its `fixes` offers each by name;
     * a Forms finding (`MishkaCmsCore.Runtime.Authoring.PageForms.FormChecks`) offers one Fix, which
       the editor makes itself;
-    * any other finding offers "Ask the assistant" when the site's assistant answers in the page
-      editor's chat (`MishkaCmsBuilder.Assistant`), and "Show me" when it does not.
+    * a finding on what the document's settings hold, such as its description, offers a Fix that opens
+      them where it is set (`settings_fix?/1`);
+    * a finding no edit of this document answers, such as the size of the site's stylesheet, offers none;
+    * any other finding offers a Fix the site's assistant makes, when it takes one
+      (`MishkaCmsBuilder.Assistant.takes?/1`), and "Show me" when it does not.
 
   A sample finding (`demo?: true`, `MishkaCmsBuilder.Demo`) is not drawn: the Audit lists only what
   is true of the page.
@@ -33,7 +36,12 @@ defmodule MishkaCmsBuilderWeb.Live.PageAudit do
   )
 
   attr(:editor, :map, required: true, doc: "the editor's state; its `section` names the heading")
-  attr(:ask?, :boolean, default: false, doc: "whether an assistant answers in the editor's chat")
+
+  attr(:ask?, :boolean,
+    default: false,
+    doc: "whether the site's assistant takes a finding (`MishkaCmsBuilder.Assistant.takes?/1`)"
+  )
+
   attr(:current_user, :any, default: nil, doc: "who reads it, for what plugins add")
 
   @doc "The Audit tab's body."
@@ -46,7 +54,7 @@ defmodule MishkaCmsBuilderWeb.Live.PageAudit do
       assign(assigns,
         shown: findings,
         groups: groups(findings),
-        heading: gettext("{$section} audit", section: translate(Section.label(section))),
+        heading: gettext("{$section} score", section: translate(Section.label(section))),
         insights: KindAudit.insights(section, assigns.current_user),
         insight_assigns: %{
           session: assigns.editor,
@@ -78,13 +86,40 @@ defmodule MishkaCmsBuilderWeb.Live.PageAudit do
   defp fixes(%{fixes: fixes} = finding, _connected?) when is_list(fixes), do: finding
   defp fixes(finding, connected?), do: Map.put(finding, :fixes, offered(finding, connected?))
 
-  defp offered(finding, connected?) do
-    case {FormChecks.rule?(finding.rule), connected?} do
-      {true, _connected?} -> [%{fix: nil, label: gettext("Fix")}]
-      {false, true} -> [%{fix: nil, label: gettext("Ask the assistant")}]
-      {false, false} -> []
+  @settings "settings"
+  @tabs %{
+    "meta-description" => "seo",
+    "og-image" => "seo",
+    "title" => "general",
+    "title-length" => "general"
+  }
+
+  # No edit of the open document makes these smaller.
+  @beyond ["bundle"]
+
+  defp offered(%{rule: rule}, connected?) do
+    cond do
+      FormChecks.rule?(rule) -> [%{fix: nil, label: gettext("Fix")}]
+      is_map_key(@tabs, rule) -> [settings_fix()]
+      connected? and rule not in @beyond -> [KindAudit.assistant_fix()]
+      true -> []
     end
   end
+
+  defp settings_fix,
+    do: %{
+      fix: @settings,
+      label: gettext("Fix"),
+      hint: gettext("Opens the settings where this is set")
+    }
+
+  @doc "Whether a pressed fix opens the document's settings."
+  @spec settings_fix?(map()) :: boolean()
+  def settings_fix?(params), do: params["fix"] == @settings
+
+  @doc "The tab of the settings that holds what `rule` is about."
+  @spec settings_tab(String.t()) :: String.t()
+  def settings_tab(rule), do: Map.get(@tabs, rule, "general")
 
   # The page's headings, in their order. Accessibility and Performance are asked of every page, so
   # they stand even when clean ("nothing here" is a result); the others only when they hold a line,

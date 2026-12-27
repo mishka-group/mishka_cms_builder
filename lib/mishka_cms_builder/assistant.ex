@@ -49,6 +49,9 @@ defmodule MishkaCmsBuilder.Assistant do
       no site) and the editor. An assistant that answers anything but `true`, such as one whose
       site has no key yet, is not there for that site. Left out, it always is. It is asked each
       time a tab is drawn and on every change, so it reads memory, never the database.
+    * `config.take` — `{module, function}`, for an assistant that draws its own tab and takes a wish
+      the editor hands it, such as an Audit finding with no fix of its own. See "A wish the editor
+      hands on".
     * `permissions` — as on every descriptor: who may see it.
 
   ## A site has one
@@ -57,6 +60,25 @@ defmodule MishkaCmsBuilder.Assistant do
   do, the site picks one in Settings, on the Assistant tab (`setting/0`, for whoever may change the
   site's settings; a master picks for each site, or for all of them). A site may also pick none.
   `pick/3` answers which one it is.
+
+  ## A wish the editor hands on
+
+  A press on Fix in the Audit, on a finding nobody has a fix for, asks the site's assistant. One that
+  answers in the page editor's chat (`run`) is asked there. One with a `render` says how it is asked:
+
+      config: %{take: {MyExtension.Assistant, :take}}
+
+      def take(session, %{text: text, node_id: id, reason: :audit}, person) do
+        case MyExtension.Assistant.ask(session.token, text, id, person) do
+          {:ok, _answer} -> :ok
+          {:error, sentence} -> {:error, sentence}
+        end
+      end
+
+  It is called in the person's own editor page, so it may open an ask there (`ask/3`), and answers
+  at once: `:ok` when it works on it, and the editor shows the Assistant tab, or `{:error, sentence}`,
+  which the person reads. An assistant with neither takes no wish (`takes?/1`), and such a finding offers
+  "Show me".
 
   ## A change the person asked for
 
@@ -176,6 +198,12 @@ defmodule MishkaCmsBuilder.Assistant do
           optional(:revision_note) => term()
         }
 
+  @typedoc """
+  What the editor asks for the person (`take/4`): the sentence to send, the part it is about, and where it
+  was pressed.
+  """
+  @type wish :: %{text: String.t(), node_id: String.t() | nil, reason: :audit}
+
   @doc "The child spec of the registry the open asks live in, for the builder's application."
   @spec child_spec(term()) :: Supervisor.child_spec()
   def child_spec(_arg), do: Registry.child_spec(keys: :unique, name: @asks)
@@ -294,6 +322,23 @@ defmodule MishkaCmsBuilder.Assistant do
           {:ok, message()} | {:error, term()}
   def answer(%{run: {module, function}}, prompt, scope, opts),
     do: apply(module, function, [prompt, scope, opts])
+
+  @doc "Whether the editor can hand `assistant` a wish of the person's (`take/4`, or its `run`)."
+  @spec takes?(Descriptor.t()) :: boolean()
+  def takes?(%{config: %{take: {_module, _function}}}), do: true
+  def takes?(%{render: nil, run: {_module, _function}}), do: true
+  def takes?(_assistant), do: false
+
+  @doc """
+  Hands `assistant`, which draws its own tab, what `person` asked by a press in the open editor of
+  `session`: its `config.take` is called in this process, the person's page.
+  """
+  @spec take(Descriptor.t(), session(), wish(), map() | nil) :: :ok | {:error, String.t()}
+  def take(%{config: %{take: {module, function}}}, session, wish, person),
+    do: apply(module, function, [session, wish, person])
+
+  def take(_assistant, _session, _wish, _person),
+    do: {:error, gettext("This assistant can't be asked from here.")}
 
   @doc "A person's own message, for the page editor's chat."
   @spec user_message(String.t(), scope()) :: message()

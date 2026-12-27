@@ -336,7 +336,8 @@ defmodule MishkaCmsBuilder.AuditFinding do
   @doc """
   What the Audit counts over every row, whatever chip is on: `counts` of each level (a folded row
   counts each finding it stands for), `open` (errors and warnings), `worst` (the worst level
-  there is) and `groups`, the headings in their order with what each holds. The headings are
+  there is), `passed` (the checks the score is made of: those that passed and, beside one of them,
+  each check with only a note, which is counted against nothing) and `groups`, the headings in their order with what each holds. The headings are
   `groups` (`[{key, title}]`, each drawn even when it holds nothing, `listed?: true`), then a
   row's other group, then "Other" for rows with none.
   """
@@ -353,9 +354,20 @@ defmodule MishkaCmsBuilder.AuditFinding do
       counts: counts,
       open: counts.error + counts.warning,
       worst: Enum.find(@levels, :ok, &(counts[&1] > 0)),
+      passed: passed(counts.ok, rows),
       groups: headings(rows, groups)
     }
   end
+
+  defp passed(0, _rows), do: 0
+
+  defp passed(ok, rows),
+    do:
+      rows
+      |> Enum.filter(&(&1.level == :note))
+      |> Enum.uniq_by(& &1.rule)
+      |> length()
+      |> Kernel.+(ok)
 
   defp headings(rows, groups) do
     listed = Enum.map(groups, &elem(&1, 0))

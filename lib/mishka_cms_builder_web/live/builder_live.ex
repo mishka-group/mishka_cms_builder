@@ -108,8 +108,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   alias MishkaCmsCore.Runtime.Authoring.Tree.Serializer
   alias MishkaCmsCore.Sidebar
   alias MishkaCmsBuilderWeb.Live.AgentConnect
+  alias MishkaCmsBuilderWeb.Live.KindAudit
   alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsBuilderWeb.Live.PageAgents
+  alias MishkaCmsBuilderWeb.Live.PageAudit
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsBuilderWeb.Live.Shell
 
@@ -4745,9 +4747,15 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # `nil`, so those clicks arrive without an `id` at all and used to fall through to the catch-all.
   # Which meant the Fix button did nothing on exactly the findings that fire on every page.
   def handle_event("audit_fix", %{"rule" => rule} = params, socket) do
-    case FormChecks.rule?(rule) do
-      true -> form_fix(rule, params, socket)
-      false -> audit_ask(rule, params, socket)
+    cond do
+      PageAudit.settings_fix?(params) ->
+        handle_event("open_settings", %{"tab" => PageAudit.settings_tab(rule)}, socket)
+
+      FormChecks.rule?(rule) ->
+        form_fix(rule, params, socket)
+
+      true ->
+        audit_ask(rule, params, socket)
     end
   end
 
@@ -5805,11 +5813,49 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
           end)
       end
 
-    socket
-    |> assign(right_tab: :assistant, right_hidden: false)
-    |> ask_assistant(audit_prompt(rule, noun(section(socket))))
-    |> then(&{:noreply, &1})
+    noun = noun(section(socket))
+
+    prompt =
+      audit_prompt(rule, noun) || found_prompt(rule, params, socket) || rule_prompt(rule, noun)
+
+    case assistant(socket) do
+      {:ok, %{render: render} = assistant} when not is_nil(render) ->
+        taken(socket, assistant, prompt, params)
+
+      _chat_or_none ->
+        {:noreply,
+         socket
+         |> assign(right_tab: :assistant, right_hidden: false)
+         |> ask_assistant(prompt)}
+    end
   end
+
+  # A check with no sentence of its own here, such as a plugin's, is asked in the words of its finding.
+  defp found_prompt(rule, params, %{assigns: %{tree: tree, record: record, editor: editor}}) do
+    node_id = params["id"]
+
+    tree
+    |> Panels.audit_findings(record, editor)
+    |> Enum.find(&(&1.rule == rule and node_id in [nil, "", &1[:node_id]]))
+    |> then(&(&1 && KindAudit.prompt(&1)))
+  end
+
+  # An assistant with a tab of its own is asked through its `config.take`, and shows the work there.
+  defp taken(socket, assistant, prompt, params) do
+    wish = %{text: KindAudit.everywhere(prompt, params), node_id: params["id"], reason: :audit}
+
+    with {:ok, session} <- EditorSession.fetch(socket.assigns.token),
+         :ok <- Assistant.take(assistant, session, wish, socket.assigns[:current_user]) do
+      {:noreply, assign(socket, right_tab: :assistant, right_hidden: false)}
+    else
+      gone_or_refused ->
+        KindAudit.refused("pb-audit-live", params, why_not(gone_or_refused))
+        {:noreply, socket}
+    end
+  end
+
+  defp why_not({:error, sentence}), do: sentence
+  defp why_not(:error), do: human(:unknown_session)
 
   # A run rather than one op wherever the repair is two edits that only make sense together:
   # wrapping a stray field is an insert and a delete, and undoing half of that loses the field.
@@ -6165,13 +6211,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
         noun: noun
       )
 
-  defp audit_prompt(rule, noun),
+  defp audit_prompt(rule, _noun), do: audit_prompt(rule)
+
+  defp rule_prompt(rule, noun),
     do:
-      audit_prompt(rule) ||
-        Localized.plain("default", gettext_noop("Fix the {$rule} issue on this {$noun}."),
-          rule: rule,
-          noun: noun
-        )
+      Localized.plain("default", gettext_noop("Fix the {$rule} issue on this {$noun}."),
+        rule: rule,
+        noun: noun
+      )
 
   defp audit_prompt("img-alt"), do: gettext("Write an alt attribute describing this image.")
 

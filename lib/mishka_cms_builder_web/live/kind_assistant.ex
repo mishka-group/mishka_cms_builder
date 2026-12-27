@@ -179,6 +179,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
             </p>
 
             <p
+              id="pb-agents-means"
+              class="m-0 text-[11.5px] font-semibold leading-[1.45] text-(--pb-text-2)"
+            >
+              {means(@card)}
+            </p>
+
+            <p
               id="pb-agents-by"
               class="m-0 text-[11.5px] font-semibold leading-[1.45] text-(--pb-text-2)"
               {Panels.own_clock(@card.on? && @card[:at])}
@@ -644,12 +651,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
   defp state(%{on?: true}, _count), do: "working"
 
   @doc """
-  The banner's state line: off, on, or on with how many agents are here now, from the card
-  `MishkaCmsBuilderWeb.Live.PageAgents.assign_card/4` builds.
+  The banner's state in a word or two: off, on, or on with how many agents are here now, from the card
+  `MishkaCmsBuilderWeb.Live.PageAgents.assign_card/4` builds. The details say it in a whole sentence.
   """
   @spec status(map(), non_neg_integer()) :: String.t()
-  def status(%{on?: false}, _count), do: gettext("Off: no agent can read or change this")
-  def status(%{on?: true}, 0), do: gettext("On: agents may work on this")
+  def status(%{on?: false}, _count), do: gettext("Off")
+  def status(%{on?: true}, 0), do: gettext("On")
 
   def status(%{on?: true}, count),
     do:
@@ -657,6 +664,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
         ".input {$count :number}\n.match $count\none {{On, {$count} agent here now}}\n* {{On, {$count} agents here now}}",
         count: count
       )
+
+  defp means(%{on?: false}), do: gettext("Off: no agent can read or change this.")
+  defp means(%{on?: true}), do: gettext("On: agents may work on this.")
 
   defp by(%{on?: false}),
     do: gettext("Turn it on to let an agent you connect read and change this draft.")

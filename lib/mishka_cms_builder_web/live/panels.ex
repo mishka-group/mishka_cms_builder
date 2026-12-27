@@ -9465,7 +9465,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         :if={@right_tab == :audit}
         findings={audit_findings(@tree, @record, @editor)}
         editor={@editor}
-        ask?={assistant_chats?(@assistant)}
+        ask?={assistant_takes?(@assistant)}
         current_user={@current_user}
       />
 
@@ -9483,6 +9483,9 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   # An assistant that draws the tab itself, and one that answers in the editor's own chat.
   defp assistant_draws?({:ok, %{render: render}}), do: not is_nil(render)
   defp assistant_draws?(_none), do: false
+
+  defp assistant_takes?({:ok, assistant}), do: Assistant.takes?(assistant)
+  defp assistant_takes?(_none), do: false
 
   defp assistant_chats?({:ok, _assistant} = picked), do: not assistant_draws?(picked)
   defp assistant_chats?(_none), do: false

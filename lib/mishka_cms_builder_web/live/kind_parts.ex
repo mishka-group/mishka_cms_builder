@@ -55,7 +55,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
   no selection and every other plugin tab. The Assistant tab takes the `render` of the assistant the
   site `site_id` uses (`MishkaCmsBuilder.Assistant.pick/3`); with none it draws the builder's empty
   state (`MishkaCmsBuilderWeb.Live.KindAssistant`), told by `config.pick` whether there is one to
-  pick. A seeded key stays the builder's (`MishkaCmsCore.Builder.Events.collect/2`). A tab with
+  pick. The Audit tab's `config.asks?` says whether that assistant takes a finding
+  (`MishkaCmsBuilder.Assistant.takes?/1`). A seeded key stays the builder's (`MishkaCmsCore.Builder.Events.collect/2`). A tab with
   `config.chip_of` is drawn by the tab it names, as a chip, and is on neither side.
   """
   @spec rails(module(), map() | nil, String.t() | nil) :: %{
@@ -110,6 +111,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindParts do
     do: %{tab | render: render}
 
   defp with_assistant(%{key: "assistant"} = tab, pick), do: %{tab | config: %{pick: pick}}
+
+  defp with_assistant(%{key: "audit", render: nil} = tab, {:ok, assistant}),
+    do: %{tab | config: Map.put(tab.config || %{}, :asks?, Assistant.takes?(assistant))}
+
   defp with_assistant(tab, _pick), do: tab
 
   @doc """
