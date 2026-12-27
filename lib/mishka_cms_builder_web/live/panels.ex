@@ -10771,12 +10771,9 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       phx-key="escape"
       data-pb-modal
     >
-      <%!-- `phx-click-away` goes on the PANEL, not the backdrop: on a full-screen backdrop no click
-            is ever "away" from it, so the overlay would never close. --%>
-      <section
-        phx-click-away="close_source"
-        class="flex h-[min(92vh,860px)] w-full max-w-[1100px] flex-col overflow-hidden rounded-[18px] bg-white shadow-[0_30px_80px_rgba(20,18,26,.4)]"
-      >
+      <%!-- Always a form, so a press beside it keeps the code typed in it: X, Cancel or Escape
+            closes it. --%>
+      <section class="flex h-[min(92vh,860px)] w-full max-w-[1100px] flex-col overflow-hidden rounded-[18px] bg-white shadow-[0_30px_80px_rgba(20,18,26,.4)]">
         <header class="flex items-center gap-3 border-b border-[#ecebe6] px-5 py-4">
           <span class="grid size-[34px] flex-none place-items-center rounded-[10px] bg-[#f2f1fc] text-[#4f4bcc]">
             <.icon name={:code} size={17} />
@@ -12544,7 +12541,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             what was left — the same component previewed at a third of the size depending on which
             tab you were on. Fixed height, capped so it does not tower on a large monitor. --%>
       <section
-        phx-click-away="close_examples"
+        phx-click-away={@wizard == %{} && "close_examples"}
         class="flex h-[min(88vh,760px)] w-full max-w-[900px] flex-col overflow-hidden rounded-[18px] bg-white shadow-[0_30px_80px_rgba(20,18,26,.4)]"
       >
         <%!-- THE TITLE KEEPS ITS ROW. Docs and the tabs drop beneath it when both do not fit, and
@@ -12959,7 +12956,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       phx-remove={overlay_out("#pb-sheet > section")}
     >
       <section
-        phx-click-away="close_sheet"
+        phx-click-away={Shell.close_outside("#pb-sheet > section", "close_sheet")}
+        data-close={JS.push("close_sheet")}
         class={[
           "flex h-full max-w-[94vw] flex-col border-l border-[#e6e4de] bg-white shadow-[-18px_0_50px_rgba(20,18,26,.18)]",
           sheet_width_class(@sheet),
@@ -14397,13 +14395,10 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       phx-key="escape"
       data-pb-modal={!@hidden?}
     >
-      <section
-        phx-click-away={!@hidden? && "close_settings"}
-        class={[
-          "max-w-[94vw] rounded-[16px] border border-[#ecebe6] bg-white shadow-[0_30px_80px_rgba(20,18,26,.3)]",
-          settings_width(@tab, @seo_mode)
-        ]}
-      >
+      <section class={[
+        "max-w-[94vw] rounded-[16px] border border-[#ecebe6] bg-white shadow-[0_30px_80px_rgba(20,18,26,.3)]",
+        settings_width(@tab, @seo_mode)
+      ]}>
         <div class="flex items-start gap-3 border-b border-[#f0efea] px-5 py-[15px]">
           <span class="grid size-9 flex-none place-items-center rounded-[11px] bg-[#f2f1fc] text-[#4f4bcc]">
             <.icon name={:sliders} size={16} />
@@ -14589,10 +14584,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       phx-key="escape"
       data-pb-modal
     >
-      <section
-        phx-click-away="close_folder"
-        class="w-[440px] max-w-[94vw] overflow-hidden rounded-[16px] border border-[#ecebe6] bg-white shadow-[0_30px_80px_rgba(20,18,26,.3)]"
-      >
+      <section class="w-[440px] max-w-[94vw] overflow-hidden rounded-[16px] border border-[#ecebe6] bg-white shadow-[0_30px_80px_rgba(20,18,26,.3)]">
         <div class="flex items-center gap-3 border-b border-[#f0efea] px-5 py-[14px]">
           <span class="grid size-9 flex-none place-items-center rounded-[11px] bg-[#f2f1fc] text-[#4f4bcc]">
             <.icon name={:folder} size={16} />

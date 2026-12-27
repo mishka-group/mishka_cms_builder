@@ -319,6 +319,7 @@ defmodule MishkaCmsBuilder.Test.StageKind.Drafts do
   def tab(assigns) do
     ~H"""
     <p id="stage-drafts-tab" data-editable={to_string(@editable?)}>{@ctx.id}</p>
+    <input id="stage-drafts-name" name="name" />
     """
   end
 

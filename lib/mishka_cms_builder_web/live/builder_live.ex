@@ -3776,9 +3776,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   end
 
   # CLICKS ONLY. Escape belongs to `shortcut("escape", …)`, which is the editor's one keyboard
-  # authority; this closes the sheet when its X is pressed or when a click lands outside it. The
-  # folder form needs no guard here, because it is DRAWN inside the sheet — `phx-click-away` reads
-  # the DOM, so a click in the form is not a click away from the sheet.
+  # authority; this closes the sheet when its X is pressed or when a click lands outside one with no
+  # field (`Shell.close_outside/2`). The folder form is DRAWN inside the sheet: `phx-click-away`
+  # reads the DOM, so a click in the form is not a click away from the sheet.
   def handle_event("close_sheet", _params, socket),
     do: {:noreply, socket |> assign(:sheet, :none) |> assign(:media_target, nil)}
 

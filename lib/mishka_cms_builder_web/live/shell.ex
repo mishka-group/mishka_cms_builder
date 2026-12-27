@@ -1450,6 +1450,22 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
     """
   end
 
+  @field Enum.map_join(
+           ~w(input select textarea [contenteditable]),
+           ", ",
+           &"#{&1}:not([phx-change=filter] *):not([phx-change=change_page_size] *)"
+         )
+
+  @doc """
+  What a press beside a window or a sheet does, for its `phx-click-away`: it closes `box` through
+  the box's own `data-close`, unless the box holds a field, whose typed text would be lost without
+  a word, and a button of its own that pushes `event`. A table's own filter and page size are not
+  such fields. The box is asked as it stands at the press, so a sheet answers for the tab it shows.
+  """
+  @spec close_outside(String.t(), String.t()) :: JS.t()
+  def close_outside(box, event),
+    do: JS.exec("data-close", to: "#{box}:not(:has(#{@field}):has([phx-click*=#{event}]))")
+
   attr(:id, :string, required: true)
 
   attr(:click, :any,

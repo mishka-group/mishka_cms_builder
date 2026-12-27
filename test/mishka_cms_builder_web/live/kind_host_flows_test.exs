@@ -133,6 +133,22 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       refute has_element?(view, "#pb-kind-sheet")
     end
 
+    test "a press beside the sheet keeps a tab with a field and closes one without",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      render_hook(view, "open_sheet", %{"tab" => "drafts"})
+      press_outside(view, "#pb-kind-sheet > section")
+      assert has_element?(view, "#stage-drafts-name")
+
+      view |> element("#pb-kind-sheet-close") |> render_click()
+      refute has_element?(view, "#pb-kind-sheet")
+
+      render_hook(view, "open_sheet", %{"tab" => "versions"})
+      press_outside(view, "#pb-kind-sheet > section")
+      refute has_element?(view, "#pb-kind-sheet")
+    end
+
     test "a LiveComponent tab gets an id of its own, not its button's", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
 

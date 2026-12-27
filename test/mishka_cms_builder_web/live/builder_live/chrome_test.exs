@@ -145,7 +145,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
       refute backdrop =~
                ~s(<div id="pb-sheet" data-role="pb-sheet" class="fixed inset-0 z-[80] flex justify-end bg-[#17161a]/30" phx-click-away)
 
-      assert backdrop =~ "phx-click-away=\"close_sheet\""
+      assert has_element?(view, "#pb-sheet > section[phx-click-away][data-close]")
     end
 
     # The stage control is the prototype's split button and it has two distinct looks. Publishing is

@@ -49,7 +49,8 @@
 - "Open to agents" finds a page by its title too, and shows the title with the short name under it; its document picker names both. A search or a filter that keeps no row says "No document open to agents matches", where it said that none is open. The picker says "Pick a kind first." and stays shut until one is picked, then "No document matches" for a search and "No document of this kind is left to open" when all are open (`MishkaCmsBuilderWeb.Live.OpenToAgents`)
 - The message of a refused publish of an editor kind counts what the Audit and the top bar count: beside an error, each warning that holds the publish (`holds: true`) too. It said "Fix 1 thing first" and opened an Audit with four
 - A fix button of the Audit grows with its words: a label of two lines ran over the edge of the button
-- A press beside a window of an editor kind no longer closes one with a field, such as "Publish": it closed without a word and lost what was typed. Cancel, its X and Escape close it; a press outside still closes a drawer, a window that only shows something, and a yes or no
+- A press beside a window of an editor kind no longer closes one with a field, such as "Publish": it closed without a word and lost what was typed. Cancel, its X and Escape close it; a press outside still closes a window that only shows something, and a yes or no
+- The page editor's windows follow the same rule: a press beside "Page settings" with its SEO tab, the Code window, a new folder, the component wizard once an option is chosen, or a sheet with a field on it (Studio, Assets, Review, Drafts, Translations) no longer closes it and loses what was typed. Find keeps its words, so it still closes
 
 # Changelog for MishkaCmsBuilder 0.0.5
 

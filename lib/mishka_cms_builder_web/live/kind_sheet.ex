@@ -36,6 +36,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
   alias MishkaCmsBuilderWeb.Live.Shell
   alias MishkaCmsCore.Builder.Descriptor
   alias MishkaCmsCore.Localized
+  alias Phoenix.LiveView.JS
 
   attr(:id, :string, default: "pb-kind-sheet")
   attr(:tab, :string, default: nil, doc: "the open tab's key, `nil` while the sheet is closed")
@@ -75,7 +76,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
       phx-key="Escape"
     >
       <section
-        phx-click-away="close_sheet"
+        phx-click-away={Shell.close_outside("##{@id} > section", "close_sheet")}
+        data-close={JS.push("close_sheet")}
         class={[
           "flex h-full w-[440px] max-w-[94vw] flex-col border-l border-(--pb-border-strong) bg-(--pb-float) shadow-[-18px_0_50px_rgba(20,18,26,.18)]",
           Shell.full_bleed(:box)
