@@ -1393,9 +1393,26 @@ const PbTheme = {
 // `phx:before-navigate` is LiveView's, and is heard here for Back and Forward alone, which no click
 // starts: it puts the entry back when the answer is no. A guard without the question, another
 // extension's, asks nothing of this.
+//
+// A PAGE OF GERVAZ FORMS, another extension's, says so with `data-forms="true"`, and then nothing
+// typed in a form of the page (inside its `data-dirty` wrapper) is left unasked:
+//
+//   - from the first change on, before the server has answered it and armed the guard, a link is
+//     handed over too, and the page decides with everything it was sent before it;
+//   - a patch link is handed over as well (`patch: true`), since another tab drops the form;
+//   - Back and Forward are held: LiveView puts the entry back, the page gets `leaving` with
+//     `step: true` (and `patch`, whether the page would stay mounted), and its `pb:leave-step`
+//     event takes the held step in the browser's own history.
+//
+// While the page's question is open (`data-asking="true"`) nothing is held: the next Back goes. Nor
+// is anything while the page is not connected, since nobody would ask.
 const PbLeaveGuard = {
   mounted() {
     this.armed = () => this.el.dataset.armed === "true";
+    this.asking = () => this.el.dataset.asking === "true";
+    this.forms = () => this.el.dataset.forms === "true";
+    this.holds = () =>
+      this.forms() && !this.away && !this.asking() && (this.armed() || this.touched);
     this.typed = () => Boolean(this.el.dataset.unapplied) && unapplied();
     this.stays = () => this.typed() && !window.confirm(this.el.dataset.unapplied);
 
@@ -1407,20 +1424,58 @@ const PbLeaveGuard = {
 
     this.traverse = (event) => {
       const { pop, patch } = event.detail;
-      if (pop && !patch && this.stays()) event.preventDefault();
+      if (!pop) return;
+      if (this.stepping) {
+        this.stepping = false;
+        return;
+      }
+      if (!patch && this.stays()) {
+        event.preventDefault();
+        return;
+      }
+      if (this.holds()) this.hold(event);
+    };
+
+    this.hold = (event) => {
+      event.preventDefault();
+      this.step = heldStep(event.detail);
+      // A change still waiting for its debounce is sent when its field loses the focus.
+      if (document.activeElement) document.activeElement.blur();
+      const { href, patch } = event.detail;
+      const { pathname, search } = new URL(href, window.location.href);
+      this.pushEvent("leaving", { to: pathname + search, step: true, patch });
+    };
+
+    this.takeStep = async () => {
+      const step = this.step;
+      if (!step) return;
+
+      this.step = null;
+      await step.restored;
+      this.stepping = true;
+      if (!(await take(step))) this.stepping = false;
+    };
+
+    this.touch = (event) => {
+      const part = event.target.closest && event.target.closest("[data-dirty]");
+      if (part && (event.type === "input" || event.target.closest("[phx-click]")))
+        this.touched = true;
     };
 
     this.intercept = (event) => {
-      if (!(this.armed() || this.typed()) || event.defaultPrevented || event.button > 0) return;
+      const holds = this.holds();
+      if (!(holds || this.armed() || this.typed()) || (this.forms() && this.away)) return;
+      if (event.defaultPrevented || event.button > 0) return;
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
 
       const link = event.target.closest && event.target.closest("a[href]");
-      const to = link && leavingTo(link);
+      const patch = holds && Boolean(link) && isPatch(link) && !link.hasAttribute("phx-click");
+      const to = link && leavingTo(link, patch);
       if (!to) return;
 
       event.preventDefault();
       event.stopPropagation();
-      if (!this.stays()) this.pushEvent("leaving", { to });
+      if (!this.stays()) this.pushEvent("leaving", patch ? { to, patch } : { to });
     };
 
     this.ask = (event) => {
@@ -1435,8 +1490,28 @@ const PbLeaveGuard = {
     window.addEventListener("phx:before-navigate", this.traverse);
     document.addEventListener("click", this.intercept, true);
     document.addEventListener("click", this.ask, true);
+
+    this.touched = false;
+    this.wasArmed = this.armed();
+    if (!this.forms()) return;
+    document.addEventListener("input", this.touch, true);
+    document.addEventListener("click", this.touch, true);
+    this.handleEvent("pb:leave-step", this.takeStep);
+  },
+  disconnected() {
+    this.away = true;
+  },
+  reconnected() {
+    this.away = false;
+  },
+  // Disarmed with no question open: the changes were saved or taken back.
+  updated() {
+    if (this.wasArmed && !this.armed() && !this.asking()) this.touched = false;
+    this.wasArmed = this.armed();
   },
   destroyed() {
+    document.removeEventListener("input", this.touch, true);
+    document.removeEventListener("click", this.touch, true);
     window.removeEventListener("beforeunload", this.warn);
     window.removeEventListener("phx:before-navigate", this.traverse);
     document.removeEventListener("click", this.intercept, true);
@@ -1502,6 +1577,35 @@ const PbCodeGuard = {
   },
 };
 
+function isPatch(link) {
+  return link.getAttribute("data-phx-link") === "patch";
+}
+
+// The step of Back or Forward that `phx:before-navigate` names, to take it later: the entry's key
+// where the browser has the Navigation API, else its direction, as LiveView itself does. LiveView
+// puts the page's own entry back right after the event, and `restored` waits for that `popstate`.
+function heldStep({ direction }) {
+  const entry = window.navigation && window.navigation.currentEntry;
+  const restored = new Promise((done) =>
+    window.addEventListener("popstate", done, { once: true })
+  );
+  return { key: entry && entry.key, direction, restored };
+}
+
+async function take({ key, direction }) {
+  if (!key) {
+    direction === "forward" ? window.history.forward() : window.history.back();
+    return true;
+  }
+
+  const { committed, finished } = window.navigation.traverseTo(key);
+  finished.catch(() => {});
+  return committed.then(
+    () => true,
+    () => false
+  );
+}
+
 // Whether a pane of the Code Editor holds text nobody applied.
 function unapplied() {
   const fields = [...document.querySelectorAll("[data-pane] textarea")];
@@ -1513,8 +1617,8 @@ function unapplied() {
 // jump to a `#fragment` of this same page; a link that opens elsewhere — a new tab or window, a
 // download; and one to another origin, `mailto:` or `javascript:`, which the server would refuse
 // as a destination anyway (`beforeunload` still objects if it does unload the page).
-function leavingTo(link) {
-  if (link.getAttribute("data-phx-link") === "patch") return null;
+function leavingTo(link, patches = false) {
+  if (isPatch(link) && !patches) return null;
   if (link.hasAttribute("download")) return null;
 
   const target = (link.getAttribute("target") || "").toLowerCase();
