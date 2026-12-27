@@ -90,7 +90,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.RoadmapNoticeTest do
       assert has_element?(view, "#pb-audit [id$=-show]", "Show me")
     end
 
-    test "with a backend the same finding offers Ask the assistant, which hands it over", %{
+    test "with a backend the same finding offers Fix, which hands it over", %{
       conn: conn,
       site: site
     } do
@@ -102,7 +102,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.RoadmapNoticeTest do
 
       fix = ~s|button[data-rule="link-text"]|
 
-      assert has_element?(view, "#{fix}[phx-click=audit_fix]", "Ask the assistant")
+      assert has_element?(view, "#{fix}[phx-click=audit_fix][data-fix=assistant]", "Fix")
 
       view |> element(fix) |> render_click()
 

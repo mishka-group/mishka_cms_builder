@@ -55,6 +55,10 @@
 - A fix button of the Audit grows with its words: a label of two lines ran over the edge of the button
 - A press beside a window of an editor kind no longer closes one with a field, such as "Publish": it closed without a word and lost what was typed. Cancel, its X and Escape close it; a press outside still closes a window that only shows something, and a yes or no
 - The page editor's windows follow the same rule: a press beside "Page settings" with its SEO tab, the Code window, a new folder, the component wizard once an option is chosen, or a sheet with a field on it (Studio, Assets, Review, Drafts, Translations) no longer closes it and loses what was typed. Find keeps its words, so it still closes
+- The Audit of both editors has the look of the design: a card with the score (the checks that passed out of all of them), how many blockers and warnings are open and Re-run; each finding a tinted card with its Fix beside the words, and each check that passed a green card with its reason. A Fix with a long name, or one of several, stands under the words
+- A finding nobody has a fix for offers a Fix that the site's assistant makes, in the page editor and in every editor kind: the assistant is handed the finding and its part, the Assistant tab opens and shows the work. An assistant that draws its own tab offers it with `config.take`, a `{module, function}` called with the session, the wish and the person (`MishkaCmsBuilder.Assistant.take/4` and `takes?/1`); one that answers in the page editor's chat is asked there, as before. A refusal is said under the row. With no assistant that takes a finding it stays at "Show me"
+- Fix on a page's title, description and share image opens the settings where each is set, with or without an assistant. The size of the site's stylesheet offers no Fix, since no edit of a page changes it
+- The agents' line over the Assistant tab says "Off", "On" or how many agents are here now, and its details say the whole sentence; it was cut in the middle at the rail's width
 
 # Changelog for MishkaCmsBuilder 0.0.5
 

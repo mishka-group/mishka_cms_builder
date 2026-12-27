@@ -46,7 +46,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
 
       html = render(view)
       refute unmarked(html) =~ "Low contrast on muted text"
-      assert unmarked(html) =~ "Page audit"
+      assert unmarked(html) =~ "Page score"
     end
 
     # Sample content must never stand in for real content, and must never claim to be a record you

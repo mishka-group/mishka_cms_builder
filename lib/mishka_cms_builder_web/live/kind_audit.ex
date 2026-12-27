@@ -18,7 +18,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
   `builder:audit:insights` plugins draw (nothing at all when there is none), the filter chips (All,
   Stops a publish, Warnings, Passed), then the findings in their groups. Each row shows the part it
   is about (icon and name), the message, the reason, the suggestion and its fix buttons, or "Show
-  me" when it has none. Findings with the same rule, message and part name fold into one row with
+  me" when it has none. A finding nobody has a fix for offers a Fix the site's assistant makes, when it
+  takes one (`assistant_fix/0`, `ask/2`). Findings with the same rule, message and part name fold into one row with
   "×2": a press on it chooses the next of them, and its fix says "Fix all 2" and is handed every
   part at once. With nothing left to fix the card says so and offers Publish.
 
@@ -36,21 +37,21 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
   Telemetry: `[:mishka_cms, :builder, :audit, :listed]` when an editor kind's findings change
   (measurements: the count of each level; metadata: `editor`), and
   `[:mishka_cms, :builder, :audit, :fixed]` for each fix pressed (measurements: `count`, the parts
-  it was handed; metadata: `editor`, `rule`, `fix`, `outcome` `:ops | :window | :refused`).
+  it was handed; metadata: `editor`, `rule`, `fix`, `outcome` `:ops | :window | :asked | :refused`).
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Logger
 
-  alias MishkaCmsBuilder.AuditFinding
-  alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.{Assistant, AuditFinding, DocumentSession, Graph}
   alias MishkaCmsBuilderWeb.Live.KindAudit.Live
   alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsBuilderWeb.Live.Panels
   alias MishkaCmsCore.Builder.Descriptor
   alias MishkaCmsCore.Builder.Events
   alias MishkaCmsCore.Builder.Kind.Info
+  alias MishkaCmsCore.Localized
 
   @doc """
   What is wrong with an editor kind's document: its `problems/2`, then what `builder:audit:checks`
@@ -135,6 +136,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
       "the stage (`KindPublish.stage/2`): at `state: :live` the draft is what is live, so the Audit offers no Publish and says its `label`"
   )
 
+  attr(:asks?, :boolean,
+    default: false,
+    doc: "whether the site's assistant takes a finding that has no fix"
+  )
+
   @doc """
   An editor kind's Audit tab in its right rail, handed what every rail tab is
   (`MishkaCmsBuilderWeb.Live.KindChrome`). Its `KindAudit.Live` component reads the rest itself
@@ -156,8 +162,111 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
       locked={@locked}
       stage={@stage}
       audited={@overlay[:audited] || 0}
+      asks?={@asks?}
     />
     """
+  end
+
+  @assistant "assistant"
+
+  @doc "The Fix of a finding nobody has a fix for: the site's assistant is asked to make it."
+  @spec assistant_fix() :: %{fix: String.t(), label: String.t(), hint: String.t()}
+  def assistant_fix,
+    do: %{
+      fix: @assistant,
+      label: gettext("Fix"),
+      hint: gettext("The assistant fixes it, and you see its work in the Assistant tab")
+    }
+
+  @doc "Whether a pressed fix is the assistant's (`assistant_fix/0`)."
+  @spec assistant_fix?(map()) :: boolean()
+  def assistant_fix?(params), do: params["fix"] == @assistant
+
+  @doc """
+  Hands the finding pressed in an editor kind's Audit to the assistant the site uses now
+  (`MishkaCmsBuilder.Assistant.take/4`), as the person on the page: its message and what to do about it, about
+  the first part it stands for. A refusal is said under the row.
+  """
+  @spec ask(map(), map()) :: :ok | :refused
+  def ask(%{"rule" => rule} = params, %{kind_host: %{kind: kind}, session: session} = assigns) do
+    editor = Info.editor_key!(kind)
+    actor = assigns[:current_user]
+    targets = targets(params["targets"])
+    asked = %{rule: rule, fix: @assistant, targets: targets}
+    finding = Enum.find(assigns[:findings] || [], &found?(&1, rule, targets))
+
+    with %{} <- finding,
+         {:ok, assistant} <- Assistant.pick(editor, DocumentSession.record_site(session), actor),
+         :ok <- Assistant.take(assistant, session, wish(finding, params), actor) do
+      fixed(editor, asked, :asked)
+      :ok
+    else
+      {:error, sentence} ->
+        told({:error, sentence}, editor, asked, params["targets"])
+
+      _gone ->
+        told(
+          {:error, gettext("This site does not use that assistant now, so nothing was changed.")},
+          editor,
+          asked,
+          params["targets"]
+        )
+    end
+  end
+
+  defp found?(finding, rule, targets),
+    do: to_string(finding[:rule]) == rule and pinned?(finding, targets)
+
+  defp wish(finding, %{"targets" => pressed} = params) do
+    node_id = pressed |> targets() |> Enum.find_value(fn {type, id} -> type == :node && id end)
+    %{text: finding |> prompt() |> everywhere(params), node_id: node_id || nil, reason: :audit}
+  end
+
+  @doc "`text`, what is asked about a finding, with how many parts the pressed row stands for."
+  @spec everywhere(String.t(), map()) :: String.t()
+  def everywhere(text, params) do
+    case params["targets"] |> targets() |> length() do
+      count when count > 1 ->
+        Localized.plain(
+          "default",
+          gettext_noop("{$text} It is so in {$count} places: fix each of them."),
+          text: text,
+          count: count
+        )
+
+      _one_or_none ->
+        text
+    end
+  end
+
+  @doc "What the assistant is asked about `finding`: its message and what to do about it."
+  @spec prompt(map()) :: String.t()
+  def prompt(finding) do
+    %{message: message, detail: detail, suggestion: suggestion} = AuditFinding.normalize(finding)
+
+    words =
+      [message, detail, suggestion]
+      |> Enum.filter(&is_binary/1)
+      |> Enum.uniq()
+      |> Enum.map_join(" ", &sentence/1)
+
+    Localized.plain("default", gettext_noop("Fix this: {$finding}"), finding: words)
+  end
+
+  defp sentence(words) do
+    case String.ends_with?(words, [".", "!", "?", "…", "؟", "。"]) do
+      true -> words
+      false -> words <> "."
+    end
+  end
+
+  @doc "Says `sentence` under the row of the Audit `panel` whose fix was pressed with `params`."
+  @spec refused(String.t(), map(), String.t()) :: term()
+  def refused(panel, params, sentence) do
+    Phoenix.LiveView.send_update(Live,
+      id: panel,
+      refused: {AuditFinding.refusal_key(params["rule"], params["targets"]), sentence}
+    )
   end
 
   @doc """
@@ -282,11 +391,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
 
     fixed(editor, asked, :refused)
 
-    Phoenix.LiveView.send_update(Live,
-      id: "pb-kind-audit",
-      refused: {AuditFinding.refusal_key(asked.rule, key), sentence}
-    )
-
+    refused("pb-kind-audit", %{"rule" => asked.rule, "targets" => key}, sentence)
     :refused
   end
 
@@ -434,7 +539,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit.Live do
   end
 
   def update(assigns, socket) do
-    before = socket.assigns[:findings]
+    before = {socket.assigns[:findings], socket.assigns[:asks?]}
 
     next =
       socket
@@ -447,13 +552,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit.Live do
       |> assign_new(:template, fn -> nil end)
       |> assign_new(:ui_adapter, fn -> nil end)
       |> assign_new(:current_user, fn -> nil end)
+      |> assign_new(:asks?, fn -> false end)
       |> changed(before)
       |> in_context()
 
     {:ok, next}
   end
 
-  defp changed(%{assigns: %{findings: same}} = socket, same), do: kind_side(socket, false)
+  defp changed(%{assigns: %{findings: same, asks?: asks?}} = socket, {same, asks?}),
+    do: kind_side(socket, false)
 
   defp changed(socket, _before) do
     socket
@@ -508,7 +615,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit.Live do
       template: own(Info.audit_template(kind)),
       ui_adapter: own(Info.audit_ui_adapter(kind))
     )
-    |> listed(Enum.map(findings, &with_plugin_fixes(&1, editor, actor)), parts)
+    |> listed(Enum.map(findings, &offered(&1, editor, actor, socket.assigns[:asks?])), parts)
     |> insighted(kind, actor)
   end
 
@@ -575,6 +682,21 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit.Live do
   defp note(true, _locked), do: nil
   defp note(false, locked) when is_binary(locked), do: locked
   defp note(false, _locked), do: KindPublish.not_yours()
+
+  defp offered(finding, editor, actor, asks?) do
+    fixed = with_plugin_fixes(finding, editor, actor)
+
+    case asks? and fixable?(fixed) do
+      true -> Map.put(fixed, :fixes, [KindAudit.assistant_fix()])
+      _own_fix_or_none -> fixed
+    end
+  end
+
+  # A note asks nothing of anyone, and what passed needs no fix.
+  defp fixable?(finding) do
+    finding[:rule] != nil and finding[:fixes] in [nil, []] and
+      AuditFinding.normalize(finding).level in [:error, :warning]
+  end
 
   defp with_plugin_fixes(%{rule: rule} = finding, editor, actor) when not is_nil(rule) do
     added =

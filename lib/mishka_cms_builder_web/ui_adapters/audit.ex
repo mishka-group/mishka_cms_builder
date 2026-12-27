@@ -7,14 +7,14 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Audit do
   The UI adapter of the Audit both editors draw (`MishkaCmsBuilder.AuditFinding`): how each
   piece `MishkaCmsBuilderWeb.Templates.Audit` lays out looks, in the editor's own look.
 
-    * `audit_summary/1`: the summary card: a ring of the passed checks over all checks with the
-      number left to fix in its middle, the title, the line on what stops a publish, the note,
-      Re-run (or "Checked as you edit") and, with nothing left to fix, Publish;
+    * `audit_summary/1`: the score card: a ring of the passed checks over all checks with the score
+      in its middle, the title, how many blockers and warnings are open, the note, Re-run (or "Checked as
+      you edit") and, with nothing left to fix, Publish;
     * `audit_chip/1`: one filter chip;
     * `audit_group_head/1`: a group's title and its badge ("2 issues", "healthy");
     * `audit_row/1`: one finding: how bad it is, the part it is about (icon and name), the message,
       the reason, the suggestion, its fix buttons (its `fixes` slot) and a refusal under them;
-    * `audit_passed_row/1`: a check that passed, one quiet green line;
+    * `audit_passed_row/1`: a check that passed, a green card;
     * `audit_fix_button/1`: one fix, or "Show me";
     * `audit_note/1`: a quiet sentence, such as "Nothing to report.".
 
@@ -52,10 +52,16 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Audit do
 
   attr(:id, :string, required: true, doc: "the panel's id; each part's id starts with it")
   attr(:counts, :map, required: true, doc: "`%{error, warning, note, ok}`, as the rows count")
+  attr(:passed, :integer, required: true, doc: "the checks the score counts as passed")
   attr(:open, :integer, required: true, doc: "what is left to fix: errors and warnings")
   attr(:worst, :atom, default: :ok, values: @levels, doc: "the worst level, the ring's colour")
-  attr(:heading, :string, required: true, doc: "the small line over the title")
-  attr(:title, :string, required: true)
+  attr(:heading, :string, default: nil, doc: "what is audited, for a piece that draws it")
+
+  attr(:title, :string,
+    required: true,
+    doc: "\"Page score\", or how much is left to fix where no check says that it passed"
+  )
+
   attr(:summary, :string, required: true, doc: "what stops a publish and how many warnings")
   attr(:note, :string, default: nil, doc: "a sentence after the summary, such as who publishes")
   attr(:rerun_event, :string, default: nil, doc: "Re-run; with none, \"Checked as you edit\"")
@@ -67,72 +73,59 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Audit do
     ~H"""
     <section
       id={"#{@id}-summary-card"}
-      class={[
-        "flex-none rounded-[14px] border p-3.5",
-        (@open == 0 && "border-[#d7eddf] bg-[#f4fbf7]") || "border-[#f0efea] bg-[#faf9f6]"
-      ]}
+      class="flex-none rounded-[14px] border border-[#ecebe6] bg-[#faf9f6] p-3"
     >
       <div class="flex items-center gap-3">
         <.audit_ring
           id={"#{@id}-score"}
-          passed={@counts.ok}
-          checks={@counts.ok + @open}
+          passed={@passed}
+          checks={@passed + @open}
           open={@open}
           level={@worst}
         />
         <div class="min-w-0 flex-1">
-          <div class="text-[10px] font-bold uppercase tracking-[0.1em] text-[#8a877f]">
-            {@heading}
-          </div>
-          <div
-            id={"#{@id}-title"}
-            class="mt-0.5 font-['Space_Grotesk'] text-[15px] font-bold leading-tight text-[#1b1a18]"
-          >
+          <div id={"#{@id}-title"} class="text-[13px] font-bold leading-tight text-[#1b1a18]">
             {@title}
           </div>
           <div
             id={"#{@id}-summary"}
-            class="mt-0.5 text-[11px] font-medium leading-[1.45] text-[#6d6a63]"
+            class="mt-1 text-[11.5px] font-medium leading-[1.45] text-[#6d6a63]"
           >
             {@summary}
           </div>
           <div
             :if={@note}
             id={"#{@id}-note"}
-            class="mt-0.5 text-[11px] font-medium leading-[1.45] text-[#8a877f]"
+            class="mt-0.5 text-[11px] font-medium leading-[1.45] text-[#6d6a63]"
           >
             {@note}
           </div>
+          <span
+            :if={!@rerun_event}
+            class="mt-1 flex items-center gap-1 text-[10.5px] font-medium text-[#6d6a63]"
+          >
+            <span class="size-1.5 flex-none rounded-full bg-[#1f9d6b]" />{gettext(
+              "Checked as you edit"
+            )}
+          </span>
         </div>
-      </div>
-      <div class="mt-2.5 flex items-center gap-2 border-t border-[#ecebe6]/70 pt-2 text-[10.5px] font-medium text-[#8a877f]">
-        <span :if={@counts.ok + @open > 0} id={"#{@id}-passed"}>
-          {gettext("{$passed} of {$checks} checks pass",
-            passed: @counts.ok,
-            checks: @counts.ok + @open
-          )}
-        </span>
-        <span class="flex-1" />
         <button
           :if={@rerun_event}
           type="button"
           id={"#{@id}-rerun"}
           phx-click={@rerun_event}
           title={gettext("Check the document again")}
-          class="-my-1 inline-flex h-6 flex-none items-center gap-1 rounded-[7px] border border-[#ecebe6] bg-white px-2 text-[10.5px] font-semibold text-[#5c5a54] hover:bg-[#f2f1fc] hover:text-[#4f4bcc]"
+          class="inline-flex h-7 flex-none items-center rounded-[8px] border border-[#ecebe6] bg-white px-3 text-[11px] font-bold text-[#3a382f] hover:border-[#c3c1f0] hover:text-[#4f4bcc] max-md:h-11"
         >
-          <Panels.icon name={:refresh} size={11} />{gettext("Re-run")}
+          {gettext("Re-run")}
         </button>
-        <span :if={!@rerun_event} class="inline-flex items-center gap-1">
-          <span class="size-1.5 rounded-full bg-[#1f9d6b]" />{gettext("Checked as you edit")}
-        </span>
       </div>
       <button
         :if={(@open == 0 and @publish_event) && @may_publish?}
         type="button"
         id={"#{@id}-publish"}
         phx-click={@publish_event}
-        class="mt-3 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-[9px] bg-[linear-gradient(140deg,#6d69e6,#4f4bcc)] text-[12px] font-semibold text-white shadow-[0_1px_2px_rgba(30,28,24,.12)] hover:brightness-105"
+        class="mt-3 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-[9px] bg-[linear-gradient(140deg,#6d69e6,#4f4bcc)] text-[12px] font-semibold text-white shadow-[0_1px_2px_rgba(30,28,24,.12)] hover:brightness-105 max-md:h-11"
       >
         <Panels.icon name={:rocket} size={14} />{gettext("Publish")}
       </button>
@@ -143,30 +136,41 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Audit do
   attr(:id, :string, required: true)
   attr(:passed, :integer, required: true, doc: "the checks that passed")
   attr(:checks, :integer, required: true, doc: "every check: passed, errors and warnings")
-  attr(:open, :integer, required: true, doc: "what is left to fix, said in the middle")
+  attr(:open, :integer, required: true, doc: "what is left to fix")
   attr(:level, :atom, default: :ok, values: @levels, doc: "the worst level, the sweep's colour")
 
   @doc """
-  The ring: its sweep is `passed` over `checks` in the worst level's colour, and its middle says
-  how many things are left to fix, or shows a tick when none is.
+  The ring: its sweep is `passed` over `checks`, and its middle says that score out of 100, or shows a
+  tick when nothing is left to fix. Where no check says that it passed there is no score: the middle then
+  says how many things are left. Its colour is green from 80, amber from 50 and red under that.
   """
   def audit_ring(assigns) do
-    assigns = assign(assigns, :sweep, sweep(assigns.passed, assigns.checks, assigns.open))
+    sweep = sweep(assigns.passed, assigns.checks, assigns.open)
+
+    assigns =
+      assign(assigns,
+        sweep: sweep,
+        colour: colour(assigns, sweep),
+        said: if(assigns.passed == 0, do: assigns.open, else: sweep)
+      )
 
     ~H"""
     <span
       id={@id}
       data-passed={@passed}
       data-checks={@checks}
-      class="grid size-[52px] flex-none place-items-center rounded-full"
-      style={"background:conic-gradient(#{sweep_colour(@level, @open)} 0 #{@sweep}%, #{track(@level, @open)} #{@sweep}% 100%)"}
+      data-open={@open}
+      class="grid size-[46px] flex-none place-items-center rounded-full"
+      style={"background:conic-gradient(#{@colour} 0 #{@sweep}%, #e6e4de #{@sweep}% 100%)"}
+      title={gettext("{$passed} of {$checks} checks pass", passed: @passed, checks: @checks)}
     >
-      <span class="grid size-[42px] place-items-center rounded-full bg-white">
+      <span class="grid size-[36px] place-items-center rounded-full bg-[#faf9f6]">
         <span
           :if={@open > 0}
-          class="font-['Space_Grotesk'] text-[16px] font-bold leading-none text-[#1b1a18]"
+          class="font-['Space_Grotesk'] text-[13px] font-bold leading-none"
+          style={"color:#{@colour}"}
         >
-          {@open}
+          {@said}
         </span>
         <Panels.icon :if={@open == 0} name={:check} size={20} class="text-[#1f9d6b]" />
       </span>
@@ -178,15 +182,11 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Audit do
   defp sweep(_passed, 0, _open), do: 0
   defp sweep(passed, checks, _open), do: round(passed * 100 / checks)
 
-  defp track(_level, 0), do: "#ecebe6"
-  defp track(:error, _open), do: "#f5dcd8"
-  defp track(:warning, _open), do: "#f0e6c8"
-  defp track(_level, _open), do: "#ecebe6"
-
-  defp sweep_colour(_level, 0), do: "#1f9d6b"
-  defp sweep_colour(:error, _open), do: "#c3373c"
-  defp sweep_colour(:warning, _open), do: "#cf8a24"
-  defp sweep_colour(_level, _open), do: "#1f9d6b"
+  defp colour(%{passed: 0, level: :error}, _sweep), do: "#c3373c"
+  defp colour(%{passed: 0, level: :warning}, _sweep), do: "#a5691a"
+  defp colour(_scored, sweep) when sweep >= 80, do: "#177a53"
+  defp colour(_scored, sweep) when sweep >= 50, do: "#a5691a"
+  defp colour(_scored, _sweep), do: "#c3373c"
 
   attr(:id, :string, required: true)
   attr(:label, :string, required: true)
@@ -246,20 +246,19 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Audit do
   @doc ~s(A group's head: its title and a badge, "2 issues", "1 note", "healthy" or "nothing to check".)
   def audit_group_head(assigns) do
     ~H"""
-    <div id={@id} class="mb-2 flex items-center gap-2">
-      <span class="min-w-0 truncate text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#6d6a63]">
+    <div id={@id} class="mb-2.5 flex items-center gap-2">
+      <span class="min-w-0 truncate text-[11px] font-bold uppercase tracking-[0.08em] text-[#5c5a54]">
         {@title}
       </span>
       <span
         id={@badge_id}
         class={[
-          "flex-none rounded-[20px] px-2 py-0.5 font-['Space_Grotesk'] text-[9.5px] font-bold",
+          "flex-none rounded-[6px] px-2 py-0.5 text-[10px] font-bold",
           badge_tone(@issues, @notes, @checked?)
         ]}
       >
         {badge(@issues, @notes, @checked?)}
       </span>
-      <span class="h-px min-w-0 flex-1 bg-[#f0efea]" />
     </div>
     """
   end
@@ -284,7 +283,7 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Audit do
   defp badge_tone(0, 0, false), do: "bg-[#f2f1ec] text-[#6d6a63]"
   defp badge_tone(0, 0, true), do: "bg-[#e6f6ee] text-[#177a53]"
   defp badge_tone(0, _notes, _checked?), do: "bg-[#f2f1fc] text-[#4f4bcc]"
-  defp badge_tone(_issues, _notes, _checked?), do: "bg-[#fdf3f1] text-[#a3302f]"
+  defp badge_tone(_issues, _notes, _checked?), do: "bg-[#fbf0e3] text-[#8a5514]"
 
   attr(:id, :string, required: true)
   attr(:level, :atom, required: true, values: @levels)
@@ -306,11 +305,12 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Audit do
   )
 
   attr(:refused, :string, default: nil, doc: "why the last fix pressed here was not made")
+  attr(:aside, :boolean, default: false, doc: "whether its one fix stands beside the words")
   slot(:fixes, doc: "the row's `audit_fix_button/1`s")
 
   @doc """
   One finding. A press on its words pushes `select` (the row's next part, for a row that stands
-  for several); the fix buttons sit under the words.
+  for several). Its one fix stands beside the words, several stand under them.
   """
   def audit_row(assigns) do
     ~H"""
@@ -320,9 +320,9 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Audit do
       data-level={@level}
       data-count={@count}
       class={[
-        "group/finding relative flex gap-2.5 rounded-[12px] border px-3 py-2.5 transition-colors",
+        "group/finding relative flex gap-2.5 rounded-[12px] border px-3 py-3 transition-colors",
         card(@level),
-        @select && "hover:border-[#d9d7f6] hover:bg-white"
+        @select && "hover:border-[#c3c1f0]"
       ]}
     >
       <.level_mark level={@level} />
@@ -370,27 +370,27 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Audit do
             </span>
           </span>
           <span class={[
-            "block text-[12px] font-semibold leading-[1.4] text-[#1b1a18]",
+            "block text-[12.5px] font-bold leading-[1.4] text-[#1b1a18]",
             @select && "group-hover/finding:text-[#4f4bcc]"
           ]}>
             {@message}
           </span>
           <span
             :if={@detail}
-            class="mt-0.5 block text-[11px] font-medium leading-[1.5] text-[#6d6a63]"
+            class="mt-0.5 block text-[11.5px] font-medium leading-[1.5] text-[#5c5a54]"
           >
             {@detail}
           </span>
           <span
             :if={@suggestion}
             data-testid="audit-suggestion"
-            class="mt-1 flex gap-1 text-[11px] font-medium leading-[1.5] text-[#8a877f]"
+            class="mt-1 flex gap-1 text-[11px] font-medium leading-[1.5] text-[#6d6a63]"
           >
             <Panels.icon name={:arrow_right} size={11} class="mt-[3px] flex-none" />
             <span>{@suggestion}</span>
           </span>
         </.go>
-        <div :if={@fixes != []} class="mt-2 flex flex-wrap items-center gap-1.5">
+        <div :if={@fixes != [] and not @aside} class="mt-2 flex flex-wrap items-center gap-1.5">
           {render_slot(@fixes)}
         </div>
         <p
@@ -401,6 +401,9 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Audit do
         >
           {@refused}
         </p>
+      </div>
+      <div :if={@fixes != [] and @aside} class="flex-none self-start">
+        {render_slot(@fixes)}
       </div>
     </div>
     """
@@ -444,20 +447,25 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Audit do
   attr(:message, :string, required: true)
   attr(:detail, :string, default: nil)
 
-  @doc "A check that passed: a green tick and its message, the reason on hover."
+  @doc "A check that passed: a green card with its tick, its message and the reason."
   def audit_passed_row(assigns) do
     ~H"""
     <div
       id={@id}
       data-testid="kind-finding"
       data-level="ok"
-      title={@detail}
-      class="flex items-center gap-2 rounded-[10px] px-2 py-1.5 text-[11.5px] font-medium text-[#3a382f]"
+      class={["flex gap-2.5 rounded-[12px] border px-3 py-3", card(:ok)]}
     >
-      <span class="grid size-4 flex-none place-items-center rounded-full bg-[#e6f6ee] text-[#1f9d6b]">
-        <Panels.icon name={:check} size={10} />
-      </span>
-      <span class="min-w-0 flex-1 truncate">{@message}</span>
+      <.level_mark level={:ok} />
+      <div class="min-w-0 flex-1">
+        <span class="block text-[12.5px] font-bold leading-[1.4] text-[#1b1a18]">{@message}</span>
+        <span
+          :if={@detail}
+          class="mt-0.5 block text-[11.5px] font-medium leading-[1.5] text-[#5c5a54]"
+        >
+          {@detail}
+        </span>
+      </div>
     </div>
     """
   end
@@ -469,8 +477,9 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Audit do
   attr(:kind, :atom, default: :fix, values: [:fix, :show], doc: "`:show` is \"Show me\"")
   attr(:rule, :string, default: nil, doc: "the finding's rule, on the first fix of a row")
   attr(:fix, :string, default: nil, doc: "the fix's key")
+  attr(:hint, :string, default: nil, doc: "who makes it, such as the assistant, on hover")
 
-  @doc "One fix: a violet button for a fix, a quiet one for \"Show me\"."
+  @doc "One fix: a solid violet button for a fix, a quiet one for \"Show me\"."
   def audit_fix_button(assigns) do
     assigns = assign(assigns, :pairs, Enum.map(assigns.values, &value_pair/1))
 
@@ -481,15 +490,15 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Audit do
       data-rule={@rule}
       data-fix={@fix}
       phx-click={@event}
+      title={@hint}
       class={[
-        "inline-flex min-h-[26px] items-center gap-1 rounded-[8px] px-2.5 py-1 text-start text-[11px] leading-[1.4] font-bold transition-colors",
+        "inline-flex min-h-[26px] items-center gap-1 rounded-[8px] px-2.5 py-1 text-start text-[11px] leading-[1.4] font-bold transition-[filter,color] motion-reduce:transition-none phx-click-loading:opacity-60 relative max-md:after:absolute max-md:after:-inset-x-1 max-md:after:-inset-y-[9px]",
         (@kind == :fix &&
-           "border border-[#d9d7f6] bg-white text-[#4f4bcc] shadow-[0_1px_2px_rgba(30,28,24,.06)] hover:bg-[#f2f1fc]") ||
-          "text-[#6d6a63] hover:bg-[#f2f1ec] hover:text-[#1b1a18]"
+           "bg-[linear-gradient(140deg,#6d69e6,#4f4bcc)] text-white shadow-[0_1px_2px_rgba(30,28,24,.12)] hover:brightness-105") ||
+          "border border-[#ecebe6] bg-white text-[#5c5a54] hover:text-[#1b1a18]"
       ]}
       {@pairs}
     >
-      <Panels.icon :if={@kind == :fix} name={:sparkle} size={11} class="flex-none" />
       <Panels.icon :if={@kind == :show} name={:eye} size={12} class="flex-none" />
       {@label}
     </button>
@@ -546,8 +555,8 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Audit do
   defp dot(:note), do: "bg-[#6d69e6]"
   defp dot(_ok), do: "bg-[#1f9d6b]"
 
-  defp card(:error), do: "border-[#f5dcd8] bg-[#fdf6f4]"
-  defp card(:warning), do: "border-[#f0e6c8] bg-[#fdfaf0]"
+  defp card(:error), do: "border-[#f5d3d0] bg-[#fdf0ef]"
+  defp card(:warning), do: "border-[#f0e1b8] bg-[#fdf8ea]"
   defp card(:note), do: "border-[#e4e2f7] bg-[#f8f7ff]"
-  defp card(_ok), do: "border-[#d7eddf] bg-[#f2faf5]"
+  defp card(_ok), do: "border-[#cfe6d8] bg-[#edf7f1]"
 end

@@ -111,10 +111,11 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
         function={:audit_summary}
         id={@id}
         counts={@summary.counts}
+        passed={@summary.passed}
         open={@summary.open}
         worst={@summary.worst}
         heading={@context[:heading] || gettext("Audit")}
-        title={title(@summary.counts)}
+        title={title(@summary.counts, @context[:heading])}
         summary={summary_line(@summary.counts, @context[:publish_event], @context[:live])}
         note={@context[:note]}
         rerun_event={@context[:rerun_event]}
@@ -235,6 +236,7 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
       at={@at}
       select={@select}
       refused={@refused}
+      aside={aside?(@row)}
     >
       <:fixes :if={fixes?(@row)}>
         <.dynamic_component
@@ -246,6 +248,7 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
           event="audit_fix"
           rule={(index == 0 && @row.rule) || nil}
           fix={fix[:fix]}
+          hint={fix[:hint]}
           values={fix_values(@row, fix)}
         />
       </:fixes>
@@ -278,6 +281,17 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
         do: Map.put(group, :rows, group_rows)
   end
 
+  # A short Fix stands beside the words; a longer name would squeeze them, so it goes under.
+  @short 9
+
+  defp aside?(%{fixes: [%{label: label}], count: 1}), do: String.length(label) <= @short
+  defp aside?(%{fixes: fixes}), do: fixes == []
+
+  # A score is the passed checks over all: an editor whose checks only say what is wrong has none, and
+  # its title says how much that is.
+  defp title(%{ok: passed}, heading) when passed > 0, do: heading || gettext("Score")
+  defp title(counts, _heading), do: title(counts)
+
   defp title(%{error: 0, warning: 0}), do: gettext("Nothing to fix.")
 
   defp title(%{error: 0, warning: warnings}),
@@ -301,12 +315,19 @@ defmodule MishkaCmsBuilderWeb.Templates.Audit do
   defp summary_line(%{error: 0, warning: 0}, nil, _live), do: gettext("Every check passes.")
   defp summary_line(%{error: 0, warning: 0}, _publish, _live), do: gettext("Ready to publish.")
 
+  defp summary_line(%{error: 0, warning: warnings, ok: passed}, _publish, _live) when passed > 0,
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$count} warning, nothing stops a publish}}\n* {{{$count} warnings, nothing stops a publish}}",
+        count: warnings
+      )
+
   defp summary_line(%{error: 0}, _publish, _live), do: gettext("Nothing stops a publish.")
 
   defp summary_line(%{error: errors, warning: warnings}, _publish, _live) do
     [
       gettext(
-        ".input {$count :number}\n.match $count\none {{{$count} stops a publish}}\n* {{{$count} stop a publish}}",
+        ".input {$count :number}\n.match $count\none {{{$count} blocker}}\n* {{{$count} blockers}}",
         count: errors
       ),
       warnings > 0 &&
