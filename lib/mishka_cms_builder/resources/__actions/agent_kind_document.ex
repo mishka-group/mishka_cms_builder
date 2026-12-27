@@ -99,12 +99,10 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentKindDocument do
            refused(
              DocumentSession.apply_ops(open.session.token, ops, label, run_opts(open, call))
            ) do
-      answer =
-        open
-        |> kept(applied)
-        |> Map.put(:step_id, step_id(applied, open.session, call))
+      step_id = step_id(applied, open.session, call)
+      answer = open |> kept(applied) |> Map.put(:step_id, step_id)
 
-      did(open, label, call)
+      did(open, %{label: label, entry: step_id}, call)
 
       {:ok, answer}
     end
@@ -120,7 +118,7 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentKindDocument do
         |> kept(undone)
         |> Map.put(:undone, step_id)
 
-      did(open, undone_label(open.session, step_id), call)
+      did(open, %{label: undone_label(open.session, step_id), entry: step_id}, call)
 
       {:ok, answer}
     end
@@ -163,13 +161,14 @@ defmodule MishkaCmsBuilder.Resources.Actions.AgentKindDocument do
   end
 
   # WHAT IT JUST DID, on its presence entry, for everyone with the record open: the editor's
-  # activity line reads it (`MishkaCmsBuilderWeb.Live.PageAgents.activity/2`).
-  defp did(_open, _label, %{ask: ask}) when is_binary(ask), do: :ok
+  # activity line reads it (`MishkaCmsBuilderWeb.Live.PageAgents.activity/2`), and `entry` is its
+  # step, which its Recent line marks in History.
+  defp did(_open, _change, %{ask: ask}) when is_binary(ask), do: :ok
 
-  defp did(%{session: session}, label, call) do
+  defp did(%{session: session}, change, call) do
     session
     |> DocumentSession.record_key()
-    |> AgentPresence.did(call.agent, call.actor, call.via, label, call.client)
+    |> AgentPresence.did(call.agent, call.actor, call.via, change, call.client)
   end
 
   defp undone_label(%{past: past}, step_id) do

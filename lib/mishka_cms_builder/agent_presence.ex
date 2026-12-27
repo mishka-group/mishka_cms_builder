@@ -58,7 +58,7 @@ defmodule MishkaCmsBuilder.AgentPresence do
   @doc """
   The agent made a change on `record_key`: kept on its entry as `last`, with the time, as `seen/5`
   keeps the agent. `change` is the History row's label, or `%{label: label, entry: id}` with the id
-  of that History row, which the editor's Recent line opens.
+  of that History row (of its step, for an editor kind), which the editor's Recent line opens.
   """
   @spec did(
           String.t(),

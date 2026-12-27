@@ -343,7 +343,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindAssistant do
     """
   end
 
-  # A Recent change with a History row opens History on that row alone.
+  # A Recent change with a History row opens History on it: alone for a document, marked for a kind.
   defp on_entry(history, nil), do: history
   defp on_entry(history, entry), do: Map.put(history, :entry, entry)
 

@@ -871,7 +871,8 @@ defmodule MishkaCmsBuilder.DocumentSession do
   end
 
   @typedoc """
-  One row of the history list: its `index` (the oldest step is `1`; `nil` for a `note/3`), the sentence that names it
+  One row of the history list: its `index` (the oldest step is `1`; `nil` for a `note/3`), its `id`,
+  which stays its own while `index` counts from the oldest step kept, the sentence that names it
   (`label`, and `target` the name of the part it changed, when it has one), when it was made, who
   made it (`actor_id`, and `agent` the agent's name when an agent made it as that person;
   `assistant`, its key, and `asked_by`, the person who asked, when it is the site's assistant,
@@ -880,6 +881,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
   """
   @type entry :: %{
           index: pos_integer() | nil,
+          id: String.t() | nil,
           label: String.t(),
           target: String.t() | nil,
           at: DateTime.t(),
@@ -945,6 +947,7 @@ defmodule MishkaCmsBuilder.DocumentSession do
   defp row(entry, index, done) do
     %{
       index: index,
+      id: entry[:id],
       label: entry.label,
       target: entry[:target],
       at: entry.at,

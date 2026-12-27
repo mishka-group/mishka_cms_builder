@@ -1,6 +1,9 @@
 # Changelog for MishkaCmsBuilder 0.0.6
 
 - A page of another extension that guards its forms with `PbLeaveGuard` may ask for all of it with `data-forms="true"`: a link pressed right after the last key is handed to the page before the server has answered that key, a link to another tab too, and the browser's Back and Forward are held until the page has asked. The page gets `leaving` with `step: true` for such a step and answers `pb:leave-step` to take it, one step in the browser's own history. The editors guard as before
+- A change of an agent under "Recent" in the editor of a kind (a workflow) opens History with that step marked and in view;
+  it opened the whole list. `open_sheet` takes the step's id as `entry`, and `DocumentSession.entries/1` gives each step its `id`.
+  A page opened after the change listed it twice
 - Escape closes the command palette while its search has the caret, and the palette opens with an empty search each time
 - A line between two cards that stand close side by side, their ports on one line, leaves and enters its ports straight and
   goes round under both cards; it ran back over the first card (`MishkaCmsBuilder.Graph.Route`).

@@ -64,7 +64,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   ## The sheet, the tree, the code drawer and the right-press menu
 
   `open_sheet` `{tab}` and `close_sheet` open and close the History sheet (`@sheet`, the open
-  tab's key or `nil`; its tabs are `kind_host.sheet_tabs`, `KindParts.sheet_tabs/2`).
+  tab's key or `nil`; its tabs are `kind_host.sheet_tabs`, `KindParts.sheet_tabs/2`). An `entry`
+  beside the `tab`, the id of a step, marks that step in History (`@sheet_entry`).
   `toggle_code` opens and closes the code drawer under the canvas (`@code_drawer?`).
   `tree_select` `{type, id}` chooses a part from the Layers tab as a press on the canvas does;
   `tree_filter` `{value}` and `tree_toggle` `{id}` keep the tab's filter and folded rows in
@@ -640,7 +641,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> assign(:overlay, %{shown?: true})
     |> assign(:palette_tab, nil)
     |> assign(:palette_query, "")
-    |> assign(:sheet, nil)
+    |> assign(sheet: nil, sheet_entry: nil)
     |> assign(:tree, %{filter: "", collapsed: []})
     |> assign(:code_drawer?, false)
     |> assign(:looking, nil)
@@ -1382,11 +1383,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_event("graph_fit", _params, socket), do: {:halt, press(socket, %{run: :fit})}
 
-  def handle_event("open_sheet", %{"tab" => tab}, socket) when is_binary(tab) and tab != "",
-    do: {:halt, assign(socket, sheet: tab, command_open: false)}
+  def handle_event("open_sheet", %{"tab" => tab} = params, socket)
+      when is_binary(tab) and tab != "",
+      do: {:halt, assign(socket, sheet: tab, sheet_entry: params["entry"], command_open: false)}
 
   def handle_event("open_sheet", _params, socket),
-    do: {:halt, assign(socket, sheet: "history", command_open: false)}
+    do: {:halt, assign(socket, sheet: "history", sheet_entry: nil, command_open: false)}
 
   def handle_event("close_sheet", _params, socket), do: {:halt, assign(socket, :sheet, nil)}
 
@@ -2584,6 +2586,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       {KindChrome.page(@chrome)}
       <KindSheet.sheet
         tab={@sheet}
+        marked={@sheet_entry}
         tabs={@kind_host.sheet_tabs}
         entries={(@sheet && DocumentSession.entries(@session)) || []}
         ctx={ctx(@current_user, %{"id" => @session.resource_id}, @session.token)}
