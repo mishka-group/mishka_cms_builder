@@ -295,6 +295,21 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       refute_received {:published, _document, _params}
     end
 
+    test "a press beside the window keeps it and the note typed in it, and its Cancel closes it",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      render_hook(view, "stage_publish", %{})
+      view |> form("#pb-kind-window-body", %{"note" => "First version"}) |> render_change()
+
+      press_outside(view)
+
+      assert has_element?(view, "#pb-kind-window-body textarea", "First version")
+      refute_received {:published, _document, _params}
+
+      view |> element("#pb-kind-window-body button", "Cancel") |> render_click()
+      refute has_element?(view, "#pb-kind-window")
+    end
+
     test "a change the save refused stops it, the button and the window's answer alike",
          %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)

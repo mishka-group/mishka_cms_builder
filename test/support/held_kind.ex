@@ -116,11 +116,11 @@ defmodule MishkaCmsBuilder.Test.HeldKind do
 end
 
 defmodule MishkaCmsBuilder.Test.HeldKind.Rename do
-  @moduledoc "A window of the kind's that saves."
+  @moduledoc "A window of the kind's that saves, with a field and no button that closes it."
   use Phoenix.LiveComponent
 
   @impl true
-  def render(assigns), do: ~H"<p id={@id}>Rename it</p>"
+  def render(assigns), do: ~H[<form id={@id}>Rename it <input name="name" /></form>]
 end
 
 defmodule MishkaCmsBuilder.Test.HeldKind.About do

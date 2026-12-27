@@ -63,7 +63,7 @@ defmodule MishkaCmsBuilder.MixProject do
        compile: false,
        depth: 1,
        only: [:dev, :test]},
-      {:ash, "~> 3.42"},
+      {:ash, "~> 3.43"},
       {:ash_postgres, "~> 2.16"},
       {:ash_phoenix, "~> 2.3"},
       {:phoenix_live_view, "~> 1.2"},

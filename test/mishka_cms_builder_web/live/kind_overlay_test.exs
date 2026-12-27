@@ -112,6 +112,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindOverlayTest do
     refute view |> has_element?("#pb-kind-window")
   end
 
+  test "a press outside closes a kind's window with nothing to fill in", %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+    view |> element("#pb-kind-top-open") |> render_click()
+    assert view |> has_element?("#pb-kind-window")
+
+    press_outside(view)
+
+    refute view |> has_element?("#pb-kind-window")
+  end
+
   test "Escape closes a kind's window, even with the focus in one of its fields", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
     view |> element("#pb-kind-top-open") |> render_click()
