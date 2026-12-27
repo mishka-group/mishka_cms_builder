@@ -297,10 +297,7 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
     news =
       for %{last: %{label: label, at: at} = last} = agent <- agents,
           Map.get(seen, agent.id) != active_at(agent),
-          not Enum.any?(
-            socket.assigns[:agent_recent] || [],
-            &(&1.at == at and &1.agent == agent.agent)
-          ) do
+          not Enum.any?(socket.assigns[:agent_recent] || [], &told?(&1, agent, last)) do
         %{
           id: "#{agent.id}:#{DateTime.to_unix(at, :microsecond)}",
           agent: agent.agent,
@@ -325,6 +322,11 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
         assign(socket, :agent_recent, recent)
     end
   end
+
+  # The list a page starts with is read from History, whose row has a time of its own: the entry
+  # says that both are one change.
+  defp told?(%{entry: entry}, _agent, %{entry: entry}) when is_binary(entry), do: true
+  defp told?(line, agent, last), do: line.at == last.at and line.agent == agent.agent
 
   defp send_settle(id, at, after_ms),
     do: Process.send_after(self(), {:agent_activity, {:settle, id, at}}, after_ms)
@@ -387,7 +389,7 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
   have a part selected. The first `shown` are drawn, and the rest fold under "+N more". `recent`
   is the last few agent changes on the document (`state.recent`), drawn under "Recent" (or
   "Earlier" with no live row), closed at first: each is `%{id, agent, app, via, label, entry, at}`,
-  `entry` the id of its History row (`nil` for a change with none, such as a kind's step).
+  `entry` the id of its History row, or of its step in a kind's session (`nil` for a change with none).
 
   An agent row is `%{kind: :agent, id, initials, agent, app, via, title, label, at, working?,
   reading?, connected_at, client_id}`, its `label` the last change's (`nil` when it has only read
@@ -528,7 +530,7 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
         app: nil,
         via: nil,
         label: entry.label,
-        entry: nil,
+        entry: entry.id,
         at: entry.at
       }
     end)

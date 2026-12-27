@@ -52,6 +52,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindAgentsTest do
   defp label(%DocumentSession{document: document}, id),
     do: document |> MishkaCmsBuilder.Graph.get(id) |> Map.fetch!(:label)
 
+  defp ids(view, selector) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(selector)
+    |> LazyHTML.attribute("id")
+  end
+
   defp shows?(view, text), do: has_text?(view, "#pb-kind-center", text)
 
   defp switch_on!(view) do
@@ -301,6 +309,47 @@ defmodule MishkaCmsBuilderWeb.Live.KindAgentsTest do
         view |> element(row <> " [id^=pb-activity-open-]") |> render_click()
         view |> element("[id^=pb-activity-history-]") |> render_click()
         assert has_text?(view, "[id$=-history-1]", "Claude Code, as you")
+      end
+
+      test "a Recent line marks its own step in History, also on a page opened later", %{
+        conn: conn,
+        site: site,
+        id: id
+      } do
+        {:ok, view, _html} = live(conn, path(unquote(kind), id))
+        switch_on!(view)
+        person = actor(view)
+        agent_id = "agent:#{person.id}:Claude Code"
+        :ok = EditorSession.subscribe("#{unquote(kind)}:#{id}")
+
+        for name <- ["Fetch it", "Fetch it all"] do
+          {:ok, %{step_id: step_id}} =
+            agent(:apply_ops, rename(unquote(kind), id, name), person, site.id)
+
+          assert_receive %Phoenix.Socket.Broadcast{
+            event: "presence_diff",
+            payload: %{joins: %{^agent_id => %{metas: [%{last: %{entry: ^step_id}} | _older]}}}
+          }
+
+          # The page draws one change before the next is made.
+          render(view)
+        end
+
+        {:ok, later, _html} = live(conn, path(unquote(kind), id))
+        render_click(later, "set_rail_tab", %{"tab" => "assistant"})
+
+        for page <- [view, later] do
+          assert [newer, older] = ids(page, "[data-role=pb-activity-recent]")
+
+          for {line, index} <- [{older, "1"}, {newer, "2"}] do
+            page |> element("#" <> line) |> render_click()
+            assert ["pb-kind-sheet-history-" <> ^index] = ids(page, "[data-marked]")
+            render_click(page, "close_sheet")
+          end
+
+          render_click(page, "open_sheet", %{"tab" => "history"})
+          assert ids(page, "[data-marked]") == []
+        end
       end
 
       test "the History sheet names the agent as the person it works for", %{

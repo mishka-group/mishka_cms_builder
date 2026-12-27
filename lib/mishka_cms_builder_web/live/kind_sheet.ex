@@ -11,9 +11,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
   editor's sheet (`MishkaCmsBuilderWeb.Live.Panels.sheet/1`): the same side panel over a dimmed
   page, the same header, the same tab strip.
 
-  `open_sheet` `{tab}` opens it on a tab, `close_sheet` closes it and `history_go` `{index}`
-  moves the document to a step of the History tab; `MishkaCmsBuilderWeb.Live.KindHost` answers
-  each. A plugin's tab is its descriptor's `render`: a LiveComponent, handed `ctx`, `document`,
+  `open_sheet` `{tab, entry}` opens it on a tab, with the step `entry` marked when it names one,
+  `close_sheet` closes it and `history_go` `{index}` moves the document to a step of the History
+  tab; `MishkaCmsBuilderWeb.Live.KindHost` answers each. A plugin's tab is its descriptor's `render`: a LiveComponent, handed `ctx`, `document`,
   `kind`, `editable?`, `session` and `current_user`, or a `{module, function}` component handed
   the same.
 
@@ -45,6 +45,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
   attr(:entries, :list,
     default: [],
     doc: "the History tab's rows, `MishkaCmsBuilder.DocumentSession.entries/1`, newest first"
+  )
+
+  attr(:marked, :string,
+    default: nil,
+    doc: "the id of the step the History tab was opened on: marked, focused and scrolled to"
   )
 
   attr(:ctx, :map, required: true, doc: "the kind's ctx (`MishkaCmsCore.Builder.Kind.Document`)")
@@ -126,6 +131,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
             :if={@open.render == nil}
             id={@id}
             entries={@entries}
+            marked={@marked}
             editable?={@editable?}
             ctx={@ctx}
             zone={@zone}
@@ -179,6 +185,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
 
   attr(:id, :string, required: true)
   attr(:entries, :list, required: true)
+  attr(:marked, :string, required: true)
   attr(:editable?, :boolean, required: true)
   attr(:ctx, :map, required: true)
   attr(:zone, :string, required: true)
@@ -206,11 +213,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
         data-note={entry.index == nil}
         data-current={to_string(entry.current?)}
         data-undone={to_string(entry.undone?)}
+        data-marked={marked?(entry, @marked)}
+        tabindex={marked?(entry, @marked) && "-1"}
+        phx-mounted={marked?(entry, @marked) && JS.focus()}
         class={[
           "group flex items-start gap-2.5 rounded-[10px] border px-3 py-2.5",
           (entry.current? && "border-(--pb-focus-line-3) bg-(--pb-focus-soft-3)") ||
             "border-(--pb-divider) bg-(--pb-float)",
-          entry.undone? && "opacity-60"
+          entry.undone? && "opacity-60",
+          marked?(entry, @marked) &&
+            "outline-2 outline-offset-1 outline-(--pb-focus) focus:outline-2"
         ]}
       >
         <span class={[
@@ -264,6 +276,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
     </ol>
     """
   end
+
+  defp marked?(%{id: id}, marked), do: is_binary(marked) and id == marked
 
   defp sentence(%{label: label, target: target}) when is_binary(target) and target != "",
     do: gettext("{$change} · {$part}", change: label, part: target)
