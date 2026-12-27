@@ -431,14 +431,14 @@ defmodule MishkaCmsBuilder.LiveCase do
     |> Enum.map(fn [name, args] -> {name, args} end)
   end
 
-  # A press on the shade beside a kind's window, as the browser makes it: what its box does on a
-  # press outside, a `Phoenix.LiveView.JS.exec/2` asked of the page as it stands now.
+  # A press on the shade beside a window, a kind's own unless `box` names another, as the browser
+  # makes it: what its box does on a press outside, a `Phoenix.LiveView.JS.exec/2` asked of the page
+  # as it stands now.
   @doc false
-  def press_outside(view) do
+  def press_outside(view, box \\ "#pb-kind-window-box") do
     page = view |> render() |> LazyHTML.from_fragment()
 
-    outside =
-      page |> LazyHTML.query("#pb-kind-window-box") |> LazyHTML.attribute("phx-click-away")
+    outside = page |> LazyHTML.query(box) |> LazyHTML.attribute("phx-click-away")
 
     for js <- outside, [name, args] <- commands(js), do: pressed(view, page, name, args)
     render(view)

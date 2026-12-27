@@ -1026,18 +1026,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     """
   end
 
-  # A press beside a window with a field loses what is typed without a word, so it closes only a
-  # window with none, such as a yes or no, and one that draws no button of its own that closes it.
-  # The box is asked as it stands at the press, so a kind says nothing about its windows.
-  @field "form, input, select, textarea, [contenteditable]"
-  @kept ":has(#{@field}):has([phx-click*=close_window])"
-
-  defp outside(%{as: :drawer}), do: JS.push("close_window")
-
+  # A press beside a window or a drawer closes one that only shows something, and otherwise asks the
+  # box (`Shell.close_outside/2`), so a kind says nothing about its windows.
   defp outside(%{module: module}) do
     case KindHost.watching?(module) do
       true -> JS.push("close_window")
-      false -> JS.exec("data-close", to: "#pb-kind-window-box:not(#{@kept})")
+      false -> Shell.close_outside("#pb-kind-window-box", "close_window")
     end
   end
 
