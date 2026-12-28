@@ -46,9 +46,16 @@ defmodule MishkaCmsBuilder.Plugins.CloseToAgents do
   @doc "The plugins, one per section and permanent destroy, for the package to start."
   @spec plugins() :: [module()]
   def plugins do
-    for section <- [Page, Layout, ErrorPage, Component],
-        twin <- [Destroy, MasterDestroy],
-        do: Module.concat([__MODULE__, section, twin])
+    [
+      __MODULE__.Page.Destroy,
+      __MODULE__.Page.MasterDestroy,
+      __MODULE__.Layout.Destroy,
+      __MODULE__.Layout.MasterDestroy,
+      __MODULE__.ErrorPage.Destroy,
+      __MODULE__.ErrorPage.MasterDestroy,
+      __MODULE__.Component.Destroy,
+      __MODULE__.Component.MasterDestroy
+    ]
   end
 end
 
