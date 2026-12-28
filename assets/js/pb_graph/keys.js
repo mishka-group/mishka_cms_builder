@@ -21,9 +21,14 @@ const typed = (el) => el && (el.isContentEditable || TEXT_FIELD.test(el.tagName)
 
 // Whether a window that takes the whole editor is open. While one is, the keys of the canvas and of
 // the page's shortcuts stay with it: the canvas behind it is out of reach. `data-pb-modal` marks one
-// that closes itself on Escape, `data-pb-over` one the page's own Escape closes (the page editor's
-// sheet, the media preview).
-export const modalOpen = () => document.querySelector("[data-pb-modal], [data-pb-over]") !== null;
+// that closes itself on Escape, as Gervaz's question does (`closesItself`); `data-pb-over` one the
+// page's own Escape closes (the page editor's sheet, the media preview).
+const CLOSES_ITSELF = "[data-pb-modal], [data-role=gervaz-question]";
+
+export const closesItself = () => document.querySelector(CLOSES_ITSELF) !== null;
+
+export const modalOpen = () =>
+  closesItself() || document.querySelector("[data-pb-over]") !== null;
 
 export const Keys = {
   // The part selected on the canvas: a step, or a group. The one pressed last counts at once,

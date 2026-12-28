@@ -21,7 +21,7 @@ import {
 } from "./pb_drop.js";
 import { mentionAt, withMention } from "./pb_mention.js";
 import PbGraph from "./pb_graph.js";
-import { modalOpen } from "./pb_graph/keys.js";
+import { closesItself, modalOpen } from "./pb_graph/keys.js";
 import { clipKey, keptClip } from "./pb_graph/menu.js";
 import {
   byRecency,
@@ -909,7 +909,7 @@ const PB_FIELD_KEEPS = (event, shortcut) => {
 // the page from the page editor's windows; in an editor kind it opens a window of its own, which would
 // take the place of the open one, so there it does nothing, the browser's own Save included.
 const heldByModal = (shortcut, kind) => {
-  if (shortcut === "escape") return document.querySelector("[data-pb-modal]") !== null;
+  if (shortcut === "escape") return closesItself();
   return modalOpen() && (Boolean(kind) || shortcut !== "save");
 };
 

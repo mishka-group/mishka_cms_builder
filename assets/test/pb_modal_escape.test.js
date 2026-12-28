@@ -119,6 +119,16 @@ describe("the editor's other keys while a modal is open", () => {
     expect(ctx.pushed).toEqual([["shortcut", { key: "escape", node_id: "h1" }]]);
   });
 
+  it("stay with Gervaz's question, Escape too, which it answers itself", () => {
+    const ctx = chrome('<div data-role="gervaz-question"><button id="no">Keep it</button></div>');
+    const no = document.getElementById("no");
+
+    CANVAS_KEYS.forEach((init) => key(init, no));
+    escape(no);
+
+    expect(ctx.pushed).toEqual([]);
+  });
+
   it("act again once the window has gone", () => {
     const ctx = chrome(SOURCE_MODAL, "test.stage");
     document.getElementById("pb-source-modal").remove();
