@@ -260,7 +260,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentsTest do
       assert {:ok, _applied} =
                agent(:apply_ops, Map.merge(args, %{label: "Greeting", ops: ops}), admin, site.id)
 
-      render_async(view)
+      settled(view)
 
       assert [row] =
                HistoryEvent
@@ -271,7 +271,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentsTest do
       assert row.backend == "Claude Code"
 
       render_click(view, "open_sheet", %{"sheet" => "history"})
-      render_async(view)
+      settled(view)
 
       assert has_text?(view, "#pb-sheet", "Claude Code, as acting.admin@example.com")
       refute has_text?(view, "#pb-sheet", "Claude Code for")
@@ -322,7 +322,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentsTest do
            %{conn: conn, site: site} do
         record = section_record!(unquote(section), site)
         {:ok, view, _html} = live(conn, section_path(unquote(section), record))
-        render_async(view)
+        settled(view)
         switch_on!(view)
         person = actor(view)
         token = token(view)
@@ -373,14 +373,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentsTest do
       component = create_component!(site_id: site.id, template: ~s(<div><b>Card</b></div>))
       path = "/admin/dashboard/runtime/builder/component/#{component.id}"
       {:ok, first, _html} = live(conn, path)
-      render_async(first)
+      settled(first)
       switch_on!(first)
       person = actor(first)
       token = token(first)
       :ok = EditorSession.subscribe(token)
 
       {:ok, second, _html} = live(conn, path <> "?session=#{token}")
-      render_async(second)
+      settled(second)
       assert token(second) == token
 
       args = %{source: :component, id: component.id}

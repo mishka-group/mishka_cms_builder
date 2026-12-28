@@ -19,6 +19,7 @@ defmodule MishkaCmsBuilderWeb.Live.CollectionFieldTest do
   import MishkaCmsBuilder.LiveCase, only: [token: 1]
 
   import Phoenix.LiveViewTest
+  import MishkaCmsBuilder.Test.Settled
   import MishkaCmsCore.Test.Factory
 
   require Ash.Query
@@ -162,7 +163,7 @@ defmodule MishkaCmsBuilderWeb.Live.CollectionFieldTest do
 
   defp selected_panel(conn, page) do
     {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/page/#{page.id}")
-    _settled = render_async(view)
+    settled(view)
 
     token = token(view)
     {:ok, editor} = MishkaCmsBuilder.EditorSession.fetch(token)
@@ -273,7 +274,7 @@ defmodule MishkaCmsBuilderWeb.Live.CollectionFieldTest do
 
   defp selected(conn, page, component_name) do
     {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/page/#{page.id}")
-    _settled = render_async(view)
+    settled(view)
 
     component = component_named(view, component_name)
 

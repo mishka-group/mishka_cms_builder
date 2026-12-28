@@ -21,6 +21,7 @@ defmodule MishkaCmsBuilder.LiveCase do
   use ExUnit.CaseTemplate
 
   import Phoenix.LiveViewTest
+  import MishkaCmsBuilder.Test.Settled
   import Phoenix.ConnTest
   import MishkaCmsCore.Test.Factory
   import MishkaCmsCore.Test.Admin
@@ -60,6 +61,7 @@ defmodule MishkaCmsBuilder.LiveCase do
       import MishkaCmsCore.Test.Factory
       import MishkaCmsCore.Test.Admin
       import MishkaCmsBuilder.LiveCase
+      import MishkaCmsBuilder.Test.Settled
 
       alias MishkaCmsCore.Accounts.{Permission, User, UserPermission}
       alias MishkaCmsCore.Runtime.Compilers.Helpers
@@ -149,7 +151,7 @@ defmodule MishkaCmsBuilder.LiveCase do
   @doc false
   def show_examples!(view, name) do
     render_click(view, "show_examples", %{"name" => name})
-    render_async(view)
+    view |> settled() |> render()
   end
 
   @doc false
@@ -182,7 +184,7 @@ defmodule MishkaCmsBuilder.LiveCase do
   @doc false
   def open_builder(conn, page) do
     {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/page/#{page.id}")
-    {:ok, view, render_async(view)}
+    {:ok, view, view |> settled() |> render()}
   end
 
   # THE STUDIO'S OWN ASYNC STARTS WHEN THE SHEET OPENS, which is after `open_builder/2` has already
@@ -194,7 +196,7 @@ defmodule MishkaCmsBuilder.LiveCase do
   def open_studio(conn, page) do
     {:ok, view, _html} = open_builder(conn, page)
     view |> element("#pb-studio") |> render_click()
-    _settled = render_async(view)
+    settled(view)
     view
   end
 
@@ -211,7 +213,7 @@ defmodule MishkaCmsBuilder.LiveCase do
   @doc false
   def autosave!(view) do
     render_click(view, "op", %{"kind" => "delete", "node_id" => node_with_tag(view, "h1").id})
-    _written = render_async(view)
+    settled(view)
     editor(view).draft_id
   end
 
@@ -543,7 +545,7 @@ defmodule MishkaCmsBuilder.LiveCase do
     |> element("#pb-history-table_page_builder_events-filter")
     |> render_change(%{"kind" => kind})
 
-    render_async(view)
+    view |> settled() |> render()
   end
 
   # The page's code fragments live on the LiveView rather than in the editing session: they are Page
@@ -778,13 +780,9 @@ defmodule MishkaCmsBuilder.LiveCase do
   @doc """
   Waits for the Audit's rows and returns the page's HTML. The Audit is a gervaz table, which keeps
   one newer read waiting behind the running one (`MishkaGervaz.Messages.start_read/3`) and starts
-  it when the running one answers: the first `render_async/1` waits on the running read, the second
-  on the one it started.
+  it when the running one answers.
   """
-  def audit_read(view) do
-    render_async(view)
-    render_async(view)
-  end
+  def audit_read(view), do: view |> settled() |> render()
 
   @doc """
   A setup that installs `MishkaCmsBuilder.Test.AssistantStub`, answering with no ops: the page

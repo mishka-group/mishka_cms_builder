@@ -46,7 +46,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
     # warm the run was.
     defp open_settings(view) do
       view |> element("#pb-settings-open") |> render_click()
-      _settled = render_async(view)
+      settled(view)
       view
     end
 
@@ -518,7 +518,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       layout = create_layout!(site_id: site.id, path: "/layouts/first")
 
       {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/layout/#{layout.id}")
-      _settled = render_async(view)
+      settled(view)
 
       open_settings(view)
 
@@ -541,7 +541,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       layout = create_layout!(site_id: nil, path: "/layouts/shared")
 
       {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/layout/#{layout.id}")
-      _settled = render_async(view)
+      settled(view)
 
       badge = "[data-role='pb-scope']"
       assert has_element?(view, badge, "Global")
@@ -565,7 +565,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       {:ok, view, _html} =
         live(conn, "/admin/dashboard/runtime/builder/error-page/#{error_page.id}")
 
-      _settled = render_async(view)
+      settled(view)
 
       open_settings(view)
 
@@ -587,7 +587,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       {:ok, view, _html} =
         live(conn, "/admin/dashboard/runtime/builder/component/#{component.id}")
 
-      _settled = render_async(view)
+      settled(view)
 
       refute Panels.settings?("component")
       refute has_element?(view, "#pb-settings-open")
@@ -675,7 +675,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
     defp open_seo(view) do
       open_settings(view)
       view |> element("#pb-settings-tab-seo") |> render_click()
-      _settled = render_async(view)
+      settled(view)
       view
     end
 
@@ -702,7 +702,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       page = create_page!(site_id: site.id, title: "Shared studio", template: @template)
       {:ok, view, _html} = open_builder(conn, page)
       open_seo(view)
-      _settled = render_async(view)
+      settled(view)
 
       assert has_element?(view, "#pb-seo-share-card")
       assert seo_text(view, "#pb-seo-share-card") =~ "Shared studio"
@@ -756,7 +756,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       {:ok, view, _html} = open_builder(conn, page)
 
       more!(view, "#pb-more-seo")
-      _settled = render_async(view)
+      settled(view)
 
       assert has_element?(view, "#pb-settings-modal")
       assert has_element?(view, "#pb-settings-tab-seo[aria-selected='true']")
@@ -1295,7 +1295,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       layout = create_layout!(site_id: site.id, path: "/layouts/seo")
 
       {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/layout/#{layout.id}")
-      _settled = render_async(view)
+      settled(view)
       assert seo_text(view, "#pb-more-seo") =~ "The tags every page on this layout carries"
       open_seo(view)
 
@@ -1319,7 +1319,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       {:ok, view, _html} =
         live(conn, "/admin/dashboard/runtime/builder/error-page/#{error_page.id}")
 
-      _settled = render_async(view)
+      settled(view)
       open_settings(view)
 
       assert has_element?(view, "#pb-settings-modal")
@@ -1380,7 +1380,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       {:ok, view, _html} =
         live(conn, "/admin/dashboard/runtime/builder/error-page/#{error_page.id}")
 
-      _settled = render_async(view)
+      settled(view)
       open_settings(view)
 
       form = settings_form("error-page")
@@ -1943,7 +1943,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
 
       # And it is listed, so it can be reopened.
       render_click(view, "draft_sheet", %{})
-      _listed = render_async(view)
+      settled(view)
       assert has_element?(view, "#pb-draft-#{editor.draft_id}")
     end
 
@@ -1959,7 +1959,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       refute has_element?(view, "#pb-draft-#{draft_id}")
 
       render_click(view, "history_tab", %{"tab" => "drafts"})
-      _listed = render_async(view)
+      settled(view)
       assert has_element?(view, "#pb-draft-#{draft_id}")
     end
 
@@ -1993,7 +1993,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
 
       render_click(view, "history_tab", %{"tab" => "drafts"})
       render_click(view, "delete_draft", %{"id" => draft_id})
-      _refreshed = render_async(view)
+      settled(view)
 
       refute has_element?(view, "#pb-draft-#{draft_id}")
       assert is_nil(editor(view).draft_id), "the deleted draft is no longer the save target"
@@ -2017,7 +2017,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       refute html =~ "pb-draft-#{draft_id}"
 
       # The read happens off the click — awaiting it is what makes the rows appear.
-      assert render_async(view) =~ "pb-draft-#{draft_id}"
+      assert view |> settled() |> render() =~ "pb-draft-#{draft_id}"
     end
 
     # A name already taken is never silently overwritten.
@@ -2053,7 +2053,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       # The first change makes this session's own draft, and it is the one being written.
       h1 = node_with_tag(view, "h1")
       render_click(view, "op", %{"kind" => "delete", "node_id" => h1.id})
-      _written = render_async(view)
+      settled(view)
       without_h1 = editor(view).draft_id
       assert {:ok, _id} = Ecto.UUID.cast(without_h1)
 
@@ -2061,7 +2061,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       render_click(view, "save_as_draft", %{"label" => "Alt"})
       assert editor(view).draft_id != without_h1
       undo!(view)
-      _written = render_async(view)
+      settled(view)
       assert node_with_tag(view, "h1")
 
       render_click(view, "draft_sheet", %{})
@@ -2080,7 +2080,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       {:ok, first, _html} = open_builder(conn, page)
       h1 = node_with_tag(first, "h1")
       render_click(first, "op", %{"kind" => "delete", "node_id" => h1.id})
-      _written = render_async(first)
+      settled(first)
       first_id = editor(first).draft_id
       assert is_binary(first_id), "the first change wrote a draft"
 
@@ -2094,7 +2094,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
         "node_id" => node_with_tag(second, "h1").id
       })
 
-      _written = render_async(second)
+      settled(second)
 
       assert {:ok, _id} = Ecto.UUID.cast(editor(second).draft_id)
       assert editor(second).draft_id != first_id, "a sitting keeps its own row"
@@ -2137,7 +2137,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       render_click(view, "save_as_draft", %{"label" => "Keep me"})
 
       send(view.pid, :autosave)
-      _rendered = render_async(view)
+      settled(view)
 
       assert editor(view).draft_label == "Keep me"
     end
@@ -2154,7 +2154,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       own_id = editor(view).draft_id
 
       render_click(view, "draft_sheet", %{})
-      html = render_async(view)
+      html = view |> settled() |> render()
 
       assert html =~ "pb-draft-#{own_id}"
       refute html =~ "pb-draft-#{elsewhere_id}"
@@ -2172,7 +2172,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       render_click(view, "save_as_draft", %{"label" => "Being edited"})
 
       render_click(view, "draft_sheet", %{})
-      html = render_async(view)
+      html = view |> settled() |> render()
 
       assert unmarked(html) =~ "border px-3 py-2.5 border-[#dcdbf5] bg-[#f2f1fc]"
       assert unmarked(html) =~ "rounded-[8px] bg-[#e4e2f7] text-[#4f4bcc]"
@@ -2193,7 +2193,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       {:ok, view, _html} = open_builder(conn, page)
 
       render_click(view, "draft_sheet", %{})
-      html = render_async(view)
+      html = view |> settled() |> render()
 
       # The empty state is the shared card scaffold's now, not hand-written markup, so the contract
       # is the SENTENCE — the classes belong to the scaffold and are its to change.
@@ -2249,7 +2249,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       {autosave_id, view} = resumable_session(conn, page)
 
       render_click(view, "delete_draft", %{"id" => autosave_id})
-      _refreshed = render_async(view)
+      settled(view)
 
       refute has_element?(view, "#pb-resume-bar")
     end
@@ -2323,7 +2323,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
 
       # A second, deliberately named draft to pick instead.
       render_click(first, "save_as_draft", %{"label" => "The other one"})
-      _written = render_async(first)
+      settled(first)
 
       actor = actor(first)
       other = Drafts.list("page", page, actor) |> Enum.find(&(&1.label == "The other one"))
@@ -2371,7 +2371,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       again |> element("#pb-inherited-fresh") |> render_click()
 
       render_click(again, "op", %{"kind" => "delete", "node_id" => node_with_tag(again, "p").id})
-      _written = render_async(again)
+      settled(again)
 
       assert editor(again).draft_id != old
 
@@ -2392,7 +2392,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       assert has_element?(view, "#pb-resume-bar")
 
       render_click(view, "save_as_draft", %{"label" => "Tuesday's attempt"})
-      _written = render_async(view)
+      settled(view)
       chosen = editor(view).draft_id
 
       assert {:ok, _id} = Ecto.UUID.cast(chosen)
@@ -2524,7 +2524,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
         "node_id" => node_with_tag(view, "p").id
       })
 
-      _written = render_async(view)
+      settled(view)
 
       assert {:ok, _id} = Ecto.UUID.cast(editor(view).draft_id)
       assert editor(view).draft_id != first
@@ -2553,7 +2553,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       {:ok, view, _html} =
         live(conn, "/admin/dashboard/runtime/builder/page/#{page.id}?draft_id=#{draft_id}")
 
-      _loaded = render_async(view)
+      settled(view)
       view
     end
 
@@ -2562,10 +2562,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
     defp two_drafts(conn, page) do
       {:ok, first, _html} = open_builder(conn, page)
       render_click(first, "save_as_draft", %{"label" => "The older one"})
-      _written = render_async(first)
+      settled(first)
 
       render_click(first, "save_as_draft", %{"label" => "The newer one"})
-      _written = render_async(first)
+      settled(first)
 
       actor = actor(first)
       EditorSession.close(token(first))
@@ -2648,7 +2648,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       open = autosave!(first)
 
       render_click(first, "save_as_draft", %{"label" => "The one I picked"})
-      _written = render_async(first)
+      settled(first)
 
       actor = actor(first)
       picked = "page" |> Drafts.list(page, actor) |> Enum.find(&(&1.label == "The one I picked"))
@@ -2815,7 +2815,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
 
       {:ok, theirs, _html} = open_builder(log_in(build_conn_for_host(), tenant), page)
       render_click(theirs, "open_sheet", %{"sheet" => "history"})
-      render_async(theirs)
+      settled(theirs)
 
       assert history_author(theirs, by_master) == "Master"
       assert history_author(theirs, by_tenant) == "history-tenant@example.com"
@@ -2824,7 +2824,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
 
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "history"})
-      render_async(view)
+      settled(view)
 
       assert history_author(view, by_master) == "boss@example.com"
       assert history_author(view, by_tenant) == "history-tenant@example.com"
@@ -2852,7 +2852,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
 
       {:ok, theirs, _html} = open_builder(log_in(build_conn_for_host(), tenant), page)
       render_click(theirs, "open_sheet", %{"sheet" => "history"})
-      render_async(theirs)
+      settled(theirs)
 
       assert unmarked(history_author(theirs, row)) == "Assistant · annotated by Master"
       refute unmarked(render(theirs)) =~ "boss@example.com"
@@ -2860,7 +2860,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
 
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "history"})
-      render_async(view)
+      settled(view)
 
       assert unmarked(history_author(view, row)) == "Assistant · annotated by boss@example.com"
     end
@@ -2874,7 +2874,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
         "text" => "Talk to us"
       })
 
-      _flushed = render_async(view)
+      settled(view)
 
       assert [row | _] = history_rows(page)
       assert row.op == :set_text
@@ -2892,9 +2892,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
         "text" => "Talk to us"
       })
 
-      _flushed = render_async(view)
+      settled(view)
       render_click(view, "open_sheet", %{"sheet" => "history"})
-      html = render_async(view)
+      html = view |> settled() |> render()
 
       assert html =~ "Edited text"
       assert html =~ "history_revert"
@@ -2915,17 +2915,17 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       {:ok, view, _html} =
         live(conn, "/admin/dashboard/runtime/builder/error-page/#{error_page.id}")
 
-      render_async(view)
+      settled(view)
       render_click(view, "open_sheet", %{"sheet" => "history"})
 
-      assert render_async(view) =~ "No changes recorded yet"
+      assert view |> settled() |> render() =~ "No changes recorded yet"
     end
 
     test "a page with no history offers nothing to restore", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
 
       render_click(view, "open_sheet", %{"sheet" => "history"})
-      html = render_async(view)
+      html = view |> settled() |> render()
 
       assert html =~ "No changes recorded yet"
       refute html =~ "history_revert"
@@ -2940,16 +2940,16 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
         "text" => "Talk to us"
       })
 
-      _flushed = render_async(view)
+      settled(view)
       [row] = history_rows(page)
 
       render_click(view, "history_revert", %{"id" => row.id})
-      _reverted = render_async(view)
+      settled(view)
 
       # THE "RESTORED" ROW IS A SECOND TASK'S. The revert's task only puts the tree back; the editor
       # hears the session change and starts the flush that writes the row — after the wait above
       # listed the tasks it would wait for, but before it returned. So one more wait covers it.
-      _recorded = render_async(view)
+      settled(view)
 
       assert Serializer.serialize(editor(view).tree) =~ "Contact Us"
       assert Enum.any?(history_rows(page), &(&1.op == :restore))
@@ -2975,7 +2975,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
         })
       end
 
-      _flushed = render_async(view)
+      settled(view)
 
       assert length(editor(view).past) == 55,
              "a step was dropped; the budget should be nowhere near"
@@ -2988,7 +2988,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
         "text" => "still recorded"
       })
 
-      _flushed = render_async(view)
+      settled(view)
 
       assert Enum.any?(history_rows(page), &(&1.op == :set_text)),
              "the change after the cap was not recorded"
@@ -3003,11 +3003,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
         "text" => "Talk to us"
       })
 
-      _flushed = render_async(view)
+      settled(view)
       [row] = history_rows(page)
 
       render_click(view, "history_revert", %{"id" => row.id})
-      _restored = render_async(view)
+      settled(view)
 
       refute live_assigns(view).history_reverting?
     end
@@ -3021,11 +3021,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
         "text" => "Talk to us"
       })
 
-      _flushed = render_async(view)
+      settled(view)
       refute history_rows(page) == []
 
       render_click(view, "history_clear", %{})
-      _cleared = render_async(view)
+      settled(view)
 
       assert history_rows(page) == []
     end
@@ -3049,18 +3049,19 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
         "text" => "Talk to us"
       })
 
-      _flushed = render_async(view)
+      settled(view)
       render_click(view, "open_sheet", %{"sheet" => "history"})
-      assert render_async(view) =~ "history_revert"
+      assert view |> settled() |> render() =~ "history_revert"
 
       render_click(view, "apply_stage", %{})
-      _collected = render_async(view)
+      settled(view)
 
       # The change it shipped is no longer offered; the publish row is, holding the page as it
       # went live.
       reverts =
         view
-        |> render_async()
+        |> settled()
+        |> render()
         |> LazyHTML.from_fragment()
         |> LazyHTML.query(~s(li[id] button[phx-click="history_revert"]))
         |> LazyHTML.attribute("phx-value-id")

@@ -23,6 +23,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
   import MishkaCmsBuilder.LiveCase, only: [actor: 1, live_assigns: 1, token: 1]
 
   import Phoenix.LiveViewTest
+  import MishkaCmsBuilder.Test.Settled
   import MishkaCmsCore.Test.Factory
 
   alias MishkaCmsCore.Accounts.{Permission, User, UserPermission}
@@ -195,7 +196,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
     describe "#{section}: the Blocks palette" do
       test "places a block into the document", %{conn: conn, site: site} do
         {view, _record} = open(conn, unquote(section), site.id)
-        render_async(view)
+        settled(view)
 
         render_click(view, "pick_block", %{"block" => "el-section"})
         place!(view, node_with_tag(view, "section").id)
@@ -210,7 +211,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
       # layout may legitimately carry a search box that posts to a route.
       test "and a form block places without inventing page handlers", %{conn: conn, site: site} do
         {view, _record} = open(conn, unquote(section), site.id)
-        render_async(view)
+        settled(view)
 
         render_click(view, "pick_block", %{"block" => "el-form"})
         place!(view, node_with_tag(view, "section").id)
@@ -226,7 +227,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
     describe "#{section}: the Elements palette" do
       test "places a plain element", %{conn: conn, site: site} do
         {view, _record} = open(conn, unquote(section), site.id)
-        render_async(view)
+        settled(view)
 
         render_click(view, "pick_block", %{"block" => "el-paragraph"})
         place!(view, node_with_tag(view, "section").id)
@@ -238,7 +239,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
     describe "#{section}: the icon picker" do
       test "writes the icon it was opened for", %{conn: conn, site: site} do
         {view, _record} = open(conn, unquote(section), site.id)
-        render_async(view)
+        settled(view)
 
         target = node_with_tag(view, "p")
 
@@ -259,12 +260,12 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
           create_media!(site_id: site.id, name: "tools-shot", relative_path: "/uploads/tools.png")
 
         {view, _record} = open(conn, unquote(section), site.id)
-        render_async(view)
+        settled(view)
 
         target = node_with_tag(view, "p")
 
         render_click(view, "pick_media", %{"node_id" => target.id, "name" => "data-src"})
-        _loaded = render_async(view)
+        settled(view)
 
         assert render(view) =~ "Choosing for"
 
@@ -279,7 +280,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
     describe "#{section}: holding several elements" do
       test "bulk delete takes them all and lets go of them", %{conn: conn, site: site} do
         {view, _record} = open(conn, unquote(section), site.id)
-        render_async(view)
+        settled(view)
 
         h1 = node_with_tag(view, "h1")
         p = node_with_tag(view, "p")
@@ -296,7 +297,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
 
       test "and a right-click action runs against the node it names", %{conn: conn, site: site} do
         {view, _record} = open(conn, unquote(section), site.id)
-        render_async(view)
+        settled(view)
 
         before = Enum.count(nodes(view), &(&1.tag == "p"))
 
@@ -311,7 +312,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
       test "a right-click on a held element wraps all of them in one container",
            %{conn: conn, site: site} do
         {view, _record} = open(conn, unquote(section), site.id)
-        render_async(view)
+        settled(view)
 
         {h1, p} = hold_both(view)
 
@@ -329,7 +330,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
       test "a right-click on a held element duplicates and deletes all of them",
            %{conn: conn, site: site} do
         {view, _record} = open(conn, unquote(section), site.id)
-        render_async(view)
+        settled(view)
 
         count = fn tag -> Enum.count(nodes(view), &(&1.tag == tag)) end
         before = {count.("h1"), count.("p")}
@@ -352,7 +353,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
       test "a right-click on a held element pastes the copied look onto all of them",
            %{conn: conn, site: site} do
         {view, _record} = open(conn, unquote(section), site.id)
-        render_async(view)
+        settled(view)
 
         section_node = node_with_tag(view, "section")
         render_click(view, "op", set_class(section_node.id, "bg-red-500 p-4"))
@@ -370,7 +371,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
       test "the held bar leaves the canvas column's own children where they were",
            %{conn: conn, site: site} do
         {view, _record} = open(conn, unquote(section), site.id)
-        render_async(view)
+        settled(view)
 
         column = fn ->
           view
@@ -390,7 +391,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
       test "a canvas that mounts while elements are held is handed them to outline",
            %{conn: conn, site: site} do
         {view, _record} = open(conn, unquote(section), site.id)
-        render_async(view)
+        settled(view)
 
         {_h1, p} = hold_both(view)
 
@@ -403,7 +404,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
       test "a right-click outside the held elements acts on that one and lets go of the rest",
            %{conn: conn, site: site} do
         {view, _record} = open(conn, unquote(section), site.id)
-        render_async(view)
+        settled(view)
 
         section_node = node_with_tag(view, "section")
         {h1, p} = hold_both(view)
@@ -423,7 +424,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
     describe "#{section}: reusable classes" do
       test "a saved class can be put on an element", %{conn: conn, site: site} do
         {view, _record} = open(conn, unquote(section), site.id)
-        render_async(view)
+        settled(view)
 
         render_click(view, "save_class", %{"name" => "tools-card", "utilities" => "p-6 bg-white"})
 
@@ -441,7 +442,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
       # is a different code path and the one `put_tree/3` re-homes every id across.
       test "a recorded step can be reverted into", %{conn: conn, site: site} do
         {view, _record} = open(conn, unquote(section), site.id)
-        render_async(view)
+        settled(view)
 
         render_click(view, "op", %{"kind" => "delete", "node_id" => node_with_tag(view, "p").id})
         refute source(view) =~ "Body text"
@@ -459,7 +460,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
         site: site
       } do
         {view, _record} = open(conn, unquote(section), site.id)
-        render_async(view)
+        settled(view)
 
         before = source(view)
         render_click(view, "revert", %{"index" => "99"})
@@ -474,11 +475,11 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
       # section has and the create flow does not.
       test "saves what is on the document and puts it back", %{conn: conn, site: site} do
         {view, record} = open(conn, unquote(section), site.id)
-        render_async(view)
+        settled(view)
 
         render_click(view, "select", %{"id" => node_with_tag(view, "h1").id})
         render_click(view, "open_sheet", %{"sheet" => "studio"})
-        _studio = render_async(view, 5_000)
+        settled(view)
         view |> element("#pb-studio-snippets") |> render_click()
 
         view
@@ -517,7 +518,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
       # both come from `Containment` through `EditorSession`.
       test "dragstart answers which parents will take the node", %{conn: conn, site: site} do
         {view, _record} = open(conn, unquote(section), site.id)
-        render_async(view)
+        settled(view)
 
         p = node_with_tag(view, "p")
         render_click(view, "drag_start", %{"node_id" => p.id})
@@ -534,7 +535,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
 
       test "a drop carrying a node id moves it", %{conn: conn, site: site} do
         {view, _record} = open(conn, unquote(section), site.id)
-        render_async(view)
+        settled(view)
 
         h1 = node_with_tag(view, "h1")
         wrapper = node_with_tag(view, "section")
@@ -560,7 +561,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
 
       test "a drop carrying a template inserts it", %{conn: conn, site: site} do
         {view, _record} = open(conn, unquote(section), site.id)
-        render_async(view)
+        settled(view)
 
         render_click(view, "drop", %{
           "template" => ~s(<figure id="dropped"></figure>),
@@ -576,7 +577,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
       # been lost. It lands beside the target instead, and says so.
       test "a drop into something that cannot hold it lands beside it", %{conn: conn, site: site} do
         {view, _record} = open(conn, unquote(section), site.id)
-        render_async(view)
+        settled(view)
 
         render_click(view, "op", %{
           "kind" => "insert",
@@ -610,18 +611,18 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
       # element it points at has been renamed or removed.
       test "a note is anchored to the element it was written about", %{conn: conn, site: site} do
         {view, record} = open(conn, unquote(section), site.id)
-        render_async(view)
+        settled(view)
 
         h1 = node_with_tag(view, "h1")
         render_click(view, "select", %{"id" => h1.id})
         render_click(view, "open_sheet", %{"sheet" => "review"})
-        render_async(view)
+        settled(view)
 
         view
         |> element("#pb-comment-form")
         |> render_submit(%{"form" => %{"body" => "Tighten this heading", "type" => "bug"}})
 
-        render_async(view)
+        settled(view)
 
         assert [note] = notes(site, unquote(section), record)
         assert note.body == "Tighten this heading"
@@ -636,16 +637,16 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
         site: site
       } do
         {view, record} = open(conn, unquote(section), site.id)
-        render_async(view)
+        settled(view)
 
         render_click(view, "open_sheet", %{"sheet" => "review"})
-        render_async(view)
+        settled(view)
 
         view
         |> element("#pb-comment-form")
         |> render_submit(%{"form" => %{"body" => "Reads oddly overall", "type" => "suggestion"}})
 
-        render_async(view)
+        settled(view)
 
         assert [note] = notes(site, unquote(section), record)
         assert is_nil(note.node_id), "it was anchored to an element nobody had selected"
@@ -653,16 +654,16 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
 
       test "resolving and reopening move it between the two states", %{conn: conn, site: site} do
         {view, record} = open(conn, unquote(section), site.id)
-        render_async(view)
+        settled(view)
 
         render_click(view, "open_sheet", %{"sheet" => "review"})
-        render_async(view)
+        settled(view)
 
         view
         |> element("#pb-comment-form")
         |> render_submit(%{"form" => %{"body" => "Broken on mobile", "type" => "bug"}})
 
-        render_async(view)
+        settled(view)
         assert [note] = notes(site, unquote(section), record)
 
         render_click(view, "resolve_comment", %{"id" => note.id})
@@ -687,7 +688,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
         site: site
       } do
         {first, record} = open(conn, unquote(section), site.id)
-        render_async(first)
+        settled(first)
 
         {:ok, second, _html} =
           live(
@@ -709,7 +710,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
 
       test "and its own edit reaches the first", %{conn: conn, site: site} do
         {first, record} = open(conn, unquote(section), site.id)
-        render_async(first)
+        settled(first)
 
         {:ok, second, _html} =
           live(
@@ -738,7 +739,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
         conn: conn
       } do
         {view, _record} = open(conn, unquote(section), nil)
-        render_async(view)
+        settled(view)
 
         assert editor(view).site_id == nil
         assert has_element?(view, "#pb-root")
@@ -746,7 +747,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
 
       test "and a class saved on it is a shared class, on a #{section}", %{conn: conn} do
         {view, _record} = open(conn, unquote(section), nil)
-        render_async(view)
+        settled(view)
 
         render_click(view, "save_class", %{"name" => "shared-card", "utilities" => "p-6"})
 
@@ -768,7 +769,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
 
       test "and the elements palette still places into it, on a #{section}", %{conn: conn} do
         {view, _record} = open(conn, unquote(section), nil)
-        render_async(view)
+        settled(view)
 
         render_click(view, "pick_block", %{"block" => "el-paragraph"})
         place!(view, node_with_tag(view, "section").id)
@@ -778,7 +779,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorToolsTest do
 
       test "and holding two elements still deletes both, on a #{section}", %{conn: conn} do
         {view, _record} = open(conn, unquote(section), nil)
-        render_async(view)
+        settled(view)
 
         render_click(view, "select", %{"id" => node_with_tag(view, "h1").id})
         render_click(view, "mark", %{"id" => node_with_tag(view, "p").id})

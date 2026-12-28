@@ -60,7 +60,7 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLanguageTest do
 
   defp open(conn, path) do
     {:ok, view, _html} = live(conn, path)
-    _settled = render_async(view)
+    settled(view)
     view
   end
 

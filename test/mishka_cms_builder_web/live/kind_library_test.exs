@@ -151,7 +151,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindLibraryTest do
 
   test "searching and changing tab read nothing from the database", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
-    render_async(view)
+    settled(view)
     ref = :telemetry_test.attach_event_handlers(self(), [@query])
 
     search(view, "e")

@@ -400,7 +400,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AccessAndCodeTest do
       assert snapshots() != [], "nothing was recorded; this would prove nothing"
 
       publish!(view)
-      _collected = render_async(view)
+      settled(view)
 
       {publishes, changes} = Enum.split_with(history_rows(page), &(&1.op == :publish))
       assert Enum.all?(changes, &is_nil(&1.snapshot_id))
@@ -894,14 +894,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AccessAndCodeTest do
       render_click(view, "op", %{"kind" => "delete", "node_id" => h1.id})
       refute node_with_tag(view, "h1")
 
-      _flushed = render_async(view)
+      settled(view)
       render_click(view, "open_sheet", %{"sheet" => "history"})
-      render_async(view)
+      settled(view)
 
       # By the row's own id, not by its position: the sheet pages and filters, so an index would be
       # a different change on a different screen.
       render_click(view, "history_revert", %{"id" => newest_history_row(page).id})
-      _recorded = render_async(view)
+      settled(view)
 
       assert node_with_tag(view, "h1")
     end
@@ -919,7 +919,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AccessAndCodeTest do
         "value" => "auto"
       })
 
-      _written = render_async(view)
+      settled(view)
 
       {:ok, live_page} =
         Ash.get(MishkaCmsCore.Runtime.Page, page.id, action: :master_get, authorize?: false)
@@ -943,7 +943,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AccessAndCodeTest do
       render_click(view, "op", %{"kind" => "delete", "node_id" => h1.id})
       send(view.pid, :autosave)
 
-      _saved = render_async(view)
+      settled(view)
 
       # The shareable link lives behind the Preview caret now, with the other ways of looking at the
       # page, instead of a lone tick in the top bar that said nothing about what it did.
@@ -957,7 +957,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AccessAndCodeTest do
       {:ok, view, _html} = open_builder(conn, page)
 
       send(view.pid, :autosave)
-      _rendered = render_async(view)
+      settled(view)
 
       refute has_element?(view, "#pb-preview-tab")
     end
@@ -1338,7 +1338,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AccessAndCodeTest do
                |> render_submit(%{"template" => "<div><p>mended</p></div>"})
 
       {:ok, opened, _html} = live(conn, to)
-      _ = render_async(opened)
+      _ = opened |> settled() |> render()
 
       refute has_element?(opened, "#pb-recover")
       assert has_element?(opened, "#pb-root")

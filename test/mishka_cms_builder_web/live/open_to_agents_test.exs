@@ -96,7 +96,7 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgentsTest do
     {:ok, view, _html} =
       live_isolated(build_conn_for_host(), Harness, session: %{"user_id" => user.id})
 
-    render_async(view)
+    settled(view)
     view
   end
 
@@ -105,7 +105,7 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgentsTest do
     |> element(~s(#open-to-agents-table form[phx-change="filter"]))
     |> render_change(%{"search" => words})
 
-    render_async(view)
+    view |> settled() |> render()
   end
 
   defp pick_kind(view, kind) do
@@ -113,7 +113,7 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgentsTest do
     |> element("#open-to-agents-form-form")
     |> render_change(%{"form" => %{"target" => kind}})
 
-    render_async(view)
+    view |> settled() |> render()
   end
 
   defp search_picker(view, kind, words) do
@@ -125,7 +125,7 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgentsTest do
       "form" => %{"target" => kind}
     })
 
-    render_async(view)
+    view |> settled() |> render()
   end
 
   defp open_picker(view) do
@@ -133,7 +133,7 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgentsTest do
     |> element("#search-select-open-to-agents-form-document_id")
     |> render_hook("relation_focus", %{"filter" => "document_id"})
 
-    render_async(view)
+    view |> settled() |> render()
   end
 
   defp on!(section, record, actor) do
@@ -366,7 +366,7 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgentsTest do
       |> element("#open-to-agents-form-form")
       |> render_change(%{"form" => %{"target" => "page"}})
 
-      render_async(view)
+      settled(view)
 
       assert [{_label, id}] =
                MishkaCmsBuilder.OpenToAgents.candidate_options(%{
@@ -386,7 +386,7 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgentsTest do
       assert %AgentAccess{turned_on_by_id: by} = AgentAccess.on(:page, page.id, page.site_id)
       assert by == admin.id
 
-      render_async(view)
+      settled(view)
       assert has_element?(view, "#open-to-agents-table", page.name)
     end
 
@@ -562,7 +562,7 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgentsTest do
       refute AgentAccess.on(:page, page.id, nil)
       refute AgentAccess.on(:component, shared.id, nil)
 
-      render_async(view)
+      settled(view)
       refute has_element?(view, "#open-to-agents-table", page.name)
       refute has_element?(view, "#open-to-agents-table", shared.name)
     end
@@ -583,7 +583,7 @@ defmodule MishkaCmsBuilderWeb.Live.OpenToAgentsTest do
       editor |> element("#pb-agents-switch") |> render_click()
 
       assert_receive %Phoenix.Socket.Broadcast{topic: "builder_agent_access:created"}
-      render_async(view)
+      settled(view)
       assert has_element?(view, "#open-to-agents-table", page.name)
     end
 

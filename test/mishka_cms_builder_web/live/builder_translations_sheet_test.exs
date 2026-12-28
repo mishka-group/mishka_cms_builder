@@ -29,6 +29,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
     only: [live_assigns: 1, token: 1, has_text?: 3, has_attribute?: 4]
 
   import Phoenix.LiveViewTest
+  import MishkaCmsBuilder.Test.Settled
   import MishkaCmsCore.Test.Factory
 
   alias MishkaCmsCore.Accounts.{Permission, User, UserPermission}
@@ -129,26 +130,16 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
 
   defp open(conn, section, record) do
     {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/#{section}/#{record.id}")
-    render_async(view)
+    settled(view)
     view
   end
 
   # THE TABLE LOADS ITS PAGE THROUGH `start_async`, after the click that opened the sheet has already
-  # been answered — so the rows are in the HTML only once `render_async/1` has waited for it.
+  # been answered — so the rows are in the HTML only once `settled/1` has waited for it.
   defp open_translations(view) do
     render_click(view, "open_sheet", %{"sheet" => "translations"})
-    render_async(view)
+    settled(view)
     view
-  end
-
-  # A MESSAGE THE VIEW IS SENT IS HANDLED AFTER THE EVENT THAT SENT IT HAS BEEN ANSWERED — a Gervaz
-  # row action, a form's `{:form_saved, …}` — so a plain `render/1` straight after can still be
-  # holding the HTML from before it. `:sys.get_state/1` returns once the view has worked through
-  # everything already in its mailbox; `render_async/1` then waits for what that started, such as the
-  # form reading its record or the table reloading its page.
-  defp settle(view) do
-    _handled = :sys.get_state(view.pid)
-    render_async(view)
   end
 
   defp page_asking(site, keys) do
@@ -194,13 +185,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
 
   defp open_word(view, row) do
     send(view.pid, {:row_action, "edit_translation", %{"id" => row.id}})
-    settle(view)
+    settled(view)
     view
   end
 
   defp pick(view, language) do
     view |> element("#pb-translation-group-language-#{language}") |> render_click()
-    settle(view)
+    settled(view)
     view
   end
 
@@ -216,7 +207,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
     |> element("#translation_form-form")
     |> render_submit(%{"form" => %{"value" => value}})
 
-    settle(view)
+    settled(view)
   end
 
   defp expression(view, text) do
@@ -388,7 +379,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
       |> element(~s(#{row_selector(word)} [phx-value-event="edit_translation"]))
       |> render_click()
 
-      settle(view)
+      settled(view)
 
       assert has_element?(view, "#pb-translation-group-key", key)
       assert has_element?(view, "#pb-translation-group-language-en")
@@ -451,7 +442,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
       view |> open_word(row) |> pick("ur")
 
       view |> element(~s(#pb-translation-group-form button[title="Cancel"])) |> render_click()
-      settle(view)
+      settled(view)
 
       refute has_element?(view, "#pb-translation-group")
       assert has_element?(view, "#pb-translations")
@@ -462,7 +453,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
       open_word(view, row)
 
       view |> element("#pb-translation-back") |> render_click()
-      settle(view)
+      settled(view)
 
       assert group(view) == nil
       assert has_element?(view, "#pb-translations")
@@ -470,7 +461,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
 
     test "Delete removes the word in every language", %{view: view, word: word, key: key} do
       send(view.pid, {:row_action, "delete_translation_key", %{"id" => word.id}})
-      settle(view)
+      settled(view)
 
       assert rows(key) == []
       assert has_text?(view, "#flash-info", "Deleted in every language (2).")
@@ -487,7 +478,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
       assert has_attribute?(view, "#{chips(word)} span", "title", "UR — missing")
 
       translate!(row!(key, site.id, "ur"), "سنا")
-      settle(view)
+      settled(view)
 
       assert has_attribute?(view, "#{chips(word)} span", "title", "UR — translated")
     end
@@ -499,7 +490,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
     } do
       view = conn |> open("page", page_asking(site, ["Ours #{n}"])) |> open_translations()
       :ok = Translations.register(site.id, ["Not ours #{n}"])
-      settle(view)
+      settled(view)
 
       refute has_element?(view, row_selector(word_row!("Not ours #{n}", site.id)))
     end
@@ -615,7 +606,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderTranslationsSheetTest do
     |> element("#pb-translation-group-add-language")
     |> render_submit(%{"language" => "de"})
 
-    settle(view)
+    settled(view)
 
     assert "de" in Settings.get("site.languages", nil, site.id)
     assert "de" in languages(rows(key))

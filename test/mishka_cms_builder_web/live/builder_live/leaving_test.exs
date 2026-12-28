@@ -55,7 +55,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.LeavingTest do
       {:ok, view, _html} =
         live(conn, "/admin/dashboard/runtime/builder/component/#{component.id}?#{query}")
 
-      _settled = render_async(view)
+      settled(view)
 
       assert link_kinds(view, ~s(#pb-back[href="#{from}"])) == ["redirect"]
     end

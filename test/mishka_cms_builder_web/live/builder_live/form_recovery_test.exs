@@ -152,7 +152,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.FormRecoveryTest do
   describe "the Review note composer" do
     test "keeps the note that was being written", %{view: view} do
       render_click(view, "open_sheet", %{"sheet" => "review"})
-      render_async(view)
+      settled(view)
 
       view
       |> element("#pb-comment-form")
@@ -168,7 +168,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.FormRecoveryTest do
   describe "the snippet form" do
     test "keeps the name that was being typed", %{view: view} do
       render_click(view, "open_sheet", %{"sheet" => "studio"})
-      _studio = render_async(view, 5_000)
+      settled(view)
       view |> element("#pb-studio-snippets") |> render_click()
 
       view
@@ -185,7 +185,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.FormRecoveryTest do
   describe "the class form" do
     test "keeps the name and the utilities that were typed", %{view: view} do
       render_click(view, "open_sheet", %{"sheet" => "studio"})
-      _studio = render_async(view, 5_000)
+      settled(view)
       render_click(view, "studio_tab", %{"tab" => "classes"})
 
       view

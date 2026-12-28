@@ -333,7 +333,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       assert has_element?(view, "#pb-kind-window-body", "What changed?")
 
       edit(view, "work", "Unsaved")
-      render_async(view)
+      settled(view)
       assert render(view) =~ "The gate keeps this unsaved."
 
       send(view.pid, {:kind_publish, %{"note" => "Late"}})
@@ -421,8 +421,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
 
       StageKind.Document.may(true, :set)
       KindHost.refresh_stage(view.pid)
-      render(view)
-      render_async(view)
+      settled(view)
 
       refute has_element?(view, "#pb-kind-checks-note")
     end
@@ -436,8 +435,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
 
       StageKind.Document.may(true, :set)
       KindHost.refresh_stage(view.pid)
-      render(view)
-      render_async(view)
+      settled(view)
 
       assert has_element?(view, "#pb-command [id^=pb-cmd-][phx-click*=stage_publish]")
     end
@@ -477,19 +475,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
 
       StageKind.Document.say("Publish v4", "v4 draft · v3 live")
       edit(view, "work", "Saved")
-      render_async(view)
-      render_async(view)
+      settled(view)
       assert %{label: "Publish v4", pill: "v4 draft · v3 live"} = held(view, :stage)
 
       StageKind.Document.say("Publish v5", nil)
       render_hook(view, "snapshot_use", %{"ref" => "live"})
-      render_async(view)
+      settled(view)
       assert %{label: "Publish v5"} = held(view, :stage)
 
       StageKind.Document.say("Published", "v5 live")
       KindHost.refresh_stage(view.pid)
-      render(view)
-      render_async(view)
+      settled(view)
       assert %{label: "Published", pill: "v5 live"} = held(view, :stage)
     end
 
@@ -500,8 +496,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       drain_reads()
 
       edit(view, "work", "Saved")
-      render_async(view)
-      render_async(view)
+      settled(view)
 
       assert_received {:stage_read, reader}
       refute reader == view.pid
@@ -514,12 +509,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       {:ok, view, _html} = live(conn, @path)
 
       edit(view, "work", "Saved")
-      render_async(view)
+      settled(view)
       assert_receive {:saved, _document}
       assert_receive {:after, %{section: "test.stage", stage: :draft}}
 
       edit(view, "work", "Unsaved")
-      render_async(view)
+      settled(view)
       assert render(view) =~ "The gate keeps this unsaved."
     end
   end
@@ -845,6 +840,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       token
     end
 
+    # One character of the middle is another one. The last characters would not do: the end of the
+    # token may already be what is put there, or hold bits that base64 leaves out, and the token is
+    # then the one that was signed.
+    defp tampered(token) do
+      {start, <<char, rest::binary>>} = String.split_at(token, div(byte_size(token), 2))
+      other = if char == ?A, do: ?B, else: ?A
+      <<start::binary, other, rest::binary>>
+    end
+
     defp checks(view), do: Enum.count(stored(view).document.containers, &(&1.label =~ "Check"))
 
     test "a copy pastes after a fresh mount, into another document of the same kind",
@@ -880,7 +884,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       {:ok, other, _html} = live(conn, @other)
       before = checks(other)
 
-      tampered = String.slice(token, 0..-3//1) <> "xx"
+      tampered = tampered(token)
       render_hook(other, "clip_restore", %{"token" => tampered})
       assert held(other, :clip) == nil
 
@@ -1128,7 +1132,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
 
       other = narrow_conn(site, ["admin:dashboard:runtime:page"])
       {:ok, second, _html} = live(other, path)
-      render_async(second)
+      settled(second)
       assert has_element?(second, "#pb-kind-watching")
 
       second |> element("#pb-kind-entry-steps-log") |> render_click()
@@ -1159,7 +1163,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
 
       other = narrow_conn(site, ["admin:dashboard:runtime:page"])
       {:ok, second, _html} = live(other, path)
-      render_async(second)
+      settled(second)
 
       assert has_element?(
                second,

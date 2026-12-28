@@ -25,6 +25,7 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasIconCssTest do
 
   import ExUnit.CaptureLog
   import Phoenix.LiveViewTest
+  import MishkaCmsBuilder.Test.Settled
   import MishkaCmsCore.Test.Factory
 
   alias MishkaCmsCore.Accounts.{Permission, User, UserPermission}
@@ -125,7 +126,7 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasIconCssTest do
 
   defp canvas_html(conn, page) do
     {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/page/#{page.id}")
-    render_async(view)
+    settled(view)
     token = token(view)
     {:ok, _canvas, html} = live(conn, "/admin/dashboard/runtime/builder-canvas/#{token}")
     html

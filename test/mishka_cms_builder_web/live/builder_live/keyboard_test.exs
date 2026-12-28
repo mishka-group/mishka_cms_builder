@@ -170,7 +170,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.KeyboardTest do
 
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "studio"})
-      _studio = render_async(view, 5_000)
+      settled(view)
       view |> element("#pb-studio-registry") |> render_click()
 
       view |> form("#pb-registry-search-form", %{"value" => "charts"}) |> render_change()
@@ -217,7 +217,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.KeyboardTest do
     test "and the new-folder form, drawn inside the Media sheet", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "assets"})
-      render_async(view)
+      settled(view)
 
       render_click(view, "new_folder", %{})
       assert marked?(view, "pb-folder-modal", "close_folder")
@@ -228,11 +228,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.KeyboardTest do
     test "Settings carries it only while nothing is over it", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
       view |> element("#pb-settings-open") |> render_click()
-      _settled = render_async(view)
+      settled(view)
       assert marked?(view, "pb-settings-modal", "close_settings")
 
       view |> element("#pb-settings-tab-seo") |> render_click()
-      _settled = render_async(view)
+      settled(view)
       view |> element("#pb-seo-image-pick") |> render_click()
 
       assert has_element?(view, "#pb-settings-modal.hidden")

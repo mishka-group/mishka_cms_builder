@@ -13,15 +13,6 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.RealtimeTablesTest do
   alias MishkaCmsBuilder.{PageComment, Snippet, Tokens}
   alias MishkaCmsCore.Runtime.Stylesheet
 
-  # The broadcast reaches the editor, whose forwarder hands it to the table, which reads the row in
-  # the next message and draws it: one render for each hop, then any read still running.
-  defp settle(view) do
-    render(view)
-    render(view)
-    render(view)
-    render_async(view)
-  end
-
   defp heard!(topic) do
     :ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, topic)
     topic
@@ -70,34 +61,34 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.RealtimeTablesTest do
     } do
       view = open_studio(conn, page)
       view |> element("#pb-studio-snippets") |> render_click()
-      _loaded = render_async(view)
+      settled(view)
 
       topic = heard!("snippet:created")
       snippet = snippet!(site, page, "Saved next door")
       assert_receive %Phoenix.Socket.Broadcast{topic: ^topic, payload: %{data: %{id: id}}}
       assert id == snippet.id
 
-      settle(view)
+      settled(view)
       assert has_element?(view, "#pb-snippet-#{snippet.id}", "Saved next door")
 
       topic = heard!("snippet:destroyed")
       Ash.destroy!(snippet, action: :master_destroy, authorize?: false)
       assert_receive %Phoenix.Socket.Broadcast{topic: ^topic}
 
-      settle(view)
+      settled(view)
       refute has_element?(view, "#pb-snippet-#{snippet.id}")
     end
 
     test "a snippet of another page stays out", %{conn: conn, page: page, site: site} do
       view = open_studio(conn, page)
       view |> element("#pb-studio-snippets") |> render_click()
-      _loaded = render_async(view)
+      settled(view)
 
       topic = heard!("snippet:created")
       other = snippet!(site, create_page!(site_id: site.id), "Another page's")
       assert_receive %Phoenix.Socket.Broadcast{topic: ^topic}
 
-      settle(view)
+      settled(view)
       refute has_element?(view, "#pb-snippet-#{other.id}")
     end
   end
@@ -106,7 +97,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.RealtimeTablesTest do
     setup %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "review"})
-      _loaded = render_async(view)
+      settled(view)
       %{view: view}
     end
 
@@ -119,20 +110,20 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.RealtimeTablesTest do
       note = note!(site, page, "Written elsewhere")
       assert_receive %Phoenix.Socket.Broadcast{topic: ^topic}
 
-      settle(view)
+      settled(view)
       assert has_element?(view, "#pb-comment-#{note.id}", "Written elsewhere")
 
       reply = note!(site, page, "Answered elsewhere", note)
       assert_receive %Phoenix.Socket.Broadcast{topic: ^topic}
 
-      settle(view)
+      settled(view)
       assert has_element?(view, "#pb-comment-#{note.id} #pb-comment-#{reply.id}")
 
       topic = heard!("page_comment:destroyed")
       Ash.destroy!(note, action: :master_destroy, authorize?: false)
       assert_receive %Phoenix.Socket.Broadcast{topic: ^topic}
 
-      settle(view)
+      settled(view)
       refute has_element?(view, "#pb-comment-#{note.id}")
     end
 
@@ -145,7 +136,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.RealtimeTablesTest do
       other = note!(site, create_page!(site_id: site.id), "About another page")
       assert_receive %Phoenix.Socket.Broadcast{topic: ^topic}
 
-      settle(view)
+      settled(view)
       refute has_element?(view, "#pb-comment-#{other.id}")
       assert live_assigns(view).review_revision == composer
     end
@@ -155,7 +146,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.RealtimeTablesTest do
     setup %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "history"})
-      _loaded = render_async(view)
+      settled(view)
       %{view: view, colleague: create_admin("history.colleague@example.com")}
     end
 
@@ -169,7 +160,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.RealtimeTablesTest do
       assert_receive %Phoenix.Socket.Broadcast{topic: ^topic, payload: %{data: %{id: id}}}
       assert id == row.id
 
-      settle(view)
+      settled(view)
       assert render(view) =~ "Changed next door"
     end
 
@@ -178,7 +169,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.RealtimeTablesTest do
       record_change(create_page!(site_id: site.id), colleague, "Changed on another page")
       assert_receive %Phoenix.Socket.Broadcast{topic: ^topic}
 
-      settle(view)
+      settled(view)
       refute render(view) =~ "Changed on another page"
     end
   end
@@ -213,7 +204,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.RealtimeTablesTest do
       assert {:ok, _token} = Tokens.put(actor(view), site.id, "--tide", "#123456")
       assert_receive %Phoenix.Socket.Broadcast{topic: ^topic}
 
-      settle(view)
+      settled(view)
       assert view |> element("#pb-token-tide") |> render() =~ "#123456"
     end
   end

@@ -2223,7 +2223,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeControlsTest do
 
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "assets"})
-      _loaded = render_async(view)
+      settled(view)
 
       html = render(view)
       assert html =~ "hero-bg"
@@ -2244,7 +2244,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeControlsTest do
 
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "studio"})
-      _studio = render_async(view, 5_000)
+      settled(view)
       view |> element("#pb-studio-registry") |> render_click()
 
       assert has_element?(view, "#pb-pkg-chelekom-datatable")
@@ -2279,7 +2279,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeControlsTest do
       refute has_element?(view, "#pb-comp-chelekom-card")
 
       render_click(view, "open_sheet", %{"sheet" => "studio"})
-      _studio = render_async(view, 5_000)
+      settled(view)
       view |> element("#pb-studio-registry") |> render_click()
 
       # A master is asked where it lands; "This site" is the answer this test is about.
@@ -2317,7 +2317,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeControlsTest do
       assert is_nil(actor.site_id), "this suite logs in a master"
 
       render_click(view, "open_sheet", %{"sheet" => "studio"})
-      _studio = render_async(view, 5_000)
+      settled(view)
       view |> element("#pb-studio-registry") |> render_click()
 
       # WHAT THIS CLICK WROTE, and not what the fixture did: everything already on this site was
@@ -2368,7 +2368,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeControlsTest do
 
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "studio"})
-      _studio = render_async(view, 5_000)
+      settled(view)
       view |> element("#pb-studio-registry") |> render_click()
 
       view |> element("#pb-pkg-install-site-chelekom-charts") |> render_click()
@@ -2425,7 +2425,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeControlsTest do
 
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "studio"})
-      _studio = render_async(view, 5_000)
+      settled(view)
       view |> element("#pb-studio-presets") |> render_click()
 
       assert has_element?(view, "#pb-preset-apply-editorial")
@@ -2649,7 +2649,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeControlsTest do
       # THE ROW IS WRITTEN ASYNCHRONOUSLY, so the delete has to be flushed before the next op or the
       # sheet opens over a list this one has not reached yet — which is what made this test pass in
       # file order and fail on its own. Its neighbour below already flushes for the same reason.
-      _flushed = render_async(view)
+      settled(view)
 
       p = node_with_tag(view, "p")
 
@@ -2661,11 +2661,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeControlsTest do
         "value" => "8px"
       })
 
-      _flushed = render_async(view)
+      settled(view)
 
       render_click(view, "open_sheet", %{"sheet" => "history"})
 
-      html = render_async(view)
+      html = view |> settled() |> render()
       assert unmarked(html) =~ "Every change to this page"
       assert unmarked(html) =~ "Deleted element"
       assert unmarked(html) =~ "Set gap (base)"
@@ -2686,10 +2686,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeControlsTest do
       h1 = node_with_tag(view, "h1")
 
       render_click(view, "op", %{"kind" => "delete", "node_id" => h1.id})
-      _flushed = render_async(view)
+      settled(view)
 
       render_click(view, "open_sheet", %{"sheet" => "history"})
-      assert render_async(view) =~ "Deleted element"
+      assert view |> settled() |> render() =~ "Deleted element"
 
       # One content change and no style change: the style pill has to come back with nothing to
       # restore, rather than with the content row it was asked to exclude.
@@ -2705,10 +2705,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeControlsTest do
       h1 = node_with_tag(view, "h1")
 
       render_click(view, "op", %{"kind" => "delete", "node_id" => h1.id})
-      _flushed = render_async(view)
+      settled(view)
       render_click(view, "open_sheet", %{"sheet" => "history"})
 
-      assert render_async(view) =~ "Deleted element"
+      assert view |> settled() |> render() =~ "Deleted element"
     end
 
     test "collapsing a panel hides it and leaves a rail", %{conn: conn, page: page} do

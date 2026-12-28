@@ -16,6 +16,7 @@ defmodule MishkaCmsBuilderWeb.Live.PageTranslationsTest do
   use MishkaCmsCore.ConnCase
 
   import Phoenix.LiveViewTest
+  import MishkaCmsBuilder.Test.Settled
   import MishkaCmsCore.Test.Factory
 
   alias MishkaCmsCore.Accounts.{Permission, User, UserPermission}
@@ -26,7 +27,6 @@ defmodule MishkaCmsBuilderWeb.Live.PageTranslationsTest do
 
   @password "Password123!"
   @url "/admin/dashboard/runtime/pages"
-  @await 5_000
 
   setup %{conn: conn} do
     SiteState.clear()
@@ -81,7 +81,7 @@ defmodule MishkaCmsBuilderWeb.Live.PageTranslationsTest do
 
   defp open_pages(conn) do
     {:ok, view, _html} = live(conn, @url)
-    render_async(view, @await)
+    settled(view)
     view
   end
 
@@ -93,7 +93,7 @@ defmodule MishkaCmsBuilderWeb.Live.PageTranslationsTest do
       view = open_pages(conn)
 
       view |> element(chip(ur)) |> render_click()
-      render_async(view, @await)
+      settled(view)
 
       assert has_element?(
                view,

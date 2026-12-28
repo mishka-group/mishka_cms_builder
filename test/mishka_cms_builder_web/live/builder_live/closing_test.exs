@@ -50,18 +50,17 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ClosingTest do
   end
 
   # THE EDIT ALSO STARTED A HISTORY FLUSH, and a process killed while it queries takes the test's
-  # shared database connection down with it. The draft write is held at its gate, before any query.
-  defp history_flushed(view, tries \\ 125) do
-    case live_assigns(view).history_flushing? do
-      false ->
-        :ok
+  # shared database connection down with it. The draft write is held at its gate, before any query, so
+  # the flush alone is waited for: the end of its task, and of one the page starts behind it.
+  defp history_flushed(view) do
+    case :sys.get_state(view.pid).socket.private[:live_async] do
+      %{history_flush: {_ref, task, _kind}} ->
+        ref = Process.monitor(task)
+        assert_receive {:DOWN, ^ref, :process, ^task, _reason}
+        history_flushed(view)
 
-      true when tries > 0 ->
-        Process.sleep(40)
-        history_flushed(view, tries - 1)
-
-      true ->
-        flunk("the history flush never finished")
+      _none_running ->
+        refute live_assigns(view).history_flushing?
     end
   end
 
@@ -70,20 +69,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ClosingTest do
     draft
   end
 
-  # THE WRITE IS NOT THIS PROCESS'S, so it is waited for the way a reader would: until the session
-  # says what it says once the write has landed.
-  defp settled(token, tries \\ 125) do
-    case EditorSession.fetch(token) do
-      {:ok, %{dirty?: false} = session} ->
-        session
-
-      _still_writing when tries > 0 ->
-        Process.sleep(40)
-        settled(token, tries - 1)
-
-      other ->
-        flunk("the session never settled: #{inspect(other, limit: 3)}")
-    end
+  # THE WRITE IS NOT THIS PROCESS'S, so it is waited for by what the session says of it, to who
+  # listens (`EditorSession.subscribe/1`) from before the write: each write that lands is told, and the
+  # last one leaves nothing unsaved.
+  defp saved(token) do
+    assert_receive {:builder_session, ^token, {:saved, _stage}}
+    {:ok, session} = EditorSession.fetch(token)
+    if session.dirty?, do: saved(token), else: session
   end
 
   describe "a draft write running when the editor goes" do
@@ -98,9 +90,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ClosingTest do
 
       history_flushed(view)
       kill(view)
+      :ok = EditorSession.subscribe(token)
       send(writing, :release)
 
-      refute settled(token).dirty?
+      refute saved(token).dirty?
       refute the_draft(page, recorded).template =~ "<p", "the write the drop started landed"
     end
   end
@@ -145,16 +138,18 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ClosingTest do
       page: page
     } do
       {:ok, view, _html} = open_builder(conn, page)
-      recorded = actor(view)
+      {token, recorded} = {token(view), actor(view)}
 
       unheard_edit(view, "p")
       kill(view)
+      :ok = EditorSession.subscribe(token)
 
       {:ok, again, _html} = open_builder(conn, page)
 
       refute node_with_tag(again, "p"), "the edit is on screen"
       refute has_element?(again, "#pb-inherited-bar")
-      refute settled(token(again)).dirty?
+      assert token(again) == token, "the page is back in its own session"
+      refute saved(token).dirty?
       refute the_draft(page, recorded).template =~ "<p", "and written as the sitting's draft"
     end
 
@@ -193,11 +188,12 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ClosingTest do
       assert Process.alive?(writing), "the write was let go before undo and redo answered"
 
       # The write held open carried the delete; the one queued behind it carries the last undo.
+      :ok = EditorSession.subscribe(token)
       send(writing, :release)
       assert_receive {:draft_write_paused, queued}
       send(queued, :release)
 
-      refute settled(token).dirty?
+      refute saved(token).dirty?
       assert the_draft(page, recorded).template =~ "<p", "the draft lost the last undo"
     end
   end

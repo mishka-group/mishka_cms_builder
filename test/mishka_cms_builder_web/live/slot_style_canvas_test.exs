@@ -26,6 +26,7 @@ defmodule MishkaCmsBuilderWeb.Live.SlotStyleCanvasTest do
   import MishkaCmsBuilder.LiveCase, only: [token: 1]
 
   import Phoenix.LiveViewTest
+  import MishkaCmsBuilder.Test.Settled
   import MishkaCmsCore.Test.Factory
 
   require Ash.Query
@@ -130,7 +131,7 @@ defmodule MishkaCmsBuilderWeb.Live.SlotStyleCanvasTest do
 
   defp open_builder(conn, page) do
     {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/page/#{page.id}")
-    _settled = render_async(view)
+    settled(view)
     view
   end
 

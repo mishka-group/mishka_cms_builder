@@ -111,7 +111,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ProblemsTest do
       {:ok, view, _html} =
         live(conn, "/admin/dashboard/runtime/builder/layout/#{layout.id}")
 
-      _loaded = render_async(view)
+      settled(view)
       slot = view |> editor() |> Map.fetch!(:tree) |> Tree.walk() |> Enum.find(&(&1.kind == :eex))
       render_click(view, "op", %{"kind" => "delete", "node_id" => slot.id})
 

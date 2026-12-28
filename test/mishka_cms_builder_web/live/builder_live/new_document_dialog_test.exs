@@ -27,7 +27,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.NewDocumentDialogTest do
 
   defp open_new(conn, kind) do
     {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/#{kind}")
-    render_async(view)
+    settled(view)
     view
   end
 
