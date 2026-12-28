@@ -36,6 +36,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
   alias MishkaCmsBuilderWeb.Live.Shell
   alias MishkaCmsCore.Builder.Descriptor
   alias MishkaCmsCore.Localized
+  alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias Phoenix.LiveView.JS
 
   attr(:id, :string, default: "pb-kind-sheet")
@@ -77,7 +78,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
       class="fixed inset-0 z-[80] flex justify-end bg-(--pb-scrim)/30"
       phx-mounted={Panels.overlay_in("##{@id} > section")}
       phx-remove={Panels.overlay_out("##{@id} > section")}
-      phx-window-keydown="close_sheet"
+      phx-window-keydown={close_sheet(@id)}
       phx-key="Escape"
     >
       <section
@@ -95,7 +96,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
           <button
             type="button"
             id={"#{@id}-close"}
-            phx-click="close_sheet"
+            phx-click={close_sheet(@id)}
             title={gettext("Close")}
             aria-label={gettext("Close")}
             class="grid size-[30px] flex-none place-items-center rounded-[9px] text-(--pb-text-muted) hover:bg-(--pb-hover) hover:text-(--pb-text) focus-visible:outline-2 focus-visible:outline-(--pb-focus)"
@@ -151,6 +152,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
     </div>
     """
   end
+
+  # A field still waiting its `phx-debounce` is sent first, so the page knows it would be lost.
+  defp close_sheet(id), do: id |> Windows.send_typing() |> JS.push("close_sheet")
 
   attr(:id, :string, required: true)
   attr(:clock, :any, required: true, doc: "`MishkaCmsBuilderWeb.Live.KindParts.clock/2`")

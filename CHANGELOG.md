@@ -1,5 +1,10 @@
 # Changelog for MishkaCmsBuilder 0.0.6
 
+- A window an extension's editor opens, and its History sheet, ask "Discard your changes?" before the X, Cancel, Escape or
+  another tab of the sheet takes what was typed in it; they closed at once. The page of such an editor keeps
+  `MishkaCmsCoreWeb.Live.Admin.Windows` and draws its question over the window. "Save a named draft" asks; an extension's
+  form asks once it is mounted with `notify_dirty`, and one without closes as before. `KindHost.open_window/2` opens a rail
+  tab's own form in that window, and `KindHost.leave_window/0` is what its Cancel runs
 - While a window, a sheet or a question is open, no key reaches the canvas behind it: with the focus on a button of the
   window, Delete removed the step or element selected behind it, ⌘Z undid a change the window hid, and the arrows moved a
   group. ⌘C copies words selected in the window, and ⌘S still saves the page from the page editor's windows. A window an

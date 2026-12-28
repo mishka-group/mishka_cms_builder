@@ -204,10 +204,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   made, and closes the toast.
 
   A window a `{:window, module}` or `{:drawer, module}` button opened closes itself once its work
-  is done with `close_window/0`. Escape closes any of them, and a press outside closes one that
+  is done with `close_window/0`. A rail tab opens one of its own with `open_window/2`, so nothing
+  draws a window beside this one. Escape closes any of them, and a press outside closes one that
   only shows something (`watching?/0`) and one with no field to fill in. One with a field stays, so
   nothing typed is lost by a press beside it: it draws a Cancel or an X of its own, a button with
   `phx-click="close_window"`. One that draws none closes by a press outside too.
+
+  Escape, the X and Cancel ask "Discard your changes?" first while something typed would go with
+  the window, and so does the History sheet. The page keeps `MishkaCmsCoreWeb.Live.Admin.Windows`:
+  mount the form of a window or a sheet tab with `notify_dirty` and it is counted; `leave_window/0`
+  is the `phx-click` that sends a field's last letters first. A form in either that has a Cancel of
+  its own hands what it does to `Windows.before_loss/3`, which runs it on the page, after the
+  question when there is one.
 
   ## Smaller rules
 
@@ -250,6 +258,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   alias MishkaCmsCore.Builder.Kind
   alias MishkaCmsCore.Builder.Kind.Info
   alias MishkaCmsCore.Localized
+  alias MishkaCmsCoreWeb.Live.Admin.Windows
+  alias Phoenix.LiveView.JS
+
+  @kind_window "pb-kind-window"
+  @kind_sheet "pb-kind-sheet"
 
   @selectable ~w(node container edge)
 
@@ -317,6 +330,25 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   @spec close_window() :: :ok
   def close_window do
     send(self(), :kind_close_window)
+    :ok
+  end
+
+  @doc """
+  What the X and Cancel of the kind's window run: the page's `close_window`, after what the focused
+  field holds is sent, if its `phx-debounce` still waits
+  (`MishkaCmsCoreWeb.Live.Admin.Windows.send_typing/2`), so the page knows it would be lost.
+  """
+  @spec leave_window() :: JS.t()
+  def leave_window, do: @kind_window |> Windows.send_typing() |> JS.push("close_window")
+
+  @doc """
+  Opens the LiveComponent `module` in the kind's window on the builder page this process draws, with
+  `params`, as a `{:window, module, params}` answer does: for a button of a rail tab. A page that may
+  not change the document opens none and says why.
+  """
+  @spec open_window(module(), map()) :: :ok
+  def open_window(module, params \\ %{}) when is_atom(module) and is_map(params) do
+    send(self(), {:kind_open_window, module, params})
     :ok
   end
 
@@ -665,6 +697,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     })
     |> put_session(session)
     |> assign(:readdress?, false)
+    |> Windows.attach(closed: &window_closed/2)
     |> attach_hook(:kind_host, :handle_params, &readdressed(handle_params(&1, &2, &3)))
     |> attach_hook(:kind_host, :handle_event, &readdressed(handle_event(&1, &2, &3)))
     |> attach_hook(:kind_host, :handle_info, &readdressed(handle_info(&1, &2)))
@@ -1214,8 +1247,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_event("shortcut", %{"key" => "command"}, socket),
     do: {:halt, assign(socket, command_open: true, command_query: "")}
 
-  def handle_event("shortcut", %{"key" => "escape"}, socket),
-    do: {:halt, assign(socket, command_open: false, window: nil)}
+  def handle_event("shortcut", %{"key" => "escape"} = params, socket),
+    do: {:halt, socket |> assign(:command_open, false) |> leaving(params, &drop_window/1)}
 
   def handle_event("shortcut", %{"key" => key}, socket) when key in ~w(undo redo),
     do: step(socket, key)
@@ -1291,7 +1324,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     end
   end
 
-  def handle_event("close_window", _params, socket), do: {:halt, assign(socket, :window, nil)}
+  def handle_event("close_window", params, socket),
+    do: {:halt, leaving(socket, params, &drop_window/1)}
 
   def handle_event("toast_action", _params, %{assigns: %{toast_action: %{} = action}} = socket) do
     next =
@@ -1387,12 +1421,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   def handle_event("open_sheet", %{"tab" => tab} = params, socket)
       when is_binary(tab) and tab != "",
-      do: {:halt, assign(socket, sheet: tab, sheet_entry: params["entry"], command_open: false)}
+      do: {:halt, open_sheet(socket, tab, params["entry"])}
 
   def handle_event("open_sheet", _params, socket),
-    do: {:halt, assign(socket, sheet: "history", sheet_entry: nil, command_open: false)}
+    do: {:halt, open_sheet(socket, "history", nil)}
 
-  def handle_event("close_sheet", _params, socket), do: {:halt, assign(socket, :sheet, nil)}
+  def handle_event("close_sheet", params, socket),
+    do: {:halt, leaving(socket, params, &drop_sheet/1)}
 
   def handle_event("toggle_code", _params, socket) do
     next =
@@ -1959,7 +1994,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp opened(socket, %{module: module} = window) do
     case watching?(module) or may_change(socket) do
       {:error, refused} -> {false, refused}
-      _may -> {true, assign(socket, :window, window)}
+      _may -> {true, put_window(socket, window)}
     end
   end
 
@@ -1970,11 +2005,48 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       Code.ensure_loaded?(module) and function_exported?(module, :watching?, 0) and
         module.watching?()
 
+  defp put_window(socket, window),
+    do:
+      socket
+      |> drop_window()
+      |> assign(window: window, command_open: false)
+      |> Windows.open(@kind_window, :drawn)
+
+  defp drop_window(%{assigns: %{window: nil}} = socket), do: socket
+  defp drop_window(socket), do: Windows.close(socket, @kind_window)
+
+  defp window_closed(socket, @kind_window), do: assign(socket, :window, nil)
+  defp window_closed(socket, @kind_sheet), do: assign(socket, :sheet, nil)
+  defp window_closed(socket, _another), do: socket
+
+  # Another tab of the open sheet drops the form of the one before.
+  defp open_sheet(%{assigns: %{sheet: open}} = socket, tab, entry) when open in [nil, tab],
+    do: put_sheet(socket, tab, entry)
+
+  defp open_sheet(socket, tab, entry),
+    do: leaving(socket, %{}, &(&1 |> drop_sheet() |> put_sheet(tab, entry)))
+
+  defp put_sheet(socket, tab, entry),
+    do:
+      socket
+      |> assign(sheet: tab, sheet_entry: entry, command_open: false)
+      |> Windows.open(@kind_sheet, :drawn)
+
+  defp drop_sheet(%{assigns: %{sheet: nil}} = socket), do: socket
+  defp drop_sheet(socket), do: Windows.close(socket, @kind_sheet)
+
+  # What closes a window or the sheet takes what is typed in it. The window keeps its own Escape
+  # under the question, so that press belongs to the question.
+  defp leaving(%{assigns: %{question: %{}}} = socket, %{"key" => _escape}, _run), do: socket
+
+  defp leaving(socket, _params, run),
+    do: Windows.before_loss(socket, gettext("What you typed in this window is lost."), run)
+
   # Another page has the draft now: a window left open here would later save over what is done there.
   defp unwindowed(%{assigns: %{window: %{module: module}}} = socket) do
     case watching?(module) do
       true -> socket
-      false -> assign(socket, :window, nil)
+      false -> drop_window(socket)
     end
   end
 
@@ -2438,7 +2510,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_info({:kind_flash, kind, message, undo, action}, socket),
     do: {:halt, toasted(socket, kind, message, undo && {kind, message}, action)}
 
-  def handle_info(:kind_close_window, socket), do: {:halt, assign(socket, :window, nil)}
+  def handle_info(:kind_close_window, socket), do: {:halt, drop_window(socket)}
+
+  def handle_info({:kind_open_window, module, params}, socket),
+    do: {:halt, socket |> made({:window, module, params}) |> elem(1)}
 
   def handle_info({:kind_reveal, id}, socket),
     do: {:halt, push_event(socket, "pb:graph-reveal", %{id: id})}
@@ -2863,10 +2938,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp draft_window(socket) do
     with :ok <- may_change(socket),
          %{} <- KindPublish.drafts_tab(socket.assigns.kind_host.sheet_tabs) do
-      assign(socket,
-        window: %{module: KindPublish.DraftWindow, as: :window, params: %{}},
-        command_open: false
-      )
+      put_window(socket, %{module: KindPublish.DraftWindow, as: :window, params: %{}})
     else
       {:error, refused} ->
         refused
@@ -2899,7 +2971,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp saved_draft(socket, {:ok, %{name: name}}) do
     socket
-    |> assign(:window, nil)
+    |> drop_window()
     |> put_flash(:info, gettext("Saved \"{$name}\" as a named draft.", name: name))
   end
 
@@ -2933,7 +3005,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       {:ok, found} ->
         socket
         |> assign(:looking, Map.take(found, [:ref, :label, :document]))
-        |> assign(:sheet, nil)
+        |> drop_sheet()
         |> frozen()
         |> refreshed()
 
@@ -2974,7 +3046,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       case result do
         {:ok, _session} ->
           left
-          |> assign(:sheet, nil)
+          |> drop_sheet()
           |> applied(result)
           |> flush()
           |> restaged()
@@ -3044,10 +3116,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
          :ok <- checked(flushed) do
       case Info.stage_publish(kind) do
         {:ok, {:window, module}} ->
-          assign(flushed,
-            window: %{module: module, as: :window, params: %{}},
-            command_open: false
-          )
+          put_window(flushed, %{module: module, as: :window, params: %{}})
 
         _none ->
           publish_now(flushed, %{})
@@ -3085,7 +3154,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       case KindPublish.publish(kind, plain(session), params, {ctx, meta(session)}) do
         {:ok, said} ->
           flushed
-          |> assign(:window, nil)
+          |> drop_window()
           |> restaged()
           |> put_flash(:info, said)
 
@@ -3104,10 +3173,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         refused: Phoenix.Flash.get(flash, :error)
       })
 
+    if Enum.any?(params, &written?/1), do: send(self(), {:form_dirty, @kind_window, true})
     assign(socket, :window, Map.put(window, :params, kept))
   end
 
   defp typed(socket, _params), do: socket
+
+  # The form that sent it holds no change any more, yet its words are in no publish.
+  defp written?({_field, value}), do: is_binary(value) and String.trim(value) != ""
 
   defp preview_toggle(%{assigns: %{preview: %{} = preview}} = socket) do
     %{session: session, kind_host: %{kind: kind}} = socket.assigns
@@ -3129,10 +3202,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
          :ok <- checked(flushed) do
       case Info.preview_form(kind) do
         {:ok, {:window, module}} ->
-          assign(flushed,
-            window: %{module: module, as: :window, params: %{}},
-            command_open: false
-          )
+          put_window(flushed, %{module: module, as: :window, params: %{}})
 
         _none ->
           preview_start(flushed, %{})
@@ -3170,7 +3240,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       KindPreview.follow(:on, preview.topics)
 
       socket
-      |> assign(window: nil, preview: preview, code_drawer?: false)
+      |> drop_window()
+      |> assign(preview: preview, code_drawer?: false)
       |> frozen()
       |> refreshed()
     else

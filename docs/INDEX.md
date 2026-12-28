@@ -61,5 +61,6 @@ errors, processes, telemetry, testing and performance.
   [track H](handoffs/2026-12-02-editor-track-h.md) and [gaps E and K](handoffs/2026-12-02-editor-gaps-ek.md).
   Of 2026-12-28: [leaving the window that names a new document](handoffs/2026-12-28-leave-a-new-document.md),
   [who may change a shared draft](handoffs/2026-12-28-who-may-change-a-shared-draft.md),
-  [keys behind an open window](handoffs/2026-12-28-keys-behind-a-window.md) and
+  [keys behind an open window](handoffs/2026-12-28-keys-behind-a-window.md),
+  [a window that asks before it closes](handoffs/2026-12-28-a-window-asks.md) and
   [the tests wait for the page](handoffs/2026-12-28-tests-wait-for-the-page.md).
