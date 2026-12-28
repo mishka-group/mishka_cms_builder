@@ -237,6 +237,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.KeyboardTest do
 
       assert has_element?(view, "#pb-settings-modal.hidden")
       refute has_element?(view, "[data-pb-modal]")
+      assert has_element?(view, "#pb-sheet[data-pb-over]"), "the canvas behind it gets no key"
     end
 
     test "and the command palette, whose search has the caret, opened again with no words in it",

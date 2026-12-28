@@ -1,5 +1,11 @@
 # Changelog for MishkaCmsBuilder 0.0.6
 
+- While a window, a sheet or a question is open, no key reaches the canvas behind it: with the focus on a button of the
+  window, Delete removed the step or element selected behind it, ⌘Z undid a change the window hid, and the arrows moved a
+  group. ⌘C copies words selected in the window, and ⌘S still saves the page from the page editor's windows. A window an
+  extension draws itself takes part with `data-pb-modal` when it closes on Escape by itself, else with `data-pb-over`
+- The right-press menu of a canvas offers Paste after a reload, and in another document of the same kind, when the browser
+  tab kept a copy, as ⌘V does; Paste was missing there until something was copied again
 - With one document of an editor kind open in two tabs, the Assistant tab of each hears at once which one may change it: the
   lock of a page is said as the hold moves, before the page is drawn, and every tab a panel draws is handed `locked`, why the
   page may not change the document (`MishkaCmsBuilderWeb.Live.KindHost.locked_said/1`). The tab that took the draft kept
