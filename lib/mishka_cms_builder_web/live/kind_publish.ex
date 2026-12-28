@@ -284,6 +284,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish.DraftWindow do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsBuilderWeb.Live.KindPublish
   alias MishkaCmsBuilderWeb.Live.Panels
 
@@ -309,7 +310,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish.DraftWindow do
         </span>
         <button
           type="button"
-          phx-click="close_window"
+          phx-click={KindHost.leave_window()}
           title={gettext("Close")}
           aria-label={gettext("Close")}
           class="grid size-[30px] flex-none place-items-center rounded-[9px] text-(--pb-text-muted) hover:bg-(--pb-hover)"
@@ -355,6 +356,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindPublish.DraftWindow do
             id={"#{@id}-form"}
             resource={MishkaCmsBuilder.KindDraftName}
             current_user={@current_user}
+            notify_dirty
           />
         </div>
         <p

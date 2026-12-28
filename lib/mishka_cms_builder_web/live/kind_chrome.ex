@@ -58,6 +58,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   alias Phoenix.LiveView.JS
   alias MishkaCmsCore.Builder.Descriptor
   alias MishkaCmsCore.Builder.Kind.Info
+  alias MishkaCmsCoreWeb.Live.Admin.Ask
 
   @narrow_only "hidden max-[900px]:flex"
 
@@ -502,6 +503,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         card={@agent_card}
         connect={@agent_connect}
       />
+      <%!-- The question over the window or the sheet, drawn last: their Escape is heard first. --%>
+      <div id="pb-kind-question" class="relative z-[97]">
+        <Ask.window question={@question} />
+      </div>
     </div>
     """
   end
@@ -995,7 +1000,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     <div
       id="pb-kind-window"
       data-pb-modal
-      phx-window-keydown="close_window"
+      phx-window-keydown={KindHost.leave_window()}
       phx-key="Escape"
       class={[
         "fixed inset-0 z-[90] flex bg-(--pb-scrim)/[.42]",

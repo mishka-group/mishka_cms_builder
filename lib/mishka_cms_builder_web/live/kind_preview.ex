@@ -17,8 +17,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindPreview do
   `%{}`. `start/4` runs `builder:preview:document` (a plugin changes the params or refuses) and
   the kind's `preview(:start, …)`; the page follows the `topics` it answers, every message heard
   there goes to the kind's `overlay/3` as any of its own topics' do, and the canvas is read-only
-  until "Back to editing" (`preview_toggle` again), which calls `preview(:stop, …)` and stops
-  following them. The overlay the run drew stays.
+  until "Back to editing" (`preview_leave`), which calls `preview(:stop, …)` and stops following
+  them. The overlay the run drew stays. The Preview button does the same while a preview is open,
+  and for a kind with a `preview form` it opens the form again, for the next one.
 
   The bar (`bar/1`) shows the kind's `said`, then the overlay's `:line` once the kind's
   `overlay/3` sets one ("Sandbox run #12 · running Fetch"), and `:link` (`{label, path}`) as a
@@ -160,7 +161,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindPreview do
         <button
           type="button"
           id={"#{@id}-back"}
-          phx-click="preview_toggle"
+          phx-click="preview_leave"
           class="ml-auto h-[28px] flex-none rounded-[8px] bg-(--pb-toast-action) px-3 text-[11.5px] font-bold text-(--pb-code) hover:bg-(--pb-toast-action-hover) focus-visible:outline-2 focus-visible:outline-(--pb-code-focus)"
         >
           {gettext("Back to editing")}
