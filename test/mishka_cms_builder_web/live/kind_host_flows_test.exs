@@ -165,6 +165,131 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
     end
   end
 
+  describe "what is typed in a window" do
+    @question "#pb-kind-question [data-role=gervaz-question]"
+    @window "#pb-kind-window"
+
+    defp typed_draft(conn) do
+      {:ok, view, _html} = live(conn, @path)
+      render_hook(view, "shortcut", %{"key" => "save"})
+
+      view
+      |> form("#pb-kind-window form", %{"form" => %{"name" => "Before the loop"}})
+      |> render_change()
+
+      view
+    end
+
+    defp answer(view, "confirm"),
+      do: view |> element("#{@question} [role=alertdialog]") |> render_submit()
+
+    defp answer(view, "cancel"),
+      do: view |> element("#{@question} [data-role=gervaz-question-cancel]") |> render_click()
+
+    test "is asked about before the X, Cancel or Escape takes it", %{conn: conn} do
+      view = typed_draft(conn)
+
+      for close <- [
+            fn -> view |> element("#{@window} button[aria-label=Close]") |> render_click() end,
+            fn -> view |> element(@window) |> render_keydown(%{"key" => "Escape"}) end
+          ] do
+        close.()
+        assert has_element?(view, @question, "Discard your changes?")
+        assert has_element?(view, @window)
+
+        answer(view, "cancel")
+        refute has_element?(view, @question)
+        assert has_element?(view, "#{@window} input[value='Before the loop']")
+      end
+
+      render_hook(view, "close_window", %{})
+      assert has_element?(view, @question)
+      answer(view, "confirm")
+      refute has_element?(view, @window)
+      refute has_element?(view, @question)
+    end
+
+    test "keeps its window under one Escape: the question alone hears it", %{conn: conn} do
+      view = typed_draft(conn)
+      render_hook(view, "close_window", %{})
+
+      view |> element(@window) |> render_keydown(%{"key" => "Escape"})
+      view |> element(@question) |> render_keydown(%{"key" => "Escape"})
+
+      refute has_element?(view, @question)
+      assert has_element?(view, @window)
+    end
+
+    test "counts for that window alone: the next one closes at once", %{conn: conn} do
+      view = typed_draft(conn)
+      send(view.pid, :kind_close_window)
+      refute has_element?(view, @window)
+
+      render_hook(view, "shortcut", %{"key" => "save"})
+      render_hook(view, "close_window", %{})
+      refute has_element?(view, @question)
+      refute has_element?(view, @window)
+    end
+
+    test "a refused publish keeps the note, and closing its window asks", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      render_hook(view, "stage_publish", %{})
+      send(view.pid, {:kind_publish, %{"note" => "no"}})
+      assert render(view) =~ "Say what changed."
+
+      render_hook(view, "close_window", %{})
+      assert has_element?(view, @question)
+      answer(view, "confirm")
+      refute has_element?(view, @window)
+    end
+
+    test "a refused publish with no note closes at once", %{conn: conn} do
+      StageKind.Document.may(false, :set)
+      on_exit(fn -> StageKind.Document.may(true, :set) end)
+      {:ok, view, _html} = live(conn, @path)
+      render_hook(view, "shortcut", %{"key" => "save"})
+      send(view.pid, {:kind_publish, %{"note" => " "}})
+
+      render_hook(view, "close_window", %{})
+      refute has_element?(view, @question)
+      refute has_element?(view, @window)
+    end
+
+    test "in the History sheet is asked about too", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      render_hook(view, "open_sheet", %{"tab" => "history"})
+      send(view.pid, {:form_dirty, "roll-back", true})
+
+      view |> element("#pb-kind-sheet") |> render_keydown(%{"key" => "Escape"})
+      assert has_element?(view, @question)
+      assert has_element?(view, "#pb-kind-sheet")
+
+      answer(view, "cancel")
+      render_hook(view, "open_sheet", %{"tab" => "drafts"})
+      assert has_element?(view, @question)
+
+      answer(view, "confirm")
+      assert has_element?(view, "#pb-kind-sheet-tab-drafts[aria-selected=true]")
+
+      render_hook(view, "close_sheet", %{})
+      refute has_element?(view, @question)
+      refute has_element?(view, "#pb-kind-sheet")
+    end
+  end
+
+  test "open_window/2 opens a rail tab's own window in the kind's, for a page that may change it",
+       %{conn: conn} do
+    {:ok, view, _html} = live(conn, @path)
+
+    assert KindHost.open_window(StageKind.PublishWindow, %{typed: %{"note" => "From the rail"}}) ==
+             :ok
+
+    assert_received {:kind_open_window, _module, _params} = asked
+    send(view.pid, asked)
+
+    assert has_element?(view, "#pb-kind-window-body [data-typed]", "From the rail")
+  end
+
   describe "named drafts" do
     test "the name form saves one through the drafts tab, between the gates", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
@@ -342,7 +467,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       assert html =~ "The last change is not saved yet, so nothing was published."
       assert has_element?(view, "#pb-kind-window-body [data-typed]", "Late")
 
-      render_hook(view, "close_window", %{})
+      send(view.pid, :kind_close_window)
       html = render_hook(view, "stage_publish", %{})
 
       assert html =~ "The last change is not saved yet, so nothing was published."
@@ -758,6 +883,31 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
 
       place(view)
       refute done_at(view) == before
+    end
+
+    test "a kind that asks first opens its form again on the next press; Back to editing leaves",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/test.asking/demo")
+      press = fn -> view |> element("#pb-kind-preview") |> render_click() end
+      form = "#pb-kind-window [data-role=preview-form]"
+
+      press.()
+      assert has_element?(view, form)
+      send(view.pid, {:kind_preview, %{"topic" => "One"}})
+      assert has_element?(view, "[data-testid=kind-preview-bar]")
+      refute has_element?(view, form)
+
+      press.()
+      assert_receive {:preview, :stop, _params}
+      refute has_element?(view, "[data-testid=kind-preview-bar]")
+      assert has_element?(view, form)
+
+      send(view.pid, {:kind_preview, %{"topic" => "Two"}})
+      assert_receive {:preview, :start, %{"topic" => "Two"}}
+      view |> element("#pb-kind-preview-bar-back") |> render_click()
+      assert_receive {:preview, :stop, _params}
+      refute has_element?(view, "[data-testid=kind-preview-bar]")
+      refute has_element?(view, form)
     end
 
     test "an error stops it before it starts", %{conn: conn} do

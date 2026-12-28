@@ -1411,8 +1411,10 @@ const PbTheme = {
 //     `step: true` (and `patch`, whether the page would stay mounted), and its `pb:leave-step`
 //     event takes the held step in the browser's own history.
 //
-// While the page's question is open (`data-asking="true"`) nothing is held: the next Back goes. Nor
-// is anything while the page is not connected, since nobody would ask.
+// While the page's question is open (`data-asking="true"`) and something typed would go with it, the
+// next Back stays on the page and the question with it, sent to nobody: only its buttons answer.
+// Under a question with nothing typed Back goes, and so it does while the page is not connected,
+// since nobody would ask.
 const PbLeaveGuard = {
   mounted() {
     this.armed = () => this.el.dataset.armed === "true";
@@ -1440,12 +1442,17 @@ const PbLeaveGuard = {
         event.preventDefault();
         return;
       }
+      if (this.forms() && !this.away && this.asking() && (this.touched || this.held)) {
+        event.preventDefault();
+        return;
+      }
       if (this.holds()) this.hold(event);
     };
 
     this.hold = (event) => {
       event.preventDefault();
       this.step = heldStep(event.detail);
+      this.held = true;
       // A change still waiting for its debounce is sent when its field loses the focus.
       if (document.activeElement) document.activeElement.blur();
       const { href, patch } = event.detail;
@@ -1499,7 +1506,9 @@ const PbLeaveGuard = {
     document.addEventListener("click", this.ask, true);
 
     this.touched = false;
+    this.held = false;
     this.wasArmed = this.armed();
+    this.wasAsking = this.asking();
     if (!this.forms()) return;
     document.addEventListener("input", this.touch, true);
     document.addEventListener("click", this.touch, true);
@@ -1514,7 +1523,9 @@ const PbLeaveGuard = {
   // Disarmed with no question open: the changes were saved or taken back.
   updated() {
     if (this.wasArmed && !this.armed() && !this.asking()) this.touched = false;
+    if (this.wasAsking && !this.asking()) this.held = false;
     this.wasArmed = this.armed();
+    this.wasAsking = this.asking();
   },
   destroyed() {
     document.removeEventListener("input", this.touch, true);

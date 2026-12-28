@@ -5,7 +5,7 @@
 defmodule MishkaCmsBuilder.MixProject do
   use Mix.Project
 
-  @version "0.0.6-alpha.3"
+  @version "0.0.6-alpha.4"
   @source_url "https://github.com/mishka-group/mishka_cms_builder"
 
   def project do
@@ -69,8 +69,8 @@ defmodule MishkaCmsBuilder.MixProject do
       {:phoenix_live_view, "~> 1.2"},
       mishka_dep(:mishka_installer, "~> 0.1.19"),
       {:guarded_struct, "~> 0.1.12"},
-      mishka_dep(:mishka_cms_core, "~> 0.0.11-alpha.4"),
-      mishka_dep(:mishka_gervaz, "~> 0.0.18-alpha.1"),
+      mishka_dep(:mishka_cms_core, "~> 0.0.11-alpha.3"),
+      mishka_dep(:mishka_gervaz, "~> 0.0.17"),
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:sobelow, "~> 0.20", only: [:dev, :test], runtime: false},
       {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false},
