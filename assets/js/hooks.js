@@ -21,6 +21,8 @@ import {
 } from "./pb_drop.js";
 import { mentionAt, withMention } from "./pb_mention.js";
 import PbGraph from "./pb_graph.js";
+import { closesItself, modalOpen } from "./pb_graph/keys.js";
+import { clipKey, keptClip } from "./pb_graph/menu.js";
 import {
   byRecency,
   favourites,
@@ -900,7 +902,16 @@ const PB_FIELD_KEEPS = (event, shortcut) => {
 // pushes, and this hook's locks `#pb-root`, every modal's ancestor: LiveView then patched the
 // modal's removal into a detached copy of the locked tree, so the dialog faded out and its
 // full-screen backdrop stayed, taking every click until a reload.
-const PB_MODAL_OPEN = () => document.querySelector("[data-pb-modal]") !== null;
+//
+// AND NO WINDOW LETS THE OTHER KEYS THROUGH (`modalOpen`), since they act on the canvas behind it:
+// with the focus on one of its buttons, Delete removed the selected step and ⌘Z undid a change the
+// window hid. They are left to the browser, so ⌘C copies words selected in the window. ⌘S still saves
+// the page from the page editor's windows; in an editor kind it opens a window of its own, which would
+// take the place of the open one, so there it does nothing, the browser's own Save included.
+const heldByModal = (shortcut, kind) => {
+  if (shortcut === "escape") return closesItself();
+  return modalOpen() && (Boolean(kind) || shortcut !== "save");
+};
 
 // ⌘A or Ctrl+A, by the physical key like every other shortcut here, and with nothing else held.
 const selectsAll = (event) => {
@@ -1052,15 +1063,7 @@ function pointRange(doc, event) {
   return doc.caretRangeFromPoint ? doc.caretRangeFromPoint(event.clientX, event.clientY) : null;
 }
 
-export const clipKey = (kind) => `pb:clip:${kind}`;
-
-export function keptClip(kind) {
-  try {
-    return window.sessionStorage.getItem(clipKey(kind));
-  } catch {
-    return null;
-  }
-}
+export { clipKey, keptClip };
 
 function keepClip(kind, token) {
   try {
@@ -1140,9 +1143,11 @@ const PbShortcuts = {
         PB_SHORTCUTS(event) || (this.el.dataset.kind ? PB_KIND_SHORTCUTS(event) : null);
       if (!shortcut) return;
       if (PB_FIELD_KEEPS(event, shortcut)) return;
-      if (shortcut === "escape" && PB_MODAL_OPEN()) return;
+      const held = heldByModal(shortcut, this.el.dataset.kind);
+      if (held && shortcut !== "save") return;
 
       event.preventDefault();
+      if (held) return;
       // The selection this chrome last drew — the highlighted layers row, the Inspector — is the one
       // the author is looking at when the key is pressed out here. See the canvas's `onKey`.
       const kept = shortcut === "paste" ? keptClip(this.el.dataset.kind) : null;
@@ -1157,6 +1162,8 @@ const PbShortcuts = {
     this.onMessage = (event) => {
       if (event.source === window || !event.data || event.data.pb !== true) return;
       if (event.data.kind === "shortcut") {
+        // A window hears no key pressed in the frame, so Escape from there is still the page's to answer.
+        if (event.data.key !== "escape" && heldByModal(event.data.key, this.el.dataset.kind)) return;
         this.pushEvent("shortcut", {
           key: event.data.key,
           node_id: event.data.node_id || null,

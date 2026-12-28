@@ -169,6 +169,18 @@ function targetOf(el, root) {
   return null;
 }
 
+export const clipKey = (kind) => `pb:clip:${kind}`;
+
+// The signed copy this browser tab keeps for `kind`, from before a reload or from another document
+// of the kind. The server took it back when the page opened.
+export function keptClip(kind) {
+  try {
+    return window.sessionStorage.getItem(clipKey(kind));
+  } catch {
+    return null;
+  }
+}
+
 export const Menu = {
   contextOpen(event) {
     const target = targetOf(event.target, this.el);
@@ -203,7 +215,8 @@ export const Menu = {
 
     const { items, check } = await this.menuItems(target);
     if (this.menu !== menu) return;
-    const shown = pruned(items.filter((entry) => !(entry.key === "paste" && !this.clip)));
+    const pasteable = this.clip || keptClip(this.el.closest("[data-kind]")?.dataset.kind);
+    const shown = pruned(items.filter((entry) => entry.key !== "paste" || pasteable));
     const title = shown.find((entry) => entry.kind === "title");
     if (title) pop.setAttribute("aria-label", title.label);
     else pop.removeAttribute("aria-label");
@@ -1013,7 +1026,6 @@ export const Menu = {
     if (event.repeat) return;
     const target = event.target;
     if (target && (target.isContentEditable || TEXT_FIELD.test(target.tagName))) return;
-    if (document.querySelector("[data-pb-modal]")) return;
     const key = (event.code || "").replace(/^Key/, "").toLowerCase() || event.key.toLowerCase();
     if (!["c", "x", "v", "d"].includes(key)) return;
     if (key !== "v" && this.chosenIds().length === 0) return;

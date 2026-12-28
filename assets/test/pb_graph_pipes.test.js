@@ -387,6 +387,24 @@ describe("Delete on several chosen groups", () => {
     window.confirm = confirm;
   });
 
+  it("is a window like any other while it asks: no key reaches the canvas behind it", () => {
+    const { hook, pushed } = mount(markup());
+    hook.chosen = new Set(["work", "done"]);
+    const duplicate = () =>
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "d", code: "KeyD", metaKey: true }));
+
+    del();
+    expect(document.querySelector("[data-pb-modal]")).toBe($("ask"));
+    duplicate();
+    expect(named(pushed, "graph_duplicate")).toEqual([]);
+
+    $("ask").querySelector("[data-graph-ask='keep']").click();
+    duplicate();
+    expect(named(pushed, "graph_duplicate")).toEqual([
+      ["graph_duplicate", { ids: ["work", "done"] }],
+    ]);
+  });
+
   it("Escape or Keep leaves them all", () => {
     const { hook, pushed } = mount(markup());
     hook.chosen = new Set(["work", "done"]);

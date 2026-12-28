@@ -96,7 +96,7 @@
 //
 // Pure geometry is exported so it can be tested without a page.
 
-import { Keys } from "./pb_graph/keys.js";
+import { Keys, modalOpen } from "./pb_graph/keys.js";
 import { Pill } from "./pb_graph/pill.js";
 import { Menu } from "./pb_graph/menu.js";
 import { Pieces } from "./pb_graph/pieces.js";
@@ -249,8 +249,8 @@ const PbGraph = {
     this.chosen = new Set();
     this.onMarqueeMove = (event) => this.marqueeMove(event);
     this.onMarqueeUp = (event) => this.marqueeUp(event);
-    this.onDeleteKey = (event) => this.deleteChosen(event);
-    this.onNudgeKey = (event) => this.nudge(event);
+    this.onDeleteKey = (event) => modalOpen() || this.deleteChosen(event);
+    this.onNudgeKey = (event) => modalOpen() || this.nudge(event);
     this.onDragStart = (event) => this.dragStart(event);
     this.onSelectStart = (event) => {
       if (this.drag || this.pan || this.marquee || this.connecting || this.piece)
@@ -264,8 +264,8 @@ const PbGraph = {
     this.onMiniDown = (event) => this.miniDown(event);
     this.onMiniMove = (event) => this.miniMove(event);
     this.onMiniUp = () => this.miniUp();
-    this.onSpace = (event) => this.space(event);
-    this.onFitKey = (event) => this.fitKey(event);
+    this.onSpace = (event) => (event.type === "keydown" && modalOpen()) || this.space(event);
+    this.onFitKey = (event) => modalOpen() || this.fitKey(event);
     this.onWheel = (event) => this.wheel(event);
     this.onActed = () => this.acted();
     this.onPanMove = (event) => this.panMove(event);
@@ -297,7 +297,7 @@ const PbGraph = {
       if (event.target.closest?.("[data-tree-row]")) this.treeDouble(event);
       else if (this.el.contains(event.target)) this.quickDouble(event);
     };
-    this.onDocKey = (event) => this.treeKey(event);
+    this.onDocKey = (event) => modalOpen() || this.treeKey(event);
     this.onHoverOver = (event) => this.hoverOver(event);
     this.onHoverOut = (event) => this.hoverOut(event);
     this.onHoverFocus = (event) => this.hoverFocus(event);
@@ -317,8 +317,8 @@ const PbGraph = {
       if ((event.key === "Enter" || event.key === " ") && event.target.closest?.("[data-edge-plus]"))
         this.quickPlus(event);
     };
-    this.onTabKey = (event) => this.quickTab(event);
-    this.onClipKey = (event) => this.clipKey(event);
+    this.onTabKey = (event) => modalOpen() || this.quickTab(event);
+    this.onClipKey = (event) => modalOpen() || this.clipKey(event);
     this.onTrack = (event) => {
       this.lastPointer = [event.clientX, event.clientY];
     };
@@ -326,10 +326,10 @@ const PbGraph = {
     this.onConnectUp = (event) => this.connectUp(event);
     this.onConnectCancel = () => this.endConnect();
     this.onConnectKey = (event) => event.key === "Escape" && this.endConnect();
-    this.onWireKey = (event) => this.wireKey(event);
+    this.onWireKey = (event) => modalOpen() || this.wireKey(event);
     this.onWireAway = () => this.wireAway();
     this.onRename = (event) => this.renameFrom(event);
-    this.onGroupKey = (event) => this.groupKey(event);
+    this.onGroupKey = (event) => modalOpen() || this.groupKey(event);
 
     this.el.addEventListener("pointerdown", this.onDown);
     window.addEventListener("keydown", this.onWireKey, true);
@@ -1368,6 +1368,7 @@ const PbGraph = {
     pop.replaceChildren(text, row);
     pop.setAttribute("aria-labelledby", text.id);
     pop.hidden = false;
+    pop.dataset.pbModal = "";
 
     const done = (go) => {
       this.closeAskFirst();
@@ -1396,6 +1397,7 @@ const PbGraph = {
     if (!waiting) return;
     this.waiting = null;
     waiting.pop.hidden = true;
+    delete waiting.pop.dataset.pbModal;
     waiting.pop.replaceChildren();
     window.removeEventListener("pointerdown", waiting.away, true);
     window.removeEventListener("keydown", waiting.key, true);
