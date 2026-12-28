@@ -567,12 +567,54 @@ describe("the leave guard", () => {
       expect(traverse()).toBe(true);
     });
 
-    it("lets a second Back go while the question is open", () => {
+    it("keeps the question open on every further Back, and asks nothing twice", () => {
       const ctx = forms({ armed: "true" });
-      type("#name");
       traverse();
-
       set(ctx, { armed: "false", asking: "true" });
+      ctx.pushEvent.mockClear();
+
+      expect(traverse()).toBe(true);
+      expect(traverse()).toBe(true);
+      expect(ctx.pushEvent).not.toHaveBeenCalled();
+    });
+
+    it("keeps a question that Cancel opened over what was typed", () => {
+      const ctx = forms();
+      type("#name");
+      set(ctx, { armed: "false", asking: "true" });
+
+      expect(traverse()).toBe(true);
+      expect(ctx.pushEvent).not.toHaveBeenCalled();
+    });
+
+    it("still takes the first held step after further Backs", async () => {
+      const back = vi.spyOn(window.history, "back").mockImplementation(() => {});
+      const ctx = forms({ armed: "true" });
+      traverse();
+      restored();
+      set(ctx, { armed: "false", asking: "true" });
+      traverse();
+      set(ctx, { asking: "false" });
+
+      await ctx.letGo();
+
+      expect(back).toHaveBeenCalledTimes(1);
+      expect(traverse()).toBe(false);
+    });
+
+    it("lets Back go under a question with nothing typed", () => {
+      const ctx = forms();
+      set(ctx, { asking: "true" });
+
+      expect(traverse()).toBe(false);
+    });
+
+    it("forgets the held step once its question is answered", () => {
+      const ctx = forms({ armed: "true" });
+      traverse();
+      set(ctx, { asking: "true" });
+      set(ctx, { armed: "false", asking: "false" });
+      set(ctx, { asking: "true" });
 
       expect(traverse()).toBe(false);
     });
