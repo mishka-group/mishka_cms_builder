@@ -1450,6 +1450,20 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
       assert html =~ "[[data-theme=dark]_&amp;]:block"
     end
 
+    test "on a phone the devices are rows of the ••• menu, so the title keeps its width", %{
+      conn: conn,
+      site: site
+    } do
+      {:ok, view, _html} = open_builder(conn, create_page!(site_id: site.id))
+
+      assert has_element?(view, ~S|#pb-devices.max-\[480px\]\:hidden|)
+      assert has_element?(view, "#pb-more-menu #pb-more-devices")
+
+      view |> element("#pb-more-device-tablet") |> render_click()
+      assert has_element?(view, "#pb-more-device-tablet[aria-checked=true]")
+      assert has_element?(view, "#pb-device-tablet[aria-pressed=true]")
+    end
+
     test "the crumb bar reports the device and zoom", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
       assert has_element?(view, "[data-role='pb-viewnote']", "Desktop · 100%")

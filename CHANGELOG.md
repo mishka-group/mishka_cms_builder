@@ -8,6 +8,8 @@
   why, so an assistant asks no model for a change that would be refused
 - The ring of the Audit shows "!" where no check says that it passed: the number of findings stood in it and read as a score. How
   many there are is in the title beside it, as before
+- On a phone the page editor's top bar shows the page's name, the saved dot and the draft chip: they lay under the ••• button. The
+  four device buttons are rows of the ••• menu there, and that menu is as wide as the screen (below 480px)
 - The window that names a new page, layout, component or error page closes with Escape too, back to the list. Escape and its
   close button ask "Discard your changes?" once something is typed, and so does Cancel with a core that has `CancelAsks`;
   the words were lost with no question, and Escape did nothing

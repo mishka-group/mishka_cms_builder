@@ -834,6 +834,20 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       </Shell.title_block>
 
       <Shell.more_menu id="pb-more" align={:left} overflow={bar_overflow(assigns)}>
+        <%!-- On a phone the four device buttons would leave the title block no width: its name, saved
+              dot and draft chip lay under the ••• button. They are rows here instead. --%>
+        <div id="pb-more-devices" class="min-[481px]:hidden">
+          <Shell.more_item
+            :for={{key, label, _hint} <- devices()}
+            id={"pb-more-device-#{key}"}
+            event="set_device"
+            value={%{device: key}}
+            icon={key}
+            label={translate(label)}
+            checked={to_string(@device) == to_string(key)}
+          />
+          <span class="mx-1.5 my-1 block h-px bg-[#f0efea]" />
+        </div>
         <%!-- Stepped in the browser by `PbZoom`, which tells the server through `zoom_set`. --%>
         <Shell.zoom_control
           zoom={@zoom}
@@ -975,6 +989,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         param="device"
         button_id="pb-device-"
         labels={:never}
+        class="max-[480px]:hidden"
       />
 
       <Shell.divider class="max-[1000px]:hidden" />
