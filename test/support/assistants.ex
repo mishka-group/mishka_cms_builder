@@ -38,7 +38,15 @@ defmodule MishkaCmsBuilder.Test.Assistants do
         key: key,
         kind: :ai_backend,
         label: label,
-        editors: ["test.agent", "test.audit", "page", "layout", "error-page", "component"],
+        editors: [
+          "test.agent",
+          "test.audit",
+          "test.held",
+          "page",
+          "layout",
+          "error-page",
+          "component"
+        ],
         render: Module.concat(module, Tab),
         config: Map.merge(%{available?: {module, :available?}}, takes(key))
       })
@@ -74,9 +82,15 @@ defmodule MishkaCmsBuilder.Test.Assistants do
     <div id={"fake-assistant-#{@key}"}>
       <button type="button" id="fake-assistant-ask" phx-click="ask" phx-target={@myself}>Ask</button>
       <p :if={@said} id="fake-assistant-said">{@said}</p>
+      <p :if={assigns[:locked]} id="fake-assistant-locked">{@locked}</p>
+      <p id="fake-assistant-told">{@told}</p>
     </div>
     """
   end
+
+  @doc "What the session says of the page as its tab is handed what the page draws."
+  def told(%DocumentSession{token: token}), do: DocumentSession.locked(token) || "free"
+  def told(%EditorSession{}), do: "free"
 
   @doc """
   A press: the person asks, the assistant renames one step, or adds a paragraph to a page, and the ask
@@ -148,7 +162,7 @@ for {name, key, label} <- [{Helper, "helper", "Helper"}, {Rival, "rival", "Rival
       new_socket =
         socket
         |> assign(assigns)
-        |> assign(:key, @key)
+        |> assign(key: @key, told: Assistants.told(assigns.session))
         |> assign_new(:said, fn -> nil end)
 
       {:ok, new_socket}

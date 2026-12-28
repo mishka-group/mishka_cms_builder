@@ -356,6 +356,19 @@ defmodule MishkaCmsBuilder.AssistantTest do
       assert {:ok, _changed} = change(session, ask, person)
     end
 
+    test "is not even opened by a page that may not change the document", %{
+      session: session,
+      person: person
+    } do
+      :ok = DocumentSession.lock(session.token, "Someone else edits this now.")
+
+      assert {:error, "Someone else edits this now."} =
+               Assistant.ask(session.token, "helper", person)
+
+      :ok = DocumentSession.lock(session.token, nil)
+      assert {:ok, _ask} = Assistant.ask(session.token, "helper", person)
+    end
+
     test "is refused when the assistant was turned off or replaced in between", %{
       session: session,
       person: person,

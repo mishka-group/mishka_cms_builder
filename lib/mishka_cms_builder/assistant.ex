@@ -39,7 +39,8 @@ defmodule MishkaCmsBuilder.Assistant do
     * `editors` — the editors it serves: an editor kind's key, or a section of the page editor.
     * `render` — the tab's body: a LiveComponent, or a `{module, function}` component. An editor
       kind needs one. It is handed what a rail tab is (`session`, `kind`, `current_user`,
-      `editable?`), and in the page editor `session` and `current_user`.
+      `editable?`, and `locked`, why the page may not change the document now), and in the page
+      editor `session` and `current_user`.
     * `run` — `{module, function}`, for the page editor alone: the editor draws its own chat and
       calls `function(prompt, scope, opts)` for each message, which answers `{:ok, message}`
       (`t:message/0`) or `{:error, sentence}`. The message's `ops` are applied as one undo step.
@@ -395,7 +396,8 @@ defmodule MishkaCmsBuilder.Assistant do
     opened =
       with {:ok, session} <- session(token),
            {:ok, seat} <- seated(token, person),
-           {:ok, _assistant} <- allowed(session, key, person) do
+           {:ok, _assistant} <- allowed(session, key, person),
+           :ok <- unlocked(session) do
         ended()
         ask = named(:crypto.strong_rand_bytes(24)) <> "." <> named(Atom.to_string(node()))
         put({:ask, ask}, Map.put(seat, :assistant, key))
@@ -482,6 +484,15 @@ defmodule MishkaCmsBuilder.Assistant do
   end
 
   def standing(_ask, _session, _actor), do: {:error, over()}
+
+  # A page that only watches, looks at a version or runs a preview is told so before a model is
+  # asked, not when the change comes back. The page editor has no such lock.
+  defp unlocked(%{token: token}) do
+    case DocumentSession.locked(token) do
+      nil -> :ok
+      sentence -> {:error, sentence}
+    end
+  end
 
   defp allowed(session, key, actor) do
     with :ok <- may_edit(session, actor), do: used(session, key, actor)

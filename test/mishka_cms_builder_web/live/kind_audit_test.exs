@@ -420,6 +420,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
       view = panel(conn, %{findings: [%{message: "Careful.", level: :warning}]})
 
       assert has_element?(view, "#pb-kind-checks-title", "1 warning")
+
+      # No check here says that it passed: a number in the ring would read as a score.
+      assert has_text?(view, "#pb-kind-checks-score", "!")
+      refute has_text?(view, "#pb-kind-checks-score", "1")
       assert has_element?(view, "#pb-kind-checks-summary", "Nothing stops a publish.")
       refute has_element?(view, "#pb-kind-checks-title", "to fix")
     end

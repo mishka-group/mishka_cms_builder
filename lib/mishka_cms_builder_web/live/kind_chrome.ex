@@ -23,11 +23,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
   A panel draws a tab by its descriptor's `render`: a LiveComponent module, handed `session`,
   `kind`, `id`, `current_user` (who acts, for the tab's own reads and writes), `overlay` (the
-  live state the kind draws over its document, `MishkaCmsBuilderWeb.Live.KindHost`) and
+  live state the kind draws over its document, `MishkaCmsBuilderWeb.Live.KindHost`),
   `editable?` (`false` while this page only watches, looks at a version or runs a preview: a form
-  then shows its fields read-only; the session's funnel refuses its changes either way), or a
+  then shows its fields read-only; the session's funnel refuses its changes either way) and
+  `locked` (why, in a sentence for the person, or `nil`), or a
   `{module, function}` component handed the same assigns
-  (`MishkaCmsCore.Builder.Descriptor.render/2`). A kind's window or drawer is handed the same, and
+  (`MishkaCmsCore.Builder.Descriptor.render/2`). A kind's window or drawer is handed the same but `locked`, and
   `params`: what the change that opened it filled in ahead (`%{}` for a button). Layers,
   Assistant and Audit are the builder's own: `MishkaCmsBuilderWeb.Live.KindTree` over the canvas's
   `tree/1`, `MishkaCmsBuilderWeb.Live.KindAssistant.empty/1`, and
@@ -106,6 +107,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         editable?: assigns.hold.mine? and not read_only?(assigns),
         watching: watching(assigns),
         refusal: refusal(assigns),
+        locked: KindHost.locked_said(assigns),
         footer: footer(assigns.kind_host.kind),
         left_tabs: left_tabs(assigns.kind_host),
         right_tab: right_tab(assigns.kind_host.rails.right, assigns.rail.tab)
@@ -219,6 +221,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               current_user={@current_user}
               overlay={@overlay}
               editable?={@editable?}
+              locked={@locked}
               query={@palette_query}
               search_target="#pb-kind-library-body"
             />
@@ -235,6 +238,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             current_user={@current_user}
             overlay={@overlay}
             editable?={@editable?}
+            locked={@locked}
           />
           <div
             :for={tab <- @kind_host.rails.left}
@@ -250,6 +254,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               current_user={@current_user}
               overlay={@overlay}
               editable?={@editable?}
+              locked={@locked}
             />
           </div>
         </Shell.side_panel>
@@ -427,6 +432,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
               current_user={@current_user}
               overlay={@overlay}
               editable?={@editable?}
+              locked={@locked}
               layers={layers(assigns)}
               palette={@kind_host.palette}
               may_publish?={@may_publish?}
@@ -599,6 +605,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   attr(:current_user, :map, default: nil)
   attr(:overlay, :map, default: %{})
   attr(:editable?, :boolean, default: true, doc: "whether this page may change the document now")
+  attr(:locked, :string, default: nil, doc: "why it may not, `KindHost.locked_said/1`")
 
   @doc """
   The Inspector: the tab that follows what is chosen (`MishkaCmsBuilderWeb.Live.KindParts.follows?/1`),
@@ -690,6 +697,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           current_user={@current_user}
           overlay={@overlay}
           editable?={@editable?}
+          locked={@locked}
         />
       </div>
     </div>
@@ -816,6 +824,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     doc: "the Library's table, which a tab's own search box sends its `filter` to"
   )
 
+  attr(:locked, :string, default: nil, doc: "why it may not, `KindHost.locked_said/1`")
   attr(:layers, :map, default: nil, doc: "what the Layers tab draws, while it is open")
   attr(:palette, :list, default: [], doc: "the kind's library, whose icons the Audit draws")
 
@@ -895,6 +904,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         current_user={@current_user}
         overlay={@overlay}
         editable?={@editable?}
+        locked={@locked}
         query={@query}
         search_target={@search_target}
       />

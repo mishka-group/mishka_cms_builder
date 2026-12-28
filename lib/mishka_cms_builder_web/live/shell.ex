@@ -1632,6 +1632,11 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
       "`:wide` shows each label beside its icon while the top bar is 1280px wide or more; `:never` keeps the icons alone"
   )
 
+  attr(:class, :string,
+    default: nil,
+    doc: "more classes, such as when it hides on a narrow screen"
+  )
+
   attr(:rest, :global)
 
   @doc """
@@ -1647,7 +1652,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
     <div
       id={@id}
       role="group"
-      class="flex h-8 flex-none items-center gap-0.5 rounded-[10px] bg-(--pb-fill) p-[2px]"
+      class={["flex h-8 flex-none items-center gap-0.5 rounded-[10px] bg-(--pb-fill) p-[2px]", @class]}
       {@rest}
     >
       <button
@@ -1976,7 +1981,8 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         <Panels.icon name={:more} size={16} />
       </button>
       <%!-- Taller than a short screen, so it scrolls within the height below the 56px header
-            (`h-14`) instead of cutting off its last entries. --%>
+            (`h-14`) instead of cutting off its last entries. On a phone it is as wide as the bar,
+            wherever its button stands, so no entry runs past the screen's edge. --%>
       <div
         id={"#{@id}-menu"}
         role="menu"
@@ -1984,6 +1990,7 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
         phx-key="escape"
         class={[
           "absolute top-[38px] z-[70] hidden max-h-[calc(100vh-56px)] w-[236px] overflow-y-auto rounded-[13px] border border-(--pb-border) bg-(--pb-float) p-1.5 shadow-[0_18px_46px_rgba(20,18,26,.22)]",
+          "max-[480px]:fixed max-[480px]:left-2 max-[480px]:right-2 max-[480px]:top-[52px] max-[480px]:w-auto",
           (@align == :left && "left-0") || "right-0"
         ]}
       >

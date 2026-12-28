@@ -742,6 +742,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         |> reselected()
         |> written_here()
         |> idle_soon()
+        |> relocked()
 
       {:held, pid, holder} ->
         Process.monitor(pid)
@@ -752,6 +753,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         |> update(:hold, &%{&1 | holder: holder, mine?: false, asked: nil})
         |> unwindowed()
         |> adopt_from(holder)
+        |> relocked()
     end
   end
 
@@ -2031,22 +2033,28 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def holder_name(_hold, _editors), do: nil
 
   # WHAT THIS PAGE MAY NOT CHANGE IS THE FUNNEL'S RULE TOO. The page keeps its reason in
-  # `DocumentSession.lock/2` after each render and as soon as a snapshot or a preview starts or
-  # ends, so a kind's rail form, a window or a plugin that applies through the session from this
-  # page is refused with the same sentence as the canvas. The page says whose it is with it, which is
-  # what lets its person ask the site's assistant (`Assistant.ask/3`).
+  # `DocumentSession.lock/2` after each render, and at once when the hold moves or a snapshot or a
+  # preview starts or ends, so what is drawn then reads it, and a kind's rail form, a window or a
+  # plugin that applies through the session from this page is refused with the same sentence as the
+  # canvas. The page says whose it is with it, which is what lets its person ask the site's
+  # assistant (`Assistant.ask/3`).
   defp relocked(%{assigns: %{session: %{token: token}}} = socket) do
     if connected?(socket) do
-      DocumentSession.lock(token, lock_said(socket))
+      DocumentSession.lock(token, locked_said(socket.assigns))
       Assistant.seat(token, socket.assigns[:current_user])
     end
 
     socket
   end
 
-  defp lock_said(%{assigns: %{frozen: why}}) when is_binary(why), do: why
-  defp lock_said(%{assigns: %{hold: %{mine?: false}}} = socket), do: watching_said(socket.assigns)
-  defp lock_said(_socket), do: nil
+  @doc """
+  Why the page with these `assigns` may not change the draft now: the version it looks at or the
+  preview it runs, else who holds it (`watching_said/1`); `nil` while it may.
+  """
+  @spec locked_said(map()) :: String.t() | nil
+  def locked_said(%{frozen: why}) when is_binary(why), do: why
+  def locked_said(%{hold: %{mine?: false}} = assigns), do: watching_said(assigns)
+  def locked_said(_assigns), do: nil
 
   @doc false
   def applied(socket, {:ok, session}) do
@@ -2269,7 +2277,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     Hold.yield(session.section, session.resource_id)
     send(to, :kind_hold_yielded)
 
-    update(socket, :hold, &%{&1 | mine?: false, idle: nil, yielded?: true, asked: nil})
+    socket
+    |> update(:hold, &%{&1 | mine?: false, idle: nil, yielded?: true, asked: nil})
+    |> relocked()
   end
 
   @doc false
@@ -2367,7 +2377,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       session.site_id
     )
 
-    {:halt, update(socket, :hold, &%{&1 | mine?: false, idle: nil})}
+    {:halt, socket |> update(:hold, &%{&1 | mine?: false, idle: nil}) |> relocked()}
   end
 
   def handle_info({:agent_activity, _what} = message, socket),

@@ -141,8 +141,8 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Audit do
 
   @doc """
   The ring: its sweep is `passed` over `checks`, and its middle says that score out of 100, or shows a
-  tick when nothing is left to fix. Where no check says that it passed there is no score: the middle then
-  says how many things are left. Its colour is green from 80, amber from 50 and red under that.
+  tick when nothing is left to fix. Where no check says that it passed there is no score: the middle is
+  then a "!", since a number there reads as one, and the title beside it says how many things are left. Its colour is green from 80, amber from 50 and red under that.
   """
   def audit_ring(assigns) do
     sweep = sweep(assigns.passed, assigns.checks, assigns.open)
@@ -151,7 +151,7 @@ defmodule MishkaCmsBuilderWeb.UIAdapters.Audit do
       assign(assigns,
         sweep: sweep,
         colour: colour(assigns, sweep),
-        said: if(assigns.passed == 0, do: assigns.open, else: sweep)
+        said: if(assigns.passed == 0, do: "!", else: sweep)
       )
 
     ~H"""

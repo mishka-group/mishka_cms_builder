@@ -13,7 +13,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHoldTest do
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.EditorSession
   alias MishkaCmsBuilder.Hold
-  alias MishkaCmsBuilder.Test.HeldKind
+  alias MishkaCmsBuilder.Test.{Assistants, HeldKind}
 
   @path "/admin/dashboard/runtime/builder/test.held/demo"
 
@@ -84,6 +84,46 @@ defmodule MishkaCmsBuilderWeb.Live.KindHoldTest do
       |> LazyHTML.from_fragment()
       |> LazyHTML.query("#pb-kind-code [phx-hook=PbCodeEditor]")
       |> LazyHTML.attribute("id")
+    end
+  end
+
+  describe "the Assistant tab of two pages of one admin" do
+    setup %{conn: conn} do
+      register_plugin(Assistants.Helper, "builder:rails")
+      on_exit(&Assistants.forget/0)
+      first = assistant(conn)
+      second = assistant(conn)
+      render(first)
+      %{first: first, second: second}
+    end
+
+    test "hears at once which page may change the draft, and each time it moves", ctx do
+      %{first: first, second: second} = ctx
+      assert edits?(second)
+      assert watches?(first)
+
+      render_click(first, "claim_hold", %{})
+      assert_receive {:builder_hold, %{reason: :claimed}}
+      render(second)
+      assert edits?(first)
+      assert watches?(second)
+    end
+
+    defp assistant(conn) do
+      {:ok, view, _html} = live(conn, @path)
+      assert_receive {:builder_hold, %{reason: :claimed}}
+      render_click(view, "set_rail_tab", %{"tab" => "assistant"})
+      view
+    end
+
+    defp edits?(view) do
+      not has_element?(view, "#fake-assistant-locked") and
+        has_text?(view, "#fake-assistant-told", "free")
+    end
+
+    defp watches?(view) do
+      has_text?(view, "#fake-assistant-locked", "in another tab. Press Edit here") and
+        has_text?(view, "#fake-assistant-told", "Press Edit here")
     end
   end
 
