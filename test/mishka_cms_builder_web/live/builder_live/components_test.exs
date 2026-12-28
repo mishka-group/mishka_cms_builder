@@ -1343,7 +1343,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       {:ok, view, _html} =
         live(conn, "/admin/dashboard/runtime/builder/component/#{holder.id}")
 
-      _loaded = render_async(view)
+      settled(view)
 
       # The Inspector names the document being edited, not a page.
       render_click(view, "select", %{"id" => needful_node(view).id})
@@ -1378,7 +1378,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       {:ok, view, _html} =
         live(conn, "/admin/dashboard/runtime/builder/component/#{holder.id}")
 
-      _loaded = render_async(view)
+      settled(view)
       node = needful_node(view)
 
       refute view |> element(~s([data-layer-row="#{node.id}"])) |> render() =~ "needed"
@@ -1475,7 +1475,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       assert html =~ "pb-palette-skeleton"
       refute html =~ "No components match."
 
-      loaded = render_async(view)
+      loaded = view |> settled() |> render()
 
       refute loaded =~ "pb-palette-skeleton"
       assert loaded =~ "pb-comp-late-arrival"
@@ -2220,7 +2220,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       {:ok, view, _html} =
         live(conn, "/admin/dashboard/runtime/builder/component/#{component.id}")
 
-      _loaded = render_async(view)
+      settled(view)
       render_click(view, "open_source", %{})
       {:ok, view}
     end
@@ -2240,7 +2240,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       assert has_element?(view, "#pb-sourcetab-interface")
 
       {:ok, pages, _html} = live(conn, "/admin/dashboard/runtime/builder/page/#{page.id}")
-      _loaded = render_async(pages)
+      settled(pages)
       render_click(pages, "open_source", %{})
 
       refute has_element?(pages, "#pb-sourcetab-interface"),
@@ -2253,7 +2253,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       assert unmarked(render(view)) =~ "Component code"
 
       {:ok, pages, _html} = live(conn, "/admin/dashboard/runtime/builder/page/#{page.id}")
-      _loaded = render_async(pages)
+      settled(pages)
       render_click(pages, "open_source", %{})
       assert unmarked(render(pages)) =~ "Page code"
     end
@@ -2383,7 +2383,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
 
       {:ok, view} = open_component(conn, component)
       render_click(view, "source_tab", %{"tab" => "interface"})
-      render_async(view)
+      settled(view)
 
       view
       |> form("#pb-interface-form-form", %{
@@ -2425,7 +2425,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       {:ok, view, _html} =
         live(conn, "/admin/dashboard/runtime/builder/component/#{component.id}")
 
-      _loaded = render_async(view)
+      settled(view)
       {:ok, view}
     end
 
@@ -2569,7 +2569,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       {:ok, view, _html} =
         live(conn, "/admin/dashboard/runtime/builder/component/#{component.id}")
 
-      _loaded = render_async(view)
+      settled(view)
       {:ok, view}
     end
 
@@ -2802,7 +2802,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
   describe "the code window offers only the tabs the record has a column for" do
     defp open_code(conn, path) do
       {:ok, view, _html} = live(conn, path)
-      _loaded = render_async(view)
+      settled(view)
       render_click(view, "open_source", %{})
       {:ok, view}
     end
@@ -2902,7 +2902,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       {:ok, view, _html} =
         live(conn, "/admin/dashboard/runtime/builder/error-page/#{error_page.id}")
 
-      _loaded = render_async(view)
+      settled(view)
       select_first_tag(view)
 
       refute has_element?(view, "#pb-act-toggle"), "a controller renders this, not a LiveView"
@@ -2947,7 +2947,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
   # THE STUDIO OPENS, AND THEN ITS CONTENTS ARRIVE. Everything the sheet shows was read before
   # anything could paint — a stylesheet parse and a kit-bundle parse, 10.8 MB of JSON for Chelekom
   # alone — so pressing Studio did nothing at all until they finished. The tests here needed
-  # `render_async` the moment that changed, which is the clearest statement of what the reader was
+  # a wait the moment that changed, which is the clearest statement of what the reader was
   # waiting for.
   describe "the Studio loads off the click that opens it" do
     test "the sheet is there before its data is", %{conn: conn, page: page} do
@@ -2964,7 +2964,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "studio"})
 
-      loaded = render_async(view, 5_000)
+      loaded = view |> settled() |> render()
 
       refute loaded =~ "pb-studio-skeleton"
       assert has_element?(view, "#pb-token-export")
@@ -3034,7 +3034,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
           {:ok, view, _html} =
             live(conn, "/admin/dashboard/runtime/builder/page/#{page.id}?site_id=not-a-uuid")
 
-          html = render_async(view)
+          html = view |> settled() |> render()
 
           assert html =~ "The component list could not be loaded."
           assert has_element?(view, "#pb-palette-retry")

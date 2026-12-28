@@ -6,6 +6,7 @@
 | Module | Gives |
 |---|---|
 | `MishkaCmsBuilder.LiveCase` | the page editor through its real LiveView: a signed-in `*` admin, a cached site and one page, and the helpers that drive the editor by its `pb-*` ids |
+| `MishkaCmsBuilder.Test.Settled` | `settled/1`: waits until a page has no message waiting and no async read running. `LiveCase` imports it |
 | `MishkaCmsCore.DataCase`, `MishkaCmsCore.ConnCase` | the sandbox; a `conn` |
 | `MishkaCmsCore.Test.Factory`, `MishkaCmsCore.Test.Admin` | records; signed-in admins and their connections |
 | `MishkaCmsCore.Test.Installer` | `register!/2` a plugin for one test |
@@ -18,7 +19,9 @@
 - A plugin test registers a probe; one left in Mnesia is swept at boot by the test helper.
 - CI runs its partitions each on its own database (`MIX_TEST_PARTITION`).
 - `config/test.exs` sends email to the Swoosh test adapter. The editor calls no outside service.
-- `render_async/1` waits up to 30 seconds (`test_helper.exs` says why): a longer wait delays only a failure.
+- Wait for a page with `settled/1`, never with `render_async/2` itself: it waits only for the reads that run when it is
+  called, and a check (`counted_renders_test.exs`) finds it. For one event a test can name, `assert_receive` with a pattern.
+- A wait lasts up to 30 seconds (`test_helper.exs` says why): a longer wait delays only a failure.
 - A test tagged `:draft_css`, `:pre_elements` or `:apply_check` is left out against a core that lacks what it tests.
 - The hooks have their own tests: `bun run test` in `assets/`.
 

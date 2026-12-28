@@ -28,6 +28,7 @@ defmodule MishkaCmsBuilderWeb.Live.StatefulCanvasTest do
   import MishkaCmsBuilder.LiveCase, only: [autosave!: 1, token: 1, has_text?: 3]
 
   import Phoenix.LiveViewTest
+  import MishkaCmsBuilder.Test.Settled
   import MishkaCmsCore.Test.Factory
 
   alias MishkaCmsCore.Accounts.{Permission, User, UserPermission}
@@ -160,7 +161,7 @@ defmodule MishkaCmsBuilderWeb.Live.StatefulCanvasTest do
 
   defp open_builder(conn, page) do
     {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/page/#{page.id}")
-    _settled = render_async(view)
+    settled(view)
     view
   end
 
@@ -612,7 +613,7 @@ defmodule MishkaCmsBuilderWeb.Live.StatefulCanvasTest do
             {"component/#{component.id}", "component", false}
           ] do
         {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/#{address}")
-        _settled = render_async(view)
+        settled(view)
         {canvas, _html} = canvas(conn, view)
 
         {:ok, _session} = EditorSession.put_tree(token(view), Tree.new())

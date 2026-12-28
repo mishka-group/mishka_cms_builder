@@ -26,6 +26,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorPublishPipelineTest do
   import MishkaCmsBuilder.LiveCase, only: [token: 1]
 
   import Phoenix.LiveViewTest
+  import MishkaCmsBuilder.Test.Settled
   import MishkaCmsCore.Test.Factory
 
   @repo Application.compile_env!(:mishka_cms_core, :repo)
@@ -324,7 +325,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorPublishPipelineTest do
       edit!(view)
       render_click(view, "set_stage", %{"stage" => "draft"})
       render_click(view, "apply_stage", %{})
-      render_async(view)
+      settled(view)
 
       assert compile_jobs_for(record.id) == [],
              "saving a draft queued a rebuild of the live page"

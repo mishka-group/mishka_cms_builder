@@ -114,7 +114,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.TokenSetTest do
   # colour the token no longer has.
   test "the Inspector's site colours follow the edit", %{view: view} do
     render_click(view, "set_token", %{"key" => @key, "value" => "#b91c1c"})
-    _settled = render_async(view)
+    settled(view)
 
     assert {@key, "#b91c1c", _label} =
              Enum.find(live_assigns(view).style_tokens, &(elem(&1, 0) == @key))
@@ -125,12 +125,12 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.TokenSetTest do
   # value it shadowed.
   test "a token set back to the kit's value is no longer custom", %{view: view} do
     render_click(view, "set_token", %{"key" => @key, "value" => "#b91c1c"})
-    _settled = render_async(view)
+    settled(view)
     assert view |> element("#pb-token-#{@key}") |> render() =~ "Custom"
     assert has_element?(view, "#pb-studio [data-role=pb-studiobadge]")
 
     render_click(view, "set_token", %{"key" => @key, "value" => "#5b57d6"})
-    _settled = render_async(view)
+    settled(view)
 
     refute view |> element("#pb-token-#{@key}") |> render() =~ "Custom"
     refute has_element?(view, "#pb-studio [data-role=pb-studiobadge]")
@@ -143,12 +143,12 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.TokenSetTest do
     refute has_element?(view, "#pb-token-reset-#{@key}")
 
     render_click(view, "set_token", %{"key" => @key, "value" => "#b91c1c"})
-    _settled = render_async(view)
+    settled(view)
 
     assert view |> element("#pb-token-reset-#{@key}") |> render() =~ "#5b57d6"
 
     view |> element("#pb-token-reset-#{@key}") |> render_click()
-    _settled = render_async(view)
+    settled(view)
 
     assert value_of(site.id, @key) == "#5b57d6"
     refute has_element?(view, "#pb-token-reset-#{@key}")

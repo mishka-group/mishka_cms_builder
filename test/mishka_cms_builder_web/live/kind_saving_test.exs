@@ -56,7 +56,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
     assert_receive {:builder_hold, %{reason: :claimed, holder_id: holder}} when is_binary(holder)
 
     place(view, "done", 640, 520)
-    render_async(view)
+    settled(view)
 
     assert_receive {:saved, %{containers: containers}}
     assert Enum.any?(containers, &(&1.id == "done" and &1.x == 640))
@@ -96,8 +96,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
     place(view, "done", 700, 560)
     render(view)
     :erlang.resume_process(asker)
-    render_async(view)
-    render_async(view)
+    settled(view)
 
     assert {:ok, %{dirty?: false}} = DocumentSession.fetch(token)
     assert_received {:saved, %{containers: first}}
@@ -112,7 +111,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
     assert_receive {:builder_hold, %{reason: :claimed}}
 
     place(view, "done", 640, 520)
-    render_async(view)
+    settled(view)
 
     for callback <- [:check, :problems] do
       assert_receive {:handed, ^callback, %{nodes: [_ | _] = nodes} = document}
@@ -127,13 +126,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
     {:ok, view, _html} = live(conn, @path)
 
     place(view, "done", 995, 520)
-    render_async(view)
+    settled(view)
 
     assert_receive {:saved, _document}
     assert has_text?(view, "#pb-kind-saved", "Not saved: The disk is full.")
 
     place(view, "done", 640, 520)
-    render_async(view)
+    settled(view)
 
     assert_receive {:saved, _document}
     assert view |> has_element?("#pb-kind-saved", "Saved ·")
@@ -173,7 +172,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
     refute_receive {:saved, _document}
 
     place(first, "done", 700, 640)
-    render_async(first)
+    settled(first)
     assert_receive {:saved, _document}
     assert second |> has_element?("#pb-graph-container-done[data-x='700']")
 
@@ -195,7 +194,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
     {:ok, second, _html} = live(other, @path)
 
     place(first, "done", 700, 640)
-    render_async(first)
+    settled(first)
     assert_receive {:saved, _document}
     place(first, "done", 720, 640)
 
@@ -206,7 +205,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSavingTest do
     assert_receive {:builder_hold, %{reason: :claimed}}
 
     place(second, "done", 640, 520)
-    render_async(second)
+    settled(second)
 
     assert_receive {:saved, %{containers: containers}}
     assert Enum.any?(containers, &(&1.id == "done" and &1.x == 640))

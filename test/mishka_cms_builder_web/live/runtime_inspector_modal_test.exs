@@ -13,8 +13,6 @@ defmodule MishkaCmsBuilderWeb.Live.RuntimeInspectorModalTest do
   """
   use MishkaCmsBuilder.LiveCase, async: false
 
-  @await 5_000
-
   # THE BUILDER OPENS FOR ITS OWN TYPE'S SECTION OR CODE, which `BuilderLive` asks again.
   for names <- [["admin:dashboard:runtime:page"], ["admin:dashboard:code"]] do
     @names names
@@ -23,7 +21,7 @@ defmodule MishkaCmsBuilderWeb.Live.RuntimeInspectorModalTest do
       {:ok, view, _html} = live(narrow_conn(site, @names), "/admin/dashboard/runtime/pages")
       send(view.pid, {:row_action, "show_preview_modal", %{"id" => page.id}})
 
-      assert render_async(view, @await) =~ page.name, "the modal did not finish opening"
+      assert view |> settled() |> render() =~ page.name, "the modal did not finish opening"
       assert render(view) =~ "Visual Editor"
     end
   end

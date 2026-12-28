@@ -180,13 +180,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AssetBuildBarTest do
 
     defp open_row(conn, sheet) do
       {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/stylesheets")
-      _ = render_async(view)
+      _ = view |> settled() |> render()
 
       view
       |> element(~s([phx-click="expand_row"][phx-value-id="#{sheet.id}"]))
       |> render_click()
 
-      _ = render_async(view)
+      _ = view |> settled() |> render()
       view
     end
 
@@ -201,7 +201,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AssetBuildBarTest do
       assert topics(view) == ["site:#{site.name}:assets", "site:#{site.name}:asset_builds"]
 
       :ok = Helpers.record_asset_build(site.name, "css", {:error, "row broke", :last_good})
-      _ = render_async(view)
+      _ = view |> settled() |> render()
 
       assert render(view) =~ "Bundle build failed"
       assert render(view) =~ "row broke"
@@ -213,7 +213,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AssetBuildBarTest do
       assert topics(view) == ["site:__shared_base__:assets", "asset_builds"]
 
       :ok = Helpers.record_asset_build("abb-other", "css", {:error, "theirs broke", :last_good})
-      _ = render_async(view)
+      _ = view |> settled() |> render()
 
       assert render(view) =~ "theirs broke"
     end

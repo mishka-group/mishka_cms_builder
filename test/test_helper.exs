@@ -34,15 +34,15 @@ if Mix.Project.config()[:app] == :mishka_cms_builder do
       js_assets: Path.expand("../priv/static/temp/js_assets/node_modules", __DIR__)
     )
 
-  # `render_async/1` WAITS THIS LONG, and 100ms is not a number anybody here chose. LiveView's
-  # default is `Application.fetch_env!(:ex_unit, :assert_receive_timeout)`, and every `render_async`
-  # in these suites is waiting on a real database load — the editor's `start_async` record fetch,
-  # most of them. On a machine running another suite beside this one that load takes longer than
-  # 100ms, and the test fails with "expected async processes to finish within 100ms" from a line that
-  # was asserting something else entirely.
+  # `settled/1` WAITS THIS LONG for each read, and 100ms is not a number anybody here chose. LiveView's
+  # default is `Application.fetch_env!(:ex_unit, :assert_receive_timeout)`, and every wait in these
+  # suites is on a real database load — the editor's `start_async` record fetch, most of them. On a
+  # machine running another suite beside this one that load takes longer than 100ms, and the test fails
+  # with "expected async processes to finish within 100ms" from a line that was asserting something
+  # else entirely.
   #
   # Raising it here rather than at 156 call sites: it is the knob LiveView itself reads, it covers
-  # every future `render_async` without anyone remembering, and it costs nothing on a passing run —
+  # every future wait without anyone remembering, and it costs nothing on a passing run —
   # a longer timeout only delays FAILURES, never successes.
   #
   # The bound is the editor's own for its slowest mount task: opening it on a page that places a

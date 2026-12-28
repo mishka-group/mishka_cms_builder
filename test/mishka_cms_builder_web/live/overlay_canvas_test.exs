@@ -38,6 +38,7 @@ defmodule MishkaCmsBuilderWeb.Live.OverlayCanvasTest do
   import MishkaCmsBuilder.LiveCase, only: [token: 1, has_text?: 3]
 
   import Phoenix.LiveViewTest
+  import MishkaCmsBuilder.Test.Settled
   import MishkaCmsCore.Test.Factory
 
   alias MishkaCmsCore.Accounts.{Permission, User, UserPermission}
@@ -146,7 +147,7 @@ defmodule MishkaCmsBuilderWeb.Live.OverlayCanvasTest do
 
   defp open_builder(conn, page) do
     {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/page/#{page.id}")
-    render_async(view)
+    settled(view)
     view
   end
 

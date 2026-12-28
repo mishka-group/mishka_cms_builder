@@ -142,7 +142,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.PaletteTableTest do
 
   test "searching and choosing a chip read nothing from the database", %{conn: conn, page: page} do
     {:ok, view, _html} = open_builder(conn, page)
-    render_async(view)
+    settled(view)
     ref = :telemetry_test.attach_event_handlers(self(), [@query])
 
     search(view, "kit")
@@ -248,7 +248,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.PaletteTableTest do
 
     test "a chip reads nothing from the database", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
-      render_async(view)
+      settled(view)
       ref = :telemetry_test.attach_event_handlers(self(), [@query])
 
       scope_chip(view, "global")

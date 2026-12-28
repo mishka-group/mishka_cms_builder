@@ -75,7 +75,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AssetsSheetRoutesTest do
       test "loads when the sheet is opened by #{route}",
            %{view: view, folder: folder} = context do
         go(unquote(route), view, context)
-        html = render_async(view)
+        html = view |> settled() |> render()
 
         assert live_assigns(view).sheet == :assets
         assert html =~ ~s(id="pb-folder-#{folder.id}"), "the folder never arrived"
@@ -89,7 +89,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AssetsSheetRoutesTest do
       h1 = node_with_tag(view, "h1")
 
       render_click(view, "ctx", %{"action" => "snippet", "node_id" => h1.id})
-      render_async(view)
+      settled(view)
 
       assigns = live_assigns(view)
       assert assigns.sheet == :studio
@@ -98,7 +98,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AssetsSheetRoutesTest do
 
     test "loads from the mobile tab", %{view: view} do
       render_click(view, "set_mob_panel", %{"panel" => "studio"})
-      render_async(view)
+      settled(view)
 
       assert %{tokens: _, packages: _} = live_assigns(view).studio_data
     end
@@ -108,7 +108,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AssetsSheetRoutesTest do
     setup %{site: site, view: view, placed: placed} do
       create_media!(site_id: site.id, name: "hero-shot", type: :images)
       render_click(view, "pick_media", %{"node_id" => placed.id, "name" => "image_url"})
-      %{html: render_async(view)}
+      %{html: view |> settled() |> render()}
     end
 
     test "is on the card, and the footer wraps so the button has the row to itself", %{

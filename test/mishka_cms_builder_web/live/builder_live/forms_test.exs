@@ -787,7 +787,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.FormsTest do
 
       inspecting(view, node_with_tag(view, ".form"))
       view |> element("#pb-rule-form-seed") |> render_change(%{"value" => "Enquiry"})
-      _written = render_async(view)
+      settled(view)
 
       set_archived!(page.id, true)
       handler = "unreadable-page-#{System.unique_integer([:positive])}"
@@ -1663,7 +1663,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.FormsTest do
         )
 
       {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/layout/#{layout.id}")
-      _loaded = render_async(view)
+      settled(view)
 
       html = bound_field(view)
 
@@ -2204,7 +2204,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.FormsTest do
       {:ok, view, _html} =
         live(conn, "/admin/dashboard/runtime/builder/component/#{component.id}")
 
-      _loaded = render_async(view)
+      settled(view)
       render_click(view, "select", %{"id" => node_with_tag(view, "h2").id})
 
       view |> element("#pb-crumb-body") |> render_click()
@@ -2590,7 +2590,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.FormsTest do
         )
 
       {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/layout/#{layout.id}")
-      _settled = render_async(view)
+      settled(view)
       news = with_dom_id(view, "news-form")
       inspecting(view, news)
 

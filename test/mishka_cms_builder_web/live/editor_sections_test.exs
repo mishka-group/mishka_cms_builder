@@ -36,6 +36,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorSectionsTest do
     only: [actor: 1, live_assigns: 1, open_audit: 1, stub_assistant: 1, token: 1]
 
   import Phoenix.LiveViewTest
+  import MishkaCmsBuilder.Test.Settled
   import MishkaCmsCore.Test.Factory
 
   alias MishkaCmsCore.Accounts.{Permission, User, UserPermission}
@@ -282,7 +283,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorSectionsTest do
     {:ok, list, _html} = live(conn, list_url(section))
 
     send(list.pid, {:row_action, "show_preview_modal", %{"id" => record.id}})
-    render_async(list, 5_000)
+    settled(list)
     render_click(list, "preview_select_draft", %{"id" => draft_id})
     render_click(list, "preview_publish_draft", %{})
   end
@@ -670,7 +671,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorSectionsTest do
         # broadcast can add to it — `refresh_folders/1` leaves an unopened sheet alone rather than
         # loading one nobody is looking at.
         render_click(view, "open_sheet", %{"sheet" => "assets"})
-        render_async(view)
+        settled(view)
 
         folder =
           create_media_category!(
@@ -715,9 +716,9 @@ defmodule MishkaCmsBuilderWeb.Live.EditorSectionsTest do
       )
 
       {view, _page} = open(conn, :page, site)
-      render_async(view)
+      settled(view)
       render_click(view, "open_sheet", %{"sheet" => "assets"})
-      render_async(view)
+      settled(view)
 
       names = Enum.map(live_assigns(view).media_categories.result, & &1.name)
 
@@ -1091,7 +1092,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorSectionsTest do
         "css" => "color: crimson;"
       })
 
-      render_async(view)
+      settled(view)
 
       draft_id = editor(view).draft_id
       assert draft_id, "the Apply was not autosaved into a draft"
@@ -1128,7 +1129,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorSectionsTest do
       %{view: view, actor: actor, heading: heading} = ctx
 
       render_click(view, "save_element_css", %{"node_id" => heading.id, "css" => "color: teal;"})
-      render_async(view)
+      settled(view)
       render_click(view, "save_as_draft", %{"label" => "Named"})
 
       {:ok, named} = Drafts.get("page", editor(view).draft_id, actor)
@@ -1410,7 +1411,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorSectionsTest do
     for host <- [:page, :layout, :error_page] do
       test "a #{host}, and the palette offers it", %{conn: conn, site: site, component: component} do
         {view, _record} = open(conn, unquote(host), site)
-        render_async(view)
+        settled(view)
 
         assert has_element?(view, "#pb-comp-placeable-card"),
                "the component is not in this section's palette"
@@ -1440,7 +1441,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorSectionsTest do
 
     test "and the canvas renders what it resolves to", %{conn: conn, site: site} do
       {view, _record} = open(conn, :page, site)
-      render_async(view)
+      settled(view)
 
       view |> element("#pb-comp-placeable-card") |> render_click()
       render_click(view, "place", %{"parent_id" => "root", "index" => "1"})
@@ -1457,7 +1458,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorSectionsTest do
     # canvas's heap ceiling ends the iframe, and a published one ends the request.
     test "but never inside itself", %{conn: conn, site: site, component: component} do
       view = open_record(conn, :component, component)
-      render_async(view)
+      settled(view)
 
       refute has_element?(view, "#pb-comp-placeable-card"),
              "the component being edited was offered as something to put inside it"
@@ -1469,7 +1470,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorSectionsTest do
       create_component!(site_id: site.id, name: "other-card", template: "<div>x</div>")
 
       view = open_record(conn, :component, component)
-      render_async(view)
+      settled(view)
 
       assert has_element?(view, "#pb-comp-other-card")
     end
@@ -1500,7 +1501,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorSectionsTest do
       assert reloaded.template =~ "Rewritten card"
 
       {page_view, _record} = open(conn, :page, site)
-      render_async(page_view)
+      settled(page_view)
 
       entry =
         page_view
@@ -1788,7 +1789,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorSectionsTest do
       assert has_element?(view, ~s(#pb-avatars[title="Only you are editing this"]))
 
       render_click(view, "open_sheet", %{"sheet" => "history"})
-      html = render_async(view)
+      html = view |> settled() |> render()
       assert unmarked(html) =~ "Every change to this component"
       assert unmarked(html) =~ "The component itself is untouched."
     end

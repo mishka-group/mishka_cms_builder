@@ -61,7 +61,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "history"})
 
-      html = render_async(view)
+      html = view |> settled() |> render()
 
       assert html =~ "No changes recorded yet"
       refute html =~ "Header made sticky"
@@ -69,9 +69,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
 
       # And a real edit shows up as itself.
       render_click(view, "op", %{"kind" => "delete", "node_id" => node_with_tag(view, "h1").id})
-      _flushed = render_async(view)
+      settled(view)
 
-      assert render_async(view) =~ "Deleted element"
+      assert view |> settled() |> render() =~ "Deleted element"
     end
 
     test "the sample thread is never drawn, only the real conversation", %{
@@ -138,7 +138,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
     test "overlays carry click-away on the panel, not the backdrop", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "studio"})
-      _studio = render_async(view, 5_000)
+      settled(view)
 
       backdrop = view |> element("#pb-sheet") |> render()
 
@@ -929,7 +929,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
       {:ok, view, _html} = open_builder(conn, page)
 
       render_click(view, "open_sheet", %{"sheet" => "studio"})
-      _studio = render_async(view, 5_000)
+      settled(view)
       render_click(view, "studio_tab", %{"tab" => "classes"})
 
       assert has_element?(view, "#pb-class-form")
@@ -959,7 +959,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
       {:ok, view, _html} = open_builder(conn, page)
 
       render_click(view, "open_sheet", %{"sheet" => "studio"})
-      _studio = render_async(view, 5_000)
+      settled(view)
       render_click(view, "studio_tab", %{"tab" => "classes"})
       render_submit(view, "save_class", %{"name" => "brand-card", "utilities" => "rounded-xl"})
 
@@ -987,7 +987,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
       {:ok, view, _html} = open_builder(conn, page)
 
       render_click(view, "open_sheet", %{"sheet" => "studio"})
-      _studio = render_async(view, 5_000)
+      settled(view)
       render_click(view, "studio_tab", %{"tab" => "classes"})
       render_submit(view, "save_class", %{"name" => "Not A Class", "utilities" => "p-6"})
 
@@ -1004,7 +1004,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
       {:ok, view, _html} = open_builder(conn, page)
 
       render_click(view, "open_sheet", %{"sheet" => "studio"})
-      _studio = render_async(view, 5_000)
+      settled(view)
       render_click(view, "studio_tab", %{"tab" => "classes"})
       render_submit(view, "save_class", %{"name" => "card", "utilities" => "rounde-xl"})
 
@@ -1126,7 +1126,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
 
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "studio"})
-      _studio = render_async(view, 5_000)
+      settled(view)
 
       # The sample-catalogue banner is keyed on the adapter, so it goes with it.
       refute has_element?(view, "#pb-sample-catalogue")
@@ -1139,9 +1139,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
     test "active chips use the prototype's own three treatments", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
       view |> element("#pb-studio") |> render_click()
-      _studio = render_async(view, 5_000)
+      settled(view)
       view |> element("#pb-studio-presets") |> render_click()
-      _presets = render_async(view, 5_000)
+      settled(view)
 
       # Scope filter — violet tint.
       scope = view |> element("#pb-studio-scope-all") |> render()
@@ -1175,7 +1175,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
 
       # In DRAFT mode the change is written as it is made, so a reload has nothing to lose.
       render_click(view, "op", %{"kind" => "delete", "node_id" => h1.id})
-      _written = render_async(view)
+      settled(view)
       view |> element("#pb-reload") |> render_click()
       refute has_element?(view, "#pb-reload-modal")
 
@@ -1215,7 +1215,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
       assert view |> editor() |> Map.fetch!(:dirty?), "publish mode writes nothing on its own"
 
       save!(view)
-      _written = render_async(view)
+      settled(view)
 
       refute view |> editor() |> Map.fetch!(:dirty?)
       assert {:ok, _id} = Ecto.UUID.cast(editor(view).draft_id)
@@ -1231,7 +1231,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
 
       view |> element("#pb-reload") |> render_click()
       view |> element("#pb-reload-save") |> render_click()
-      _written = render_async(view)
+      settled(view)
 
       refute has_element?(view, "#pb-reload-modal")
       refute view |> editor() |> Map.fetch!(:dirty?)
@@ -1250,7 +1250,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ChromeTest do
       assert has_element?(view, ~s(#pb-leave-guard[data-armed="false"]))
 
       render_click(view, "op", %{"kind" => "delete", "node_id" => node_with_tag(view, "h1").id})
-      _written = render_async(view)
+      settled(view)
 
       assert has_element?(view, ~s(#pb-leave-guard[data-armed="false"])),
              "draft mode writes as you work, so there is nothing to lose by leaving"

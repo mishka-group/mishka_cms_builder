@@ -14,6 +14,7 @@ defmodule MishkaCmsBuilderWeb.Live.ErrorPageOfflineEntryTest do
 
   import MishkaCmsBuilder.LiveCase, only: [live_assigns: 1]
   import Phoenix.LiveViewTest
+  import MishkaCmsBuilder.Test.Settled
   import MishkaCmsCore.Test.Factory
 
   alias MishkaCmsBuilderWeb.Live.BuilderLive
@@ -147,7 +148,7 @@ defmodule MishkaCmsBuilderWeb.Live.ErrorPageOfflineEntryTest do
     {:ok, builder, _html} =
       live(conn, "/admin/dashboard/runtime/builder/error-page/#{row.id}?status=offline")
 
-    render_async(builder)
+    settled(builder)
     refused = render_click(builder, "publish", %{})
 
     assert refused =~ "Not published"
@@ -168,7 +169,7 @@ defmodule MishkaCmsBuilderWeb.Live.ErrorPageOfflineEntryTest do
     {:ok, builder, _html} =
       live(conn, "/admin/dashboard/runtime/builder/error-page/#{row.id}?status=404")
 
-    render_async(builder)
+    settled(builder)
     [root] = live_assigns(builder).editor.tree.roots
     render_click(builder, "op", %{"kind" => "delete", "node_id" => root})
 
@@ -214,7 +215,7 @@ defmodule MishkaCmsBuilderWeb.Live.ErrorPageOfflineEntryTest do
     {:ok, builder, _html} =
       live(conn, "/admin/dashboard/runtime/builder/error-page/#{row.id}?status=offline")
 
-    render_async(builder)
+    settled(builder)
 
     render_click(builder, "drop", %{
       "template" => PageStarter.scratch(),
@@ -234,7 +235,7 @@ defmodule MishkaCmsBuilderWeb.Live.ErrorPageOfflineEntryTest do
     refute has_element?(builder, "#pb-status-unpublished")
 
     {:ok, builder, _html} = live(conn, path <> "?status=offline")
-    render_async(builder)
+    settled(builder)
     assert has_element?(builder, "#pb-status-unpublished", "Not published yet")
 
     render_click(builder, "drop", %{
@@ -255,7 +256,7 @@ defmodule MishkaCmsBuilderWeb.Live.ErrorPageOfflineEntryTest do
          row: row
        } do
     {:ok, builder, _html} = live(conn, "/admin/dashboard/runtime/builder/error-page/#{row.id}")
-    render_async(builder)
+    settled(builder)
 
     assert has_element?(builder, "#pb-stage-publish-now[data-unapplied*='Apply']")
 

@@ -139,7 +139,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentActivityTest do
       |> render_click()
 
       view |> element("[id^=pb-activity-history-]") |> render_click()
-      render_async(view)
+      settled(view)
 
       assert has_text?(view, "#pb-sheet", "Add hero")
     end
@@ -389,7 +389,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentActivityTest do
       assert [%{id: ^entry}] = agent_rows(page)
 
       view |> element("[data-role=pb-activity-recent]", "Add hero") |> render_click()
-      render_async(view)
+      settled(view)
 
       assert has_element?(view, "#pb-history-entry")
       assert has_text?(view, "#pb-sheet", "Add hero")
@@ -546,6 +546,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentActivityTest do
       change!(page, person, site, {"Claude Code", "content", nil, client_id}, "Add hero")
       change!(page, person, site, {"Claude Code", "content", nil, client_id}, "Undo words")
       gone!(client_id)
+      # The first draft of the sitting takes in every change made on the live page until then.
+      settled(view)
       record_change(page, person, "A person's change")
 
       again = reopen(view, conn, page)
@@ -553,7 +555,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentActivityTest do
       assert [_newer, _older] = rows(again, "[data-role=pb-activity-recent]")
 
       again |> element("[data-role=pb-activity-recent]", "Add hero") |> render_click()
-      render_async(again)
+      settled(again)
 
       assert has_element?(again, "#pb-history-entry")
       assert has_text?(again, "#pb-sheet", "Add hero")
@@ -561,7 +563,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentActivityTest do
       refute has_text?(again, "#pb-sheet", "A person's change")
 
       again |> element("#pb-history-every") |> render_click()
-      render_async(again)
+      settled(again)
 
       refute has_element?(again, "#pb-history-entry")
       assert has_text?(again, "#pb-sheet", "A person's change")
@@ -578,7 +580,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentActivityTest do
       row = record_change(other, actor(view), "Another page's change")
 
       render_click(view, "open_sheet", %{"sheet" => "history", "entry" => row.id})
-      render_async(view)
+      settled(view)
 
       assert has_element?(view, "#pb-history-entry")
       refute has_text?(view, "#pb-sheet", "Another page's change")

@@ -97,6 +97,7 @@ defmodule MishkaCmsBuilder.States.CardPreviewStateTest do
     end
 
     # The announcement the compiler already makes — this reacts to it exactly as an extension would.
+    # Its plugins run in the process that announces, so the cache is empty when the call answers.
     test "a compiled module empties the cache" do
       CardPreviewState.put("<p>a</p>", nil, {:ok, "drawn the old way"})
 
@@ -106,19 +107,7 @@ defmodule MishkaCmsBuilder.States.CardPreviewStateTest do
         return: false
       )
 
-      assert eventually(fn -> CardPreviewState.size() == 0 end)
-    end
-  end
-
-  # The announcement is fire-and-forget by design, so the assertion waits for the effect rather than
-  # for a reply — without a sleep, which would pass on a slow machine and fail on a fast one.
-  defp eventually(check, attempts \\ 200)
-  defp eventually(_check, 0), do: false
-
-  defp eventually(check, attempts) do
-    case check.() do
-      true -> true
-      false -> eventually(check, attempts - 1)
+      assert CardPreviewState.size() == 0
     end
   end
 end

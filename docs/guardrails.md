@@ -41,6 +41,7 @@ Rules no general tool knows become tests here. A `FRICTION.md` row seen twice be
 | An agent does no more than its person | `test/mishka_cms_builder/plugins/agent_actions_policy_test.exs` | an agent's action on another site's rows, or with no permission |
 | Every event of the editor is fired | `test/mishka_cms_builder/seam_catalog_test.exs`, `section_seams_test.exs` beside it | an event the core's catalogue names and the editor does not fire, or the other way round |
 | The editor's processes are its own | `test/mishka_cms_builder/supervision_test.exs` | a cache or plugin that does not run under this application |
+| A test waits for a page until it is done | `test/mishka_cms_builder/counted_renders_test.exs` | a `render_async` outside `settled/1`, the same page rendered twice in a row, or a loop that only renders |
 
 ## Checks worth having here
 

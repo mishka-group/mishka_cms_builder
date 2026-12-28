@@ -26,6 +26,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorTenancyTest do
   import MishkaCmsBuilder.LiveCase, only: [token: 1]
 
   import Phoenix.LiveViewTest
+  import MishkaCmsBuilder.Test.Settled
   import MishkaCmsCore.Test.Factory
 
   alias MishkaCmsBuilder.EditorSession
@@ -235,7 +236,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorTenancyTest do
 
         {:ok, view, _html} = live(conn, list_path(unquote(section)))
         send(view.pid, {:row_action, "show_preview_modal", %{"id" => record.id}})
-        html = render_async(view, 5_000)
+        html = view |> settled() |> render()
 
         assert html =~ record.name, "the modal did not finish opening"
         refute html =~ "Visual Editor"
@@ -249,7 +250,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorTenancyTest do
 
         {:ok, view, _html} = live(conn, list_path(unquote(section)))
         send(view.pid, {:row_action, "show_preview_modal", %{"id" => record.id}})
-        html = render_async(view, 5_000)
+        html = view |> settled() |> render()
 
         assert html =~ "Visual Editor"
         assert html =~ "runtime/builder/#{path(unquote(section))}/#{record.id}"
@@ -261,7 +262,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorTenancyTest do
 
       {:ok, view, _html} = live(conn, list_path(:layout))
       send(view.pid, {:row_action, "show_preview_modal", %{"id" => record.id}})
-      html = render_async(view, 5_000)
+      html = view |> settled() |> render()
 
       assert html =~ "Visual Editor"
     end
@@ -310,7 +311,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorTenancyTest do
     test "offers a tenant none of them on a shared component", %{tenant_conn: conn, mine: mine} do
       {page, _shared, _own} = placed_components!(mine.id)
       {:ok, view, _html} = open(conn, :page, page)
-      render_async(view)
+      settled(view)
 
       assert ways_in(view, "shared-placed") == []
     end
@@ -318,7 +319,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorTenancyTest do
     test "and every one of them on the tenant's own", %{tenant_conn: conn, mine: mine} do
       {page, _shared, own} = placed_components!(mine.id)
       {:ok, view, _html} = open(conn, :page, page)
-      render_async(view)
+      settled(view)
 
       assert ways_in(view, "own-placed") == [:inspector, :row, :markup]
 
@@ -331,7 +332,7 @@ defmodule MishkaCmsBuilderWeb.Live.EditorTenancyTest do
     test "and a master every one of them on the shared one", %{conn: conn, mine: mine} do
       {page, shared, _own} = placed_components!(mine.id)
       {:ok, view, _html} = open(conn, :page, page)
-      render_async(view)
+      settled(view)
 
       assert ways_in(view, "shared-placed") == [:inspector, :row, :markup]
 

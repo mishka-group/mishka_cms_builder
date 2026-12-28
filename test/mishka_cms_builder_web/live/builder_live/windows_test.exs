@@ -16,14 +16,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.WindowsTest do
 
   defp open_settings(view) do
     view |> element("#pb-settings-open") |> render_click()
-    _settled = render_async(view)
+    settled(view)
     view |> element("#pb-settings-tab-seo") |> render_click()
-    _settled = render_async(view)
+    view |> settled() |> render()
   end
 
   defp open_sheet(view, sheet) do
     render_click(view, "open_sheet", %{"sheet" => sheet})
-    _settled = render_async(view)
+    view |> settled() |> render()
   end
 
   test "Page settings keeps the description typed in it", %{view: view} do

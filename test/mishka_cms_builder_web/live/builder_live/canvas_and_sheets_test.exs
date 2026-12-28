@@ -609,14 +609,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
     # the badge is recomputed when THAT is handled — one message after the submit's own reply. Without
     # a render in between, the test client is still holding the HTML from before the note existed.
     # THE THREAD RE-READS ASYNCHRONOUSLY. Gervaz loads through `start_async`, so the note is in the
-    # database before it is in the HTML; `render_async/1` is the wait, and the only alternative is a
+    # database before it is in the HTML; `settled/1` is the wait, and the only alternative is a
     # sleep that is either flaky or slow.
     defp post_note(view, body, type) do
       view
       |> element("#pb-comment-form")
       |> render_submit(%{"form" => %{"body" => body, "type" => type}})
 
-      render_async(view)
+      view |> settled() |> render()
     end
 
     # A REPLY IS POSTED WITH ONLY A BODY, on purpose. In reply mode the composer has no type select
@@ -627,7 +627,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       |> element("#pb-comment-form")
       |> render_submit(%{"form" => %{"body" => body}})
 
-      render_async(view)
+      view |> settled() |> render()
     end
 
     # THE BADGE, READ OFF A FRESH RENDER. `element/2` renders from the HTML the test client last
@@ -2051,7 +2051,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
     test "a master is asked where, on the package they are installing", %{conn: conn, page: page} do
       view = open_studio(conn, page)
       view |> element("#pb-studio-registry") |> render_click()
-      _loaded = render_async(view)
+      settled(view)
 
       actor = actor(view)
       assert is_nil(actor.site_id), "this suite logs in a master"
@@ -2072,7 +2072,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
     test "the menu belongs to one package, not the panel", %{conn: conn, page: page} do
       view = open_studio(conn, page)
       view |> element("#pb-studio-registry") |> render_click()
-      _loaded = render_async(view)
+      settled(view)
 
       package = first_uninstalled_package(view)
 
@@ -2149,7 +2149,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
 
       render_click(view, "select", %{"id" => placed.id})
       view |> element("#pb-studio") |> render_click()
-      _settled = render_async(view)
+      settled(view)
       view |> element("#pb-studio-snippets") |> render_click()
 
       # The markup rides in on a hidden input that `Panels` associates with the form by id, so it
@@ -2166,7 +2166,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
         }
       })
 
-      html = render_async(view)
+      html = view |> settled() |> render()
       assert html =~ "Greeting block"
       # Blocks and size are read off the markup, not stored beside it.
       assert html =~ "1 block ·"
@@ -2227,7 +2227,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
     test "there is no This page choice until there is a page", %{conn: conn, page: page} do
       {:ok, new_view, _html} = live(conn, "/admin/dashboard/runtime/builder/page")
       new_view |> element("#pb-studio") |> render_click()
-      _settled = render_async(new_view)
+      settled(new_view)
       new_view |> element("#pb-studio-snippets") |> render_click()
 
       refute has_element?(new_view, "#pb-snippet-scope-page")
@@ -2267,7 +2267,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       view |> element("#pb-studio-snippets") |> render_click()
       # The list is a Gervaz table now, so its empty state appears once the read has actually come
       # back — not as markup that was always there and merely hidden.
-      assert render_async(view) =~ "No snippets saved yet."
+      assert view |> settled() |> render() =~ "No snippets saved yet."
     end
 
     # THE LIST IS THE DOCUMENT'S SITE PLUS THE SHARED ONES, whoever is reading it. A master's own
@@ -2287,7 +2287,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
 
       view = open_studio(conn, page)
       view |> element("#pb-studio-snippets") |> render_click()
-      _settled = render_async(view)
+      settled(view)
 
       assert has_element?(view, "#pb-snippet-insert-#{own.id}")
       assert has_element?(view, "#pb-snippet-insert-#{shared.id}")
@@ -2309,11 +2309,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       shared = studio_snippet!("Every site's layout part", nil, :layout)
 
       {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/layout/#{layout.id}")
-      _settled = render_async(view)
+      settled(view)
       view |> element("#pb-studio") |> render_click()
-      _settled = render_async(view)
+      settled(view)
       view |> element("#pb-studio-snippets") |> render_click()
-      _settled = render_async(view)
+      settled(view)
 
       assert has_element?(view, "#pb-snippet-insert-#{shared.id}")
 
@@ -2373,7 +2373,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
 
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "assets"})
-      _loaded = render_async(view)
+      settled(view)
 
       assert has_element?(view, "#pb-assets-gallery"), "the library is Gervaz's table"
       assert has_element?(view, "#pb-media-upload"), "uploading happens here, not on another page"
@@ -2389,7 +2389,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
 
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "assets"})
-      _loaded = render_async(view)
+      settled(view)
 
       assert render(view) =~ "brochure"
 
@@ -2402,7 +2402,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
     test "the upload half is Gervaz's, uploader and all", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "assets"})
-      _loaded = render_async(view)
+      settled(view)
 
       assert render(view) =~ "drag and drop", "Gervaz's own dropzone copy"
 
@@ -2444,11 +2444,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
 
       # The library has no Use button until something is choosing.
       render_click(view, "open_sheet", %{"sheet" => "assets"})
-      _loaded = render_async(view)
+      settled(view)
       refute has_element?(view, "#pb-media-target")
 
       view |> element("#pb-attr-pick-image_url") |> render_click()
-      _loaded = render_async(view)
+      settled(view)
 
       html = render(view)
       assert unmarked(html) =~ "Choosing for"
@@ -2521,7 +2521,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
         |> Enum.find(&(&1.kind == :component))
 
       render_click(view, "pick_media", %{"node_id" => placed.id, "name" => "image_url"})
-      _loaded = render_async(view)
+      settled(view)
 
       assert live_assigns(view).media_target.accepts == :images
       assert media_filter(view)[:type] == :images
@@ -2540,7 +2540,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       video = node_with_tag(view, "video")
 
       render_click(view, "pick_media", %{"node_id" => video.id, "name" => "src"})
-      _loaded = render_async(view)
+      settled(view)
 
       assert live_assigns(view).media_target.accepts == :any
       refute Map.has_key?(media_filter(view), :type)
@@ -2558,7 +2558,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       video = node_with_tag(view, "video")
 
       render_click(view, "pick_media", %{"node_id" => video.id, "name" => "poster"})
-      _loaded = render_async(view)
+      settled(view)
 
       assert media_filter(view)[:type] == :images
     end
@@ -2569,7 +2569,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       root = view |> editor() |> Map.fetch!(:tree) |> Map.fetch!(:roots) |> List.first()
 
       render_click(view, "pick_background", %{"node_id" => root, "bucket" => "desktop"})
-      _loaded = render_async(view)
+      settled(view)
 
       assert media_filter(view)[:type] == :images
     end
@@ -2630,9 +2630,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       {:ok, view, _html} =
         live(conn, "/admin/dashboard/runtime/builder/page/#{page.id}?site_id=#{off.id}")
 
-      _loaded = render_async(view)
+      settled(view)
       render_click(view, "open_sheet", %{"sheet" => "assets"})
-      _loaded = render_async(view)
+      settled(view)
 
       assert has_element?(view, "#pb-assets-site-off")
       assert render(view) =~ "Its files are here for you to work with"
@@ -2663,7 +2663,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
         live(conn, "/admin/dashboard/runtime/builder/component/#{component.id}")
 
       render_click(view, "open_sheet", %{"sheet" => "assets"})
-      html = render_async(view)
+      html = view |> settled() |> render()
 
       assert html =~ "shared-hero"
       refute html =~ "switched-off-hero"
@@ -2673,7 +2673,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
     test "and says nothing of the sort while the site is on", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "assets"})
-      _loaded = render_async(view)
+      settled(view)
 
       refute has_element?(view, "#pb-assets-site-off")
     end
@@ -2704,7 +2704,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
         |> Enum.find(&(&1.kind == :component))
 
       render_click(view, "pick_media", %{"node_id" => placed.id, "name" => "image_url"})
-      _loaded = render_async(view)
+      settled(view)
 
       picture =
         create_media!(
@@ -2754,7 +2754,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
         |> Enum.find(&(&1.kind == :component))
 
       render_click(view, "pick_media", %{"node_id" => placed.id, "name" => "image_url"})
-      _loaded = render_async(view)
+      settled(view)
 
       doc =
         create_media!(
@@ -2829,7 +2829,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
     test "Assets says so plainly when the library is empty", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "assets"})
-      _loaded = render_async(view)
+      settled(view)
 
       html = render(view)
       assert html =~ "Assets"
@@ -2844,7 +2844,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
     test "Assets has a folder rail and only search above the grid", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "assets"})
-      html = render_async(view)
+      html = view |> settled() |> render()
 
       assert html =~ ~s(data-role="pb-assets-folders")
       assert html =~ ~s(id="pb-folder-all")
@@ -2856,7 +2856,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
     test "choosing a folder scopes the grid to it", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "assets"})
-      _loaded = render_async(view)
+      settled(view)
 
       refute live_assigns(view).assets_category
 
@@ -2885,7 +2885,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
 
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "assets"})
-      html = render_async(view)
+      html = view |> settled() |> render()
 
       rail =
         Regex.scan(~r/id="pb-folder-([0-9a-f-]{36})" data-depth="(\d)"/, html,
@@ -2914,7 +2914,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
 
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "assets"})
-      render_async(view)
+      settled(view)
       render_click(view, "select_asset_category", %{"id" => photos.id})
 
       render_click(view, "new_folder", %{})
@@ -2955,7 +2955,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
 
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "assets"})
-      _loaded = render_async(view)
+      settled(view)
 
       html = render(view)
       assert html =~ "ours-hero"
@@ -3037,7 +3037,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
     } do
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "review"})
-      render_async(view)
+      settled(view)
 
       offered =
         view
@@ -3125,14 +3125,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
 
       # All — nothing filtered, both notes.
       view |> element("#pb-review-all") |> render_click()
-      _loaded = render_async(view)
+      settled(view)
       all = render(view)
       assert all =~ "Still needs doing"
       assert all =~ "Already handled"
 
       # Open — the resolved one goes.
       view |> element("#pb-review-open") |> render_click()
-      _loaded = render_async(view)
+      settled(view)
       open = render(view)
       assert open =~ "Still needs doing"
       refute open =~ "Already handled"
@@ -3164,7 +3164,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
 
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "review"})
-      _loaded = render_async(view)
+      settled(view)
 
       cards = fn html ->
         html |> String.split(~s(<article id="pb-comment-)) |> length() |> Kernel.-(1)
@@ -3175,7 +3175,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       assert first =~ "pb-review-more", "there is more, so it has to be offered"
 
       view |> element("#pb-review-more") |> render_click()
-      _loaded = render_async(view)
+      settled(view)
 
       second = render(view)
       assert cards.(second) == 62, "load-more accumulates rather than replacing the page"
@@ -3256,9 +3256,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       {:ok, view, _html} =
         live(conn, "/admin/dashboard/runtime/builder/component/#{component.id}")
 
-      _loaded = render_async(view)
+      settled(view)
       render_click(view, "open_sheet", %{"sheet" => "review"})
-      _thread = render_async(view)
+      settled(view)
 
       html = render(view)
       assert html =~ "Broken for everyone"
@@ -3551,7 +3551,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       render_click(view, "reply_to_comment", %{"id" => question.id})
       post_note(view, "The answer", "information")
 
-      html = render_async(view)
+      html = view |> settled() |> render()
       assert html =~ "The question"
       assert html =~ "The answer"
       assert [%{replies: [reply]}] = notes(site, page)
@@ -3717,7 +3717,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
 
       # The composer REBUILDS when what it is about changes, and a rebuilt Gervaz form draws its
       # skeleton until it has loaded.
-      html = render_async(view)
+      html = view |> settled() |> render()
 
       assert html =~ "pb-comment-whole-page"
       assert html =~ "&lt;p&gt;"
@@ -3751,7 +3751,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       {:ok, theirs, _html} = open_builder(tenant_conn, page)
       render_click(theirs, "open_sheet", %{"sheet" => "review"})
 
-      theirs_html = render_async(theirs)
+      theirs_html = theirs |> settled() |> render()
       [note] = notes(site, page)
 
       assert theirs_html =~ "Written by a master", "the note itself is theirs to read"
@@ -3779,7 +3779,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       tenant_conn = log_in(build_conn_for_host(), create_admin("reader@example.com", site.id))
       {:ok, theirs, _html} = open_builder(tenant_conn, page)
       render_click(theirs, "open_sheet", %{"sheet" => "review"})
-      render_async(theirs)
+      settled(theirs)
 
       assert note_mentions(theirs, note) == ["@Master", "@named-tenant@example.com"]
       refute render(theirs) =~ "other.master"
@@ -3806,18 +3806,17 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "review"})
       # The thread's first read answers before the resolve asks for another: a read asked for
-      # while one runs waits for it (`MishkaGervaz.Messages`), and one `render_async` would only
-      # wait for the first.
-      render_async(view)
+      # while one runs waits for it (`MishkaGervaz.Messages`).
+      settled(view)
       render_click(view, "resolve_comment", %{"id" => note.id})
-      render_async(view)
+      settled(view)
 
       assert byline(view, note) == {"RT", "resolver-tenant@example.com"}
       assert unmarked(resolver_line(view, note)) =~ "Resolved by boss@example.com"
 
       {:ok, theirs, _html} = open_builder(tenant_conn, page)
       render_click(theirs, "open_sheet", %{"sheet" => "review"})
-      render_async(theirs)
+      settled(theirs)
 
       assert byline(theirs, note) == {"RT", "resolver-tenant@example.com"}
       assert unmarked(resolver_line(theirs, note)) =~ "Resolved by Master"
@@ -3901,13 +3900,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       refute has_element?(view, "#pb-preview-tab")
 
       view |> element("#pb-settings-open") |> render_click()
-      _settled = render_async(view)
+      settled(view)
       refute has_element?(view, "#pb-settings-draft-note")
       assert has_element?(view, "#pb-settings-page-form")
       view |> element("#pb-settings-close") |> render_click()
 
       render_click(view, "op", %{"kind" => "delete", "node_id" => node_with_tag(view, "p").id})
-      _written = render_async(view)
+      settled(view)
 
       next =
         Ash.get!(MishkaCmsCore.Runtime.PageDraft, editor(view).draft_id,
@@ -4036,7 +4035,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
 
       # The second editor reads the same rows, so re-opening its sheet shows the note.
       render_click(second, "open_sheet", %{"sheet" => "review"})
-      _loaded = render_async(second)
+      settled(second)
       assert render(second) =~ "Seen by both"
     end
 
@@ -4056,7 +4055,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       post_note(view, "Written next door", "information")
 
       # No click, no reload: the other editor's thread re-read on the broadcast alone.
-      assert render_async(other) =~ "Written next door"
+      assert other |> settled() |> render() =~ "Written next door"
     end
 
     # The badge is a count of rows, so it has to move for the same reason the thread does.
@@ -4069,7 +4068,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
 
       post_note(view, "Broken next door", "bug")
 
-      _settled = render_async(other)
+      settled(other)
       assert review_badge(other) == "1"
     end
 
@@ -4091,7 +4090,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
 
       before = revision(other)
       post_note(view, "About the other page", "information")
-      _settled = render_async(other)
+      settled(other)
 
       refute render(other) =~ "About the other page"
 

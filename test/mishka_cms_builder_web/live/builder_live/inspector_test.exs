@@ -131,7 +131,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
       recorded = actor(view)
 
       view |> element("#pb-publish-keep") |> render_click()
-      _written = render_async(view)
+      settled(view)
 
       [kept] = Drafts.list("page", page, recorded)
       assert String.starts_with?(kept.label, "Draft · ")
@@ -153,7 +153,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
       render_click(view, "op", %{"kind" => "delete", "node_id" => node_with_tag(view, "h1").id})
 
       view |> element("#pb-publish-keep") |> render_click()
-      _written = render_async(view)
+      settled(view)
       refute has_element?(view, "#pb-publish-bar")
 
       render_click(view, "op", %{"kind" => "delete", "node_id" => node_with_tag(view, "p").id})
@@ -191,7 +191,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
       recorded = actor(view)
 
       view |> element("#pb-publish-keep") |> render_click()
-      settled = render_async(view)
+      settled = view |> settled() |> render()
 
       assert Drafts.list("page", page, recorded) == [], "the gate refused, so nothing was written"
       assert has_element?(view, "#pb-publish-bar")
@@ -211,7 +211,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
             "node_id" => node_with_tag(view, "h1").id
           })
 
-          send(self(), {:settled, render_async(view)})
+          send(self(), {:settled, view |> settled() |> render()})
         end)
 
       assert_received {:settled, settled}
@@ -233,7 +233,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
 
       ExUnit.CaptureLog.capture_log(fn ->
         render_click(view, "op", %{"kind" => "delete", "node_id" => node_with_tag(view, "h1").id})
-        _settled = render_async(view)
+        settled(view)
       end)
 
       shown = flashes(view)
@@ -267,7 +267,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
 
       render_click(view, "op", %{"kind" => "delete", "node_id" => node_with_tag(view, "p").id})
       send(writing, :release)
-      _written = render_async(view)
+      settled(view)
 
       [kept] = Drafts.list("page", page, recorded)
       assert kept.template =~ "<p", "the write carried the document it serialized, and only that"
@@ -304,7 +304,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
 
       assert_receive {:draft_write_paused, queued}
       send(queued, :release)
-      _written = render_async(view)
+      settled(view)
 
       [kept] = Drafts.list("page", page, recorded)
       refute kept.template =~ "<p"
@@ -335,7 +335,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
 
       assert_receive {:draft_write_paused, queued}
       send(queued, :release)
-      _written = render_async(view)
+      settled(view)
 
       [kept] = Drafts.list("page", page, recorded)
       refute kept.template =~ "<h1"
@@ -361,7 +361,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
 
       assert_receive {:draft_write_paused, queued}
       send(queued, :release)
-      _written = render_async(view)
+      settled(view)
 
       assert [_one] = Drafts.list("page", page, recorded)
     end
@@ -380,7 +380,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
       {:ok, view, _html} =
         live(conn, "/admin/dashboard/runtime/builder/component/#{component.id}")
 
-      _settled = render_async(view)
+      settled(view)
 
       render_click(view, "set_stage", %{"stage" => "published"})
       render_click(view, "op", %{"kind" => "delete", "node_id" => node_with_tag(view, "h1").id})
@@ -389,7 +389,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
       assert told =~ "A component has no drafts"
       refute told =~ "Kept as a draft"
 
-      _settled = render_async(view)
+      settled(view)
       assert has_element?(view, "#pb-publish-bar")
     end
 
@@ -1756,7 +1756,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
       {:ok, view, _html} = open_builder(conn, page)
 
       render_click(view, "open_sheet", %{"sheet" => "studio"})
-      _studio = render_async(view, 5_000)
+      settled(view)
       html = render(view)
 
       # The site's OWN token, not the sample set.
@@ -1795,11 +1795,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
 
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "studio"})
-      _studio = render_async(view, 5_000)
+      settled(view)
 
       # The token table loads in a Task, so the click returns before the rows exist — same reason
       # `open_builder/2` awaits after `live/2`.
-      _loaded = render_async(view)
+      settled(view)
 
       assert has_element?(
                view,
@@ -1853,7 +1853,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
 
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "studio"})
-      _studio = render_async(view, 5_000)
+      settled(view)
 
       assert token_rows(render(view)) == 30
 
@@ -1887,7 +1887,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
 
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "studio"})
-      _studio = render_async(view, 5_000)
+      settled(view)
 
       html =
         view
@@ -2000,7 +2000,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
     # CSS answer to a CSS question: an input is `:placeholder-shown` exactly while it is empty.
     test "every live text field in the editor carries a clear control", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
-      _loaded = render_async(view)
+      settled(view)
 
       render_click(view, "set_left_tab", %{"tab" => "blocks"})
       render_click(view, "toggle_command", %{})
@@ -2023,7 +2023,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
       page: page
     } do
       {:ok, view, _html} = open_builder(conn, page)
-      _loaded = render_async(view)
+      settled(view)
 
       view |> form("#pb-palette-search-form", %{"search" => "zzzznothing"}) |> render_change()
       assert view |> element("#pb-palette-search") |> render() =~ ~s(value="zzzznothing")
@@ -2121,7 +2121,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
       {:ok, view, _html} =
         live(conn, "/admin/dashboard/runtime/builder/component/#{component.id}")
 
-      _loaded = render_async(view)
+      settled(view)
       expression = Enum.find(Tree.walk(editor(view).tree), &(&1.kind == :eex))
 
       render_click(view, "set_left_tab", %{"tab" => "inspector"})
@@ -2152,7 +2152,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
       {:ok, view, _html} =
         live(conn, "/admin/dashboard/runtime/builder/component/#{component.id}")
 
-      _loaded = render_async(view)
+      settled(view)
       expression = Enum.find(Tree.walk(editor(view).tree), &(&1.kind == :eex))
 
       render_click(view, "set_left_tab", %{"tab" => "inspector"})
@@ -2181,7 +2181,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
       {:ok, view, _html} =
         live(conn, "/admin/dashboard/runtime/builder/component/#{component.id}")
 
-      _loaded = render_async(view)
+      settled(view)
       expression = Enum.find(Tree.walk(editor(view).tree), &(&1.kind == :eex))
 
       render_click(view, "set_left_tab", %{"tab" => "inspector"})
@@ -2206,7 +2206,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
       {:ok, view, _html} =
         live(conn, "/admin/dashboard/runtime/builder/error-page/#{error_page.id}")
 
-      _loaded = render_async(view)
+      settled(view)
       expression = Enum.find(Tree.walk(editor(view).tree), &(&1.kind == :eex))
 
       render_click(view, "set_left_tab", %{"tab" => "inspector"})
@@ -2342,7 +2342,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
       refute Helpers.loaded?(module), "the fixture has to start cold"
 
       {:ok, view, _html} = open_builder(conn, page)
-      _loaded = render_async(view)
+      settled(view)
 
       # The canvas has never mounted; the module is there because the mount asked for it.
       assert Helpers.loaded?(module),
@@ -2443,7 +2443,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
         create_layout!(site_id: site.id, template: ~s(<div id="shell">{@inner_content}</div>))
 
       {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/layout/#{layout.id}")
-      _settled = render_async(view)
+      settled(view)
       open_audit(view)
       html = render(view)
 

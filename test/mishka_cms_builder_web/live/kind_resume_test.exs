@@ -45,7 +45,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindResumeTest do
         actor: live_assigns(view).current_user
       )
 
-    render_async(view)
+    settled(view)
     assert_receive {:saved, "aba", _document}
   end
 
@@ -129,7 +129,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindResumeTest do
     {:ok, _session} =
       DocumentSession.apply_op(token, %{"kind" => "rename", "id" => "fetch", "label" => "From A"})
 
-    render_async(a)
+    settled(a)
     assert_receive {:refused, "aba", _document}
 
     assert has_text?(

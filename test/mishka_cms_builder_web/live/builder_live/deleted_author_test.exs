@@ -62,14 +62,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DeletedAuthorTest do
   } do
     {:ok, view, _html} = open_builder(conn, page)
     render_click(view, "open_sheet", %{"sheet" => "history"})
-    render_async(view)
+    settled(view)
     assert has_element?(view, "#pb-history-author-#{event.id}", worker.email |> to_string())
 
     delete!(worker, master)
 
     {:ok, view, _html} = open_builder(conn, page)
     render_click(view, "open_sheet", %{"sheet" => "history"})
-    render_async(view)
+    settled(view)
 
     assert has_element?(view, "#pb-history-author-#{event.id}", "Deleted user")
     refute has_element?(view, "#pb-history-author-#{event.id}", "System")
@@ -86,7 +86,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DeletedAuthorTest do
 
     {:ok, view, _html} = open_builder(conn, page)
     render_click(view, "open_sheet", %{"sheet" => "review"})
-    html = render_async(view)
+    html = view |> settled() |> render()
 
     assert html =~ "a note from somebody"
     assert has_element?(view, "#pb-comment-resolver-#{note.id}", "Deleted user")

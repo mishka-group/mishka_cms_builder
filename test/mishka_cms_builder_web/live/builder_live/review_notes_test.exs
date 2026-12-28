@@ -15,13 +15,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ReviewNotesTest do
   # Where a mention's notification points: the page's editor, at the note.
   defp note_url(page, id), do: "/admin/dashboard/runtime/builder/page/#{page.id}?note=#{id}"
 
-  # The composer is a Gervaz form; the thread re-reads asynchronously, so `render_async/1` is the wait.
+  # The composer is a Gervaz form; the thread re-reads asynchronously, so `settled/1` is the wait.
   defp post_note(view, body, type) do
     view
     |> element("#pb-comment-form")
     |> render_submit(%{"form" => %{"body" => body, "type" => type}})
 
-    render_async(view)
+    view |> settled() |> render()
   end
 
   defp notes(site, document) do
@@ -53,7 +53,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ReviewNotesTest do
 
   defp open_at(conn, path) do
     {:ok, view, _html} = live(conn, path)
-    render_async(view)
+    settled(view)
     view
   end
 
@@ -179,7 +179,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ReviewNotesTest do
       )
 
       send(view.pid, :review_clock)
-      render_async(view)
+      settled(view)
 
       assert note_time(view, note) == "5m ago"
     end

@@ -32,6 +32,7 @@ defmodule MishkaCmsBuilderWeb.Live.TableCellCanvasTest do
   import MishkaCmsBuilder.LiveCase, only: [token: 1]
 
   import Phoenix.LiveViewTest
+  import MishkaCmsBuilder.Test.Settled
   import MishkaCmsCore.Test.Factory
 
   alias MishkaCmsCore.Accounts.{Permission, User, UserPermission}
@@ -170,7 +171,7 @@ defmodule MishkaCmsBuilderWeb.Live.TableCellCanvasTest do
 
   defp canvas_html(conn, page) do
     {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/page/#{page.id}")
-    _settled = render_async(view)
+    settled(view)
     token = token(view)
     {:ok, _canvas, html} = live(conn, "/admin/dashboard/runtime/builder-canvas/#{token}")
     html
@@ -268,7 +269,7 @@ defmodule MishkaCmsBuilderWeb.Live.TableCellCanvasTest do
   describe "a table the palette does not carry" do
     test "keeps its rows and cells stamped, as before", %{conn: conn, page: page} do
       {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/page/#{page.id}")
-      _settled = render_async(view)
+      settled(view)
       {:ok, _session} = EditorSession.put_components(token(view), [])
 
       {:ok, _canvas, html} =

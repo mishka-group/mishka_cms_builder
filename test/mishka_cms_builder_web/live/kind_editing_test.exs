@@ -582,7 +582,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindEditingTest do
     {:ok, view, _html} = live(conn, @path)
 
     view |> element("#pb-kind-tool-add_group") |> render_click()
-    render_async(view)
+    settled(view)
 
     assert view |> has_element?("#pb-kind-saved", "Kept in this session")
     refute view |> has_element?("#pb-kind-saved", "Saved")

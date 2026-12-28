@@ -35,7 +35,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.MediaVariantsTest do
 
   defp use_media(view, node_id, name, media) do
     render_click(view, "pick_media", %{"node_id" => node_id, "name" => name})
-    _loaded = render_async(view)
+    settled(view)
     send(view.pid, {:row_action, "use_media", %{"id" => media.id}})
     render(view)
   end
@@ -217,7 +217,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.MediaVariantsTest do
 
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "assets"})
-      _loaded = render_async(view)
+      settled(view)
       send(view.pid, {:row_action, "preview", %{"id" => media.id}})
 
       large = Derivatives.url(media.relative_path, :large)
@@ -231,7 +231,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.MediaVariantsTest do
     } do
       {:ok, view, _html} = open_builder(conn, page)
       render_click(view, "open_sheet", %{"sheet" => "assets"})
-      _loaded = render_async(view)
+      settled(view)
 
       for file <- ~w(spinner.gif loop.webp) do
         media = picture!(site, file, %{width: 480, height: 270, frames: 12})
@@ -251,9 +251,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.MediaVariantsTest do
 
       {:ok, view, _html} = open_builder(conn, page)
       view |> element("#pb-settings-open") |> render_click()
-      _settled = render_async(view)
+      settled(view)
       view |> element("#pb-settings-tab-seo") |> render_click()
-      _settled = render_async(view)
+      settled(view)
 
       view
       |> element("#pb-seo-form")

@@ -14,6 +14,7 @@ defmodule MishkaCmsBuilderWeb.Live.UserDeleteLiveTest do
   use MishkaCmsCore.ConnCase, async: false
 
   import Phoenix.LiveViewTest
+  import MishkaCmsBuilder.Test.Settled
   import MishkaCmsCore.Test.Factory
 
   alias MishkaCmsCore.Accounts.User
@@ -83,7 +84,7 @@ defmodule MishkaCmsBuilderWeb.Live.UserDeleteLiveTest do
         |> AshAuthentication.Plug.Helpers.store_in_session(admin)
         |> live(@users)
 
-      render_async(view)
+      settled(view)
 
       delete =
         ~s(button[phx-click="ask"][phx-value-ask="delete"][phx-value-record="#{ctx.worker.id}"])
@@ -92,7 +93,7 @@ defmodule MishkaCmsBuilderWeb.Live.UserDeleteLiveTest do
 
       view |> element(delete) |> render_click()
       view |> element("[data-role=gervaz-question] form") |> render_submit()
-      render_async(view)
+      settled(view)
 
       refute has_element?(view, "#flash-error"), "the delete was answered with an error"
 
