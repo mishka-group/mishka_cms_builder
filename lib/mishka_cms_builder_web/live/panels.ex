@@ -71,6 +71,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   alias MishkaCmsCore.Runtime.Authoring.Tree.Node
   alias MishkaCmsBuilder.Demo
   alias MishkaCmsCore.Runtime.States.AssetsState
+  alias MishkaCmsCoreWeb.Live.Admin.Ask
   alias MishkaCmsCore.Runtime.Authoring.Tree.Serializer
   alias MishkaCmsBuilder.Tokens
   alias MishkaCmsCore.Runtime.Authoring.Interactions
@@ -14239,10 +14240,15 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   On save the resource announces `{:form_saved, :create, record}` like any other Gervaz form, and the
   editor reopens on it — which is when the starter chooser appears, because from then on this is an
   ordinary empty document.
+
+  Its close button and Escape push `leave_new_document`, which goes back to the list and asks
+  "Discard your changes?" first while something is typed. The question (`question`, the page's own)
+  is drawn over the dialog and has Escape to itself while it is open.
   """
   attr(:section, :string, required: true)
   attr(:current_user, :any, required: true)
   attr(:hidden_fields, :list, default: [])
+  attr(:question, :map, default: nil)
 
   def new_document(assigns) do
     assigns =
@@ -14266,6 +14272,9 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         modal_in("#pb-new-document > section")
         |> JS.focus_first(to: "#pb-new-document form")
       }
+      phx-window-keydown={is_nil(@question) && leave_new_document()}
+      phx-key="Escape"
+      data-pb-modal
     >
       <section
         role="dialog"
@@ -14292,13 +14301,15 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
               {gettext("Just enough to save it. You pick the structure next.")}
             </p>
           </div>
-          <.link
-            href={Section.list_path(@section)}
+          <button
+            type="button"
+            id="pb-new-document-close"
+            phx-click={leave_new_document()}
             title={gettext("Back to the list")}
             class="grid size-7 flex-none place-items-center rounded-[9px] text-[#a8a5a0] hover:bg-[#f6f5f2] hover:text-[#1b1a18]"
           >
             <.icon name={:close} size={14} />
-          </.link>
+          </button>
         </div>
 
         <div class="px-6 py-5">
@@ -14309,11 +14320,28 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             current_user={@current_user}
             hidden_fields={@hidden_fields}
             defaults={%{"active" => false}}
+            notify_dirty
           />
         </div>
       </section>
     </div>
+
+    <%!-- A layer of its own over the dialog's: the question's window alone stands under it. --%>
+    <div id="pb-new-document-question" class="relative z-[97]">
+      <Ask.window question={@question} />
+    </div>
     """
+  end
+
+  # The focused field may still wait to send what was typed; a field that hears `blur` sends it, so
+  # the page knows of it before it is asked to leave.
+  defp leave_new_document do
+    "blur"
+    |> JS.dispatch(
+      to: "#pb-new-document :is(input, textarea, select, [contenteditable]):focus",
+      bubbles: false
+    )
+    |> JS.push("leave_new_document")
   end
 
   @doc """

@@ -57,6 +57,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   alias MishkaCmsCore.Runtime.MediaCategory
   alias MishkaCmsCore.Runtime.Translation
   alias MishkaCmsCore.Runtime.Translations
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaCmsCoreWeb.Live.Admin.Components.TranslationGroup
   alias MishkaCmsBuilder.Assistant
   alias MishkaCmsBuilder.Classes
@@ -478,6 +479,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     socket =
       socket
       |> MishkaGervaz.Table.Realtime.attach(halt: false)
+      |> Windows.attach()
       |> load_palette_async(editor, actor)
 
     socket = warm_components(socket, editor)
@@ -940,6 +942,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # draft, they are the page's.
   defp settings_draft(:draft, %{} = draft), do: draft
   defp settings_draft(_stage, _draft), do: nil
+
+  defp leave_new_document(%{assigns: %{section: section}} = socket),
+    do: redirect(socket, to: Section.list_path(section))
 
   # A page's layout is drawn around its canvas, and it is one of the settings — so the canvas is told
   # to read it again.
@@ -2351,9 +2356,19 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   def handle_info(
         {:form_cancelled, _resource},
-        %{assigns: %{new_document?: true, record: nil, section: section}} = socket
-      ) do
-    {:noreply, redirect(socket, to: Section.list_path(section))}
+        %{assigns: %{new_document?: true, record: nil}} = socket
+      ),
+      do: {:noreply, leave_new_document(socket)}
+
+  def handle_info(:leave_new_document, %{assigns: %{new_document?: true, record: nil}} = socket) do
+    case Windows.dirty?(socket.assigns) do
+      true ->
+        body = gettext("What you typed in this window is lost.")
+        {:noreply, Ask.discard(socket, body, &leave_new_document/1)}
+
+      false ->
+        {:noreply, leave_new_document(socket)}
+    end
   end
 
   # THE SETTINGS MODAL SAVED, and the editor takes the new name and path.
@@ -3800,6 +3815,12 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   def handle_event("open_settings", params, socket) do
     socket = assign(socket, settings_open?: true, settings_tab: :general, seo_form?: false)
     handle_event("settings_tab", params, socket)
+  end
+
+  # Decided one message later, after the form has said that a change made right before the press holds.
+  def handle_event("leave_new_document", _params, socket) do
+    send(self(), :leave_new_document)
+    {:noreply, socket}
   end
 
   def handle_event("close_settings", _params, socket),
@@ -8720,6 +8741,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
           section={@section}
           current_user={@current_user}
           hidden_fields={hidden_fields(Section.resource(@section))}
+          question={@question}
         />
         <Panels.settings_modal
           :if={@settings_open? and not is_nil(@record)}
