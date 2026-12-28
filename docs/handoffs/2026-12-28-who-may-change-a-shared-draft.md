@@ -24,7 +24,8 @@ The page editor has no holder: two tabs of one page may both ask, and only its P
 | format, Credo, Sobelow, `hex.audit`, `ex_dna --max-clones 4` | clean |
 | the bar and its menu at 375x812 and 1440x700 | looked at in Chrome |
 
-Not run here: Dialyzer, the whole suite, and the five tests that compile a stylesheet (no Tailwind binary): CI runs them.
+Not run here: Dialyzer and the whole suite; CI runs it. The lock takes tailwind 0.5.3: 0.5.2 refuses the certificates
+github.com sends since the end of December, so no test that compiles a stylesheet could fetch the binary.
 
 ## Next
 
