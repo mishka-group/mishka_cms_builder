@@ -12964,12 +12964,16 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
 
   defp requires(_example), do: nil
 
-  @doc "The overlay sheets — Studio, Assets, Review and Record history."
+  @doc """
+  The overlay sheets — Studio, Assets, Review and Record history. Escape closes it through
+  `shortcut("escape", …)`; `data-pb-over` keeps the editor's other keys off the canvas behind it.
+  """
   def sheet(assigns) do
     ~H"""
     <div
       id="pb-sheet"
       data-role="pb-sheet"
+      data-pb-over
       class="fixed inset-0 z-[80] flex justify-end bg-[#17161a]/30"
       phx-mounted={overlay_in("#pb-sheet > section")}
       phx-remove={overlay_out("#pb-sheet > section")}
@@ -14677,7 +14681,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   action that is drawn and does nothing is worse than one that is not drawn.
 
   Escape is not bound here. `shortcut("escape", …)` closes this first, and one owner is what keeps
-  the sheet from leaving with it.
+  the sheet from leaving with it. `data-pb-over` keeps the editor's other keys off the canvas behind.
   """
   attr(:media, :map, required: true)
 
@@ -14685,6 +14689,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     ~H"""
     <div
       id="pb-media-preview"
+      data-pb-over
       class="fixed inset-0 z-[98] flex items-center justify-center bg-[#17161a]/80 p-8"
       phx-click="close_media_preview"
       phx-mounted={modal_in("#pb-media-preview > div")}

@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // THE GRAPH CANVAS'S GROUPING KEYS. `PbGraph` (`../pb_graph.js`) mixes these in and listens for
-// them on the page. None of them is taken while a field has the focus, a window is open or the
-// right-press menu is up, and a held key does not repeat them.
+// them on the page. None of them is taken while a field has the focus, a window is open
+// (`modalOpen`) or the right-press menu is up, and a held key does not repeat them.
 //
 //   * ⌘G (Ctrl+G) groups what is chosen, the parts chosen together or the part selected
 //     (`graph_group` with `ids`); ⇧⌘G ungroups the selected group (`graph_ungroup` with `id`).
@@ -18,6 +18,12 @@
 const TEXT_FIELD = /^(INPUT|TEXTAREA|SELECT)$/;
 
 const typed = (el) => el && (el.isContentEditable || TEXT_FIELD.test(el.tagName));
+
+// Whether a window that takes the whole editor is open. While one is, the keys of the canvas and of
+// the page's shortcuts stay with it: the canvas behind it is out of reach. `data-pb-modal` marks one
+// that closes itself on Escape, `data-pb-over` one the page's own Escape closes (the page editor's
+// sheet, the media preview).
+export const modalOpen = () => document.querySelector("[data-pb-modal], [data-pb-over]") !== null;
 
 export const Keys = {
   // The part selected on the canvas: a step, or a group. The one pressed last counts at once,
@@ -38,7 +44,7 @@ export const Keys = {
 
   groupKey(event) {
     if (event.repeat || event.defaultPrevented || typed(event.target)) return;
-    if (this.menu || document.querySelector("[data-pb-modal]")) return;
+    if (this.menu) return;
     if (event.target?.closest?.("[data-tree-row]")) return;
 
     if (event.code === "KeyG" || event.key?.toLowerCase() === "g") return this.groupPress(event);

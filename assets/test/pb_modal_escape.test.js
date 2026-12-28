@@ -15,8 +15,9 @@ import hooks from "../js/index.js";
 // those modals carries the mark, is `keyboard_test.exs`.
 const live = [];
 
-function chrome(modal = "") {
+function chrome(modal = "", kind = null) {
   document.body.innerHTML = `<div id="pb-root" data-selection="h1">${modal}</div>`;
+  if (kind) document.getElementById("pb-root").dataset.kind = kind;
 
   const ctx = {
     el: document.getElementById("pb-root"),
@@ -71,20 +72,6 @@ describe("escape while a modal is open", () => {
     expect(ctx.pushed).toEqual([]);
   });
 
-  // ⌘S in the Code window still saves, and ⌘Z still undoes: only escape has an owner of its own.
-  // Inside the window's editor ⌘Z is CodeMirror's own undo of the typing (`pb_typing_keys.test.js`).
-  it("and every other shortcut still reaches the editor", () => {
-    const ctx = chrome(SOURCE_MODAL);
-
-    key({ metaKey: true, key: "s", code: "KeyS" });
-    key({ metaKey: true, key: "z", code: "KeyZ" });
-
-    expect(ctx.pushed).toEqual([
-      ["shortcut", { key: "save", node_id: "h1" }],
-      ["shortcut", { key: "undo", node_id: "h1" }],
-    ]);
-  });
-
   it("goes back to the editor once the modal has gone", () => {
     const ctx = chrome(SOURCE_MODAL);
 
@@ -93,6 +80,87 @@ describe("escape while a modal is open", () => {
 
     expect(ctx.pushed).toEqual([["shortcut", { key: "escape", node_id: "h1" }]]);
     expect(event.defaultPrevented).toBe(true);
+  });
+});
+
+// THE CANVAS BEHIND A WINDOW IS OUT OF REACH. With the focus on a button of a window, Delete removed
+// the step selected behind it and ⌘Z undid a change the window hid.
+describe("the editor's other keys while a modal is open", () => {
+  const CANVAS_KEYS = [
+    { key: "Delete", code: "Delete" },
+    { key: "Backspace", code: "Backspace" },
+    { metaKey: true, key: "z", code: "KeyZ" },
+    { metaKey: true, shiftKey: true, key: "z", code: "KeyZ" },
+    { metaKey: true, key: "c", code: "KeyC" },
+    { metaKey: true, key: "x", code: "KeyX" },
+    { metaKey: true, key: "v", code: "KeyV" },
+    { metaKey: true, key: "d", code: "KeyD" },
+    { metaKey: true, key: "a", code: "KeyA" },
+    { metaKey: true, key: "/", code: "Slash" },
+    { shiftKey: true, key: "!", code: "Digit1" },
+  ];
+
+  it.each([null, "test.stage"])("stay with the window, and with the browser (kind %s)", (kind) => {
+    const ctx = chrome(SOURCE_MODAL, kind);
+
+    const events = CANVAS_KEYS.map((init) => key(init, document.getElementById("pb-source-close")));
+
+    expect(ctx.pushed).toEqual([]);
+    expect(events.filter((event) => event.defaultPrevented)).toEqual([]);
+  });
+
+  it("stay with a sheet that leaves Escape to the page", () => {
+    const ctx = chrome('<div id="pb-sheet" data-pb-over><button id="row">Logo</button></div>');
+    const row = document.getElementById("row");
+
+    CANVAS_KEYS.forEach((init) => key(init, row));
+    escape(row);
+
+    expect(ctx.pushed).toEqual([["shortcut", { key: "escape", node_id: "h1" }]]);
+  });
+
+  it("act again once the window has gone", () => {
+    const ctx = chrome(SOURCE_MODAL, "test.stage");
+    document.getElementById("pb-source-modal").remove();
+
+    key({ key: "Delete", code: "Delete" });
+
+    expect(ctx.pushed).toEqual([["shortcut", { key: "delete", node_id: "h1" }]]);
+  });
+
+  it("act beside a panel that is no window", () => {
+    const ctx = chrome('<aside role="dialog"><button id="tab">Step</button></aside>', "test.stage");
+
+    key({ key: "Delete", code: "Delete" }, document.getElementById("tab"));
+
+    expect(ctx.pushed).toEqual([["shortcut", { key: "delete", node_id: "h1" }]]);
+  });
+
+  // An editor kind's ⌘S opens a window, which would take the place of the open one.
+  it("⌘S saves the page from its Code window, and opens nothing over a kind's window", () => {
+    const save = { metaKey: true, key: "s", code: "KeyS" };
+
+    const page = chrome(SOURCE_MODAL);
+    key(save);
+    expect(page.pushed).toEqual([["shortcut", { key: "save", node_id: "h1" }]]);
+
+    hooks.PbShortcuts.destroyed.call(live.pop());
+    const stage = chrome(SOURCE_MODAL, "test.stage");
+    expect(key(save).defaultPrevented).toBe(true);
+    expect(stage.pushed).toEqual([]);
+  });
+
+  // The window's own listener is in this document, so a key pressed in the canvas frame passes it by.
+  it("holds the keys the canvas frame forwards, but Escape", () => {
+    const ctx = chrome(SOURCE_MODAL);
+    const forward = (shortcut) =>
+      window.dispatchEvent(
+        new MessageEvent("message", { data: { pb: true, kind: "shortcut", key: shortcut, node_id: "h1" } }),
+      );
+
+    ["delete", "undo", "paste", "escape"].forEach(forward);
+
+    expect(ctx.pushed).toEqual([["shortcut", { key: "escape", node_id: "h1", typing: false }]]);
   });
 });
 

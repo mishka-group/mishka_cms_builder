@@ -89,6 +89,8 @@ const named = (pushed, name) => pushed.filter(([event]) => event === name);
 afterEach(() => {
   for (const hook of live.splice(0)) hook.destroyed();
   document.body.innerHTML = "";
+  delete document.body.dataset.kind;
+  window.sessionStorage.clear();
 });
 
 describe("nearestEdge", () => {
@@ -411,6 +413,20 @@ describe("the right-press menu and the clipboard", () => {
   it("opens on a card with its items, Paste only once something was copied", async () => {
     mount(markup(), replies);
     expect(await menu($("grip"))).toEqual(["rename", "copy", "remove"]);
+  });
+
+  it("offers Paste after a reload, for the copy the browser tab kept of this kind", async () => {
+    const el = markup();
+    document.body.dataset.kind = "test.stage";
+    window.sessionStorage.setItem("pb:clip:test.stage", "signed-1");
+    const { pushed } = mount(el, replies);
+
+    expect(await menu($("viewport"), 600, 500)).toEqual(["paste", "tidy"]);
+    $("menu").querySelector("[data-graph-menu-item=paste]").click();
+    expect(named(pushed, "graph_paste")).toEqual([["graph_paste", { x: 600, y: 500, into: "done" }]]);
+
+    document.body.dataset.kind = "test.other";
+    expect(await menu($("viewport"), 600, 500)).toEqual(["tidy"]);
   });
 
   it("asks the items with the part pressed, each time, and the bare canvas's once", async () => {

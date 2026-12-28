@@ -1606,3 +1606,39 @@ describe("PbGraph's grouping keys", () => {
     ]);
   });
 });
+
+describe("PbGraph's keys while a window is open over it", () => {
+  const KEYS = [
+    { key: "ArrowRight", code: "ArrowRight" },
+    { key: "Delete", code: "Delete" },
+    { key: "d", code: "KeyD", metaKey: true },
+    { key: "v", code: "KeyV", metaKey: true },
+    { key: "g", code: "KeyG", metaKey: true },
+    { key: "F2", code: "F2" },
+    { key: "@", code: "Digit2", shiftKey: true },
+    { key: " ", code: "Space" },
+    { key: "Tab", code: "Tab" },
+  ];
+
+  it("leaves every one of them to the window, and takes them again after it", () => {
+    const { hook, pushed } = mount(markup());
+    $("work").dataset.selected = "true";
+    hook.chosen = new Set(["work", "done"]);
+    const shade = document.createElement("div");
+    shade.dataset.pbModal = "";
+    document.body.append(shade);
+    const press = (init) => {
+      const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+      document.body.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    expect(KEYS.filter(press)).toEqual([]);
+    expect(pushed).toEqual([]);
+    expect($("viewport").dataset.spaceHeld).toBeUndefined();
+
+    shade.remove();
+    expect(press(KEYS[2])).toBe(true);
+    expect(pushed).toEqual([["graph_duplicate", { ids: ["work", "done"] }]]);
+  });
+});
