@@ -817,7 +817,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   attr(:current_user, :map, default: nil)
   attr(:overlay, :map, default: %{})
   attr(:editable?, :boolean, default: true, doc: "whether this page may change the document now")
-  attr(:locked, :string, default: nil, doc: "why it may not, `KindHost.locked_said/1`")
   attr(:query, :string, default: "", doc: "the words the Library is searched by, for its tab")
 
   attr(:search_target, :string,
@@ -825,6 +824,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     doc: "the Library's table, which a tab's own search box sends its `filter` to"
   )
 
+  attr(:locked, :string, default: nil, doc: "why it may not, `KindHost.locked_said/1`")
   attr(:layers, :map, default: nil, doc: "what the Layers tab draws, while it is open")
   attr(:palette, :list, default: [], doc: "the kind's library, whose icons the Audit draws")
 
