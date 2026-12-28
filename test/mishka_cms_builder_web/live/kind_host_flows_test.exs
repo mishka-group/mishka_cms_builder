@@ -885,6 +885,31 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       refute done_at(view) == before
     end
 
+    test "a kind that asks first opens its form again on the next press; Back to editing leaves",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/admin/dashboard/runtime/builder/test.asking/demo")
+      press = fn -> view |> element("#pb-kind-preview") |> render_click() end
+      form = "#pb-kind-window [data-role=preview-form]"
+
+      press.()
+      assert has_element?(view, form)
+      send(view.pid, {:kind_preview, %{"topic" => "One"}})
+      assert has_element?(view, "[data-testid=kind-preview-bar]")
+      refute has_element?(view, form)
+
+      press.()
+      assert_receive {:preview, :stop, _params}
+      refute has_element?(view, "[data-testid=kind-preview-bar]")
+      assert has_element?(view, form)
+
+      send(view.pid, {:kind_preview, %{"topic" => "Two"}})
+      assert_receive {:preview, :start, %{"topic" => "Two"}}
+      view |> element("#pb-kind-preview-bar-back") |> render_click()
+      assert_receive {:preview, :stop, _params}
+      refute has_element?(view, "[data-testid=kind-preview-bar]")
+      refute has_element?(view, form)
+    end
+
     test "an error stops it before it starts", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
       edit(view, "work", "Broken")

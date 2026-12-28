@@ -267,6 +267,33 @@ defmodule MishkaCmsBuilder.Test.StageKind do
   end
 end
 
+defmodule MishkaCmsBuilder.Test.StageKind.PreviewWindow do
+  @moduledoc "What a kind asks before its preview starts; the test sends its answer."
+  use Phoenix.LiveComponent
+
+  @impl true
+  def render(assigns),
+    do: ~H|<form id={@id} data-role="preview-form"><input name="topic" /></form>|
+end
+
+defmodule MishkaCmsBuilder.Test.StageKind.Asking do
+  @moduledoc "The stage graph as a kind whose preview asks first (`preview form`)."
+  use MishkaCmsCore.Builder.Kind
+
+  editor do
+    key "test.asking"
+    label "Stage graph that asks"
+    canvas(:graph)
+    persists(false)
+    document(MishkaCmsBuilder.Test.StageKind.Document)
+  end
+
+  preview do
+    label "Try it"
+    form({:window, MishkaCmsBuilder.Test.StageKind.PreviewWindow})
+  end
+end
+
 defmodule MishkaCmsBuilder.Test.StageKind.Drafts do
   @moduledoc """
   The kind's named drafts tab on `builder:sheet:tabs`: its `run` saves one, telling the waiting
@@ -389,12 +416,14 @@ defmodule MishkaCmsBuilder.Test.StageKind.PublishGate do
 end
 
 defmodule MishkaCmsBuilder.Test.StageKind.Plugin do
-  @moduledoc "Adds `MishkaCmsBuilder.Test.StageKind` on `builder:kinds`."
+  @moduledoc "Adds `MishkaCmsBuilder.Test.StageKind` and its `Asking` on `builder:kinds`."
   use MishkaInstaller.Event.Hook, event: "builder:kinds"
+
+  alias MishkaCmsBuilder.Test.StageKind
 
   @impl true
   def call(%{kinds: kinds} = payload),
-    do: {:reply, %{payload | kinds: kinds ++ [MishkaCmsBuilder.Test.StageKind]}}
+    do: {:reply, %{payload | kinds: kinds ++ [StageKind, StageKind.Asking]}}
 
   def call(payload), do: {:reply, payload}
 end

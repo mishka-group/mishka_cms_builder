@@ -1,5 +1,7 @@
 # Changelog for MishkaCmsBuilder 0.0.6
 
+- The Preview button of an editor whose preview asks first opens its form again while one is still drawn: the first press only
+  left it, with "Back to editing.". The bar's own "Back to editing" leaves, as before
 - A window an extension's editor opens, and its History sheet, ask "Discard your changes?" before the X, Cancel, Escape or
   another tab of the sheet takes what was typed in it; they closed at once. The page of such an editor keeps
   `MishkaCmsCoreWeb.Live.Admin.Windows` and draws its question over the window. "Save a named draft" asks; an extension's

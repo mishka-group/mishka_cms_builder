@@ -148,8 +148,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   ## Publish, drafts, snapshots, preview
 
   See `MishkaCmsBuilderWeb.Live.KindPublish` (`stage_publish`, `draft_save_as`, the stage's words
-  in `@stage`) and `MishkaCmsBuilderWeb.Live.KindPreview` (`preview_toggle`, `snapshot_look`,
-  `snapshot_leave`). `snapshot_use` `{ref}` puts a named draft, a version or the live version in
+  in `@stage`) and `MishkaCmsBuilderWeb.Live.KindPreview` (`preview_toggle`, `preview_leave`,
+  `snapshot_look`, `snapshot_leave`). `snapshot_use` `{ref}` puts a named draft, a version or the live version in
   place of the working draft as one undo step. While a snapshot is drawn (`@looking`) or a preview
   runs (`@preview`) nothing changes the document: a change is refused with a sentence that says
   why, and that sentence is taken off the page once the snapshot or the preview ends. The page
@@ -1509,6 +1509,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_event("stage_publish", _params, socket), do: {:halt, stage_publish(socket)}
 
   def handle_event("preview_toggle", _params, socket), do: {:halt, preview_toggle(socket)}
+  def handle_event("preview_leave", _params, socket), do: {:halt, preview_leave(socket)}
 
   def handle_event("tree_select", %{"type" => type, "id" => id}, socket)
       when type in @selectable,
@@ -3182,17 +3183,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   # The form that sent it holds no change any more, yet its words are in no publish.
   defp written?({_field, value}), do: is_binary(value) and String.trim(value) != ""
 
-  defp preview_toggle(%{assigns: %{preview: %{} = preview}} = socket) do
-    %{session: session, kind_host: %{kind: kind}} = socket.assigns
-    KindPreview.follow(:off, preview.topics)
+  # A kind whose preview asks first starts another one: its button opens the form each time.
+  defp preview_toggle(%{assigns: %{preview: %{}, kind_host: %{kind: kind}}} = socket) do
+    case Info.preview_form(kind) do
+      {:ok, {:window, _module}} ->
+        case preview_stop(socket) do
+          {{:ok, _said}, stopped} -> preview_toggle(stopped)
+          {{:error, said}, stopped} -> stopped |> put_flash(:error, said) |> preview_toggle()
+        end
 
-    said = KindPreview.stop(kind, plain(session), preview, session_ctx(socket, session))
-
-    socket
-    |> assign(:preview, nil)
-    |> frozen()
-    |> refreshed()
-    |> put_flash(elem(said, 0) |> said_kind(), elem(said, 1))
+      _none ->
+        preview_leave(socket)
+    end
   end
 
   defp preview_toggle(%{assigns: %{kind_host: %{kind: kind}}} = socket) do
@@ -3211,6 +3213,21 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       :none -> socket
       {:error, refused} -> refused
     end
+  end
+
+  defp preview_leave(%{assigns: %{preview: nil}} = socket), do: socket
+
+  defp preview_leave(socket) do
+    {{outcome, said}, stopped} = preview_stop(socket)
+    put_flash(stopped, said_kind(outcome), said)
+  end
+
+  defp preview_stop(%{assigns: %{preview: preview, session: session}} = socket) do
+    %{kind_host: %{kind: kind}} = socket.assigns
+    KindPreview.follow(:off, preview.topics)
+    said = KindPreview.stop(kind, plain(session), preview, session_ctx(socket, session))
+
+    {said, socket |> assign(:preview, nil) |> frozen() |> refreshed()}
   end
 
   # The stage's words and who may publish are read again off the page's process, through the
