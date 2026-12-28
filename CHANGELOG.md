@@ -6,6 +6,8 @@
   saying that it can't ask, and the one that lost it kept its box, until a reload
 - `MishkaCmsBuilder.Assistant.ask/3` opens no ask for a page that only watches, looks at a version or runs a preview, and says
   why, so an assistant asks no model for a change that would be refused
+- The ring of the Audit shows "!" where no check says that it passed: the number of findings stood in it and read as a score. How
+  many there are is in the title beside it, as before
 - A page of another extension that guards its forms with `PbLeaveGuard` may ask for all of it with `data-forms="true"`: a link pressed right after the last key is handed to the page before the server has answered that key, a link to another tab too, and the browser's Back and Forward are held until the page has asked. The page gets `leaving` with `step: true` for such a step and answers `pb:leave-step` to take it, one step in the browser's own history. The editors guard as before
 - A change of an agent under "Recent" in the editor of a kind (a workflow) opens History with that step marked and in view;
   it opened the whole list. `open_sheet` takes the step's id as `entry`, and `DocumentSession.entries/1` gives each step its `id`.

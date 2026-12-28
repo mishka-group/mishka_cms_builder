@@ -2033,10 +2033,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def holder_name(_hold, _editors), do: nil
 
   # WHAT THIS PAGE MAY NOT CHANGE IS THE FUNNEL'S RULE TOO. The page keeps its reason in
-  # `DocumentSession.lock/2` after each render and as soon as the hold moves, or a snapshot or a
-  # preview starts or ends, so what is drawn then reads it and a kind's rail form, a window or a plugin that applies through the session from this
-  # page is refused with the same sentence as the canvas. The page says whose it is with it, which is
-  # what lets its person ask the site's assistant (`Assistant.ask/3`).
+  # `DocumentSession.lock/2` after each render, and at once when the hold moves or a snapshot or a
+  # preview starts or ends, so what is drawn then reads it, and a kind's rail form, a window or a
+  # plugin that applies through the session from this page is refused with the same sentence as the
+  # canvas. The page says whose it is with it, which is what lets its person ask the site's
+  # assistant (`Assistant.ask/3`).
   defp relocked(%{assigns: %{session: %{token: token}}} = socket) do
     if connected?(socket) do
       DocumentSession.lock(token, locked_said(socket.assigns))
