@@ -406,11 +406,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindAuditTest do
         panel(conn, %{
           findings: [],
           publish_event: "stage_publish",
-          refusal: "The preview is running. Go back to editing to change it."
+          refusal: "Nothing can change while this runs."
         })
 
       refute has_element?(view, "#pb-kind-checks-publish")
-      assert has_element?(view, "#pb-kind-checks-note", "The preview is running.")
+      assert has_element?(view, "#pb-kind-checks-note", "Nothing can change while this runs.")
 
       editing = panel(conn, %{findings: [], publish_event: "stage_publish"})
       assert has_element?(editing, "#pb-kind-checks-publish")

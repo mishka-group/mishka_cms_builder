@@ -2763,7 +2763,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       assign(
         socket,
         :frozen,
-        gettext("The preview is running. Go back to editing to change it.")
+        gettext("Nothing can change while this runs. Press \"Back to editing\" to change it.")
       )
 
   defp frozen_said(%{assigns: %{frozen: why, flash: flash}} = socket) when is_binary(why) do

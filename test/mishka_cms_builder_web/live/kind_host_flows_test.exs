@@ -807,7 +807,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       assert_receive {:preview, :start, _params}
       before = label(view, "fetch")
 
-      assert {:error, "The preview is running. Go back to editing to change it."} =
+      assert {:error, "Nothing can change while this runs. " <> _way_back} =
                rename(view, "fetch", "From a form")
 
       assert label(view, "fetch") == before
@@ -869,13 +869,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       assert has_element?(view, "#pb-kind-preview-bar-line", "Fetch")
 
       before = done_at(view)
-      assert place(view) =~ "The preview is running."
+      assert place(view) =~ "Nothing can change while this runs."
       assert done_at(view) == before
 
       render_hook(view, "preview_toggle", %{})
       assert_receive {:preview, :stop, %{"source" => "gate"}}
       refute has_element?(view, "[data-testid=kind-preview-bar]")
-      refute has_element?(view, "#flash-error", "The preview is running.")
+      refute has_element?(view, "#flash-error", "Nothing can change while this runs.")
 
       Phoenix.PubSub.broadcast(MishkaCmsCore.PubSub, StageKind.Document.topic(), {:line, "Later"})
       render(view)
