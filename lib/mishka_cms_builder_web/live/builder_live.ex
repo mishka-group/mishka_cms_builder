@@ -27,6 +27,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   collected the same way a plugin's contribution would be, so the seam is exercised on every mount
   rather than being a promise.
 
+  ## The draft of the session
+
+  The draft a session writes is not always this page's own write: another tab of the session or an
+  assistant may make it, or open another one. The page reads that row once and holds it as its own, so a
+  publish from here takes the draft's title, description, share picture, address and layout with it. The
+  settings window stays on what it was opened on while a draft arrives, so what is typed there is kept.
+
   ## Editor kinds
 
   The same page opens an editor kind (`MishkaCmsCore.Builder.Kind`) when its address names one
@@ -1179,6 +1186,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     |> assign_new(:heex_error, fn -> nil end)
     |> assign_new(:sheet, fn -> :none end)
     |> assign_new(:settings_open?, fn -> false end)
+    |> assign_new(:draft_asked, fn -> nil end)
+    |> assign_new(:settings_on, fn -> nil end)
     |> assign_new(:settings_tab, fn -> :general end)
     # The SEO tab's draft, read from the record when the tab first opens; nil while it is closed.
     |> assign_new(:seo_form?, fn -> false end)
@@ -2767,8 +2776,21 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   defp sync_session(socket, token) do
     case EditorSession.fetch(token) do
-      {:ok, editor} -> assign_editor(socket, editor)
+      {:ok, editor} -> socket |> assign_editor(editor) |> adopt_draft()
       :error -> socket
+    end
+  end
+
+  defp adopt_draft(%{assigns: %{autosaving?: true}} = socket), do: socket
+  defp adopt_draft(%{assigns: %{editor: %{draft_id: id}, draft: %{id: id}}} = socket), do: socket
+  defp adopt_draft(%{assigns: %{editor: %{draft_id: id}, draft_asked: id}} = socket), do: socket
+
+  defp adopt_draft(%{assigns: %{editor: %{draft_id: id}}} = socket) do
+    socket = assign(socket, :draft_asked, id)
+
+    case Drafts.get(section(socket), id, socket.assigns.current_user) do
+      {:ok, draft} -> assign(socket, :draft, draft)
+      _unreadable -> socket
     end
   end
 
@@ -3096,6 +3118,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     |> assign(:dirty?, editor.dirty?)
     |> assign(:saved_at, editor.saved_at)
     |> assign(:autosave_failure, nil)
+    |> adopt_draft()
   end
 
   # A COMPONENT HAS NO DRAFT RESOURCE, and saying so once a change would be a lie told constantly.
@@ -3821,7 +3844,16 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # `MishkaCmsBuilderWeb.Live.Panels.settings_modal/1`.
   # The ••• menu's SEO entry opens the same modal on its SEO tab, and on General where there is none.
   def handle_event("open_settings", params, socket) do
-    socket = assign(socket, settings_open?: true, settings_tab: :general, seo_form?: false)
+    %{stage: stage, draft: draft} = socket.assigns
+
+    socket =
+      assign(socket,
+        settings_open?: true,
+        settings_on: settings_draft(stage, draft),
+        settings_tab: :general,
+        seo_form?: false
+      )
+
     handle_event("settings_tab", params, socket)
   end
 
@@ -7365,7 +7397,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # THE DRAFT A PUBLISH SPENT IS GONE, and so is what pointed at it: its shareable link, whose token
   # now answers 404, and the settings dialog, which went on loading a row that no longer exists. The
   # next change makes the next draft, and both come back with it. Only a publish reaches `write/3`.
-  defp forget_spent_draft(socket), do: assign(socket, :draft, nil)
+  defp forget_spent_draft(socket), do: assign(socket, draft: nil, settings_on: nil)
 
   defp persist(socket, heex, extra) do
     %{editor: editor} = socket.assigns
@@ -8760,7 +8792,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
           :if={@settings_open? and not is_nil(@record)}
           section={@section}
           record={@record}
-          draft={settings_draft(@stage, @draft)}
+          draft={@settings_on}
           current_user={@current_user}
           tab={@settings_tab}
           seo_form?={@seo_form?}

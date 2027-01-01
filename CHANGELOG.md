@@ -1,5 +1,10 @@
 # Changelog for MishkaCmsBuilder 0.0.6
 
+- A draft that another tab of the same session wrote, or an assistant, is the page's own from then on: its title,
+  description, share picture, address and layout go live when this tab publishes. They were left out, and the draft was
+  removed with them in it
+- What is typed in the settings window stays when the draft is written while the window is open. The window was drawn
+  again with the draft's fields, and what was typed was gone. Saved, it goes to the page and into that draft
 - The browser's Back, a link and a closed tab ask before what is typed in a window or the History sheet of an extension's
   editor is lost, and before the box that names a new page, layout, component or error page goes: Back left at once
 - What is typed in the Code view and not applied stays when the draft changes elsewhere, in another tab or by an agent: a line
