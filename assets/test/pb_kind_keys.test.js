@@ -124,6 +124,29 @@ describe("the code guard", () => {
     expect(lineStart("one\ntwo\nthree", 3)).toBe(8);
   });
 
+  // A MutationObserver answers in a microtask of its own, so the mark is heard once one is over.
+  const heard = () => new Promise((done) => queueMicrotask(done));
+
+  it("tells the server when something is typed in the Code view, and when it is not any more", async () => {
+    const ctx = pane({ dirty: false });
+    expect(ctx.pushEvent).not.toHaveBeenCalled();
+
+    ctx.el.setAttribute("data-dirty", "true");
+    await heard();
+    expect(ctx.pushEvent.mock.calls).toEqual([["code_typed", { typed: true }]]);
+
+    ctx.el.setAttribute("data-dirty", "true");
+    await heard();
+    expect(ctx.pushEvent).toHaveBeenCalledTimes(1);
+
+    hooks.PbCodeGuard.reconnected.call(ctx);
+    expect(ctx.pushEvent).toHaveBeenCalledTimes(2);
+
+    ctx.el.removeAttribute("data-dirty");
+    await heard();
+    expect(ctx.pushEvent).toHaveBeenLastCalledWith("code_typed", { typed: false });
+  });
+
   it("reads the view a press names", () => {
     document.body.innerHTML = '<button id="b" phx-click="set_view" phx-value-value="code">x</button>';
     expect(viewOf(document.getElementById("b"))).toBe("code");

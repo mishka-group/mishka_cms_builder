@@ -58,7 +58,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   alias Phoenix.LiveView.JS
   alias MishkaCmsCore.Builder.Descriptor
   alias MishkaCmsCore.Builder.Kind.Info
-  alias MishkaCmsCoreWeb.Live.Admin.Ask
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave}
 
   @narrow_only "hidden max-[900px]:flex"
 
@@ -126,6 +126,15 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       class="flex h-screen flex-col overflow-hidden bg-(--pb-work) font-[Manrope,ui-sans-serif,system-ui,sans-serif] text-(--pb-text) antialiased [&_button]:cursor-pointer [&_button:disabled]:cursor-not-allowed"
     >
       <span id="pb-kind-clip" phx-hook="PbClip" data-kind={@session.section} hidden></span>
+      <span
+        id="pb-kind-leave"
+        phx-hook="PbLeaveGuard"
+        data-armed={to_string(Leave.changed?(assigns) and is_nil(@question))}
+        data-asking={to_string(not is_nil(@question))}
+        data-forms="true"
+        data-unapplied={unapplied(assigns)}
+        hidden
+      ></span>
       <KindTopbar.bar
         kind_host={@kind_host}
         session={@session}
@@ -510,6 +519,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
     </div>
     """
   end
+
+  # What the browser asks before the page is left with text of the Code view that is not applied.
+  defp unapplied(%{session: %{view: :code}, code_view: %{} = code}) do
+    if code.writable? or code.typed_in,
+      do: gettext("Your code is not applied yet. Leave and lose it?")
+  end
+
+  defp unapplied(_assigns), do: nil
 
   defp read_only?(assigns), do: assigns[:preview] != nil or assigns[:looking] != nil
 

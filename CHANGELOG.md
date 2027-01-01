@@ -1,5 +1,9 @@
 # Changelog for MishkaCmsBuilder 0.0.6
 
+- The browser's Back, a link and a closed tab ask before what is typed in a window or the History sheet of an extension's
+  editor is lost, and before the box that names a new page, layout, component or error page goes: Back left at once
+- What is typed in the Code view and not applied stays when the draft changes elsewhere, in another tab or by an agent: a line
+  above it says so, Apply puts the text over that change and Discard shows the draft as it is now. The new draft was drawn over it
 - Escape closes a box that asks something inside a window, and the window stays, when the box marks its Cancel with
   `data-pb-cancel`
 - History says a new name once: "Renamed to Send it back", with no second "Send it back" after it

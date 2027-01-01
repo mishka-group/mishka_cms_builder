@@ -24,10 +24,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
   "Not applied" mark and the Apply and Discard buttons with no round trip per key, and ⌘↵
   submits the form. The hook's element is keyed on the text, so a text the server changed (an
   undo, a change on the canvas, an apply) is drawn fresh, and a refused apply keeps what was typed.
+  In the Code view `PbCodeGuard` pushes `code_typed` `{typed}` as that mark comes and goes: while
+  something is typed the box keeps the text it was drawn with (`typed_in`), and a document that
+  changed meanwhile is said above it instead of drawn over what was typed.
   `data-marks` carries the findings' lines (`[{"line": 14, "message": "…"}]`), and "Show it"
   dispatches `pb:code-line` `{line}` on the hook's element.
 
-  Unapplied text is never lost by accident: `PbLeaveGuard` asks before the page is left, and
+  Unapplied text is never lost by accident: the page's `PbLeaveGuard`
+  (`MishkaCmsBuilderWeb.Live.KindChrome`) asks before the page is left, and
   `PbCodeGuard` stops a press that would switch the view away and pushes `code_leave` `{to}`, so
   the host asks "Apply your code first?" (`ask/1`): Apply, Throw it away or Stay.
   """
@@ -51,6 +55,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
   attr(:said, :string, default: nil, doc: "the sentence after the last apply")
   attr(:name, :string, default: "document", doc: "the download's file name, without extension")
 
+  attr(:typed_in, :string,
+    default: nil,
+    doc: "the text the box was drawn with, while something typed in it is not applied"
+  )
+
   attr(:round, :integer,
     default: 0,
     doc: "raised to draw the text afresh over what was typed: a discard, an apply"
@@ -61,7 +70,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
   Discard, the sentence of the last apply and the findings that stopped one.
   """
   def editor(assigns) do
-    assigns = assign(assigns, key: key(assigns.id, "#{assigns.round}:#{assigns.text}"))
+    drawn = assigns.typed_in || assigns.text
+    assigns = assign(assigns, drawn: drawn, key: key(assigns.id, "#{assigns.round}:#{drawn}"))
 
     ~H"""
     <div
@@ -76,13 +86,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
         Shell.island()
       ]}
     >
-      <span
-        :if={@writable?}
-        id={"#{@id}-leave"}
-        phx-hook="PbLeaveGuard"
-        data-unapplied={gettext("Your code is not applied yet. Leave and lose it?")}
-        hidden
-      ></span>
       <div class="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col overflow-hidden rounded-[12px] border border-(--pb-border-strong) bg-(--pb-float) shadow-[0_1px_2px_rgba(30,28,24,.04)]">
         <div class="flex flex-none flex-wrap items-center gap-2 border-b border-(--pb-divider) px-4 py-2.5">
           <span class="rounded-[6px] bg-(--pb-fill) px-1.5 py-0.5 font-['Space_Grotesk'] text-[10px] font-bold uppercase tracking-[0.08em] text-(--pb-text-muted)">
@@ -118,7 +121,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
             {gettext("Download")}
           </a>
           <button
-            :if={@writable?}
+            :if={@writable? or @typed_in}
             type="button"
             id={"#{@id}-discard"}
             phx-click="code_discard"
@@ -149,6 +152,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
         >
           {@said}
         </p>
+        <p
+          :if={@drawn != @text}
+          id={"#{@id}-behind"}
+          role="status"
+          class="flex-none border-b border-(--pb-divider) bg-(--pb-warning-soft-2) px-4 py-2 text-[11.5px] font-bold text-(--pb-warning-3)"
+        >
+          {behind(@writable?)}
+        </p>
         <.finding_rows id={@id} findings={@findings} hook={@key} />
         <form
           id={"#{@id}-form"}
@@ -174,7 +185,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
               readonly={not @writable?}
               aria-label={gettext("The document's code")}
               class="h-full w-full resize-none border-0 bg-transparent p-4 font-['JetBrains_Mono',monospace] text-[12px] leading-[1.55] text-(--pb-text-code) outline-none"
-            >{@text}</textarea>
+            >{@drawn}</textarea>
           </div>
         </form>
       </div>
@@ -510,6 +521,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindCode do
     </ul>
     """
   end
+
+  defp behind(true),
+    do:
+      gettext(
+        "The draft changed after you started typing. Your text is kept: Apply puts it over that change, Discard shows the draft as it is now."
+      )
+
+  defp behind(false),
+    do:
+      gettext(
+        "The draft changed and is edited elsewhere now. Your text is kept here to copy, Discard shows the draft as it is now."
+      )
 
   defp title(nil, _label), do: gettext("Nothing chosen")
   defp title({type, id}, nil), do: "#{part_name(type)} · #{id}"

@@ -1553,8 +1553,9 @@ const PbLeaveGuard = {
 };
 
 // Code not applied is not left by accident: a press that would switch the view away from dirty code
-// is stopped before LiveView sends it, and the server asks first (`code_leave`). "Show it" takes the
-// plain textarea to `pb:code-line`'s line when CodeMirror did not load.
+// is stopped before LiveView sends it, and the server asks first (`code_leave`). The Code view also
+// hears `code_typed` as its mark comes and goes, so the server draws no other text over what is typed.
+// "Show it" takes the plain textarea to `pb:code-line`'s line when CodeMirror did not load.
 export function viewOf(target) {
   const press = target && target.closest && target.closest("[phx-click]");
   if (!press) return null;
@@ -1603,8 +1604,23 @@ const PbCodeGuard = {
 
     document.addEventListener("click", this.guard, true);
     this.el.addEventListener("pb:code-line", this.line);
+    if (this.el.dataset.pane !== "kind-code") return;
+
+    this.typed = this.el.dataset.dirty === "true";
+    this.marked = new MutationObserver(() => {
+      const typed = this.el.dataset.dirty === "true";
+      if (typed === this.typed) return;
+      this.typed = typed;
+      this.pushEvent("code_typed", { typed });
+    });
+    this.marked.observe(this.el, { attributeFilter: ["data-dirty"] });
+    if (this.typed) this.pushEvent("code_typed", { typed: true });
+  },
+  reconnected() {
+    if (this.typed) this.pushEvent("code_typed", { typed: true });
   },
   destroyed() {
+    this.marked?.disconnect();
     document.removeEventListener("click", this.guard, true);
     this.el.removeEventListener("pb:code-line", this.line);
   },
