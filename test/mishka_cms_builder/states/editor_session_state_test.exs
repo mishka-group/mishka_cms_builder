@@ -75,6 +75,27 @@ defmodule MishkaCmsBuilder.States.EditorSessionStateTest do
     end
   end
 
+  # One person's two drafts of a document are two sessions, whichever was touched last.
+  test "finds the session of the draft that is named, and the live one for none" do
+    live = open!(resource_id: "doc-1", actor_id: "actor-1")
+
+    {older, newer} =
+      {open!(resource_id: "doc-1", actor_id: "actor-1"),
+       open!(resource_id: "doc-1", actor_id: "actor-1")}
+
+    {:ok, _session} = EditorSession.mark_saved(older.token, draft_id: "older")
+    {:ok, _session} = EditorSession.mark_saved(newer.token, draft_id: "newer")
+
+    for {draft_id, token} <- [{nil, live.token}, {"older", older.token}, {"newer", newer.token}] do
+      assert {:ok, %{token: ^token}} =
+               EditorSessionState.find_on("page", "doc-1", draft_id, "actor-1", nil)
+    end
+
+    assert EditorSessionState.find_on("page", "doc-1", "another", "actor-1", nil) == :error
+    assert EditorSessionState.find_on("page", "doc-1", "older", "actor-2", nil) == :error
+    assert EditorSessionState.find_on("page", "doc-2", "older", "actor-1", nil) == :error
+  end
+
   test "another actor's session on the same document is not offered" do
     open!(resource_id: "doc-1", actor_id: "actor-1")
 

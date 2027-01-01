@@ -474,9 +474,9 @@ defmodule MishkaCmsBuilder.Graph.Route do
 
     case side do
       :right -> {across, {:x, max(max(a.x + a.w, b.x + b.w) + stub, max(sx, tx))}}
-      :left -> {across, {:x, max(min(min(a.x, b.x) - stub, min(sx, tx)), 0)}}
+      :left -> {across, {:x, min(min(a.x, b.x) - stub, min(sx, tx))}}
       :bottom -> {along, {:y, max(max(a.y + a.h, b.y + b.h) + stub, max(sy, ty))}}
-      :top -> {along, {:y, max(min(min(a.y, b.y) - stub, min(sy, ty)), 0)}}
+      :top -> {along, {:y, min(min(a.y, b.y) - stub, min(sy, ty))}}
     end
   end
 

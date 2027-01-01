@@ -86,20 +86,46 @@ defmodule MishkaCmsBuilder.States.EditorSessionState do
   def find(section, resource_id, actor_id, status \\ nil)
 
   def find(section, resource_id, actor_id, status)
+      when is_binary(section) and is_binary(resource_id),
+      do: latest(open_on(section, resource_id, actor_id, status))
+
+  def find(_section, _resource_id, _actor_id, _status), do: :error
+
+  @doc """
+  This person's newest session of the document whose work goes into the draft `draft_id`, whatever
+  stage it is on; `nil` names the live document, before a change has made a draft.
+
+  One person may have two drafts of a document open in two tabs, each a session of its own. An
+  address that names a draft is answered with the session of that draft, never with the one that
+  was touched last.
+  """
+  @spec find_on(String.t(), String.t(), String.t() | nil, String.t() | nil, term()) ::
+          {:ok, struct()} | :error
+  def find_on(section, resource_id, draft_id, actor_id, status)
       when is_binary(section) and is_binary(resource_id) do
+    [{{token, session, touched_at, version}, [guard], answer}] =
+      open_on(section, resource_id, actor_id, status)
+
+    latest([
+      {{token, Map.put(session, :draft_id, :"$7"), touched_at, version},
+       [{:andalso, guard, {:==, :"$7", draft_id}}], answer}
+    ])
+  end
+
+  def find_on(_section, _resource_id, _draft_id, _actor_id, _status), do: :error
+
+  defp latest(match) do
     case :ets.whereis(@table) do
       :undefined ->
         :error
 
       tid ->
         tid
-        |> :ets.select(open_on(section, resource_id, actor_id, status))
+        |> :ets.select(match)
         |> Enum.max_by(fn {_token, touched_at} -> touched_at end, fn -> nil end)
         |> newest()
     end
   end
-
-  def find(_section, _resource_id, _actor_id, _status), do: :error
 
   # MATCHED INSIDE ETS, and only the token comes back. `tab2list` copied every open session in the
   # node into this process to look at three fields of each — and a session carries the document tree,
@@ -153,18 +179,8 @@ defmodule MishkaCmsBuilder.States.EditorSessionState do
   def on_draft(section, resource_id, draft_id, actor_id, status \\ nil)
 
   def on_draft(section, resource_id, draft_id, actor_id, status)
-      when is_binary(section) and is_binary(resource_id) do
-    case :ets.whereis(@table) do
-      :undefined ->
-        :error
-
-      tid ->
-        tid
-        |> :ets.select(drafting(section, resource_id, draft_id, actor_id, status))
-        |> Enum.max_by(fn {_token, touched_at} -> touched_at end, fn -> nil end)
-        |> newest()
-    end
-  end
+      when is_binary(section) and is_binary(resource_id),
+      do: latest(drafting(section, resource_id, draft_id, actor_id, status))
 
   def on_draft(_section, _resource_id, _draft_id, _actor_id, _status), do: :error
 

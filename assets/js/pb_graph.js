@@ -24,8 +24,15 @@
 //   * A drag goes by the stage point under the pointer, not by the pointer's travel on the screen,
 //     so a wheel, a pan or a zoom in the middle of it still lands the card under the pointer.
 //     Within 40 px of the viewport's edge the viewport scrolls by itself, a little faster the
-//     nearer the edge, and the stage grows to hold a card carried past its end. The stage is never
-//     smaller than the viewport, so all of it can be dropped on.
+//     nearer the edge, and the stage grows to hold a card carried past its end, or left of or above
+//     its zero point (`reach`), with the view still. The stage is never smaller than the viewport,
+//     so all of it can be dropped on.
+//   * A card held on another, or right against one, lands beside it: the server's answer to
+//     `graph_drag` says where (`lands`), an outline shows the place while the card is held, and the
+//     release puts it there. One let go before the answer came is told of in the canvas's note.
+//   * While nothing can be changed (a try runs, an old version is shown, somebody else edits) a
+//     press, a drag and an arrow key move nothing and say why in the canvas's note
+//     (`data-note-watching`), with the button out of it when the page drew one.
 //   * A dragged card snaps to guides: when one of its edges or its centre comes within the kind's
 //     `snap guides` px of another card's, it lands on it and a guide line shows across both; an
 //     axis with no guide snaps to the kind's `snap grid` when it has one. Alt held moves it freely.
@@ -187,6 +194,8 @@ const EDGE_SPEED = 12;
 // past the edge zone, every edge scrolls at once, as for any other drag.
 const ENTRY_EDGE_WAIT = 2000;
 const ROOM = 160;
+// The stage px the stage reaches past a card left of or above its zero point, as the server draws it.
+const EDGE = 8;
 // The screen px kept round the cards a fit shows.
 const FIT_PAD = 32;
 // The smallest zoom a fit goes to, in percent, the core's default smallest zoom: below it a card's
@@ -401,6 +410,11 @@ const PbGraph = {
       window.removeEventListener(name, this.onActed, true);
   },
 
+  // Where the view stands before a patch, for `updated()` to keep it there.
+  beforeUpdate() {
+    this.stood = this.standing();
+  },
+
   // A patch redraws the cards and lines as the server holds them; a drag going on, or one waiting
   // for its answer, is drawn again over it.
   updated() {
@@ -408,6 +422,7 @@ const PbGraph = {
     this.viewport()?.removeEventListener("scroll", this.onScroll);
     this.viewport()?.addEventListener("scroll", this.onScroll);
     this.keepZoom();
+    this.keepStill(this.stood);
     this.fill();
     this.paintFrame();
     this.paintChosen();
@@ -486,7 +501,7 @@ const PbGraph = {
     const port = event.target.closest && event.target.closest("[data-port]");
     const under = port && this.gripUnder(event, port);
     if (port && !under && this.el.dataset.editable === "true") return this.connectDown(event, port);
-    if (port && !under && event.button === 0) return this.note(this.el.dataset.noteWatching);
+    if (port && !under && event.button === 0) return void this.watching();
     if (this.panAnywhere(event)) return this.panDown(event);
     const node = event.target.closest && event.target.closest("[data-graph-node]");
     if (node) return this.pieceDown(event, node, "node");
@@ -496,7 +511,7 @@ const PbGraph = {
     const pressed =
       (event.target.closest && event.target.closest("[data-grip]")) || under || this.bareCard(event);
     if (pressed && event.button === 0 && this.el.dataset.editable !== "true")
-      return this.note(this.el.dataset.noteWatching);
+      return void this.watching();
     if (event.button !== 0 || this.el.dataset.editable !== "true" || this.drag?.pending) return;
     const grip = pressed;
     const card = grip && grip.closest("[data-card]");
@@ -595,6 +610,8 @@ const PbGraph = {
       lines: this.lines(ends),
       seq: 0,
       applied: 0,
+      lands: {},
+      sent: [],
       asking: false,
       askedAt: 0,
       asked: [0, 0],
@@ -734,11 +751,13 @@ const PbGraph = {
   },
 
   // What the release does with one container, in the drop pill (`./pb_graph/pill.js`): into the one
-  // lit, or out of its parent onto the stage; a plain move says nothing.
+  // lit, onto the outline drawn beside a card it is held too near, or out of its parent onto the
+  // stage; a plain move says nothing.
   sayDrag(drag) {
     let text = null;
     if (drag.ids.length === 1 && drag.nest)
       text = this.said("nest", { name: this.partName(drag.nest) });
+    else if (this.landsElsewhere(drag)) text = this.said("lands");
     else if (drag.ids.length === 1 && drag.parent && drag.hover !== drag.parent)
       text = this.said("out");
     this.pill(drag.client, text);
@@ -898,10 +917,55 @@ const PbGraph = {
       };
       this.fill();
     }
+    this.keepStill();
     stage.style.width = `${stage.dataset.w}px`;
     stage.style.height = `${stage.dataset.h}px`;
     stage.querySelector("svg")?.setAttribute("width", stage.dataset.w);
     stage.querySelector("svg")?.setAttribute("height", stage.dataset.h);
+  },
+
+  // HOW FAR THE STAGE REACHES LEFT OF AND ABOVE ITS ZERO POINT, in stage px: its left and top
+  // margins, so a card at -300 has stage under it and every place stays counted from zero. The
+  // server draws what the cards need (`data-left`, `data-top`); a card carried further takes the
+  // stage with it. Whatever the reach does, the scroll moves with it and the view stays still.
+  reach() {
+    const style = this.stage()?.style;
+    return [Number.parseFloat(style?.marginLeft) || 0, Number.parseFloat(style?.marginTop) || 0];
+  },
+
+  drawnReach() {
+    const data = this.stage()?.dataset || {};
+    return [Number(data.left) || 0, Number(data.top) || 0];
+  },
+
+  standing() {
+    const viewport = this.viewport();
+    return { reach: this.reach(), scroll: [viewport?.scrollLeft || 0, viewport?.scrollTop || 0] };
+  },
+
+  reachTo([left, top], { reach, scroll } = this.standing()) {
+    const stage = this.stage();
+    const viewport = this.viewport();
+    const zoom = this.zoom();
+    const by = [(left - reach[0]) * zoom, (top - reach[1]) * zoom];
+    stage.style.marginLeft = `${left}px`;
+    stage.style.marginTop = `${top}px`;
+    if (!viewport) return;
+    const stands = viewport.scrollLeft === scroll[0] && viewport.scrollTop === scroll[1];
+    if (by[0] === 0 && by[1] === 0 && stands) return;
+    viewport.scrollLeft = scroll[0] + by[0];
+    viewport.scrollTop = scroll[1] + by[1];
+    if (this.pan?.scroll) this.pan.scroll = [this.pan.scroll[0] + by[0], this.pan.scroll[1] + by[1]];
+  },
+
+  // The stage back at the reach the server drew, seen from where the view `stood`: what of the
+  // room is in view or before it is kept, since a view cannot scroll to before its start.
+  keepStill(stood = this.standing()) {
+    if (!this.stage()) return;
+    const zoom = this.zoom();
+    const kept = (drawn, axis) =>
+      Math.max(drawn, Math.ceil(stood.reach[axis] - stood.scroll[axis] / zoom));
+    this.reachTo(this.drawnReach().map(kept), stood);
   },
 
   grow(drag) {
@@ -909,6 +973,8 @@ const PbGraph = {
     if (!stage) return;
     let w = Number(stage.dataset.w) || 0;
     let h = Number(stage.dataset.h) || 0;
+    let [left, top] = this.reach();
+    const drawn = this.drawnReach();
 
     const most = { w: w + GROW_MAX, h: h + GROW_MAX };
     for (const id of drag.cards) {
@@ -917,7 +983,10 @@ const PbGraph = {
       const box = this.box(card);
       w = Math.max(w, box.x + drag.dx + box.w + ROOM);
       h = Math.max(h, box.y + drag.dy + box.h + ROOM);
+      left = Math.max(left, Math.min(EDGE - box.x - drag.dx, drawn[0] + GROW_MAX));
+      top = Math.max(top, Math.min(EDGE - box.y - drag.dy, drawn[1] + GROW_MAX));
     }
+    this.reachTo([left, top]);
     w = Math.min(w, most.w);
     h = Math.min(h, most.h);
 
@@ -935,6 +1004,7 @@ const PbGraph = {
   paint() {
     const drag = this.drag;
     this.grow(drag);
+    this.drawLandings(drag);
     for (const id of drag.cards) {
       const card = this.card(id);
       if (!card) continue;
@@ -962,11 +1032,48 @@ const PbGraph = {
     }
   },
 
-  // Asks the server for the lines where the card is now: one question at a time, at most every
-  // ASK_EVERY ms, and only when the card moved since the last one.
+  // Whether a card of the drag, let go now, lands elsewhere than under the pointer: the server's
+  // last answer (`lands`), unless the release does something else with it.
+  landsElsewhere(drag) {
+    const back = drag.parent && drag.hover === drag.parent;
+    return !drag.nest && !back && Object.keys(drag.lands).length > 0;
+  },
+
+  // An outline of each card the release puts elsewhere than it is held, where it lands.
+  drawLandings(drag) {
+    const stage = this.stage();
+    stage?.querySelectorAll("[data-graph-landing]").forEach((outline) => outline.remove());
+    if (!stage || !drag || !this.landsElsewhere(drag)) return;
+
+    for (const [id, [x, y]] of Object.entries(drag.lands)) {
+      const card = this.card(id);
+      if (!card) continue;
+      const { w, h } = this.box(card);
+      const outline = document.createElement("div");
+      outline.dataset.graphLanding = id;
+      outline.setAttribute("aria-hidden", "true");
+      Object.assign(outline.style, {
+        position: "absolute",
+        left: `${x}px`,
+        top: `${y}px`,
+        width: `${w}px`,
+        height: `${h}px`,
+        border: "2px dashed var(--pb-focus, #4f4bcc)",
+        borderRadius: "14px",
+        background: "color-mix(in srgb, var(--pb-focus, #4f4bcc) 10%, transparent)",
+        pointerEvents: "none",
+        zIndex: "9",
+      });
+      stage.appendChild(outline);
+    }
+  },
+
+  // Asks the server for the lines where the card is now, and where it would land: one question at a
+  // time, at most every ASK_EVERY ms, and only when the card moved since the last one.
   ask() {
     const drag = this.drag;
-    if (!drag || drag.pending || drag.asking || drag.lines.length === 0) return;
+    if (!drag || drag.pending || drag.asking) return;
+    if (drag.lines.length === 0 && drag.others.length === 0) return;
     if (drag.asked[0] === drag.dx && drag.asked[1] === drag.dy) return;
 
     const wait = drag.askedAt + ASK_EVERY - Date.now();
@@ -1003,6 +1110,8 @@ const PbGraph = {
       const route = reply.routes[line.id];
       if (route) line.base = { points: route.points, at, label: route.label };
     }
+    drag.lands = reply.lands || {};
+    if (!drag.nudging) this.sayDrag(drag);
     this.paint();
   },
 
@@ -1030,6 +1139,7 @@ const PbGraph = {
 
     drag.pending = true;
     drag.at = at;
+    drag.sent = drag.ids.length > 1 ? this.places(drag) : [{ id: drag.id, ...at }];
     this.dropPill();
     if (drag.timer) clearTimeout(drag.timer);
     clearTimeout(drag.nestTimer);
@@ -1076,24 +1186,37 @@ const PbGraph = {
   // Whether the page only watches, which it says: for a press or a key that would change the draft.
   watching() {
     if (this.el.dataset.editable === "true") return false;
-    this.note(this.el.dataset.noteWatching);
+    this.note(this.el.dataset.noteWatching, { way: true });
     return true;
   },
 
-  // A short line over the canvas saying why a move did nothing, gone after NOTE_FOR ms.
-  note(text) {
+  // A short line over the canvas saying why a move did nothing, gone after NOTE_FOR ms. With `way`
+  // the button out of it shows beside it, when the page drew one (`data-graph-note-way`).
+  note(text, { way = false } = {}) {
     const note = this.el.querySelector("[data-graph-note]");
     if (!note || !text) return;
     note.textContent = text;
     note.dataset.shown = "true";
+    if (way) note.dataset.way = "true";
+    else delete note.dataset.way;
+    this.noteGoes(note);
+  },
+
+  // The line goes after NOTE_FOR ms, but not from under a pointer or the focus on its button.
+  noteGoes(note) {
     clearTimeout(this.noteTimer);
-    this.noteTimer = setTimeout(() => delete note.dataset.shown, NOTE_FOR);
+    this.noteTimer = setTimeout(() => {
+      if (this.el.querySelector("[data-graph-note-way]")?.matches(":hover, :focus"))
+        return this.noteGoes(note);
+      delete note.dataset.shown;
+      delete note.dataset.way;
+    }, NOTE_FOR);
   },
 
   // What the release asks the server: into the container held over, out of its parent onto the
   // stage, or to the place it was let go.
   landing(drag, at) {
-    if (drag.ids.length > 1) return ["graph_place_many", { places: this.places(drag) }];
+    if (drag.ids.length > 1) return ["graph_place_many", { places: drag.sent }];
     if (drag.nest) {
       const params = { id: drag.id, container: drag.nest };
       if (Number.isInteger(drag.nestIndex)) params.index = drag.nestIndex;
@@ -1108,7 +1231,7 @@ const PbGraph = {
   // chosen, `./pb_graph/tree.js`) moves nothing here.
   nudge(event) {
     const step = NUDGE[event.key];
-    if (!step || event.defaultPrevented || this.el.dataset.editable !== "true") return;
+    if (!step || event.defaultPrevented) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const target = event.target;
     if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)))
@@ -1119,7 +1242,7 @@ const PbGraph = {
     const ids = (this.chosen.size > 0 ? [...this.chosen] : [selected]).filter(
       (id) => id && this.card(id) && !this.card(id).dataset.parent,
     );
-    if (ids.length === 0) return;
+    if (ids.length === 0 || this.watching()) return;
     event.preventDefault();
 
     let drag = this.drag;
@@ -1416,11 +1539,25 @@ const PbGraph = {
     return card && Number(card.dataset.x) === drag.at.x && Number(card.dataset.y) === drag.at.y;
   },
 
-  // The server took the move, and its patch has drawn the card and its lines there.
+  // The server took the move, and its patch has drawn the card and its lines there. One let go
+  // before the page could show that it lands elsewhere is told of now.
   finish(drag = this.drag) {
     if (!drag || this.drag !== drag) return;
     this.drag = null;
     this.clearCards(drag);
+    if (this.movedOn(drag)) this.note(this.el.dataset.noteSettled);
+  },
+
+  // Whether a card stands neither where it was let go nor where its outline was.
+  movedOn(drag) {
+    if (drag.nest) return false;
+    return drag.sent.some(({ id, x, y }) => {
+      const card = this.card(id);
+      if (!card || card.dataset.parent) return false;
+      const box = this.box(card);
+      const shown = [[x, y], drag.lands[id] || [x, y]];
+      return !shown.some(([left, top]) => box.x === left && box.y === top);
+    });
   },
 
   // The server did not take the move, or never answered: the card and its lines go back.
@@ -1460,6 +1597,7 @@ const PbGraph = {
 
   clearCards(drag) {
     this.drawGuides([]);
+    this.drawLandings(null);
     this.dropPill();
     this.hideTrunks(drag, false);
     clearTimeout(drag.nestTimer);
@@ -1735,9 +1873,30 @@ const PbGraph = {
     window.removeEventListener("keydown", this.onConnectKey);
   },
 
-  // The air round the stage: the screen px the stage sits in from the scroll area's left and top,
-  // as CSS padded it (the viewport's own width and height).
+  // The screen px the stage's zero point sits in from the scroll area's left and top: the padding
+  // round the stage and the stage's own reach, at the zoom it has.
   air() {
+    const zoom = this.zoom();
+    const reach = this.reach();
+    return this.padding().map((px, axis) => px + reach[axis] * zoom);
+  },
+
+  // The same to where the cards' own room starts, which the minimap draws from.
+  mapAir() {
+    const zoom = this.zoom();
+    const drawn = this.drawnReach();
+    return this.air().map((px, axis) => px - drawn[axis] * zoom);
+  },
+
+  // The whole stage as the server drew it, the room left of and above zero counted in.
+  whole() {
+    const { w, h } = this.stage().dataset;
+    const [left, top] = this.drawnReach();
+    return { w: Number(w) + left, h: Number(h) + top };
+  },
+
+  // The air round the stage, as CSS padded it (the viewport's own width and height).
+  padding() {
     const air = this.el.querySelector("[data-graph-air]");
     if (!air) return [0, 0];
     const style = getComputedStyle(air);
@@ -1772,7 +1931,7 @@ const PbGraph = {
     const top = air[1] + box.y * zoom - Math.max(FIT_PAD, (vh - box.h * zoom) / 2);
     viewport.scrollLeft = Math.max(0, left);
     viewport.scrollTop = Math.max(0, top);
-    this.airWas = air;
+    this.airWas = this.padding();
     this.widthWas = vw;
   },
 
@@ -1783,7 +1942,7 @@ const PbGraph = {
     this.fill();
     const viewport = this.viewport();
     const was = this.airWas;
-    const air = this.air();
+    const air = this.padding();
     const width = viewport ? viewport.clientWidth : 0;
     const widthWas = this.widthWas ?? width;
     this.airWas = air;
@@ -1983,7 +2142,7 @@ const PbGraph = {
 
     const rect = viewport.getBoundingClientRect();
     const offset = [clientX - rect.left, clientY - rect.top];
-    const air = this.air();
+    const air = this.padding();
     const left = zoomAbout({
       scroll: viewport.scrollLeft,
       offset: offset[0],
@@ -2148,10 +2307,9 @@ const PbGraph = {
     const [left, top] = miniScroll({
       fx: (event.clientX - rect.left) / rect.width,
       fy: (event.clientY - rect.top) / rect.height,
-      w: Number(stage.dataset.w),
-      h: Number(stage.dataset.h),
+      ...this.whole(),
       zoom: this.zoom(),
-      air: this.air(),
+      air: this.mapAir(),
       vw: viewport.clientWidth,
       vh: viewport.clientHeight,
     });
@@ -2166,8 +2324,7 @@ const PbGraph = {
     const stage = this.stage();
     if (!frame || !viewport || !stage) return;
 
-    const w = Number(stage.dataset.w);
-    const h = Number(stage.dataset.h);
+    const { w, h } = this.whole();
     if (!(w > 0 && h > 0)) return;
 
     const shown = frameOf({
@@ -2176,7 +2333,7 @@ const PbGraph = {
       w,
       h,
       zoom: this.zoom(),
-      air: this.air(),
+      air: this.mapAir(),
     });
     frame.style.left = `${shown.left}%`;
     frame.style.top = `${shown.top}%`;

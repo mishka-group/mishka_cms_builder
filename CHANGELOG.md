@@ -1,5 +1,27 @@
 # Changelog for MishkaCmsBuilder 0.0.6
 
+- A card on the graph canvas (a workflow's group) goes as far left and up as it goes right and down, by pointer, touch or arrow keys, and
+  stays there. The server put it back at the stage's 8 px edge, which looked like the card came back by itself. Saved places are not
+  changed. `Graph.Layout.bounds/2` says with `left` and `top` how far the stage reaches there, and `Graph.Layout.clamp/2` lets a negative
+  place through
+- A card held on another, or right against one, shows a dashed outline of where it lands, before it is let go. It moved without a word
+  after the release
+- While a try runs, an old version is looked at or somebody else edits, a press, a drag and an arrow key on the canvas say so in a true
+  sentence, with "Back to editing" or "Back to the draft" beside it. During a try a press said that nobody was editing, and the arrow keys
+  said nothing
+- An address with `draft_id` opens that draft in the editor at once, for a page, a layout and an error page: the draft picked in
+  the preview window, a refresh and Back all come to it. It opened the live page and asked whether to open the draft
+- The address of the editor always names the draft that is open, and none on the live page: the first change, a draft opened,
+  saved under another name, published or deleted, in this tab or in another of the session
+- Preview has its arrow from the start, with "Open in a new tab" for the draft on the canvas. With no draft open its menu leads to
+  the drafts, and with none at all it says so. The arrow came only after a change, and could share another draft than the one on
+  the canvas
+- Opening another draft writes what the one being left has not got yet. The editor asks first, and nothing moves, when the write
+  fails, when the changes were made in Publish mode, or when somebody else works in the session
+- A draft that is gone, or belongs to another document, opens the live page with a line that says so
+- The way back from a component's editor leads to the draft it was opened from
+- The Assets sheet draws its upload box and "+ Folder" only for a person who may add media. Who edits pages without that
+  permission still picks any file, and a line says whom to ask; the box was there for everybody and the file was refused
 - A draft that another tab of the same session wrote, or an assistant, is the page's own from then on: its title,
   description, share picture, address and layout go live when this tab publishes. They were left out, and the draft was
   removed with them in it

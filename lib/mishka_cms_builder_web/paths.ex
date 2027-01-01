@@ -39,6 +39,29 @@ defmodule MishkaCmsBuilderWeb.Paths do
     do: builder_path(section, id) <> "?" <> URI.encode_query(%{"status" => status})
 
   @doc """
+  `address`, a builder's, opening on the draft `draft_id`; `nil` names none, which is the live
+  document. The rest of its query stays as it is. Takes a path or a `URI`, and answers the same.
+
+  The editor opens the draft its address names, and keeps its own address on the draft that is open.
+  """
+  @spec on_draft(address, String.t() | nil) :: address when address: String.t() | URI.t()
+  def on_draft(address, draft_id) when is_binary(address),
+    do: address |> URI.parse() |> on_draft(draft_id) |> URI.to_string()
+
+  def on_draft(%URI{} = address, draft_id) do
+    (address.query || "")
+    |> URI.query_decoder()
+    |> Enum.reject(&match?({"draft_id", _id}, &1))
+    |> Enum.concat(for(id when is_binary(id) <- [draft_id], do: {"draft_id", id}))
+    |> URI.encode_query()
+    |> then(&%{address | query: if(&1 != "", do: &1)})
+  end
+
+  @doc "The draft a builder's address opens on, or `nil` when it names none."
+  @spec draft_in(URI.t()) :: String.t() | nil
+  def draft_in(%URI{query: query}), do: URI.decode_query(query || "")["draft_id"]
+
+  @doc """
   The builder's address for one document, opened at one of its review notes.
 
   The editor reads `?note=` on its connected mount: the Review sheet opens, the element the note is

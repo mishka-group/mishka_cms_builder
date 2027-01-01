@@ -4,8 +4,8 @@
 
 defmodule MishkaCmsBuilder.Graph.LayoutTest do
   @moduledoc """
-  Where containers sit: tidy puts a chain in columns, every box is worked out in one pass, and
-  nothing lands past the stage's 8 px edge.
+  Where containers sit: tidy puts a chain in columns from the stage's 8 px corner, every box is
+  worked out in one pass, and a container may be put to every side of the others.
   """
   use ExUnit.Case, async: true
 
@@ -392,11 +392,58 @@ defmodule MishkaCmsBuilder.Graph.LayoutTest do
       for %{x: x, y: y} <- tidy.containers, do: assert(x >= 8 and y >= 8)
     end
 
-    test "a placed container is kept inside it" do
-      {:ok, op} = Op.build(%{kind: :place, id: "a", x: -50, y: 3})
+    test "a new container wanted past it, with nothing out there, lands at it" do
+      assert Layout.land(%Graph{}, %{}, at: {-5, 3}) == {-5, 3}
+      assert Layout.land(%Graph{}, %{}) == {8, 8}
+    end
+  end
+
+  describe "left of and above the others" do
+    test "a placed container stays where it was put, a place past any stage is brought back" do
+      {:ok, op} = Op.build(%{kind: :place, id: "a", x: -350, y: -240})
       assert {:ok, placed} = Op.apply_to(op, graph(~w(a), []))
-      assert at(placed, "a") == %{x: 8, y: 8}
-      assert Layout.clamp(120, 40) == {120, 40}
+      assert at(placed, "a") == %{x: -350, y: -240}
+
+      assert Layout.clamp(120, -40) == {120, -40}
+      assert Layout.clamp(-9_000_000, 9_000_000) == {-1_000_000, 1_000_000}
+    end
+
+    test "the bounds say how far the stage reaches there, and keep their size from zero" do
+      {:ok, graph} =
+        Graph.builder(%{containers: [%{id: "a", x: 300, y: 200}, %{id: "b", x: -350, y: -40}]})
+
+      size = Layout.size(graph, Graph.get(graph, "a"))
+
+      assert Layout.bounds(graph) ==
+               %{w: 300 + size.w + 8, h: 200 + size.h + 8, left: 358, top: 48}
+
+      {:ok, right} = Graph.builder(%{containers: [%{id: "a", x: 300, y: 200}]})
+      assert %{left: 0, top: 0} = Layout.bounds(right)
+    end
+
+    test "one let go on another settles at the nearest free place, left of it or above it too" do
+      {:ok, graph} =
+        Graph.builder(%{containers: [%{id: "a", x: 8, y: 8}, %{id: "b", x: 900, y: 8}]})
+
+      %{w: w, h: h} = Layout.size(graph, Graph.get(graph, "a"))
+
+      assert [_drop, %{kind: :place, id: "b", x: x, y: 8}] =
+               Layout.settled(graph, [%{kind: :place, id: "b", x: 20 - w, y: 8}])
+
+      assert x + w < 8
+
+      assert [_drop, %{kind: :place, id: "b", x: 8, y: y}] =
+               Layout.settled(graph, [%{kind: :place, id: "b", x: 8, y: 20 - h}])
+
+      assert y + h < 8
+    end
+
+    test "under everything is under the lowest box, also when all of them are above zero" do
+      box = %{x: -300, y: -900, w: 262, h: 100}
+      wall = for n <- 0..40, do: %{box | x: -6000 + n * 290, w: 290, h: 40_000, y: -41_000}
+
+      assert {_x, y} = Place.free({0, -20_000}, {262, 100}, [box | wall], gap: 24, edge: nil)
+      assert y < 0
     end
   end
 

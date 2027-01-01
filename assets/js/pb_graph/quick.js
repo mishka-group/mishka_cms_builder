@@ -19,13 +19,15 @@
 // the person may see it) and filtered here as they are typed. Up and Down move through them,
 // Enter picks, Escape or a press outside closes it with nothing added.
 
+import { spot } from "./geometry.js";
+
 const WIDTH = 248;
 
 export const Quick = {
   // Opens the search at the screen point `x`, `y`, for `target`: `{x, y}` on the stage, `{edge}`
   // or `{after}`.
   async openQuick(x, y, target) {
-    if (this.el.dataset.editable !== "true") return this.note(this.el.dataset.noteWatching);
+    if (this.el.dataset.editable !== "true") return void this.watching();
     this.closeQuick();
     const pop = this.el.querySelector("[data-graph-quick]");
     if (!pop) return;
@@ -167,10 +169,7 @@ export const Quick = {
   quickDouble(event) {
     if (!this.background(event)) return;
     const at = this.stagePoint(event.clientX, event.clientY);
-    this.openQuick(event.clientX, event.clientY, {
-      x: Math.max(8, Math.round(at.x)),
-      y: Math.max(8, Math.round(at.y)),
-    });
+    this.openQuick(event.clientX, event.clientY, spot(at));
   },
 
   quickPlus(event) {
@@ -210,6 +209,6 @@ export const Quick = {
     const rect = this.viewport().getBoundingClientRect();
     const [cx, cy] = [rect.left + rect.width / 2, rect.top + rect.height / 2];
     const at = this.stagePoint(cx, cy);
-    this.openQuick(cx, cy, { x: Math.max(8, Math.round(at.x)), y: Math.max(8, Math.round(at.y)) });
+    this.openQuick(cx, cy, spot(at));
   },
 };

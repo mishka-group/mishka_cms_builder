@@ -191,7 +191,6 @@ defmodule MishkaCmsBuilder.Graph.Route.Search do
     |> Enum.sort_by(&(abs(&1 - a) + abs(&1 - b)))
     |> Enum.take(2 * @tries)
     |> Enum.concat(outside(everywhere))
-    |> Enum.filter(&(&1 >= 0))
     |> Enum.find_value(fn lane ->
       points = path.(lane)
       if clear?(points, field), do: {:corridor, points}
@@ -224,7 +223,6 @@ defmodule MishkaCmsBuilder.Graph.Route.Search do
     rects
     |> Enum.flat_map(fn rect -> [elem(rect, low) - 1, elem(rect, high) + 1] end)
     |> Enum.concat(own)
-    |> Enum.filter(&(&1 >= 0))
     |> Enum.uniq()
     |> Enum.sort()
     |> List.to_tuple()

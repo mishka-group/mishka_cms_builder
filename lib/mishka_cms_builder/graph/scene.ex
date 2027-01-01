@@ -44,7 +44,7 @@ defmodule MishkaCmsBuilder.Graph.Scene do
   defstruct graph: nil,
             boxes: %{},
             routes: %{},
-            bounds: %{w: 8, h: 8},
+            bounds: %{w: 8, h: 8, left: 0, top: 0},
             drawn: [],
             unplaced: []
 
@@ -54,7 +54,9 @@ defmodule MishkaCmsBuilder.Graph.Scene do
     * `graph` — the graph the scene was built from;
     * `boxes` — the box of every container and every node in a container, by id;
     * `routes` — the line of every edge whose two ends have a box, by the edge's id;
-    * `bounds` — the box every container on the stage fits in, from the stage's top left corner;
+    * `bounds` — the box every container on the stage fits in
+      (`MishkaCmsBuilder.Graph.Layout.bounds/2`): the stage's size right of and under its zero
+      point, and how far it reaches left of and above it;
     * `drawn` — the containers in the order they are drawn, each inner one after its parent;
     * `unplaced` — the ids of the edges that have no line, because an end has no box.
   """
@@ -62,7 +64,7 @@ defmodule MishkaCmsBuilder.Graph.Scene do
           graph: Graph.t() | nil,
           boxes: %{String.t() => Layout.box()},
           routes: %{String.t() => Route.t()},
-          bounds: %{w: non_neg_integer(), h: non_neg_integer()},
+          bounds: Layout.bounds(),
           drawn: [Container.t()],
           unplaced: [String.t()]
         }

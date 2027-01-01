@@ -15,7 +15,7 @@ defmodule MishkaCmsBuilder.Graph.Op do
   | `:add_container` | `item` | adds a container; an `item` without an `id` gets one |
   | `:add_node` | `item` | adds a node to `container` (none in a graph without containers), at `index` among what it holds or last |
   | `:move_node` | `id`, `container` | moves a node to `index` among what another (or its own) container holds |
-  | `:place` | `id`, `x`, `y` | puts a container's top left corner at `x`, `y`, never past the stage's 8 px edge |
+  | `:place` | `id`, `x`, `y` | puts a container's top left corner at `x`, `y`, counted from the stage's zero point: negative is left of it or above it |
   | `:nest` | `id` | puts a container inside `container`, at `index` among what it holds or last, or back on the stage when `container` is empty; never inside itself or one of its own |
   | `:rename` | `id`, `label` | renames a container, a node or an edge |
   | `:set_data` | `id`, `path` | puts `value` at `path` in an item's `data`; `nil` takes the key out |

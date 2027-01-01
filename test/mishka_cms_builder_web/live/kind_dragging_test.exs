@@ -157,6 +157,120 @@ defmodule MishkaCmsBuilderWeb.Live.KindDraggingTest do
     for edge <- ~w(p1 p2 p3 p4), do: assert(d(again, edge) == drawn[edge])
   end
 
+  describe "a card carried left of and above every other" do
+    defp put(view, id, x, y) do
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_place", %{"id" => id, "x" => x, "y" => y})
+
+      assert_reply(view, %{ok: true})
+    end
+
+    test "stays there, on stage that reaches there, after a reload and in a second editor",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      {:ok, second, _html} = live(conn, @path)
+
+      assert view |> has_element?("#pb-graph-stage[data-left='0'][data-top='0']")
+      put(view, "done", -350, -240)
+      {:ok, again, _html} = live(conn, @path)
+
+      for page <- [view, second, again] do
+        settled(page)
+        assert page |> has_element?("#pb-graph-container-done[data-x='-350'][data-y='-240']")
+
+        assert page
+               |> has_element?(
+                 "#pb-graph-stage[data-left='358'][data-top='248'][style*='margin-left:358px'][style*='margin-top:248px']"
+               )
+      end
+
+      assert d(again, "p3") == d(view, "p3")
+      assert d(second, "p3") == d(view, "p3")
+    end
+
+    test "is on the minimap, and Tidy up brings it back beside the rest", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      put(view, "done", -350, -240)
+
+      places =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=graph-minimap-box]")
+        |> LazyHTML.attribute("style")
+        |> Enum.map(&Regex.run(~r/^left:(-?\d+)px; top:(-?\d+)px/, &1, capture: :all_but_first))
+        |> Enum.map(fn place -> Enum.map(place, &String.to_integer/1) end)
+
+      assert length(places) == length(session().document.containers)
+      assert Enum.all?(places, fn [x, y] -> x >= 0 and y >= 0 end)
+      assert [[_x, 1]] = Enum.filter(places, fn [x, _y] -> x <= 2 end)
+
+      view |> element("#pb-kind-tool-tidy") |> render_click()
+      assert Enum.all?(session().document.containers, &(&1.x >= 8 and &1.y >= 8))
+      assert view |> has_element?("#pb-graph-stage[data-left='0'][data-top='0']")
+    end
+  end
+
+  describe "where a held card lands" do
+    test "is answered when another card is in its way, and is where the release puts it",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      graph = session().document
+      check = Graph.get(graph, "check")
+      done = Graph.get(graph, "done")
+      {dx, dy} = {check.x + 20 - done.x, check.y + 20 - done.y}
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_drag", %{"ids" => ["done"], "dx" => dx, "dy" => dy})
+
+      assert_reply(view, %{lands: %{"done" => [x, y]} = lands})
+      assert map_size(lands) == 1
+      refute {x, y} == {check.x + 20, check.y + 20}
+      assert session().document == graph
+
+      put(view, "done", check.x + 20, check.y + 20)
+      assert %{x: ^x, y: ^y} = Graph.get(session().document, "done")
+    end
+
+    test "is not answered over free stage", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_drag", %{"ids" => ["done"], "dx" => -5000, "dy" => -5000})
+
+      assert_reply(view, %{lands: lands})
+      assert lands == %{}
+    end
+
+    test "is answered for a card carried out of the one that holds it", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      canvas = element(view, "#pb-graph")
+      render_hook(canvas, "graph_nest", %{"id" => "done", "container" => "check"})
+      scene = Scene.build(session().document, Scene.options(GraphDemo))
+      {held, start} = {scene.boxes["done"], scene.boxes["start"]}
+
+      render_hook(canvas, "graph_drag", %{
+        "ids" => ["done"],
+        "dx" => start.x + 20 - held.x,
+        "dy" => start.y + 20 - held.y
+      })
+
+      assert_reply(view, %{lands: %{"done" => [x, y]}})
+
+      render_hook(canvas, "graph_nest", %{
+        "id" => "done",
+        "container" => "",
+        "x" => start.x + 20,
+        "y" => start.y + 20
+      })
+
+      assert %{parent: nil, x: ^x, y: ^y} = Graph.get(session().document, "done")
+    end
+  end
+
   test "the canvas hands the hook the kind's guide distance and grid", %{conn: conn} do
     {:ok, view, _html} = live(conn, @path)
 

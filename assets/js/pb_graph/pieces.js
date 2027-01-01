@@ -18,7 +18,7 @@
 // picked, as before. The browser's own drag and drop is kept off these, so it never steals the
 // pointer.
 
-import { cardAt, dropIndex, nearestEdge, readPoints } from "./geometry.js";
+import { cardAt, dropIndex, nearestEdge, readPoints, spot } from "./geometry.js";
 
 const TRAVEL = 4;
 const GHOST_OFFSET = 14;
@@ -42,7 +42,7 @@ export const Pieces = {
     const move = (moved) => {
       if (Math.hypot(moved.clientX - startX, moved.clientY - startY) < TRAVEL) return;
       stop();
-      this.note(this.el.dataset.noteWatching);
+      this.watching();
     };
     const stop = () => {
       window.removeEventListener("pointermove", move);
@@ -123,10 +123,7 @@ export const Pieces = {
 
     piece.stage =
       !over && !edge && inStage && piece.kind === "entry"
-        ? {
-            x: Math.max(8, Math.round(at.x) - GHOST_OFFSET),
-            y: Math.max(8, Math.round(at.y) - GHOST_OFFSET),
-          }
+        ? spot({ x: at.x - GHOST_OFFSET, y: at.y - GHOST_OFFSET })
         : null;
     const viewport = this.viewport();
     if (viewport && piece.stage) viewport.dataset.dropStage = "true";

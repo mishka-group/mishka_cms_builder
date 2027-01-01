@@ -559,7 +559,10 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
 
       kept = view |> attribute("#pb-graph-note", "phx-mounted") |> JSON.decode!()
 
-      assert Enum.any?(kept, &match?(["ignore_attrs", %{"attrs" => ["data-shown"]}], &1))
+      assert Enum.any?(
+               kept,
+               &match?(["ignore_attrs", %{"attrs" => ["data-shown", "data-way"]}], &1)
+             )
     end
 
     test "an icon a kind's menu item names is drawn when the set holds it, and leaves room when not" do

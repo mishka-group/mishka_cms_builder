@@ -556,17 +556,17 @@ defmodule MishkaCmsBuilderWeb.Live.StatefulCanvasTest do
       assert_push_event(canvas, "pb:leave-preview", %{})
     end
 
-    # THE BAR POINTED AT A MENU THAT WAS NOT THERE. The top bar draws Preview's "Open in a new tab"
-    # only once autosave has written a draft with a shareable link, and the bar named it from the
-    # first second of a page with none. It now says the entry comes with the saved draft, which is
-    # true on either side of the first autosave.
+    # THE BAR POINTED AT AN ENTRY THAT WAS NOT THERE. Preview's menu has "Open in a new tab" only
+    # once autosave has written a draft with a shareable link, and the bar named it from the first
+    # second of a page with none. It now says the entry comes with the saved draft, which is true on
+    # either side of the first autosave.
     test "says the new tab comes with a saved draft, before and after there is one", %{
       conn: conn,
       previewed: page
     } do
       {view, canvas, _heading} = preview(conn, page)
 
-      refute has_element?(view, "#pb-preview-menu")
+      refute has_element?(view, "#pb-preview-tab")
 
       assert has_element?(
                canvas,
@@ -579,7 +579,7 @@ defmodule MishkaCmsBuilderWeb.Live.StatefulCanvasTest do
       {:ok, _session} = EditorSession.set_preview(token(view), true)
       render(canvas)
 
-      assert has_element?(view, "#pb-preview-menu")
+      assert has_element?(view, "#pb-preview-tab")
       assert has_element?(canvas, "#pb-preview-bar-text", "once a draft is saved")
     end
 

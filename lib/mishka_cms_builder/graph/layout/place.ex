@@ -22,14 +22,15 @@ defmodule MishkaCmsBuilder.Graph.Layout.Place do
 
   @doc """
   The top left corner nearest `{x, y}` where a `{w, h}` box keeps `gap` from every box in
-  `others`, never past the stage's `edge`.
+  `others`. With `edge: {x, y}` it never lies left of or above that corner; without it every side
+  of a box is as good as another.
   """
   @spec free({integer(), integer()}, {pos_integer(), pos_integer()}, [box()], keyword()) ::
           {integer(), integer()}
   def free({x, y}, {w, h}, others, opts) do
     gap = Keyword.fetch!(opts, :gap)
-    edge = Keyword.fetch!(opts, :edge)
-    wanted = {max(x, edge), max(y, edge)}
+    edge = opts[:edge]
+    wanted = inside({x, y}, edge)
 
     search([wanted], wanted, {w, h}, others, gap, edge, %{}, @rounds) ||
       under(wanted, others, gap)
@@ -68,12 +69,15 @@ defmodule MishkaCmsBuilder.Graph.Layout.Place do
           {box.x - gap - w, y},
           {x, box.y - gap - h}
         ],
-        elem(at, 0) >= edge and elem(at, 1) >= edge,
+        at == inside(at, edge),
         do: at
   end
 
+  defp inside(at, nil), do: at
+  defp inside({x, y}, {left, top}), do: {max(x, left), max(y, top)}
+
   defp under({x, _y}, others, gap) do
-    bottom = Enum.reduce(others, 0, &max(&2, &1.y + &1.h))
+    bottom = others |> Enum.map(&(&1.y + &1.h)) |> Enum.max()
     {x, bottom + gap}
   end
 

@@ -19,8 +19,10 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   ordered to cut crossings and each container sits level with what feeds it
   (`MishkaCmsBuilder.Graph.Layout.Order`); see `tidy/2`.
 
-  Nothing is ever put left of or above the stage's 8 px edge: `clamp/2` is what a drag and a
-  `place` op go through.
+  A container may stand to every side of the others: `x` and `y` are counted from the stage's zero
+  point and may be negative, left of it or above it, and `bounds/2` says how far the stage reaches
+  there. Tidy up starts at the stage's 8 px corner (`edge/0`). `clamp/2`, which a drag and a
+  `place` op go through, only keeps a place on a stage that can be drawn.
 
   Sizes come in stage pixels; `opts` may give `:width`, the kind's `container_width`.
 
@@ -60,6 +62,7 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   @gap_x 96
   @gap_y 40
   @settle 16
+  @furthest 1_000_000
   @lane 8
   @lanes 12
   @down_gap 56
@@ -67,6 +70,14 @@ defmodule MishkaCmsBuilder.Graph.Layout do
 
   @typedoc "A box on the stage: its top left corner and its size, in stage pixels."
   @type box :: %{x: integer(), y: integer(), w: pos_integer(), h: pos_integer()}
+
+  @typedoc "The stage's reach from its zero point, to each of its four sides (`bounds/2`)."
+  @type bounds :: %{
+          w: non_neg_integer(),
+          h: non_neg_integer(),
+          left: non_neg_integer(),
+          top: non_neg_integer()
+        }
 
   @doc "The graph with every container on the stage put in its place."
   @callback tidy(Graph.t(), keyword()) :: Graph.t()
@@ -77,7 +88,7 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   @doc "The `place` ops that make room after the containers in `moved` were placed or grew."
   @callback settle(Graph.t(), [String.t()], keyword()) :: [map()]
 
-  @doc "The stage edge nothing is placed beyond, in pixels."
+  @doc "The stage's corner, in pixels from its zero point on both axes: where Tidy up starts."
   @spec edge() :: pos_integer()
   def edge, do: @edge
 
@@ -230,19 +241,25 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   end
 
   @doc """
-  The box every container fits in, from the stage's top left corner: the stage's size. An empty
-  graph is the edge alone. In place of `opts` it takes the graph's `boxes/2`, already worked out.
+  The box every container fits in, which is the stage's size: `w` and `h` right of and under its
+  zero point, `left` and `top` how far it reaches left of and above it, 0 while nothing stands
+  there. An empty graph is the edge alone. In place of `opts` it takes the graph's `boxes/2`,
+  already worked out.
   """
-  @spec bounds(Graph.t(), keyword() | %{String.t() => box()}) ::
-          %{w: non_neg_integer(), h: non_neg_integer()}
+  @spec bounds(Graph.t(), keyword() | %{String.t() => box()}) :: bounds()
   def bounds(graph, opts_or_boxes \\ [])
 
   def bounds(%Graph{} = graph, boxes) when is_map(boxes) do
     graph
     |> Graph.top()
     |> Enum.flat_map(&List.wrap(boxes[&1.id]))
-    |> Enum.reduce(%{w: @edge, h: @edge}, fn box, acc ->
-      %{w: max(acc.w, box.x + box.w + @edge), h: max(acc.h, box.y + box.h + @edge)}
+    |> Enum.reduce(%{w: @edge, h: @edge, left: 0, top: 0}, fn box, acc ->
+      %{
+        w: max(acc.w, box.x + box.w + @edge),
+        h: max(acc.h, box.y + box.h + @edge),
+        left: max(acc.left, @edge - box.x),
+        top: max(acc.top, @edge - box.y)
+      }
     end)
   end
 
@@ -253,7 +270,8 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   quick add on the bare stage), else right of the container `opts[:near]` names when it is on the
   stage, else under the last container on the stage, else at the stage's top left corner; in
   each case at the nearest place where it touches no other container
-  (`MishkaCmsBuilder.Graph.Layout.Place.free/4`).
+  (`MishkaCmsBuilder.Graph.Layout.Place.free/4`). It goes left of or above the stage's 8 px corner
+  only as far as a container already stands there, or the wanted place is there.
   """
   @spec land(Graph.t(), map(), keyword()) :: {integer(), integer()}
   def land(%Graph{} = graph, _container, opts \\ []) do
@@ -269,7 +287,14 @@ defmodule MishkaCmsBuilder.Graph.Layout do
         {nil, nil, nil} -> {@edge, @edge}
       end
 
-    Place.free(wanted, size, tops, gap: @gap_y, edge: @edge)
+    Place.free(wanted, size, tops, gap: @gap_y, edge: corner(wanted, tops))
+  end
+
+  defp corner({x, y}, tops) do
+    {
+      tops |> Enum.map(& &1.x) |> Enum.min(fn -> x end) |> min(x) |> min(@edge),
+      tops |> Enum.map(& &1.y) |> Enum.min(fn -> y end) |> min(y) |> min(@edge)
+    }
   end
 
   defp near(graph, boxes, id) do
@@ -367,7 +392,7 @@ defmodule MishkaCmsBuilder.Graph.Layout do
             {[], acc}
 
           _crowded ->
-            {x, y} = Place.free({box.x, box.y}, {box.w, box.h}, others, gap: @gap_y, edge: @edge)
+            {x, y} = Place.free({box.x, box.y}, {box.w, box.h}, others, gap: @gap_y)
             {[%{kind: :place, id: id, x: x, y: y}], Map.put(acc, id, %{box | x: x, y: y})}
         end
       end)
@@ -448,9 +473,14 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   @spec label_width(String.t()) :: pos_integer()
   def label_width(text), do: String.length(text) * 7 + 22
 
-  @doc "`x` and `y` moved inside the stage: never left of or above the #{@edge} px edge."
+  @doc """
+  `x` and `y` kept on a stage that can be drawn: at most #{@furthest} px from its zero point, to
+  every side of it. Left of it and above it are places like any other.
+  """
   @spec clamp(integer(), integer()) :: {integer(), integer()}
-  def clamp(x, y) when is_integer(x) and is_integer(y), do: {max(x, @edge), max(y, @edge)}
+  def clamp(x, y) when is_integer(x) and is_integer(y), do: {reachable(x), reachable(y)}
+
+  defp reachable(px), do: px |> max(-@furthest) |> min(@furthest)
 
   @doc """
   The graph with every container on the stage put in its place for Tidy up. Nodes and edges are

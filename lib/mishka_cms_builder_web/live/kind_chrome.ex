@@ -107,6 +107,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
         hold_editable?: Map.get(assigns, :holds?, assigns.hold.mine?),
         editable?: assigns.hold.mine? and not read_only?(assigns),
         watching: watching(assigns),
+        way_out: way_out(assigns),
         refusal: refusal(assigns),
         locked: KindHost.locked_said(assigns),
         footer: footer(assigns.kind_host.kind),
@@ -333,6 +334,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             library?={@kind_host.palette != []}
             editable?={@hold.mine? and not @read_only?}
             watching={@watching}
+            way_out={@way_out}
             problems={@findings}
             overlay={@overlay}
             marks={@marks}
@@ -530,10 +532,17 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
   defp read_only?(assigns), do: assigns[:preview] != nil or assigns[:looking] != nil
 
-  # What a page that only watches says to a person who tries to change something (`nil` while the
-  # page holds the draft): the Library is muted by it and the canvas answers a drag with it.
+  # What a page that may not change the draft now says to a person who tries (`nil` while it may):
+  # the Library is muted by it and the canvas answers a press, a drag and an arrow key with it. The
+  # canvas puts the way out of it beside the sentence, when it is this page's own to take.
   defp watching(%{hold: %{mine?: true}}), do: nil
-  defp watching(assigns), do: KindHost.watching_said(assigns)
+  defp watching(assigns), do: KindHost.locked_said(assigns)
+
+  defp way_out(%{looking: %{}}),
+    do: %{label: gettext("Back to the draft"), event: "snapshot_leave"}
+
+  defp way_out(%{preview: %{}}), do: %{label: gettext("Back to editing"), event: "preview_leave"}
+  defp way_out(_assigns), do: nil
 
   # Why this page may not publish now, said by the top bar's Publish and the Audit alike: nil while
   # it holds the draft; the host's frozen sentence while a preview runs or a version is looked at;

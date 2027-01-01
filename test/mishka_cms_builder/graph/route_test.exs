@@ -83,6 +83,55 @@ defmodule MishkaCmsBuilder.Graph.RouteTest do
     end
   end
 
+  describe "left of and above the stage's zero point" do
+    defp card(x, y), do: %{x: x, y: y, w: 262, h: 120}
+
+    defp shifted({x, y}, {dx, dy}), do: {x + dx, y + dy}
+
+    # Cards in each other's way, two lines back and one round a card between its ends, so the
+    # middle lane, the outer lane, a corridor and the search all have a line.
+    test "a line is the one the same cards have further right and down" do
+      boxes = %{
+        "a" => card(2000, 2000),
+        "b" => card(2400, 2000),
+        "c" => card(2800, 2000),
+        "d" => card(2400, 2300),
+        "e" => card(2000, 2300)
+      }
+
+      edges =
+        for {from, to} <- [{"a", "b"}, {"a", "c"}, {"c", "a"}, {"d", "b"}, {"e", "c"}, {"c", "e"}],
+            do: %{id: from <> to, from: from, to: to, label: nil, tone: :plain}
+
+      opts = [ports: [sides: [:left, :right, :top, :bottom], anchor: :header], edge: [lane: 8]]
+      by = {-3100, -2700}
+      moved = Map.new(boxes, fn {id, box} -> {id, %{box | x: box.x - 3100, y: box.y - 2700}} end)
+
+      for sides <- [opts, []] do
+        here = Route.routes(%{boxes: boxes, edges: edges}, sides)
+        there = Route.routes(%{boxes: moved, edges: edges}, sides)
+
+        for %{id: id} <- edges do
+          assert there[id].points == Enum.map(here[id].points, &shifted(&1, by)), id
+          assert there[id].shape == here[id].shape
+        end
+      end
+    end
+
+    test "the outer lane of two cards at the left edge runs left of both" do
+      boxes = %{"a" => card(0, 0), "b" => card(0, 400)}
+
+      for {side, axis} <- [left: 0, top: 1] do
+        boxes = if side == :top, do: %{boxes | "b" => card(400, 0)}, else: boxes
+        opts = [ports: [sides: [side], anchor: :center]]
+        edge = %{id: "e", from: "a", to: "b", label: nil, tone: :plain}
+        %{"e" => route} = Route.routes(%{boxes: boxes, edges: [edge]}, opts)
+
+        assert Enum.min(Enum.map(route.points, &elem(&1, axis))) < 0, "#{side}"
+      end
+    end
+  end
+
   describe "an edge from a box to itself" do
     defp loop(id, box_id, label),
       do: %{id: id, from: box_id, to: box_id, label: label, tone: :loop}

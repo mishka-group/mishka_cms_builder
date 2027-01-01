@@ -2315,7 +2315,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
     socket
     |> assign(:readdress?, false)
-    |> kept_notices()
+    |> Shell.kept_notices()
     |> push_patch(to: path <> "?" <> URI.encode_query(query), replace: true)
   end
 
@@ -2337,11 +2337,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   end
 
   defp toast_action(_kind, _message, _action), do: nil
-
-  # A patch from the server keeps only the notices said in the same event, so every notice on
-  # the page is said again: a refusal still shows after the card it was about is chosen.
-  defp kept_notices(%{assigns: %{flash: flash}} = socket),
-    do: Enum.reduce(flash, socket, fn {kind, message}, acc -> put_flash(acc, kind, message) end)
 
   defp selection_query(kind, {type, id}),
     do: %{Info.editor_selection_params!(kind)[type] => id}
