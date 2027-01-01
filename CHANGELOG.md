@@ -43,6 +43,9 @@
 - The way back from a component's editor leads to the draft it was opened from
 - The Assets sheet draws its upload box and "+ Folder" only for a person who may add media. Who edits pages without that
   permission still picks any file, and a line says whom to ask; the box was there for everybody and the file was refused
+- Page settings, a new folder and "Connect an agent" close by a press beside them. Page settings and the new folder ask
+  "Discard your changes?" first while something typed would go with them, by their X and Escape too, which dropped it
+  without a word; "Connect an agent" stays once it shows a key, which is shown once
 - A draft that another tab of the same session wrote, or an assistant, is the page's own from then on: its title,
   description, share picture, address and layout go live when this tab publishes. They were left out, and the draft was
   removed with them in it
