@@ -21,7 +21,7 @@ import {
 } from "./pb_drop.js";
 import { mentionAt, withMention } from "./pb_mention.js";
 import PbGraph from "./pb_graph.js";
-import { closesItself, modalOpen } from "./pb_graph/keys.js";
+import { CLOSES_ITSELF, closesItself, modalOpen } from "./pb_graph/keys.js";
 import { clipKey, keptClip } from "./pb_graph/menu.js";
 import {
   byRecency,
@@ -1133,6 +1133,20 @@ const PbShortcuts = {
       ({ accepts, field, refusals }) => hintsAwaited && spreadHints(accepts, field, refusals),
     );
 
+    // A BOX THAT ASKS SOMETHING INSIDE A WINDOW, such as the one of a sheet's tab, marks its Cancel
+    // `data-pb-cancel`: Escape presses that, and the window stays. Heard before the window's own
+    // Escape; a question over it, or another window, keeps the key.
+    this.onBoxEscape = (event) => {
+      if (event.key !== "Escape" || event.repeat) return;
+      const windows = document.querySelectorAll(CLOSES_ITSELF);
+      const cancel = windows.length === 1 && windows[0].querySelector("[data-pb-cancel]");
+      if (!cancel) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      cancel.click();
+    };
+    window.addEventListener("keydown", this.onBoxEscape, true);
+
     this.onKey = (event) => {
       // A HELD key auto-repeats about thirty times a second, and every one of these shortcuts is a
       // document mutation: leaning on ⌘Z walks the whole undo stack off the end, on Delete removes a
@@ -1229,6 +1243,7 @@ const PbShortcuts = {
     this.el.addEventListener("pb:step", this.onStep);
   },
   destroyed() {
+    window.removeEventListener("keydown", this.onBoxEscape, true);
     window.removeEventListener("keydown", this.onKey);
     window.removeEventListener("message", this.onMessage);
     window.removeEventListener("dragend", this.onDragEnd, true);

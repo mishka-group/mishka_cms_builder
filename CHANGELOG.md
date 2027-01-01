@@ -1,5 +1,7 @@
 # Changelog for MishkaCmsBuilder 0.0.6
 
+- Escape closes a box that asks something inside a window, and the window stays, when the box marks its Cancel with
+  `data-pb-cancel`
 - History says a new name once: "Renamed to Send it back", with no second "Send it back" after it
 - The bars that offer to carry on in a draft or to resume unsaved work keep a width to read them at: on a narrow canvas their
   buttons go under the sentence, which was squeezed to a word a line
