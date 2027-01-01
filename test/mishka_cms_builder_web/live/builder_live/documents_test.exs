@@ -50,6 +50,33 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       view
     end
 
+    # A second tab on the session `view` is on.
+    defp same_session(conn, page, view) do
+      {:ok, tab, _html} =
+        live(conn, "/admin/dashboard/runtime/builder/page/#{page.id}?session=#{token(view)}")
+
+      settled(tab)
+    end
+
+    # A draft made beside the editor and handed to its session, as an assistant makes one.
+    defp given_draft!(view, page, fields) do
+      actor = create_admin("giver@example.com")
+      {:ok, draft} = Drafts.autosave("page", page, page.template, actor, nil, "Given", nil)
+
+      draft =
+        draft
+        |> Ash.Changeset.for_update(:master_update, fields, actor: actor)
+        |> Ash.update!()
+
+      {:ok, _session} =
+        EditorSession.mark_saved(token(view), draft_id: draft.id, draft_label: draft.label)
+
+      _heard = render(view)
+      draft
+    end
+
+    defp drafts(page), do: Drafts.list("page", page, create_admin("reader@example.com"))
+
     defp reread!(resource, id) do
       resource
       |> Ash.Query.for_read(:read_any, %{}, authorize?: false)
@@ -321,6 +348,92 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       assert stored_tag(live, "property", "og:image").content == "/uploads/drafted.png"
       refute unmarked(live.template) =~ "Contact Us", "the markup did not go with them"
       assert unmarked(live.template) =~ "Reach out any time."
+    end
+
+    # The second tab is held while the first writes, so the first is the one that makes the draft.
+    test "a tab that did not write the draft publishes the settings another tab saved in it", %{
+      conn: conn,
+      page: page
+    } do
+      {:ok, writer, _html} = open_builder(conn, page)
+      publisher = same_session(conn, page, writer)
+
+      :sys.suspend(publisher.pid)
+      draft_id = autosave!(writer)
+      :sys.resume(publisher.pid)
+      settled(publisher)
+      assert editor(publisher).draft_id == draft_id
+
+      open_settings(writer)
+
+      writer
+      |> form(settings_form("page-draft"), %{"form" => %{"title" => "Written in the other tab"}})
+      |> render_submit()
+
+      publisher |> element("#pb-stage-publish-now") |> render_click()
+
+      assert unmarked(reread!(MishkaCmsCore.Runtime.Page, page.id).title) ==
+               "Written in the other tab"
+    end
+
+    test "a draft the session was given by somebody else is the page's from then on", %{
+      conn: conn,
+      page: page
+    } do
+      {:ok, view, _html} = open_builder(conn, page)
+      draft = given_draft!(view, page, %{title: "Given title"})
+
+      open_settings(view)
+      assert has_element?(view, "#pb-settings-draft-note")
+      assert has_element?(view, settings_form("page-draft") <> ~s( [value="Given title"]))
+      render_click(view, "close_settings")
+
+      view |> element("#pb-stage-publish-now") |> render_click()
+      assert unmarked(reread!(MishkaCmsCore.Runtime.Page, page.id).title) == "Given title"
+      refute Enum.any?(drafts(page), &(&1.id == draft.id))
+    end
+
+    test "what is typed in the settings stays when a draft arrives, and wins when it is saved", %{
+      conn: conn,
+      page: page
+    } do
+      {:ok, view, _html} = open_builder(conn, page)
+      open_settings(view)
+
+      view
+      |> form(settings_form("page"), %{"form" => %{"title" => "Typed by a person"}})
+      |> render_change()
+
+      draft = given_draft!(view, page, %{title: "Given title", description: "Given words."})
+      assert has_element?(view, settings_form("page") <> ~s( [value="Typed by a person"]))
+
+      view |> form(settings_form("page")) |> render_submit()
+      _followed = render(view)
+
+      kept = reread!(MishkaCmsCore.Runtime.PageDraft, draft.id)
+      assert unmarked(kept.title) == "Typed by a person"
+      assert unmarked(kept.description) == "Given words."
+    end
+
+    test "what is typed in the settings stays when this page's own first draft is written", %{
+      conn: conn,
+      page: page
+    } do
+      {:ok, view, _html} = open_builder(conn, page)
+      open_settings(view)
+
+      view
+      |> form(settings_form("page"), %{"form" => %{"title" => "Typed by a person"}})
+      |> render_change()
+
+      draft_id = autosave!(view)
+      assert has_element?(view, settings_form("page") <> ~s( [value="Typed by a person"]))
+
+      view |> form(settings_form("page")) |> render_submit()
+      _followed = render(view)
+
+      assert unmarked(reread!(MishkaCmsCore.Runtime.PageDraft, draft_id).title) ==
+               "Typed by a person"
     end
 
     # THE EDITOR'S OWN SAVE IS NOT SOMEBODY ELSE'S CHANGE. A setting saved to the page itself while
