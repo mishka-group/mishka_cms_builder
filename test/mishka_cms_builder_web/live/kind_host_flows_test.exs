@@ -1335,6 +1335,47 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
     end
   end
 
+  describe "what the canvas says when nothing may change" do
+    defp said(view) do
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#pb-graph")
+      |> LazyHTML.attribute("data-note-watching")
+      |> hd()
+      |> unmarked()
+    end
+
+    test "names the running try, with the way back to editing", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      refute has_element?(view, "#pb-graph-note-way")
+
+      render_hook(view, "preview_toggle", %{})
+      assert has_element?(view, "#pb-graph[data-editable=false]")
+
+      assert said(view) ==
+               "Nothing can change while this runs. Press \"Back to editing\" to change it."
+
+      assert has_element?(view, "#pb-graph-note-way[data-graph-note-way]", "Back to editing")
+      view |> element("#pb-graph-note-way") |> render_click()
+
+      assert has_element?(view, "#pb-graph[data-editable=true]")
+      refute has_element?(view, "[data-testid=kind-preview-bar]")
+      refute has_element?(view, "#pb-graph-note-way")
+    end
+
+    test "names the old version looked at, with the way back to the draft", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      render_hook(view, "snapshot_look", %{"ref" => "version:v2"})
+
+      assert said(view) == "You are looking at v2. Go back to the draft to change it."
+      view |> element("#pb-graph-note-way", "Back to the draft") |> render_click()
+
+      assert has_element?(view, "#pb-graph[data-editable=true]")
+      refute has_element?(view, "#pb-graph-note-way")
+    end
+  end
+
   describe "a watcher" do
     setup do
       register!(MishkaCmsBuilder.Test.HeldKind.Plugin, "builder:kinds")
@@ -1413,6 +1454,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
                "#pb-graph[data-editable=false][data-note-watching*='ask them']"
              )
 
+      refute has_element?(second, "#pb-graph-note-way")
       assert has_element?(second, ".opacity-60 #pb-kind-entry-steps-log")
       refute has_element?(first, "#pb-graph[data-note-watching*='ask them']")
       refute has_element?(first, ".opacity-60 #pb-kind-entry-steps-log")

@@ -45,6 +45,17 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   words, or `%{text:, target:}` when it is about another part: then the chip (one mark) or its row
   in the list (several) is a button that chooses that part and scrolls it into view
   (`graph_goto`), by keyboard too; a mark with no target is only words.
+
+  A container may stand to every side of the others. The stage reaches left of and above its zero
+  point by its `margin` (`data-left`, `data-top`, from the scene's bounds), so a card at a negative
+  place has stage under it and every place is still counted from the same point; `PbGraph` keeps
+  the view still when that reach changes. While a card is held over or right against another, a
+  dashed outline shows where the release puts it (`graph_drag`'s `lands`).
+
+  While nothing may be changed (`watching`: another person edits, a try runs, an old version is
+  looked at) a press, a drag and an arrow key move nothing, and the canvas's note says that
+  sentence, with the button out of it when `way_out` names one.
+
   An edge is drawn as the kind's `graph edge` says: its `width` (one more when chosen), and its
   `ends` — `:arrow`, an arrowhead where it enters, or `:dots`, no arrowhead and an 11 px ringed
   port at each end, always shown, above the cards. Its line, ends and badge take its tone's
@@ -263,9 +274,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   The events `PbGraph` pushes:
 
     * `graph_drag` — containers `ids` being dragged by `dx`, `dy` stage pixels: answers the hook
-      with the lines of their edges there (`MishkaCmsBuilder.Graph.Scene.around/4`), as
-      `%{routes: %{edge_id => %{d, points, label}}, seq}`, and changes nothing;
-    * `graph_place` — a container let go at `x`, `y`;
+      with the lines of their edges there (`MishkaCmsBuilder.Graph.Scene.around/4`)
+      and with where the release would put the containers that come too near another
+      (`lands`, the `place` ops of `MishkaCmsBuilder.Graph.Layout.settled/3`), as
+      `%{routes: %{edge_id => %{d, points, label}}, lands: %{id => [x, y]}, seq}`, and changes
+      nothing;
+    * `graph_place` — a container let go at `x`, `y`, from the stage's zero point;
     * `graph_move` — a node let go on a container, at `index` among what it holds, its nodes and
       the containers inside it as drawn (last without one);
     * `graph_connect_start` — a line pressed out of the port of `from`: answers the hook with
@@ -351,6 +365,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   def event("graph_drag", %{"ids" => ids, "dx" => dx, "dy" => dy} = params, session, scene, _ctx)
       when is_list(ids) and is_number(dx) and is_number(dy) do
     graph = session.document
+    opts = Scene.options(session.kind)
 
     moved =
       for id <- ids,
@@ -358,10 +373,14 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
           into: %{},
           do: {id, {x + dx, y + dy}}
 
-    routes = Scene.around(scene, graph, moved, Scene.options(session.kind))
+    routes = Scene.around(scene, graph, moved, opts)
 
     {:reply,
-     %{routes: Map.new(routes, fn {id, route} -> {id, drawn(route)} end), seq: params["seq"]}}
+     %{
+       routes: Map.new(routes, fn {id, route} -> {id, drawn(route)} end),
+       lands: lands(graph, released(graph, scene, ids, {dx, dy}), opts),
+       seq: params["seq"]
+     }}
   end
 
   def event("graph_place", %{"id" => id, "x" => x, "y" => y}, _session, _scene, _ctx)
@@ -602,7 +621,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   def event("graph_paste", params, session, _scene, ctx) do
     at =
       case params do
-        %{"x" => x, "y" => y} when is_integer(x) and is_integer(y) -> {max(x, 8), max(y, 8)}
+        %{"x" => x, "y" => y} when is_integer(x) and is_integer(y) -> {x, y}
         _nowhere -> nil
       end
 
@@ -1270,6 +1289,31 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       label: Tuple.to_list(route.label)
     }
 
+  # The ops a release there makes: each container on the stage placed, or the one carried out of the
+  # container that holds it, put on the stage.
+  defp released(graph, scene, ids, by) do
+    case Enum.map(ids, &Graph.get(graph, &1)) do
+      [%Container{id: id, parent: parent}] when is_binary(parent) ->
+        [%{kind: :nest, id: id, container: ""}, held(id, scene.boxes[id], by)]
+
+      held ->
+        for %Container{id: id, parent: nil} = container <- held, do: held(id, container, by)
+    end
+  end
+
+  defp held(id, %{x: x, y: y}, {dx, dy}),
+    do: %{kind: :place, id: id, x: round(x + dx), y: round(y + dy)}
+
+  # Where the layout puts what comes too near another after those ops, `[x, y]` by id.
+  defp lands(_graph, [], _opts), do: %{}
+
+  defp lands(graph, ops, opts) do
+    graph
+    |> Layout.settled(ops, opts)
+    |> Enum.drop(length(ops))
+    |> Map.new(&{&1.id, [&1.x, &1.y]})
+  end
+
   # GROUPING FROM THE KEYBOARD AND THE MENU. What is grouped sits side by side: every one in the
   # same container (steps and groups alike), or every one a group on the stage.
   defp grouped(%{document: graph, kind: kind}, ids) do
@@ -1671,7 +1715,14 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   attr(:watching, :string,
     default: nil,
-    doc: "what to say over a drag or a press that would change a graph this page only watches"
+    doc:
+      "what to say over a drag, a press or an arrow key that would change a graph nobody may now"
+  )
+
+  attr(:way_out, :map,
+    default: nil,
+    doc:
+      "the button beside `watching`, `%{label:, event:}`: what ends the try or leaves the version"
   )
 
   attr(:problems, :list, default: [], doc: "what is wrong, each pinned to its `node` or `edge`")
@@ -1745,6 +1796,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         gettext("The move was not saved: the page lost its connection. The card went back.")
       }
       data-new-name={new_name(@graph)}
+      data-note-settled={
+        gettext("It was too close to another {$container}, so it moved to the nearest free place.",
+          container: @words.container
+        )
+      }
+      data-say-lands={gettext("Lands on the dashed outline, clear of the others")}
       data-say-add={gettext("Add to {$name}", name: "{name}")}
       data-say-move={gettext("Move to {$name}", name: "{name}")}
       data-say-splice={gettext("Insert on this {$edge}", edge: @words.edge)}
@@ -1813,16 +1870,30 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         class="absolute left-1/2 top-16 z-[96] w-[300px] -translate-x-1/2 rounded-[14px] border border-(--pb-border) bg-(--pb-float) p-4 shadow-[0_18px_46px_rgba(20,18,26,.22)]"
       >
       </div>
-      <p
-        id="pb-graph-note"
-        data-graph-note
-        role="status"
-        aria-live="polite"
-        phx-update="ignore"
-        phx-mounted={JS.ignore_attributes(["data-shown"])}
-        class="pointer-events-none absolute left-1/2 top-3 z-40 m-0 hidden -translate-x-1/2 rounded-lg bg-(--pb-toast) px-3 py-1.5 text-[12px] font-semibold text-white data-[shown]:block"
-      >
-      </p>
+      <div class="pointer-events-none absolute left-1/2 top-3 z-40 hidden w-max max-w-[calc(100%-24px)] -translate-x-1/2 items-center gap-2.5 rounded-lg bg-(--pb-toast) px-3 py-1.5 text-[12px] font-semibold text-white has-[>[data-shown]]:flex">
+        <p
+          id="pb-graph-note"
+          data-graph-note
+          role="status"
+          aria-live="polite"
+          phx-update="ignore"
+          phx-mounted={JS.ignore_attributes(["data-shown", "data-way"])}
+          class="peer m-0 min-w-0"
+        >
+        </p>
+        <button
+          :if={@way_out}
+          type="button"
+          id="pb-graph-note-way"
+          data-graph-note-way
+          phx-click={
+            JS.remove_attribute("data-shown", to: "#pb-graph-note") |> JS.push(@way_out.event)
+          }
+          class="pointer-events-auto hidden min-h-[28px] flex-none rounded-[8px] bg-(--pb-toast-action) px-3 text-[11.5px] font-bold text-(--pb-code) hover:bg-(--pb-toast-action-hover) focus-visible:outline-2 focus-visible:outline-(--pb-code-focus) peer-data-[way]:block"
+        >
+          {@way_out.label}
+        </button>
+      </div>
       <div
         :if={@graph.containers == [] and @graph.nodes == []}
         class="pointer-events-none absolute inset-0 z-30 grid place-items-center p-6"
@@ -1838,7 +1909,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       <div
         id="pb-graph-viewport"
         data-graph-viewport
-        class="relative min-h-0 flex-1 touch-none select-none overflow-auto bg-(--pb-work-canvas) [container-type:size] data-[space-held]:cursor-grab data-[panning]:cursor-grabbing data-[drop-stage]:outline-dashed data-[drop-stage]:outline-2 data-[drop-stage]:-outline-offset-4 data-[drop-stage]:outline-(--pb-focus-glow) transition-shadow data-[edge=left]:shadow-[inset_36px_0_28px_-20px_rgba(139,135,234,0.8)] data-[edge=right]:shadow-[inset_-36px_0_28px_-20px_rgba(139,135,234,0.8)] data-[edge=top]:shadow-[inset_0_36px_28px_-20px_rgba(139,135,234,0.8)] data-[edge=bottom]:shadow-[inset_0_-36px_28px_-20px_rgba(139,135,234,0.8)] data-[edge=left]:data-[edge-wait]:shadow-[inset_36px_0_28px_-20px_rgba(139,135,234,0.35)] data-[edge=right]:data-[edge-wait]:shadow-[inset_-36px_0_28px_-20px_rgba(139,135,234,0.35)] data-[edge=top]:data-[edge-wait]:shadow-[inset_0_36px_28px_-20px_rgba(139,135,234,0.35)] data-[edge=bottom]:data-[edge-wait]:shadow-[inset_0_-36px_28px_-20px_rgba(139,135,234,0.35)] [background-image:radial-gradient(var(--pb-dot)_1px,transparent_1px)] [background-size:18px_18px]"
+        class="relative min-h-0 flex-1 touch-none select-none overflow-auto [overflow-anchor:none] bg-(--pb-work-canvas) [container-type:size] data-[space-held]:cursor-grab data-[panning]:cursor-grabbing data-[drop-stage]:outline-dashed data-[drop-stage]:outline-2 data-[drop-stage]:-outline-offset-4 data-[drop-stage]:outline-(--pb-focus-glow) transition-shadow data-[edge=left]:shadow-[inset_36px_0_28px_-20px_rgba(139,135,234,0.8)] data-[edge=right]:shadow-[inset_-36px_0_28px_-20px_rgba(139,135,234,0.8)] data-[edge=top]:shadow-[inset_0_36px_28px_-20px_rgba(139,135,234,0.8)] data-[edge=bottom]:shadow-[inset_0_-36px_28px_-20px_rgba(139,135,234,0.8)] data-[edge=left]:data-[edge-wait]:shadow-[inset_36px_0_28px_-20px_rgba(139,135,234,0.35)] data-[edge=right]:data-[edge-wait]:shadow-[inset_-36px_0_28px_-20px_rgba(139,135,234,0.35)] data-[edge=top]:data-[edge-wait]:shadow-[inset_0_36px_28px_-20px_rgba(139,135,234,0.35)] data-[edge=bottom]:data-[edge-wait]:shadow-[inset_0_-36px_28px_-20px_rgba(139,135,234,0.35)] [background-image:radial-gradient(var(--pb-dot)_1px,transparent_1px)] [background-size:18px_18px]"
       >
         <div
           id="pb-graph-air"
@@ -1855,6 +1926,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             data-zoom={@zoom}
             data-w={@bounds.w + 160}
             data-h={@bounds.h + 160}
+            data-left={@bounds.left}
+            data-top={@bounds.top}
             data-min={@range[:min]}
             data-max={@range[:max]}
             data-step={@range[:step]}
@@ -1862,11 +1935,11 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             phx-value-on="canvas"
             data-pb-island={Shell.island?(@kind)}
             class={["relative", Shell.island(@kind), @picked && "[&_[data-card]]:cursor-copy"]}
-            style={"--pb-graph-zoom:#{@zoom / 100}; zoom:var(--pb-graph-zoom); width:#{@bounds.w + 160}px; height:#{@bounds.h + 160}px"}
+            style={"--pb-graph-zoom:#{@zoom / 100}; zoom:var(--pb-graph-zoom); width:#{@bounds.w + 160}px; height:#{@bounds.h + 160}px; margin-left:#{@bounds.left}px; margin-top:#{@bounds.top}px"}
           >
             <svg
               id="pb-graph-edges"
-              class="pointer-events-none absolute left-0 top-0"
+              class="pointer-events-none absolute left-0 top-0 overflow-visible"
               width={@bounds.w + 160}
               height={@bounds.h + 160}
             >
@@ -2401,8 +2474,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   @minimap_tallest 120
 
   defp minimap(assigns) do
-    stage_w = max(assigns.bounds.w + 160, 1)
-    stage_h = max(assigns.bounds.h + 160, 1)
+    stage_w = assigns.bounds.left + assigns.bounds.w + 160
+    stage_h = assigns.bounds.top + assigns.bounds.h + 160
     scale = min(@minimap_widest / stage_w, @minimap_tallest / stage_h)
 
     assigns =
@@ -2430,7 +2503,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
             (selected?(@selection, :container, container.id) && "bg-(--pb-focus-glow)") ||
               "bg-(--pb-handle)"
           ]}
-          style={"left:#{round(container.x * @scale)}px; top:#{round(container.y * @scale)}px; width:#{max(round(@boxes[container.id].w * @scale), 4)}px; height:#{max(round(@boxes[container.id].h * @scale), 4)}px"}
+          style={"left:#{round((container.x + @bounds.left) * @scale)}px; top:#{round((container.y + @bounds.top) * @scale)}px; width:#{max(round(@boxes[container.id].w * @scale), 4)}px; height:#{max(round(@boxes[container.id].h * @scale), 4)}px"}
         />
         <span
           data-minimap-frame

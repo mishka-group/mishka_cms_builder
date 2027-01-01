@@ -175,16 +175,16 @@ defmodule MishkaCmsBuilder.Graph.SceneTest do
       assert hd(routes["ac"].points) == hd(Scene.build(moved).routes["ac"].points)
     end
 
-    test "keeps a trial place inside the stage and says what it routed" do
+    test "routes a card held left of and above the others where it is, and says what it routed" do
       id = telemetry([:mishka_cms, :builder, :graph, :drag])
       graph = graph()
 
       scene = Scene.build(graph)
       routes = Scene.around(scene, graph, %{"b" => {-50, -50}})
-      at_edge = %{scene.boxes["b"] | x: 8, y: 8}
+      held = %{scene.boxes["b"] | x: -50, y: -50}
 
       carried = Enum.filter(graph.edges, &(&1.id in ~w(ab n1n2 in)))
-      there = Route.routes(%{boxes: %{scene.boxes | "b" => at_edge}, edges: carried})
+      there = Route.routes(%{boxes: %{scene.boxes | "b" => held}, edges: carried})
 
       assert routes["ab"] == there["ab"]
       assert_receive {^id, %{edges: 3}, %{ids: ["b"]}}

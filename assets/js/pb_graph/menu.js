@@ -51,6 +51,8 @@
 //     go to the menu, so a key typed fast neither reopens it nor presses the line again. "Edit settings" also opens the left
 //     panel when it is a drawer (a narrow window), so the Inspector shows.
 
+import { spot } from "./geometry.js";
+
 const TEXT_FIELD = /^(INPUT|TEXTAREA|SELECT)$/;
 
 // The keys a menu still asking the server for its items takes, so they never reopen it or press
@@ -187,15 +189,12 @@ export const Menu = {
     if (!target) return;
     event.preventDefault();
     if (this.held && Date.now() - this.held < 800) return;
-    if (this.el.dataset.editable !== "true") return this.note(this.el.dataset.noteWatching);
+    if (this.el.dataset.editable !== "true") return void this.watching();
     this.closeMenu();
     this.closeQuick?.();
     if (target.type === "edge") this.pushEvent("select", { type: "edge", id: target.id });
     const at = this.stagePoint(event.clientX, event.clientY);
-    this.openMenu(event.clientX, event.clientY, target, {
-      x: Math.max(8, Math.round(at.x)),
-      y: Math.max(8, Math.round(at.y)),
-    });
+    this.openMenu(event.clientX, event.clientY, target, spot(at));
   },
 
   // `x`, `y` is where the menu's corner goes; it flips left of `x`, and above `above` (or `y`),
@@ -681,7 +680,7 @@ export const Menu = {
     const badge = event.target.closest?.("[data-label-for]");
     if (!badge || !this.el.contains(badge)) return false;
     if (this.el.dataset.editable !== "true") {
-      this.note(this.el.dataset.noteWatching);
+      this.watching();
       return false;
     }
     this.drawn = null;
@@ -701,7 +700,7 @@ export const Menu = {
       rect.left,
       rect.bottom + 6,
       { type: "edge", id: badge.dataset.labelFor },
-      { x: Math.max(8, Math.round(at.x)), y: Math.max(8, Math.round(at.y)) },
+      spot(at),
       rect.top - 6,
       badge,
     );
@@ -715,7 +714,7 @@ export const Menu = {
     const hit = event.target.closest?.("[data-edge-hit]");
     if (!hit || !this.el.contains(hit)) return false;
     if (this.el.dataset.editable !== "true") {
-      this.note(this.el.dataset.noteWatching);
+      this.watching();
       return false;
     }
     this.drawn = null;
@@ -756,7 +755,7 @@ export const Menu = {
       x,
       y,
       { type: "edge", id },
-      { x: Math.max(8, Math.round(at.x)), y: Math.max(8, Math.round(at.y)) },
+      spot(at),
       y - 12,
       from,
       fresh,
@@ -1004,7 +1003,7 @@ export const Menu = {
       client = [rect.left + rect.width / 2, rect.top + rect.height / 2];
     }
     const at = this.stagePoint(...(client || [0, 0]));
-    return { x: Math.max(8, Math.round(at.x)), y: Math.max(8, Math.round(at.y)) };
+    return spot(at);
   },
 
   chosenContainer() {

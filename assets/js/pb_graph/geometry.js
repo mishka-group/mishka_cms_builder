@@ -16,12 +16,15 @@ export function fitZoom({ w, h, vw, vh, min, max, step, pad = 0, least = min }) 
   return Math.min(max, Math.max(min, least, stepped));
 }
 
-// Where a card lands: its start plus the pointer's travel in stage pixels, never past the 8 px edge.
+// Where a card lands: its start plus the pointer's travel in stage pixels. Left of or above the
+// stage's zero point is a place like any other.
 export function landed({ x, y, dx, dy, zoom }) {
-  return {
-    x: Math.max(8, Math.round(x + dx / zoom)),
-    y: Math.max(8, Math.round(y + dy / zoom)),
-  };
+  return spot({ x: x + dx / zoom, y: y + dy / zoom });
+}
+
+// A stage point in whole pixels, as a place the server takes.
+export function spot({ x, y }) {
+  return { x: Math.round(x), y: Math.round(y) };
 }
 
 const across = (side) => side === "left" || side === "right";

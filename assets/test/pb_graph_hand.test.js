@@ -160,10 +160,10 @@ describe("PbGraph pans by the bare stage", () => {
     $("viewport").scrollLeft = 100;
 
     $("grip").dispatchEvent(pointer("pointerdown", 300, 200));
-    window.dispatchEvent(pointer("pointermove", 200, 200));
+    window.dispatchEvent(pointer("pointermove", 210, 200));
 
     expect($("viewport").scrollLeft).toBe(100);
-    expect($("work").style.transform).toBe("translate(-100px)");
+    expect($("work").style.transform).toBe("translate(-90px)");
   });
 
   it("pans for a viewer who may not edit too", () => {

@@ -79,9 +79,9 @@ describe("fitZoom", () => {
 });
 
 describe("landed", () => {
-  it("is the start plus the pointer's travel in stage pixels, never past the edge", () => {
+  it("is the start plus the pointer's travel in stage pixels, left of and above zero too", () => {
     expect(landed({ x: 100, y: 40, dx: 60, dy: 30, zoom: 0.5 })).toEqual({ x: 220, y: 100 });
-    expect(landed({ x: 20, y: 20, dx: -200, dy: -200, zoom: 1 })).toEqual({ x: 8, y: 8 });
+    expect(landed({ x: 20, y: 20, dx: -200, dy: -200, zoom: 1 })).toEqual({ x: -180, y: -180 });
   });
 });
 

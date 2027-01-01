@@ -1,5 +1,14 @@
 # Changelog for MishkaCmsBuilder 0.0.6
 
+- A card on the graph canvas (a workflow's group) goes as far left and up as it goes right and down, by pointer, touch or arrow keys, and
+  stays there. The server put it back at the stage's 8 px edge, which looked like the card came back by itself. Saved places are not
+  changed. `Graph.Layout.bounds/2` says with `left` and `top` how far the stage reaches there, and `Graph.Layout.clamp/2` lets a negative
+  place through
+- A card held on another, or right against one, shows a dashed outline of where it lands, before it is let go. It moved without a word
+  after the release
+- While a try runs, an old version is looked at or somebody else edits, a press, a drag and an arrow key on the canvas say so in a true
+  sentence, with "Back to editing" or "Back to the draft" beside it. During a try a press said that nobody was editing, and the arrow keys
+  said nothing
 - An address with `draft_id` opens that draft in the editor at once, for a page, a layout and an error page: the draft picked in
   the preview window, a refresh and Back all come to it. It opened the live page and asked whether to open the draft
 - The address of the editor always names the draft that is open, and none on the live page: the first change, a draft opened,
