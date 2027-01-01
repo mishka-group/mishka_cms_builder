@@ -1,5 +1,9 @@
 # Changelog for MishkaCmsBuilder 0.0.6
 
+- The bars that offer to carry on in a draft or to resume unsaved work keep a width to read them at: on a narrow canvas their
+  buttons go under the sentence, which was squeezed to a word a line
+- The ••• menu of the page editor names Assets and Record history once: it held each of them twice once the bar had no room
+  for their buttons
 - The Preview button of an editor whose preview asks first opens its form again while one is still drawn: the first press only
   left it, with "Back to editing.". The bar's own "Back to editing" leaves, as before
 - A window an extension's editor opens, and its History sheet, ask "Discard your changes?" before the X, Cancel, Escape or

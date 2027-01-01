@@ -1863,6 +1863,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       assert node_with_tag(second, "h1"), "the live page came back"
       assert has_element?(second, "#pb-inherited-bar")
       assert has_element?(second, "#pb-inherited-continue")
+
+      # The sentence keeps a width to read it at; the buttons go under it on a narrow canvas.
+      assert has_element?(second, "#pb-inherited-bar.flex-wrap > span[class~='min-w-[220px]']")
     end
 
     # AND CARRY ON ACTUALLY CARRIES ON. It used to only dismiss the bar — the session had already
