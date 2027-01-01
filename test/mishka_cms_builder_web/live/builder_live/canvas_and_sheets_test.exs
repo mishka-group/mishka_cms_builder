@@ -2380,6 +2380,25 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       assert render(view) =~ "brochure"
     end
 
+    test "Assets takes a file only from a person who may add media, and tells the others whom to ask",
+         %{page: page, site: site} do
+      create_media!(site_id: site.id, name: "brochure")
+
+      for {permissions, adds?} <- [
+            {["admin:dashboard:runtime:page"], false},
+            {["admin:dashboard:runtime:page", "admin:dashboard:runtime:media"], true}
+          ] do
+        {:ok, view, _html} = site |> narrow_conn(permissions) |> open_builder(page)
+        render_click(view, "open_sheet", %{"sheet" => "assets"})
+        settled(view)
+
+        assert render(view) =~ "brochure"
+        assert has_element?(view, "#pb-media-upload") == adds?
+        assert has_element?(view, "#pb-folder-new") == adds?
+        assert has_element?(view, "#pb-media-read-only", "ask an admin of this site") == not adds?
+      end
+    end
+
     # THE SHEET'S SORT IS THE SHEET'S. `Runtime.Media`'s table writes its sort, filters and page
     # into the address on its own admin page; mounted inside the editor it wrote them into the
     # EDITOR's — opening Assets turned the builder's URL into `…?sort=inserted_at%3Adesc` before the

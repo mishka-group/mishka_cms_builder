@@ -20,6 +20,8 @@
   fails, when the changes were made in Publish mode, or when somebody else works in the session
 - A draft that is gone, or belongs to another document, opens the live page with a line that says so
 - The way back from a component's editor leads to the draft it was opened from
+- The Assets sheet draws its upload box and "+ Folder" only for a person who may add media. Who edits pages without that
+  permission still picks any file, and a line says whom to ask; the box was there for everybody and the file was refused
 - A draft that another tab of the same session wrote, or an assistant, is the page's own from then on: its title,
   description, share picture, address and layout go live when this tab publishes. They were left out, and the draft was
   removed with them in it

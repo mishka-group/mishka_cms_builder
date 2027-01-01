@@ -27,6 +27,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   alias MishkaCmsBuilder.AttrChoices
   alias MishkaCmsBuilder.Collection
   alias MishkaCmsBuilder.ComponentNotes
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Builder.Literal
   alias MishkaCmsCore.Builder.Events
   alias MishkaCmsCore.Builder.Descriptor
@@ -14138,12 +14139,15 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   # derived, not passed — so a form mounted under any other id simply never hears it. Prefixing this
   # one is what made Edit work on the Media page and do nothing here.
   defp assets_sheet(assigns) do
+    assigns = assign(assigns, :media_writer?, media_writer?(assigns.current_user))
+
     ~H"""
     <div class="flex min-h-0 flex-1">
       <.assets_folders
         categories={@media_categories}
         selected={@assets_category}
         editor={@editor}
+        media_writer?={@media_writer?}
       />
 
       <div class="flex min-h-0 flex-1 flex-col">
@@ -14205,7 +14209,20 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           </span>
         </div>
 
+        <%!-- READING THE LIBRARY AND ADDING TO IT ARE TWO RIGHTS. Whoever edits a page picks from it;
+              without the media permission the library refuses the file, so no box takes one. --%>
+        <p
+          :if={not @media_writer?}
+          id="pb-media-read-only"
+          class="mx-[18px] mt-3.5 flex-none rounded-[11px] border border-[#ecebe6] bg-[#faf9f6] px-3 py-2.5 text-[11.5px] text-[#5c5a54]"
+        >
+          {gettext(
+            "You can use every file here. To add a file, ask an admin of this site for the permission Media."
+          )}
+        </p>
+
         <div
+          :if={@media_writer?}
           id="pb-media-upload"
           phx-hook="UploadSubmitsItself"
           class="flex-none px-[18px] pt-3.5"
@@ -14753,6 +14770,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   attr(:categories, :any, required: true)
   attr(:selected, :string, default: nil)
   attr(:editor, :map, required: true)
+  attr(:media_writer?, :boolean, required: true)
 
   defp assets_folders(assigns) do
     ~H"""
@@ -14848,6 +14866,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         </.async_result>
 
         <button
+          :if={@media_writer?}
           type="button"
           id="pb-folder-new"
           phx-click="new_folder"
@@ -14861,6 +14880,10 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     </nav>
     """
   end
+
+  # The permission the library's own policy asks of a write, and its page in the dashboard too.
+  defp media_writer?(user),
+    do: AccessPermissions.match?(user, %{}, permissions: ["admin:dashboard:runtime:media"])
 
   # THE RAIL'S FOLDERS IN TREE ORDER, each with how deep it sits: a folder, then the folders inside
   # it, in the order they were read. A folder whose parent was not read stands at the top.
