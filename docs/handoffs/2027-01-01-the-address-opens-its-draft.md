@@ -15,7 +15,7 @@ Points 1 and 2 of [mishka_cms_core#284](https://github.com/mishka-group/mishka_c
 
 ## Checks
 
-The results are in the pull request. Not run here: Dialyzer and the whole suite, which run on GitHub. Not opened in a browser.
+The results are in the pull request. The whole suite runs on GitHub. Dialyzer was not run: the CI has it off. Not opened in a browser.
 
 ## Files for agents
 
