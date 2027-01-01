@@ -184,8 +184,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
 
   @doc """
   Hands the finding pressed in an editor kind's Audit to the assistant the site uses now
-  (`MishkaCmsBuilder.Assistant.take/4`), as the person on the page: its message and what to do about it, about
-  the first part it stands for. A refusal is said under the row.
+  (`MishkaCmsBuilder.Assistant.take/4`), as the person on the page: its message and what to do about it, with
+  its rule and every part it stands for. A refusal is said under the row.
   """
   @spec ask(map(), map()) :: :ok | :refused
   def ask(%{"rule" => rule} = params, %{kind_host: %{kind: kind}, session: session} = assigns) do
@@ -217,9 +217,16 @@ defmodule MishkaCmsBuilderWeb.Live.KindAudit do
   defp found?(finding, rule, targets),
     do: to_string(finding[:rule]) == rule and pinned?(finding, targets)
 
-  defp wish(finding, %{"targets" => pressed} = params) do
-    node_id = pressed |> targets() |> Enum.find_value(fn {type, id} -> type == :node && id end)
-    %{text: finding |> prompt() |> everywhere(params), node_id: node_id || nil, reason: :audit}
+  defp wish(finding, %{"rule" => rule, "targets" => pressed} = params) do
+    targets = targets(pressed)
+
+    %{
+      text: finding |> prompt() |> everywhere(params),
+      node_id: Enum.find_value(targets, fn {type, id} -> if(type == :node, do: id) end),
+      rule: rule,
+      targets: targets,
+      reason: :audit
+    }
   end
 
   @doc "`text`, what is asked about a finding, with how many parts the pressed row stands for."

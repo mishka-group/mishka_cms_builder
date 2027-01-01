@@ -57,7 +57,7 @@ defmodule MishkaCmsBuilder.Test.Assistants do
   defp takes("helper"), do: %{take: {__MODULE__, :take}}
   defp takes(_another), do: %{}
 
-  @doc "The wish the editor hands on: the part it is about is renamed to its words, or a page gets them."
+  @doc "The wish the editor hands on: each part it is about is renamed to its rule and words, or a page gets them."
   def take(%{token: token} = session, wish, person) do
     with {:ok, ask} <- Assistant.ask(token, "helper", person),
          {:ok, _session} <- wished(session, wish, asked: ask, actor: person) do
@@ -66,7 +66,10 @@ defmodule MishkaCmsBuilder.Test.Assistants do
   end
 
   defp wished(%DocumentSession{token: token}, wish, opts) do
-    ops = [%{"kind" => "rename", "id" => wish.node_id, "label" => wish.text}]
+    ops =
+      for {_type, id} <- wish.targets,
+          do: %{"kind" => "rename", "id" => id, "label" => "#{wish.rule}: #{wish.text}"}
+
     DocumentSession.apply_ops(token, ops, "Took a wish", opts)
   end
 

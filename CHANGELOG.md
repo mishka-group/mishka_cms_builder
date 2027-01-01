@@ -9,6 +9,8 @@
 - While a try runs, an old version is looked at or somebody else edits, a press, a drag and an arrow key on the canvas say so in a true
   sentence, with "Back to editing" or "Back to the draft" beside it. During a try a press said that nobody was editing, and the arrow keys
   said nothing
+- Fix in an extension's Audit tells the site's assistant which rule was broken and every part it holds for, groups and
+  pipes too. Only the first step was named, so for a group or a pipe the assistant did not know which one was meant
 - An address with `draft_id` opens that draft in the editor at once, for a page, a layout and an error page: the draft picked in
   the preview window, a refresh and Back all come to it. It opened the live page and asked whether to open the draft
 - The address of the editor always names the draft that is open, and none on the live page: the first change, a draft opened,
