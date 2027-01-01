@@ -14264,6 +14264,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         site_id={@editor.site_id}
         parent_id={@assets_category}
         current_user={@current_user}
+        question={@question}
       />
 
       <.media_preview :if={@preview_media} media={@preview_media} />
@@ -14457,6 +14458,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   attr(:tab, :atom, default: :general, doc: "`:general` or `:seo`")
   attr(:seo_form?, :boolean, default: false, doc: "whether the SEO tab's form is mounted")
   attr(:hidden?, :boolean, default: false, doc: "whether a sheet the SEO tab opened is over it")
+  attr(:question, :map, default: nil, doc: "the page's `@question`, drawn over this window")
 
   def settings_modal(assigns) do
     resource =
@@ -14482,14 +14484,17 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       ]}
       phx-mounted={modal_in("#pb-settings-modal > section")}
       phx-remove={modal_out("#pb-settings-modal > section")}
-      phx-window-keydown={!@hidden? && "close_settings"}
+      phx-window-keydown={!@hidden? && is_nil(@question) && "close_settings"}
       phx-key="escape"
       data-pb-modal={!@hidden?}
     >
-      <section class={[
-        "max-w-[94vw] rounded-[16px] border border-[#ecebe6] bg-white shadow-[0_30px_80px_rgba(20,18,26,.3)]",
-        settings_width(@tab, @seo_mode)
-      ]}>
+      <section
+        phx-click-away="close_settings"
+        class={[
+          "max-w-[94vw] rounded-[16px] border border-[#ecebe6] bg-white shadow-[0_30px_80px_rgba(20,18,26,.3)]",
+          settings_width(@tab, @seo_mode)
+        ]}
+      >
         <div class="flex items-start gap-3 border-b border-[#f0efea] px-5 py-[15px]">
           <span class="grid size-9 flex-none place-items-center rounded-[11px] bg-[#f2f1fc] text-[#4f4bcc]">
             <.icon name={:sliders} size={16} />
@@ -14556,6 +14561,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             record_id={@target.id}
             current_user={@current_user}
             hidden_fields={settings_hidden_fields(@section, @resource)}
+            notify_dirty
           />
         </div>
 
@@ -14566,9 +14572,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             resource={SeoSettings}
             record_id={SeoSettings.id(@section, @target)}
             current_user={@current_user}
+            notify_dirty
           />
         </div>
       </section>
+      <Ask.window question={@question} />
     </div>
     """
   end
@@ -14663,6 +14671,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   attr(:site_id, :string, default: nil)
   attr(:parent_id, :string, default: nil)
   attr(:current_user, :map, required: true)
+  attr(:question, :map, default: nil, doc: "the page's `@question`, drawn over this window")
 
   def folder_modal(assigns) do
     ~H"""
@@ -14671,11 +14680,14 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       class="fixed inset-0 z-[97] flex items-center justify-center bg-[#17161a]/40 p-6"
       phx-mounted={modal_in("#pb-folder-modal > section")}
       phx-remove={modal_out("#pb-folder-modal > section")}
-      phx-window-keydown="close_folder"
+      phx-window-keydown={is_nil(@question) && "close_folder"}
       phx-key="escape"
       data-pb-modal
     >
-      <section class="w-[440px] max-w-[94vw] overflow-hidden rounded-[16px] border border-[#ecebe6] bg-white shadow-[0_30px_80px_rgba(20,18,26,.3)]">
+      <section
+        phx-click-away="close_folder"
+        class="w-[440px] max-w-[94vw] overflow-hidden rounded-[16px] border border-[#ecebe6] bg-white shadow-[0_30px_80px_rgba(20,18,26,.3)]"
+      >
         <div class="flex items-center gap-3 border-b border-[#f0efea] px-5 py-[14px]">
           <span class="grid size-9 flex-none place-items-center rounded-[11px] bg-[#f2f1fc] text-[#4f4bcc]">
             <.icon name={:folder} size={16} />
@@ -14707,9 +14719,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             current_user={@current_user}
             hidden_fields={(@site_id && [:site_id]) || []}
             defaults={%{site_id: @site_id, parent_id: @parent_id}}
+            notify_dirty
           />
         </div>
       </section>
+      <Ask.window question={@question} />
     </div>
     """
   end

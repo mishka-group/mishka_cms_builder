@@ -207,6 +207,22 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.AgentConnectTest do
       :ok
     end
 
+    test "a press beside the dialog closes it until a key is shown, which it keeps", context do
+      {:ok, view, _html} = open_builder(conn_of(context, :master), context.page)
+      switch_on!(view)
+
+      press_outside(view, "#pb-connect-box")
+      refute has_element?(view, "#pb-connect")
+
+      press(view, "#pb-agents-connect-start")
+      render_click(view, "agent_connect", %{"do" => "step", "to" => "3"})
+      press(view, "#pb-connect-way-key")
+      press(view, "#pb-connect-make-key")
+
+      press_outside(view, "#pb-connect-box")
+      assert has_element?(view, "#pb-connect-key-token"), "a key is shown once"
+    end
+
     for who <- [:master, :site_admin] do
       test "#{who}: is made for the person and the agent, shown once, and its lines are step 4's",
            context do

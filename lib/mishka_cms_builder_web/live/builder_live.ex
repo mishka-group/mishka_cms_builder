@@ -1080,6 +1080,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   defp new_document_guarded(socket, _params),
     do: Leave.attach(socket, changed?: &Windows.dirty?/1)
 
+  # What closes a window takes what is typed in it. A press that arrives while the question is open
+  # was one on the question, which is drawn over the window.
+  defp closing_window(%{assigns: %{question: %{}}} = socket, _close), do: socket
+
+  defp closing_window(socket, close),
+    do: Windows.before_loss(socket, gettext("What you typed in this window is lost."), close)
+
   defp leave_new_document(%{assigns: %{section: section}} = socket),
     do: redirect(socket, to: Section.list_path(section))
 
@@ -1088,6 +1095,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   defp settings_saved(socket, record) do
     if is_binary(socket.assigns[:token]),
       do: EditorSession.announce(socket.assigns.token, {:layout, Map.get(record, :layout_id)})
+
+    # The window goes with its forms. The SEO tab's is not the Gervaz form's own count, so a save
+    # would leave it counted.
+    send(self(), {:form_dirty, "pb-seo-settings", false})
 
     socket
     |> assign(settings_open?: false, seo_form?: false)
@@ -2539,7 +2550,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       do: {:noreply, settings_saved(socket, record)}
 
   def handle_info({:form_cancelled, _resource}, %{assigns: %{settings_open?: true}} = socket),
-    do: {:noreply, assign(socket, settings_open?: false, seo_form?: false)}
+    do: {:noreply, closing_window(socket, &assign(&1, settings_open?: false, seo_form?: false))}
 
   def handle_info({:builder_session, token, {:selection, id, :canvas}}, socket)
       when is_binary(id) do
@@ -4020,7 +4031,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   end
 
   def handle_event("close_settings", _params, socket),
-    do: {:noreply, assign(socket, settings_open?: false, seo_form?: false)}
+    do: {:noreply, closing_window(socket, &assign(&1, settings_open?: false, seo_form?: false))}
 
   # THE SETTINGS MODAL'S TABS. The SEO tab's form mounts the first time the tab opens and stays,
   # hidden, until the modal closes, so moving between the tabs loses nothing typed in either.
@@ -4906,7 +4917,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     do: {:noreply, assign(socket, :folder_form?, true)}
 
   def handle_event("close_folder", _params, socket),
-    do: {:noreply, assign(socket, :folder_form?, false)}
+    do: {:noreply, closing_window(socket, &assign(&1, :folder_form?, false))}
 
   def handle_event("close_media_preview", _params, socket),
     do: {:noreply, assign(socket, :preview_media, nil)}
@@ -6890,7 +6901,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     do: {:noreply, assign(socket, :preview_media, nil)}
 
   defp shortcut("escape", %{assigns: %{folder_form?: true}} = socket),
-    do: {:noreply, assign(socket, :folder_form?, false)}
+    do: handle_event("close_folder", %{}, socket)
 
   defp shortcut("escape", socket) do
     {:ok, _editor} = EditorSession.select(socket.assigns.token, nil)
@@ -8976,6 +8987,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
           tab={@settings_tab}
           seo_form?={@seo_form?}
           hidden?={@sheet != :none}
+          question={@question}
         />
       </div>
     </Shell.theme>
