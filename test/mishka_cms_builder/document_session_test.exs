@@ -429,6 +429,22 @@ defmodule MishkaCmsBuilder.DocumentSessionTest do
     end
   end
 
+  test "a rename says the new name once, another change names its part", %{token: token} do
+    {:ok, _session} =
+      DocumentSession.apply_op(token, %{"kind" => "rename", "id" => "fetch", "label" => "One"})
+
+    {:ok, session} =
+      DocumentSession.apply_op(token, %{
+        "kind" => "set_data",
+        "id" => "fetch",
+        "path" => ["url"],
+        "value" => "/x"
+      })
+
+    assert [%{target: "One"}, %{label: "Renamed to" <> _name, target: nil}] =
+             DocumentSession.entries(session)
+  end
+
   describe "note/3" do
     test "a note is a row among the steps by its time, which undo, redo and go_to pass over",
          %{token: token} do

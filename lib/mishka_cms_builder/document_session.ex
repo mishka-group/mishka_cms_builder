@@ -646,13 +646,19 @@ defmodule MishkaCmsBuilder.DocumentSession do
       kind: op.kind,
       node_id: op.id,
       field: field,
-      target: module.label(document, op.id) || module.label(session.document, op.id),
+      target: entry_target(op, document, session),
       actor_id: session.actor_id,
       ref: ref,
       at: DateTime.utc_now(),
       monotonic: now
     }
   end
+
+  # A rename's own sentence says the new name.
+  defp entry_target(%{kind: :rename}, _document, _session), do: nil
+
+  defp entry_target(%{id: id}, document, %{document_module: module} = session),
+    do: module.label(document, id) || module.label(session.document, id)
 
   defp run_entry(session, params_list, label, ref, opts) do
     {node_id, field} = run_field(session, params_list, opts)

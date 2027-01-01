@@ -105,6 +105,26 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.NewDocumentDialogTest do
     end
   end
 
+  @back %{"to" => "/admin/dashboard/runtime/pages", "step" => true, "patch" => false}
+
+  test "the browser's Back asks before what was typed is lost", %{conn: conn} do
+    view = open_new(conn, "page")
+    guard = "#admin-leave-guard[phx-hook=PbLeaveGuard][data-forms=true]"
+    assert has_element?(view, guard <> "[data-armed=false]")
+
+    type(view, "title", "half-typed")
+    assert has_element?(view, guard <> "[data-armed=true]")
+
+    render_hook(view, "leaving", @back)
+    assert has_element?(view, @question)
+    view |> element("#{@question} [phx-click=question_cancel]") |> render_click()
+    assert view |> element("#pb-new-document [name='form[title]']") |> render() =~ "half-typed"
+
+    render_hook(view, "leaving", @back)
+    view |> element(@question) |> render_submit()
+    assert_push_event(view, "pb:leave-step", %{})
+  end
+
   test "Cancel goes back to the list at once while nothing is typed", %{conn: conn} do
     view = open_new(conn, "page")
     cancel(view)

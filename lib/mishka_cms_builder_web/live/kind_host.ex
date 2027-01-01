@@ -141,7 +141,9 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   `builder:code:before_apply`. What could not be read is a list of findings drawn under the text,
   and nothing is applied while one stands. `code_discard` throws the typed text away, and
   `code_leave` `{to}` (pushed by `PbCodeGuard` when a press would switch the view away from text
-  not applied) asks first. The drawer under the canvas (`toggle_code`, ⌘/) is the chosen part's
+  not applied) asks first. `code_typed` `{typed}` says whether the Code view holds such text: while it
+  does, a document changed elsewhere (another tab, an agent, an undo) is not drawn over it, and the
+  view says so. The drawer under the canvas (`toggle_code`, ⌘/) is the chosen part's
   `part_code/3`; `part_code_apply` `{part_type, part_id, text}` makes the ops `from_part_code/4` answers.
   `@code_view` and `@part_code` carry what both draw.
 
@@ -215,7 +217,10 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   mount the form of a window or a sheet tab with `notify_dirty` and it is counted; `leave_window/0`
   is the `phx-click` that sends a field's last letters first. A form in either that has a Cancel of
   its own hands what it does to `Windows.before_loss/3`, which runs it on the page, after the
-  question when there is one.
+  question when there is one. A box that asks something inside a window or the sheet, such as why a
+  version is rolled back, marks its Cancel button with `data-pb-cancel`: Escape presses it and the
+  window stays (`PbShortcuts`). A link off the page and the browser's Back and Forward ask the same
+  question (`MishkaCmsCoreWeb.Live.Admin.Leave`), and a tab that is closed asks in the browser's words.
 
   ## Smaller rules
 
@@ -258,7 +263,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   alias MishkaCmsCore.Builder.Kind
   alias MishkaCmsCore.Builder.Kind.Info
   alias MishkaCmsCore.Localized
-  alias MishkaCmsCoreWeb.Live.Admin.Windows
+  alias MishkaCmsCoreWeb.Live.Admin.{Leave, Windows}
   alias Phoenix.LiveView.JS
 
   @kind_window "pb-kind-window"
@@ -684,7 +689,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> assign(:left_hidden?, false)
     |> assign(:left_width, Info.chrome_left_width!(kind) |> pane_width())
     |> assign(:inspector_dot?, false)
-    |> assign(:code_state, %{findings: [], said: nil, leave: nil, round: 0})
+    |> assign(:code_state, %{findings: [], said: nil, leave: nil, round: 0, typed_in: nil})
     |> assign(:part_state, %{findings: [], round: 0, said: nil})
     |> assign(:address_choice, nil)
     |> assign(:stage, stage)
@@ -698,6 +703,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     |> put_session(session)
     |> assign(:readdress?, false)
     |> Windows.attach(closed: &window_closed/2)
+    |> Leave.attach()
     |> attach_hook(:kind_host, :handle_params, &readdressed(handle_params(&1, &2, &3)))
     |> attach_hook(:kind_host, :handle_event, &readdressed(handle_event(&1, &2, &3)))
     |> attach_hook(:kind_host, :handle_info, &readdressed(handle_info(&1, &2)))
@@ -803,7 +809,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp new_box(socket, view, state, {callback, arity}) do
     case Map.get(socket.assigns[view], :writable?) == false and
-           writes_code?(socket, callback, arity) do
+           writes_code?(socket, callback, arity) and
+           is_nil(socket.assigns[state][:typed_in]) do
       true -> update(socket, state, &%{&1 | round: &1.round + 1})
       false -> socket
     end
@@ -960,12 +967,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   defp shown(_socket, session), do: session
 
+  # A box that is gone with its view holds nothing typed any more.
+  defp coded(%{assigns: %{session: %{view: view}, code_state: %{typed_in: text}}} = socket)
+       when view != :code and is_binary(text),
+       do: code_typed(socket, false)
+
   defp coded(%{assigns: %{session: session, kind_host: %{kind: kind}}} = socket) do
     language = Info.editor_code!(kind)[:language] || "text"
 
     socket
     |> assign(:code_view, %{
       text: socket.assigns.code || "",
+      typed_in: socket.assigns.code_state.typed_in,
       language: language,
       writable?: writes_code?(socket, :from_code, 3),
       findings: socket.assigns.code_state.findings,
@@ -1467,12 +1480,18 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
         | findings: [],
           said: nil,
           leave: nil,
+          typed_in: nil,
           round: socket.assigns.code_state.round + 1
       })
       |> coded()
 
     {:halt, then_view(next, params["then"])}
   end
+
+  def handle_event("code_typed", %{"typed" => typed?}, socket) when is_boolean(typed?),
+    do: {:halt, code_typed(socket, typed?)}
+
+  def handle_event("code_typed", _params, socket), do: {:halt, socket}
 
   def handle_event("code_leave", %{"to" => to}, socket) when is_binary(to),
     do: {:halt, update(socket, :code_state, &%{&1 | leave: to})}
@@ -2763,7 +2782,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
       assign(
         socket,
         :frozen,
-        gettext("The preview is running. Go back to editing to change it.")
+        gettext("Nothing can change while this runs. Press \"Back to editing\" to change it.")
       )
 
   defp frozen_said(%{assigns: %{frozen: why, flash: flash}} = socket) when is_binary(why) do
@@ -2804,6 +2823,22 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     })
   end
 
+  # The text the box was drawn with is kept while something is typed in it, so the box stays the same
+  # one under a document that changes.
+  defp code_typed(%{assigns: %{code_state: %{typed_in: nil}, code: code}} = socket, true) do
+    socket
+    |> update(:code_state, &%{&1 | typed_in: code || ""})
+    |> coded()
+  end
+
+  defp code_typed(socket, true), do: socket
+
+  defp code_typed(socket, false) do
+    socket
+    |> update(:code_state, &%{&1 | typed_in: nil})
+    |> coded()
+  end
+
   defp code_apply(socket, text, then) do
     told = told(socket)
 
@@ -2838,6 +2873,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
           findings: [],
           said: gettext("Applied. The canvas is drawn from it now."),
           leave: nil,
+          typed_in: nil,
           round: socket.assigns.code_state.round + 1
         })
         |> applied({:ok, applied})

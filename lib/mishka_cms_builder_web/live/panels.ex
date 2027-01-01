@@ -905,12 +905,6 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           badge="⌘F"
         />
         <Shell.more_item
-          event="open_sheet"
-          value={%{sheet: "assets"}}
-          icon={:image}
-          label={gettext("Assets")}
-        />
-        <Shell.more_item
           id="pb-more-translations"
           event="open_sheet"
           value={%{sheet: "translations"}}
@@ -969,12 +963,6 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           icon={:frames}
           label={gettext("Fit to screen")}
           badge="⇧1"
-        />
-        <Shell.more_item
-          event="open_sheet"
-          value={%{sheet: "history"}}
-          icon={:history}
-          label={gettext("Record history")}
         />
       </Shell.more_menu>
 
@@ -8384,7 +8372,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           <span class="grid size-[22px] flex-none place-items-center rounded-[7px] bg-[#e4e2f7] text-[#4f4bcc]">
             <.icon name={:draft} size={12} />
           </span>
-          <span class="min-w-0 flex-1 text-[11.5px] font-semibold text-[#2e2b6b]">
+          <span class="min-w-[220px] flex-1 text-[11.5px] font-semibold text-[#2e2b6b]">
             {inherited_question(@inherited_draft)}
           </span>
           <button
@@ -8415,7 +8403,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           </span>
           <span
             id="pb-resume-words"
-            class="min-w-0 flex-1 text-[11.5px] font-semibold text-[#8a5514]"
+            class="min-w-[220px] flex-1 text-[11.5px] font-semibold text-[#8a5514]"
             {own_clock(@resumable.updated_at)}
           >
             {gettext("“{$label}” — {$ago}, never published. You are looking at the live page.",

@@ -1,5 +1,18 @@
 # Changelog for MishkaCmsBuilder 0.0.6
 
+- The browser's Back, a link and a closed tab ask before what is typed in a window or the History sheet of an extension's
+  editor is lost, and before the box that names a new page, layout, component or error page goes: Back left at once
+- What is typed in the Code view and not applied stays when the draft changes elsewhere, in another tab or by an agent: a line
+  above it says so, Apply puts the text over that change and Discard shows the draft as it is now. The new draft was drawn over it
+- Escape closes a box that asks something inside a window, and the window stays, when the box marks its Cancel with
+  `data-pb-cancel`
+- History says a new name once: "Renamed to Send it back", with no second "Send it back" after it
+- A change refused while an editor's preview runs is refused in words that fit what the kind calls it: "Nothing can change
+  while this runs. Press "Back to editing" to change it."
+- The bars that offer to carry on in a draft or to resume unsaved work keep a width to read them at: on a narrow canvas their
+  buttons go under the sentence, which was squeezed to a word a line
+- The ••• menu of the page editor names Assets and Record history once: it held each of them twice once the bar had no room
+  for their buttons
 - The Preview button of an editor whose preview asks first opens its form again while one is still drawn: the first press only
   left it, with "Back to editing.". The bar's own "Back to editing" leaves, as before
 - A window an extension's editor opens, and its History sheet, ask "Discard your changes?" before the X, Cancel, Escape or

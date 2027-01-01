@@ -50,7 +50,47 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  while (live.length) hooks.PbShortcuts.destroyed.call(live.pop());
+  while (live.length) {
+    const ctx = live.pop();
+    if (ctx.done) ctx.done();
+    else hooks.PbShortcuts.destroyed.call(ctx);
+  }
+});
+
+// A box that asks something inside a window, such as a sheet's tab asking why, is closed by Escape
+// as its Cancel closes it; the window under it stays and never hears the press.
+describe("escape while a box of a window asks something", () => {
+  const SHEET =
+    '<div id="pb-kind-sheet" data-pb-modal><div id="box">' +
+    '<textarea id="note"></textarea><button id="cancel" data-pb-cancel>Cancel</button></div></div>';
+
+  function open(after = "") {
+    const ctx = chrome(SHEET + after, "automation.workflow");
+    const heard = [];
+    const windows = (event) => heard.push(event.key);
+    window.addEventListener("keydown", windows);
+    live.push({ el: ctx.el, done: () => window.removeEventListener("keydown", windows) });
+    document.getElementById("cancel").addEventListener("click", () => heard.push("cancel"));
+    return heard;
+  }
+
+  it("presses the box's Cancel, and the window does not hear it", () => {
+    const heard = open();
+
+    escape(document.getElementById("note"));
+    expect(heard).toEqual(["cancel"]);
+
+    document.getElementById("box").remove();
+    escape();
+    expect(heard).toEqual(["cancel", "Escape"]);
+  });
+
+  it("is the question's while one is open over the window", () => {
+    const heard = open('<div data-role="gervaz-question"></div>');
+
+    escape(document.getElementById("note"));
+    expect(heard).toEqual(["Escape"]);
+  });
 });
 
 describe("escape while a modal is open", () => {

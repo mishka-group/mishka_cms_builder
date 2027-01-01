@@ -47,6 +47,24 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.TopBarLayoutTest do
     end
   end
 
+  test "the ••• menu names a button of the bar once, as the entry that takes its place", %{
+    conn: conn,
+    page: page
+  } do
+    {:ok, view, _html} = open_builder(conn, page)
+
+    for {sheet, button} <- [{"assets", "pb-assets"}, {"history", "pb-history"}] do
+      items = view |> top_bar() |> LazyHTML.query("#pb-more-menu [phx-click*=open_sheet]")
+
+      assert [[button <> "-overflow"]] ==
+               for(
+                 item <- items,
+                 item |> LazyHTML.attribute("phx-click") |> hd() =~ ~s("sheet":"#{sheet}"),
+                 do: LazyHTML.attribute(item, "id")
+               )
+    end
+  end
+
   describe "the bar's children" do
     test "the identity block is the only one that gives way", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)

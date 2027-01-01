@@ -366,6 +366,26 @@ describe("the leave guard", () => {
       expect(ctx.pushEvent).not.toHaveBeenCalled();
     });
 
+    // An editor kind's guard holds its windows' forms and the Code view's text in one.
+    it("asks once about Back on a page of forms too, and the held step is not asked about again", () => {
+      const ask = answer(true);
+      const ctx = typed();
+      ctx.el.dataset.forms = "true";
+      ctx.el.dataset.armed = "true";
+
+      const back = { pop: true, patch: false, href: "/admin/dashboard", direction: "backward" };
+      expect(traverse(back)).toBe(true);
+      expect(ctx.pushEvent).toHaveBeenCalledWith("leaving", {
+        to: "/admin/dashboard",
+        step: true,
+        patch: false,
+      });
+
+      ctx.stepping = true;
+      expect(traverse(back)).toBe(false);
+      expect(ask).toHaveBeenCalledTimes(1);
+    });
+
     it("stops asking once the hook is torn down", () => {
       const ask = answer(false);
       typed();

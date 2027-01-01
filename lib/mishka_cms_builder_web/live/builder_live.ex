@@ -57,7 +57,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   alias MishkaCmsCore.Runtime.MediaCategory
   alias MishkaCmsCore.Runtime.Translation
   alias MishkaCmsCore.Runtime.Translations
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Leave, Windows}
   alias MishkaCmsCoreWeb.Live.Admin.Components.TranslationGroup
   alias MishkaCmsBuilder.Assistant
   alias MishkaCmsBuilder.Classes
@@ -480,6 +480,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       socket
       |> MishkaGervaz.Table.Realtime.attach(halt: false)
       |> Windows.attach()
+      |> new_document_guarded(params)
       |> load_palette_async(editor, actor)
 
     socket = warm_components(socket, editor)
@@ -942,6 +943,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # draft, they are the page's.
   defp settings_draft(:draft, %{} = draft), do: draft
   defp settings_draft(_stage, _draft), do: nil
+
+  # Back and a link ask about what is typed in the box that names a new document. An editor of one that
+  # exists answers `leaving` itself.
+  defp new_document_guarded(socket, %{"id" => id}) when is_binary(id), do: socket
+
+  defp new_document_guarded(socket, _params),
+    do: Leave.attach(socket, changed?: &Windows.dirty?/1)
 
   defp leave_new_document(%{assigns: %{section: section}} = socket),
     do: redirect(socket, to: Section.list_path(section))
@@ -8741,6 +8749,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
           section={@section}
           current_user={@current_user}
           hidden_fields={hidden_fields(Section.resource(@section))}
+          question={@question}
+        />
+        <Leave.guard
+          :if={@new_document? and is_nil(@record)}
+          changed?={Leave.changed?(assigns)}
           question={@question}
         />
         <Panels.settings_modal

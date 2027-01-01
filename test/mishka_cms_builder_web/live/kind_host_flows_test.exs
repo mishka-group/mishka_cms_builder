@@ -255,6 +255,37 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       refute has_element?(view, @window)
     end
 
+    @guard "#pb-kind-leave[phx-hook=PbLeaveGuard][data-forms=true]"
+    @back %{"to" => "/admin/dashboard", "step" => true, "patch" => false}
+
+    test "is asked about before the browser's Back takes it", %{conn: conn} do
+      view = typed_draft(conn)
+      assert has_element?(view, @guard <> "[data-armed=true][data-asking=false]")
+
+      render_hook(view, "leaving", @back)
+      assert has_element?(view, @question, "Discard your changes?")
+      assert has_element?(view, @guard <> "[data-armed=false][data-asking=true]")
+
+      answer(view, "cancel")
+      assert has_element?(view, "#{@window} input[value='Before the loop']")
+
+      render_hook(view, "leaving", @back)
+      assert has_element?(view, @question)
+      answer(view, "confirm")
+      assert_push_event(view, "pb:leave-step", %{})
+      refute has_element?(view, @window)
+    end
+
+    test "holds no Back while nothing is typed", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path)
+      render_hook(view, "shortcut", %{"key" => "save"})
+      assert has_element?(view, @guard <> "[data-armed=false]")
+
+      render_hook(view, "leaving", @back)
+      assert_push_event(view, "pb:leave-step", %{})
+      refute has_element?(view, @question)
+    end
+
     test "in the History sheet is asked about too", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
       render_hook(view, "open_sheet", %{"tab" => "history"})
@@ -767,6 +798,68 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       assert session(view).view == :outline
     end
 
+    defp box(view) do
+      view
+      |> element("#pb-kind-code-form [phx-hook=PbCodeEditor]")
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.attribute("id")
+    end
+
+    test "a change made elsewhere leaves the box with what is typed in it", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path <> "?view=code")
+      drawn = box(view)
+      render_hook(view, "code_typed", %{"typed" => true})
+      refute has_element?(view, "#pb-kind-code-behind")
+
+      assert {:ok, _session} = rename(view, "fetch", "From another tab")
+      assert has_element?(view, "#pb-kind-code-behind", "Your text is kept")
+      assert box(view) == drawn
+
+      render_hook(view, "code_apply", %{"text" => "{"})
+      assert has_element?(view, "#pb-kind-code-findings")
+      assert box(view) == drawn
+
+      view |> element("#pb-kind-code-discard") |> render_click()
+      refute has_element?(view, "#pb-kind-code-behind")
+      refute box(view) == drawn
+      assert has_element?(view, "#pb-kind-code-form textarea", "From another tab")
+    end
+
+    test "Apply puts what was typed over a change made elsewhere", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path <> "?view=code")
+      render_hook(view, "code_typed", %{"typed" => true})
+      assert {:ok, _session} = rename(view, "fetch", "From another tab")
+
+      render_hook(view, "code_apply", %{"text" => code_text(%{"fetch" => "Typed"})})
+
+      assert label(view, "fetch") == "Typed"
+      refute has_element?(view, "#pb-kind-code-behind")
+      assert has_element?(view, "#pb-kind-code-form textarea", "Typed")
+    end
+
+    test "a change made elsewhere is drawn while nothing is typed", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @path <> "?view=code")
+      render_hook(view, "code_typed", %{"typed" => true})
+      render_hook(view, "code_typed", %{"typed" => false})
+      drawn = box(view)
+
+      assert {:ok, _session} = rename(view, "fetch", "From another tab")
+      refute has_element?(view, "#pb-kind-code-behind")
+      refute box(view) == drawn
+      assert has_element?(view, "#pb-kind-code-form textarea", "From another tab")
+    end
+
+    test "the browser asks about text that is not applied only on a page that may hold some", %{
+      conn: conn
+    } do
+      {:ok, view, _html} = live(conn, @path <> "?view=code")
+      assert has_element?(view, "#pb-kind-leave[data-unapplied]")
+
+      render_hook(view, "set_view", %{"view" => "canvas"})
+      refute has_element?(view, "#pb-kind-leave[data-unapplied]")
+    end
+
     test "while a snapshot is looked at the code is read only", %{conn: conn} do
       {:ok, view, _html} = live(conn, @path <> "?view=code")
       render_hook(view, "snapshot_look", %{"ref" => "version:v2"})
@@ -807,7 +900,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       assert_receive {:preview, :start, _params}
       before = label(view, "fetch")
 
-      assert {:error, "The preview is running. Go back to editing to change it."} =
+      assert {:error, "Nothing can change while this runs. " <> _way_back} =
                rename(view, "fetch", "From a form")
 
       assert label(view, "fetch") == before
@@ -869,13 +962,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       assert has_element?(view, "#pb-kind-preview-bar-line", "Fetch")
 
       before = done_at(view)
-      assert place(view) =~ "The preview is running."
+      assert place(view) =~ "Nothing can change while this runs."
       assert done_at(view) == before
 
       render_hook(view, "preview_toggle", %{})
       assert_receive {:preview, :stop, %{"source" => "gate"}}
       refute has_element?(view, "[data-testid=kind-preview-bar]")
-      refute has_element?(view, "#flash-error", "The preview is running.")
+      refute has_element?(view, "#flash-error", "Nothing can change while this runs.")
 
       Phoenix.PubSub.broadcast(MishkaCmsCore.PubSub, StageKind.Document.topic(), {:line, "Later"})
       render(view)
