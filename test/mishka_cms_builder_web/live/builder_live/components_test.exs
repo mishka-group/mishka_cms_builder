@@ -958,6 +958,20 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.ComponentsTest do
       # And it is a sibling of the fold, not inside it: a link nested in a button never gets the click.
       assert view |> element("#pb-markup-#{node.id}") |> render() =~ "toggle_expand"
       refute view |> element("#pb-markup-#{node.id}") |> render() =~ "href="
+
+      # The way back is to the draft that is open, once there is one.
+      render_click(view, "save_as_draft", %{"label" => "With a component"})
+      draft_id = view |> settled() |> editor() |> Map.fetch!(:draft_id)
+
+      back =
+        URI.encode_query(%{
+          "return_to" => "/admin/dashboard/runtime/builder/page/#{page.id}?draft_id=#{draft_id}"
+        })
+
+      assert has_element?(
+               view,
+               ~s(#pb-markup-open-#{node.id}[href="/admin/dashboard/runtime/builder/component/#{component.id}?#{back}"])
+             )
     end
 
     # And it stays a window rather than becoming part of the document: no drag handle, no id a drop

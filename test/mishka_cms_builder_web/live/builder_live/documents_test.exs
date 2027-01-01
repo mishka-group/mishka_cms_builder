@@ -250,15 +250,17 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       refute Map.has_key?(reread!(MishkaCmsCore.Runtime.Page, page.id).extra || %{}, "record")
     end
 
-    test "a session resumed inside its draft edits the draft's settings straight away", %{
+    test "a draft opened from its address edits the draft's settings straight away", %{
       conn: conn,
       page: page
     } do
       {:ok, first, _html} = open_builder(conn, page)
-      _draft_id = autosave!(first)
+      draft_id = autosave!(first)
 
-      {:ok, view, _html} = open_builder(conn, page)
-      open_settings(view)
+      {:ok, view, _html} =
+        live(conn, "/admin/dashboard/runtime/builder/page/#{page.id}?draft_id=#{draft_id}")
+
+      view |> settled() |> open_settings()
 
       assert has_element?(view, "#pb-settings-draft-note")
       assert has_element?(view, settings_form("page-draft"))
@@ -2660,206 +2662,18 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
     end
   end
 
-  # ARRIVING WITH THE ANSWER ALREADY GIVEN. The preview modal's drafts strip is a picker, and its
-  # Visual Editor button leaves for the builder — but the choice used to stay behind on the modal.
-  # The editor read the drafts table for itself and offered whichever was newest, so picking the
-  # second badge and clicking through landed on an offer to carry on with the first.
+  # `?draft_id=` opens its draft on the connected mount; the static render has no session to open it
+  # in and offers neither bar, so two banners never follow each other for one situation. What the
+  # address does is `draft_address_test.exs`.
   describe "a draft named in the URL" do
-    defp open_with_draft(conn, page, draft_id) do
-      {:ok, view, _html} =
-        live(conn, "/admin/dashboard/runtime/builder/page/#{page.id}?draft_id=#{draft_id}")
-
-      settled(view)
-      view
-    end
-
-    # Two drafts of one page, deliberately named, so "the newest" and "the one I picked" are
-    # different rows and a test cannot pass by accident.
-    defp two_drafts(conn, page) do
+    test "the static render offers neither bar", %{conn: conn, page: page} do
       {:ok, first, _html} = open_builder(conn, page)
-      render_click(first, "save_as_draft", %{"label" => "The older one"})
-      settled(first)
-
-      render_click(first, "save_as_draft", %{"label" => "The newer one"})
-      settled(first)
-
-      actor = actor(first)
-      EditorSession.close(token(first))
-
-      by_label =
-        "page" |> Drafts.list(page, actor) |> Map.new(&{&1.label, &1})
-
-      {first, Map.fetch!(by_label, "The older one"), Map.fetch!(by_label, "The newer one")}
-    end
-
-    test "is the one the bar offers, even when it is not the newest", %{conn: conn, page: page} do
-      {first, older, newer} = two_drafts(conn, page)
-      GenServer.stop(first.pid)
-
-      view = open_with_draft(conn, page, older.id)
-
-      assert has_element?(view, "#pb-inherited-bar")
-      html = render(view)
-      assert unmarked(html) =~ "You picked “The older one”"
-      refute html =~ newer.label
-    end
-
-    # The sentence has to change with the arrival. "You were working in" is news about the last
-    # sitting; said about a draft chosen ten seconds ago on the previous screen it reads like the
-    # editor misunderstood the click.
-    test "asks in the words of the click that got here", %{conn: conn, page: page} do
-      {first, older, _newer} = two_drafts(conn, page)
-      GenServer.stop(first.pid)
-
-      view = open_with_draft(conn, page, older.id)
-      html = render(view)
-
-      refute html =~ "You were working in"
-      assert html =~ "Open it"
-      assert html =~ "Stay on the live page"
-    end
-
-    test "and opening it points the editor at THAT draft", %{conn: conn, page: page} do
-      {first, older, _newer} = two_drafts(conn, page)
-      GenServer.stop(first.pid)
-
-      view = open_with_draft(conn, page, older.id)
-      view |> element("#pb-inherited-continue") |> render_click()
-
-      assert editor(view).draft_id == older.id
-      refute has_element?(view, "#pb-inherited-bar")
-    end
-
-    # THE OFFER IS OVER THE LIVE PAGE, always — the URL names a draft, it does not open one. Landing
-    # inside it would be the surprise this whole feature exists to remove.
-    test "but arriving does not open it", %{conn: conn, page: page} do
-      {first, older, _newer} = two_drafts(conn, page)
-      GenServer.stop(first.pid)
-
-      view = open_with_draft(conn, page, older.id)
-
-      assert editor(view).draft_id == nil
-      assert node_with_tag(view, "h1"), "the live page is what is on screen"
-    end
-
-    # The resume bar's sentence — "never published, you are looking at the live page" — is about work
-    # nobody asked for, and its Discard DELETES. Neither belongs over a draft just chosen by hand.
-    test "takes the amber bar's place rather than sitting beside it", %{conn: conn, page: page} do
-      {_autosave_id, view} = resumable_session(conn, page)
-      actor = actor(view)
-      chosen = "page" |> Drafts.list(page, actor) |> List.first()
-      GenServer.stop(view.pid)
-
-      again = open_with_draft(conn, page, chosen.id)
-
-      assert has_element?(again, "#pb-inherited-bar")
-      refute has_element?(again, "#pb-resume-bar")
-    end
-
-    # A SESSION SITTING IN ONE DRAFT, ARRIVING WITH ANOTHER NAMED. `save_as_draft` retargets the
-    # session to what it just wrote, so the fixture points it back at the first draft — otherwise
-    # the session and the URL name the same row and there is no contest to test.
-    defp session_in_one_and_url_naming_another(conn, page) do
-      {:ok, first, _html} = open_builder(conn, page)
-      open = autosave!(first)
-
-      render_click(first, "save_as_draft", %{"label" => "The one I picked"})
-      settled(first)
-
-      actor = actor(first)
-      picked = "page" |> Drafts.list(page, actor) |> Enum.find(&(&1.label == "The one I picked"))
-      assert picked && picked.id != open
-
-      render_click(first, "open_draft", %{"id" => open})
-      assert editor(first).draft_id == open, "the session has to be sitting in the OTHER draft"
-
-      ref = Process.monitor(first.pid)
-      GenServer.stop(first.pid)
-      assert_receive {:DOWN, ^ref, :process, _pid, _reason}
-
-      {open, picked}
-    end
-
-    # THE SESSION'S OWN DRAFT LOSES TO THE CLICK. A resumed session used to win outright, so the
-    # carry-on bar named whatever the last sitting was in and the URL was read by nobody.
-    test "beats the draft the last sitting was in", %{conn: conn, page: page} do
-      {_open, picked} = session_in_one_and_url_naming_another(conn, page)
-
-      again = open_with_draft(conn, page, picked.id)
-
-      assert unmarked(render(again)) =~ "You picked “The one I picked”"
-      again |> element("#pb-inherited-continue") |> render_click()
-      assert editor(again).draft_id == picked.id
-    end
-
-    # AND THE DRAFT IT WAS SITTING IN IS STILL THERE TO GO BACK TO. Reopening detaches the session
-    # from it — the canvas is the live page — so the only thing the URL's ask displaces is the offer,
-    # never the row.
-    test "without touching the draft the last sitting was in", %{conn: conn, page: page} do
-      {open, picked} = session_in_one_and_url_naming_another(conn, page)
-
-      again = open_with_draft(conn, page, picked.id)
-      recorded = actor(again)
-
-      assert editor(again).draft_id == nil, "reopening puts the live page on the canvas"
-      assert Enum.any?(Drafts.list("page", page, recorded), &(&1.id == open))
-    end
-
-    # A URL naming the draft the session is already in has asked for nothing. The ordinary carry-on
-    # bar is what says which draft that is, and it keeps its own words.
-    test "a draft the editor is already in is left to the ordinary bar", %{conn: conn, page: page} do
-      {:ok, first, _html} = open_builder(conn, page)
-      open = autosave!(first)
-
-      ref = Process.monitor(first.pid)
-      GenServer.stop(first.pid)
-      assert_receive {:DOWN, ^ref, :process, _pid, _reason}
-
-      html = conn |> open_with_draft(page, open) |> render()
-
-      assert html =~ "You were working in"
-      refute html =~ "You picked"
-    end
-
-    # An id from a stale tab, another document, or another site's row. It is read against the list
-    # this actor can see, so it resolves to nothing and the URL is simply ignored.
-    test "an id that names nothing is ignored, not obeyed", %{conn: conn, page: page} do
-      {_autosave_id, view} = resumable_session(conn, page)
-      GenServer.stop(view.pid)
-
-      again = open_with_draft(conn, page, Ecto.UUID.generate())
-
-      refute has_element?(again, "#pb-inherited-bar")
-      assert has_element?(again, "#pb-resume-bar"), "the ordinary offer is still made"
-    end
-
-    # DECLINING AN OFFER YOU NEVER ACCEPTED IS NOT A MOVE. Reparsing the template and reloading the
-    # frames to arrive where the reader already is would be a loading overlay for no movement.
-    test "staying on the live page just puts the bar away", %{conn: conn, page: page} do
-      {first, older, _newer} = two_drafts(conn, page)
-      GenServer.stop(first.pid)
-
-      view = open_with_draft(conn, page, older.id)
-      recorded = actor(view)
-      view |> element("#pb-inherited-fresh") |> render_click()
-
-      refute has_element?(view, "#pb-inherited-bar")
-      refute render(view) =~ "Back on the live page"
-      assert editor(view).draft_id == nil
-
-      assert Enum.any?(Drafts.list("page", page, recorded), &(&1.id == older.id)),
-             "declining an offer never deletes what was offered"
-    end
-
-    # The static render answers no draft question at all — see the resume bar's own note on why two
-    # banners in a row for one situation is worse than a frame of neither.
-    test "the static render still offers neither bar", %{conn: conn, page: page} do
-      {first, older, _newer} = two_drafts(conn, page)
+      draft_id = autosave!(first)
       GenServer.stop(first.pid)
 
       html =
         conn
-        |> get("/admin/dashboard/runtime/builder/page/#{page.id}?draft_id=#{older.id}")
+        |> get("/admin/dashboard/runtime/builder/page/#{page.id}?draft_id=#{draft_id}")
         |> html_response(200)
 
       refute html =~ "pb-inherited-bar"

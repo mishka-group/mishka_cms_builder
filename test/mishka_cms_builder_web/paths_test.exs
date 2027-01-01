@@ -55,6 +55,21 @@ defmodule MishkaCmsBuilderWeb.PathsTest do
                "/admin/dashboard/runtime/builder/page/p1?note=n+1%26x"
     end
 
+    test "a draft is named in an address, in the place of another, and taken out again" do
+      address = "/admin/dashboard/runtime/builder/error-page/e1?status=500&draft_id=d1"
+      named = Paths.on_draft(address, "d2")
+
+      assert named == "/admin/dashboard/runtime/builder/error-page/e1?status=500&draft_id=d2"
+      assert named |> URI.parse() |> Paths.draft_in() == "d2"
+
+      assert Paths.on_draft(address, nil) ==
+               "/admin/dashboard/runtime/builder/error-page/e1?status=500"
+
+      plain = Paths.builder_path("page", "p1")
+      assert plain |> Paths.on_draft("d1") |> Paths.on_draft(nil) == plain
+      assert plain |> URI.parse() |> Paths.draft_in() == nil
+    end
+
     test "the back link honours another builder" do
       assert Paths.back_path("component", "/admin/dashboard/runtime/builder/page/p1") ==
                "/admin/dashboard/runtime/builder/page/p1"

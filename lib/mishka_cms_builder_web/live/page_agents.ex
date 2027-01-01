@@ -725,9 +725,14 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
     key = Drafts.source_key(Section.normalize(assigns.section))
 
     case {Map.get(draft, key), draft.id} do
-      {^id, mine} when mine == assigns.editor.draft_id -> socket
-      {^id, _other} -> elsewhere(socket, Keeper.fetch(assigns.editor.token), draft)
-      _other_document -> socket
+      {^id, mine} when mine == assigns.editor.draft_id ->
+        socket
+
+      {^id, _other} ->
+        socket |> assign(:drafts?, true) |> elsewhere(Keeper.fetch(assigns.editor.token), draft)
+
+      _other_document ->
+        socket
     end
   end
 

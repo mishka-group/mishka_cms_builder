@@ -1602,6 +1602,17 @@ defmodule MishkaCmsBuilderWeb.Live.Shell do
     do: js |> JS.push("lv:clear-flash", value: %{key: kind}) |> JS.hide(to: "#flash-#{kind}")
 
   @doc """
+  The socket with every notice on the page said again, for a patch the server sends: it keeps only
+  the notices said in the same event, so a refusal would go the moment the address follows the work.
+  """
+  @spec kept_notices(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def kept_notices(%{assigns: %{flash: flash}} = socket),
+    do:
+      Enum.reduce(flash, socket, fn {kind, message}, said ->
+        Phoenix.LiveView.put_flash(said, kind, message)
+      end)
+
+  @doc """
   What a resize handle adds under a finger: its press area reaches 14px past it on every side.
   """
   @spec grip_reach() :: String.t()

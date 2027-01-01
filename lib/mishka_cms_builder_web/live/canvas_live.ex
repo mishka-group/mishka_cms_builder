@@ -441,9 +441,9 @@ defmodule MishkaCmsBuilderWeb.Live.CanvasLive do
   # pointing its author at that menu pointed them at a control that never appears. The session
   # spells its section with an underscore and `Drafts` with a hyphen, hence the normalize.
   #
-  # Even there the entry waits for the draft: the top bar draws it only once a draft carries its
-  # shareable link, so before the first autosave the hint says when it appears rather than sending
-  # the author to a menu that is not there yet.
+  # Even there the entry waits for the draft: until one is open the menu has no link to share, so
+  # before the first autosave the hint says when it comes rather than sending the author to a menu
+  # without it.
   defp click_through(section) do
     case Drafts.supported?(Section.normalize(section)) do
       true ->

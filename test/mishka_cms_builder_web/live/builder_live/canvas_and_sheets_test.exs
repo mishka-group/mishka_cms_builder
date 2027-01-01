@@ -3840,14 +3840,15 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       assert html =~ "duration-150", "and the leave"
     end
 
-    # PREVIEW IS A TOGGLE, and the caret only exists where there is a second way. A page with no
-    # draft has none, and a caret with nothing behind it turns one click into a choice.
-    test "preview has no caret without a draft to share", %{conn: conn, page: page} do
+    # PREVIEW IS A TOGGLE, and the caret beside it is always there: with no draft its menu says so,
+    # and has no link to share.
+    test "preview has its caret and no link without a draft to share", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
       html = render(view)
 
       assert html =~ ~s(id="pb-preview")
-      refute html =~ ~s(id="pb-preview-menu")
+      assert html =~ ~s(id="pb-preview-menu")
+      assert html =~ "There is no draft to share yet"
       refute html =~ ~s(id="pb-preview-tab")
     end
 
@@ -3862,8 +3863,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       refute editor(view).preview?
     end
 
-    # A draft has a URL somebody who is not editing can open, so it — and only it — gets the caret.
-    test "a shareable draft gets a caret with the link behind it", %{conn: conn, page: page} do
+    # A draft has a URL somebody who is not editing can open, so it — and only it — gets the link.
+    test "a shareable draft has its link behind the caret", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)
       autosave!(view)
 
@@ -3896,7 +3897,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
 
       view |> element("#pb-stage-publish-now") |> render_click()
 
-      refute has_element?(view, "#pb-preview-menu")
+      assert has_text?(view, "#pb-preview-ways", "There is no draft to share yet")
       refute has_element?(view, "#pb-preview-tab")
 
       view |> element("#pb-settings-open") |> render_click()

@@ -269,6 +269,9 @@ defmodule MishkaCmsBuilder.EditorSession do
   `:language` is the document's language; with none (a layout, a component, an error page) the
   session holds the site's first (`MishkaCmsCore.Runtime.Languages.primary/1`). `dir` starts in its
   direction, so a right-to-left page is drawn right to left until the author turns it.
+
+  `:draft` is the draft row the `:template` was read from: the session starts on it, with its name,
+  the element CSS it holds and the time it was last written, and every save goes into it.
   """
   @spec open(map()) :: {:ok, t()} | {:error, term()}
   def open(attrs) do
@@ -301,9 +304,21 @@ defmodule MishkaCmsBuilder.EditorSession do
            marked: MapSet.new(),
            opened_at: DateTime.utc_now(),
            components: components
-       }}
+       }
+       |> on_draft(attrs[:draft])}
     end
   end
+
+  defp on_draft(session, %{id: id, label: label, updated_at: written_at} = draft),
+    do: %{
+      session
+      | draft_id: id,
+        draft_label: label,
+        staged_element_css: draft_css(draft, session),
+        saved_at: written_at
+    }
+
+  defp on_draft(session, _live), do: session
 
   # `Tree.unshare_scopes/1` runs here for the reason the ids below do, and for the documents that
   # already exist rather than the ones written from here on. Stopping Paste styles from carrying the

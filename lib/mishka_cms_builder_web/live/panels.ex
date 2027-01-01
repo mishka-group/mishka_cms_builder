@@ -708,6 +708,12 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
 
   attr(:draft, :any, default: nil)
   attr(:drafts_enabled?, :boolean, default: false)
+
+  attr(:drafts?, :boolean,
+    default: false,
+    doc: "whether the document has a draft at all, which Preview's menu says when none is open"
+  )
+
   attr(:dirty?, :boolean, default: false)
   attr(:saved_at, :any, default: nil)
   attr(:stage, :atom, default: :draft)
@@ -740,7 +746,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   follow.
   """
   def top_bar(assigns) do
-    assigns = assign(assigns, :shareable_draft?, shareable_draft?(assigns[:draft]))
+    assigns =
+      assign(assigns, :shareable_draft?, shareable_draft?(assigns[:draft], assigns.editor))
 
     ~H"""
     <Shell.top_bar>
@@ -1099,14 +1106,13 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           active={@source_modal}
           priority={2}
         />
-        <%!-- PREVIEW IS A TOGGLE, and on most pages that is all it is: press it to see the page
-              itself, press it again to come back. The caret used to be there always, holding two
-              more ways to preview — which made a one-click control look like a three-way choice and
-              put a menu in front of the thing it was hiding.
-              
-              It appears only when there IS a second way: a draft has a shareable URL and nothing
-              else does. Opening that link never touches the toggle — it is a different surface, in
-              a different tab. --%>
+        <%!-- PREVIEW IS A TOGGLE: press it to see the page itself, press it again to come back. Its
+              other way is the shareable link of the draft that is open, which never touches the
+              toggle — it is a different surface, in a different tab.
+
+              THE CARET IS ALWAYS THERE where the section keeps drafts, and the menu says what is
+              missing: a caret that came with the first change was looked for and not found by
+              somebody who wanted to share a draft without touching it. --%>
         <div
           data-role="pb-preview"
           class="relative flex-none"
@@ -1115,7 +1121,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           <span class="flex">
             <Shell.bar_button
               id="pb-preview"
-              joined={@shareable_draft?}
+              joined={@drafts_enabled?}
               event="toggle_preview"
               value={%{}}
               icon={:eye}
@@ -1127,7 +1133,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
                   left and offers its other way on the right, not two squares that happen to be
                   adjacent. --%>
             <button
-              :if={@shareable_draft?}
+              :if={@drafts_enabled?}
               id="pb-preview-menu"
               type="button"
               phx-click={menu_toggle("#pb-preview-ways")}
@@ -1138,13 +1144,14 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             </button>
           </span>
           <div
-            :if={@shareable_draft?}
+            :if={@drafts_enabled?}
             id="pb-preview-ways"
             phx-window-keydown={menu_close("#pb-preview-ways")}
             phx-key="escape"
             class="absolute right-0 top-[38px] z-[70] hidden w-[248px] rounded-[13px] border border-[#ecebe6] bg-white p-1.5 shadow-[0_18px_46px_rgba(20,18,26,.22)]"
           >
             <.link
+              :if={@shareable_draft?}
               id="pb-preview-tab"
               phx-click={menu_close("#pb-preview-ways")}
               href={preview_href(@section, @draft, @editor)}
@@ -1163,6 +1170,30 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
                 </span>
               </span>
             </.link>
+            <button
+              :if={!@shareable_draft? && @drafts?}
+              type="button"
+              id="pb-preview-drafts"
+              phx-click={menu_close("#pb-preview-ways") |> JS.push("draft_sheet")}
+              class="flex w-full items-start gap-2.5 rounded-[9px] p-[9px] text-left hover:bg-[#f6f5f2]"
+            >
+              <.icon name={:draft} size={15} class="mt-[1px] flex-none text-[#6d6a63]" />
+              <span class="min-w-0 flex-1">
+                <span class="block text-[12px] font-semibold text-[#1b1a18]">
+                  {gettext("Open a draft…")}
+                </span>
+                <span class="mt-0.5 block text-[10.5px] font-medium leading-[1.45] text-[#6d6a63]">
+                  {gettext("Open a draft to share its link.")}
+                </span>
+              </span>
+            </button>
+            <p
+              :if={!@shareable_draft? && !@drafts?}
+              id="pb-preview-none"
+              class="p-[9px] text-[11.5px] font-medium leading-[1.45] text-[#6d6a63]"
+            >
+              {gettext("There is no draft to share yet")}
+            </p>
           </div>
         </div>
         <%!-- The toggle is CLIENT state. The theme lives on `<html data-theme>` and in localStorage,
@@ -1452,8 +1483,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     )
   end
 
-  defp shareable_draft?(%{preview_token: token}) when is_binary(token) and token != "", do: true
-  defp shareable_draft?(_none), do: false
+  defp shareable_draft?(%{id: id, preview_token: token}, %{draft_id: id})
+       when is_binary(token) and token != "",
+       do: true
+
+  defp shareable_draft?(_draft, _on_another), do: false
 
   @doc "Below 900px both panels collapse into this horizontally scrolling tab strip."
   attr(:mob_panel, :atom, default: :canvas)
@@ -15346,18 +15380,29 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
 
   defp recent?(at), do: DateTime.diff(DateTime.utc_now(), at, :second) < 172_800
 
-  # ONE BAR, TWO ARRIVALS, and the live page is underneath both of them — reopening a document
-  # DETACHES the session from whatever draft it was in (`detach_draft/4` in `BuilderLive`), so the
-  # canvas is the live page in either case and both sentences can say so.
+  # ONE BAR, FOUR REASONS. `:session` is news: the address named no draft, so the canvas is the live
+  # page (`leave_draft/2` in `BuilderLive`), and the last sitting was in this draft.
   #
-  # `:session` is news: the last sitting was in a draft and this visit did not ask for it.
-  # `:chosen` is not news at all — the draft was picked in the preview modal's strip a click ago and
-  # its id came in on the URL, so the bar's job is to open it, not to explain it. Telling somebody
-  # they "were working in" a draft they chose ten seconds ago reads like the editor misunderstood
-  # the click.
-  defp inherited_question(%{source: :chosen, label: label}),
+  # The other three are a draft somebody asked for that is NOT open yet (`let_go/3` there), since
+  # opening it would take something with it. The sentence says what, and the canvas has not moved.
+  defp inherited_question(%{source: :shared, label: label}),
     do:
-      gettext("You picked “{$label}” in the drafts list. Open it here, or stay on the live page?",
+      gettext(
+        "Somebody else is working here too. Opening “{$label}” changes the page for both of you. Open it?",
+        label: label
+      )
+
+  defp inherited_question(%{source: :publish_mode, label: label}),
+    do:
+      gettext(
+        "Changes you made in Publish mode are in no draft yet. Opening “{$label}” drops them. Open it?",
+        label: label
+      )
+
+  defp inherited_question(%{source: :unsaved, label: label}),
+    do:
+      gettext(
+        "Your last changes could not be saved into their draft. Opening “{$label}” drops them. Open it?",
         label: label
       )
 
@@ -15368,13 +15413,13 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         label: label
       )
 
-  defp inherited_action(%{source: :chosen}), do: gettext("Open it")
-  defp inherited_action(_inherited), do: gettext("Carry on")
+  defp inherited_action(%{source: :session}), do: gettext("Carry on")
+  defp inherited_action(_asked), do: gettext("Open it")
 
   # "Start again from" is a MOVE — it re-reads the live template and reloads the frames. Declining a
-  # draft that was only ever offered is not a move, and this does not say it is.
-  defp inherited_decline(%{source: :chosen}), do: gettext("Stay on the live page")
-  defp inherited_decline(_inherited), do: gettext("Start from the live page")
+  # draft that is not open yet is not a move, and this does not say it is.
+  defp inherited_decline(%{source: :session}), do: gettext("Start from the live page")
+  defp inherited_decline(_asked), do: gettext("Stay here")
 
   defp devices,
     do: [
@@ -15850,8 +15895,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   defp editable_by?(_entry, _actor), do: false
 
   # A document not saved yet has no address of its own to come back to, so it asks for none.
-  defp return_to(%{resource_id: id, section: section, status: status}) when is_binary(id),
-    do: "?" <> URI.encode_query(%{"return_to" => Paths.builder_path(section, id, status)})
+  defp return_to(%{resource_id: id, section: section, status: status, draft_id: draft_id})
+       when is_binary(id) do
+    back = section |> Paths.builder_path(id, status) |> Paths.on_draft(draft_id)
+    "?" <> URI.encode_query(%{"return_to" => back})
+  end
 
   defp return_to(_editor), do: ""
 

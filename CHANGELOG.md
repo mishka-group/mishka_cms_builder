@@ -1,5 +1,16 @@
 # Changelog for MishkaCmsBuilder 0.0.6
 
+- An address with `draft_id` opens that draft in the editor at once, for a page, a layout and an error page: the draft picked in
+  the preview window, a refresh and Back all come to it. It opened the live page and asked whether to open the draft
+- The address of the editor always names the draft that is open, and none on the live page: the first change, a draft opened,
+  saved under another name, published or deleted, in this tab or in another of the session
+- Preview has its arrow from the start, with "Open in a new tab" for the draft on the canvas. With no draft open its menu leads to
+  the drafts, and with none at all it says so. The arrow came only after a change, and could share another draft than the one on
+  the canvas
+- Opening another draft writes what the one being left has not got yet. The editor asks first, and nothing moves, when the write
+  fails, when the changes were made in Publish mode, or when somebody else works in the session
+- A draft that is gone, or belongs to another document, opens the live page with a line that says so
+- The way back from a component's editor leads to the draft it was opened from
 - A draft that another tab of the same session wrote, or an assistant, is the page's own from then on: its title,
   description, share picture, address and layout go live when this tab publishes. They were left out, and the draft was
   removed with them in it
