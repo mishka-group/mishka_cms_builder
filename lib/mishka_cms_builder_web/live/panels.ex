@@ -1115,6 +1115,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
               somebody who wanted to share a draft without touching it. --%>
         <div
           data-role="pb-preview"
+          role="group"
+          aria-label={gettext("Preview")}
           class="relative flex-none"
           phx-click-away={menu_close("#pb-preview-ways")}
         >
