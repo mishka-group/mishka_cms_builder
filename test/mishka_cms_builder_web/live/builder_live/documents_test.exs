@@ -1955,9 +1955,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       render_click(first, "op", %{"kind" => "delete", "node_id" => h1.id})
       token = token(first)
 
-      {:ok, second, _html} = open_builder(conn, page)
-
-      assert token(second) == token
+      assert first |> reopen(conn, page) |> token() == token
     end
 
     # OPENING IS THE LIVE PAGE, ALWAYS. Once autosave has put the work in a draft, reopening lands on
@@ -2706,6 +2704,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       {:ok, view, _html} = open_builder(conn, page)
       h1 = node_with_tag(view, "h1")
 
+      render_click(view, "set_stage", %{"stage" => "published"})
       render_click(view, "op", %{"kind" => "delete", "node_id" => h1.id})
       assert editor(view).dirty?
 

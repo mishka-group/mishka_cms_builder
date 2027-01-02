@@ -45,7 +45,17 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   the draft it is on. What the last session holds is written into its own draft first (`let_go/3`).
   Where that cannot be done, nothing moves and the bar above the canvas asks: changes made in Publish
   mode have no draft, a write may fail, and another person may be working in the session. `open_draft`
-  asks the same before it moves the page to another draft.
+  asks the same before it moves the page to another draft, and `start_fresh` before the live page.
+
+  An address that names none opens the live page and offers the last draft. A session another tab has open
+  (`MishkaCmsBuilder.Presence.open?/1`) is not touched for it.
+
+  ## A draft that is gone
+
+  Deleted here, the page goes back to the live one. Deleted or published from elsewhere, what is on the
+  canvas is in no draft (`MishkaCmsBuilder.EditorSession.lose_draft/2`): a bar says so, nothing is written
+  until the person answers, and the answer saves it as a new draft with the old one's settings or leaves it
+  for the live page. A page closed before the answer, with changes in it, is saved the same way.
 
   An address that names a draft that is not there, or is not of this document, opens the live page and
   says so in one line. An address that joins a session (`?session=`) shows what that session is on.
@@ -126,6 +136,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   alias MishkaCmsBuilder.Tokens
   alias MishkaCmsBuilder.ShownWhen
   alias MishkaCmsBuilder.Snippets
+  alias MishkaCmsBuilder.SpentDraft
   alias MishkaCmsCore.Runtime.Authoring.Tree
   alias MishkaCmsCore.Runtime.Authoring.Tree.Node
   alias MishkaCmsBuilder.Tree.Shadow
@@ -164,6 +175,12 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # How many panel forms keep what was typed into them (`typed:<form id>`). The ones on screen at
   # once are a handful.
   @typed_forms 24
+
+  @draft_resources [
+    MishkaCmsCore.Runtime.PageDraft,
+    MishkaCmsCore.Runtime.LayoutDraft,
+    MishkaCmsCore.Runtime.ErrorPageDraft
+  ]
 
   # `layout: false` drops the admin shell — sidebar, topbar and the 1340px content column — so the
   # editor owns the whole viewport the way the prototype does. It is not a preference: the editor is
@@ -757,12 +774,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   defp live_page(visit) do
     case own_session(visit) do
-      {:ok, %{draft_id: nil, dirty?: false}} -> open_session(visit, true)
+      {:ok, %{draft_id: nil, lost_draft: nil, dirty?: false}} -> open_session(visit, true)
       _work_or_none -> live_session(visit)
     end
   end
 
   defp gone({:error, fault}, _id), do: {:error, fault}
+  defp gone({opened, %{lost_draft: %{}} = editor}, _id), do: {opened, editor}
   defp gone({{:left, %{id: id}}, editor}, id), do: {{:gone, :resumed}, editor}
   defp gone({opened, editor}, _id), do: {{:gone, opened}, editor}
 
@@ -840,12 +858,30 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   #
   # A SESSION THAT WAS IN A DRAFT REOPENS ON THE LIVE PAGE when the address names no draft. The draft
   # is not lost — it is a saved row, and the bar above the canvas offers it by name.
+  #
+  # A SESSION WHOSE DRAFT IS GONE IS COME BACK TO, whatever its stage: what it holds is in no row, and
+  # the bar that asks where it goes comes with it.
   defp live_session(visit) do
     case own_session(visit) do
+      {:ok, %{lost_draft: %{}} = editor} -> {:resumed, editor}
       {:ok, %{stage: :published}} -> open_session(visit, true)
-      {:ok, %{draft_id: id} = editor} when is_binary(id) -> leave_draft(editor, visit)
+      {:ok, %{draft_id: id} = editor} when is_binary(id) -> beside_or_leave(editor, visit)
       {:ok, editor} -> {:resumed, editor}
       :error -> open_session(visit, true)
+    end
+  end
+
+  # ONLY A SESSION NOBODY HAS OPEN IS MOVED. Another tab on it is somebody at work in that draft, and
+  # taking the session to the live page took that tab with it, in the middle of a sentence. This visit
+  # then gets a session of its own, with the draft offered by the same bar.
+  defp beside_or_leave(%{draft_id: id, draft_label: label} = editor, visit) do
+    case Presence.open?(editor.token) do
+      true ->
+        with {:ok, live} <- open_session(visit, true),
+             do: {{:left, %{id: id, label: label}}, live}
+
+      false ->
+        leave_draft(editor, visit)
     end
   end
 
@@ -895,7 +931,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   defp let_go(session, work, answered \\ nil)
 
-  defp let_go(session, _work, :publish_mode), do: {:ok, nil, session}
+  defp let_go(session, _work, answered) when answered in [:publish_mode, :deleted],
+    do: {:ok, nil, session}
+
+  defp let_go(%{lost_draft: %{}} = session, _work, _unanswered), do: {:ask, :deleted, session}
 
   defp let_go(session, work, :unsaved) do
     with {:ask, :unsaved, session} <- let_go(session, work, :shared), do: {:ok, nil, session}
@@ -2670,13 +2709,26 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
         },
         socket
       )
-      when type in [:create, :update] and
-             resource in [
-               MishkaCmsCore.Runtime.PageDraft,
-               MishkaCmsCore.Runtime.LayoutDraft,
-               MishkaCmsCore.Runtime.ErrorPageDraft
-             ] and is_struct(draft, resource),
+      when type in [:create, :update] and resource in @draft_resources and
+             is_struct(draft, resource),
       do: {:noreply, PageAgents.draft_changed(socket, draft)}
+
+  # A DRAFT WAS DELETED, here or from anywhere else: no bar goes on offering it, and the session it was
+  # open in says so.
+  def handle_info(
+        %Phoenix.Socket.Broadcast{
+          payload: %Ash.Notifier.Notification{
+            resource: resource,
+            action: %{type: :destroy},
+            data: draft
+          }
+        },
+        socket
+      )
+      when resource in @draft_resources and is_struct(draft, resource),
+      do:
+        {:noreply,
+         socket |> lose_draft(draft) |> forget_offer(draft.id) |> PageAgents.draft_gone(draft.id)}
 
   # Somebody else's document, our own write coming back to us, a row the forwarder has already
   # handed to its table (`MishkaGervaz.Table.Realtime.attach/2` with `halt: false`), or one of the
@@ -2941,6 +2993,22 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       |> assign(draft: nil, draft_asked: nil, draft_opened?: false, settings_on: nil)
       |> recount_drafts()
 
+  # THE ROW THIS PAGE READ IS THE ONE KEPT, when it has it: a list that deletes a draft may have read only
+  # the columns it draws. In the session's turn, so a write running for it is over, and one that found
+  # the draft gone and made another is not taken for the one that was deleted.
+  defp lose_draft(
+         %{assigns: %{editor: %{draft_id: id}, token: token}} = socket,
+         %{id: id} = draft
+       )
+       when is_binary(token) do
+    lost = Enum.find([socket.assigns[:draft]], draft, &match?(%{id: ^id}, &1))
+
+    Keeper.turn(token, fn -> EditorSession.lose_draft(token, lost) end)
+    sync_session(socket, token)
+  end
+
+  defp lose_draft(socket, _another_draft), do: socket
+
   defp recount_drafts(socket), do: assign(socket, :drafts?, draft_list(socket) != [])
 
   # CHOOSING AN ELEMENT IS CHOOSING WHAT THE NOTE IS ABOUT. "About the whole page" is a deliberate
@@ -3142,6 +3210,31 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     |> assign(:stage, socket.assigns.stage)
   end
 
+  # "SAVE" ON A CANVAS WHOSE DRAFT IS GONE is the answer its bar asks for.
+  defp keep_draft(%{assigns: %{editor: %{lost_draft: %{}}}} = socket), do: save_lost(socket)
+  defp keep_draft(socket), do: socket |> save_draft_now() |> flash_drafted()
+
+  defp save_lost(%{assigns: %{token: token} = assigns} = socket) do
+    %{section: section, record: record, current_user: actor, draft_label: label} = assigns
+    write = &Keeper.write_draft(&1, section, record, actor, label, actor_id(socket))
+
+    case Keeper.keep_lost(token, write) do
+      {:ok, draft, _session} ->
+        socket
+        |> adopt_history(draft)
+        |> assign(draft: draft, draft_opened?: true)
+        |> sync_session(token)
+        |> refresh_drafts()
+        |> put_flash(:info, gettext("Saved as “{$label}”.", label: draft.label))
+
+      {:error, reason} ->
+        put_flash(socket, :error, human(reason))
+
+      _answered_already ->
+        sync_session(socket, token)
+    end
+  end
+
   # A QUEUED WRITE IN PUBLISH MODE IS ONE THE AUTHOR ASKED FOR. `autosave/1` refuses that stage
   # outright, so nothing but `save_draft_now/1` — the publish bar's "Keep as a draft" and the •••
   # menu's "Save draft now" — can have queued one here. Replaying the queue through `autosave/1`
@@ -3181,6 +3274,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   end
 
   defp autosave(%{assigns: %{stage: :published}} = socket), do: socket
+
+  # THE DRAFT THIS WORK WAS IN IS GONE, and the bar above the canvas asks where it goes
+  # (`save_lost/1`). Written before the answer, it made the deleted draft again with nobody told.
+  defp autosave(%{assigns: %{editor: %{lost_draft: %{}}}} = socket), do: socket
 
   defp autosave(%{assigns: %{dirty?: false}} = socket), do: socket
 
@@ -3872,8 +3969,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   def handle_event("apply_stage", _params, %{assigns: %{stage: :published}} = socket),
     do: {:noreply, save(socket, :published)}
 
-  def handle_event("apply_stage", _params, socket),
-    do: {:noreply, socket |> save_draft_now() |> flash_drafted()}
+  def handle_event("apply_stage", _params, socket), do: {:noreply, keep_draft(socket)}
 
   # THE STAGE MENU'S "Publish now": the same write as the button, whichever mode is selected. The
   # mode is the author's to keep; publishing does not need them to change it first.
@@ -3894,7 +3990,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # or one the author has edited past, puts the bar back rather than leaving the editor quiet over
   # work nothing has kept.
   def handle_event("keep_as_draft", _params, socket) do
-    {:noreply, socket |> save_draft_now() |> holding_draft() |> flash_drafted()}
+    {:noreply, socket |> keep_draft() |> holding_draft()}
   end
 
   def handle_event("open_sheet", %{"sheet" => sheet} = params, socket) do
@@ -4670,7 +4766,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # task dies with it, so the draft the author just asked for would be a race they lose about half
   # the time. One inline round trip, on the way out, and the flash names what it was kept as.
   #
-  # IT IS STILL AN ORDINARY AUTOSAVE, so it goes through `Keeper.save_draft/7` like the sitting's own.
+  # IT IS STILL AN ORDINARY AUTOSAVE, so it goes through `Keeper.write_draft/6` like the sitting's own.
   # Calling `Drafts` directly left the status off the end of the call — the one argument that says
   # WHICH of an error page's templates is being written — so the 500 an author was editing was filed
   # under 404, over a 404 they never opened, by the one button whose whole purpose is not to lose
@@ -4678,31 +4774,22 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # or a sync integration listens for.
   def handle_event("draft_and_leave", _params, socket) do
     %{section: section, record: record, editor: editor, leave_to: to} = socket.assigns
-    label = editor.draft_label || socket.assigns.draft_label
+    %{current_user: actor, draft_label: label} = socket.assigns
 
-    with {:ok, heex} <- editor.tree |> Tree.saved(editor.components || []) |> Serializer.to_heex(),
-         {:ok, draft} <-
-           Keeper.save_draft(
-             section,
-             record,
-             heex,
-             socket.assigns.current_user,
-             editor,
-             label,
-             actor_id(socket)
-           ) do
-      {:ok, _editor} =
-        EditorSession.mark_saved(editor.token,
-          stage: :draft,
-          draft_id: draft.id,
-          draft_label: draft.label
-        )
+    case Keeper.write_draft(editor, section, record, actor, label, actor_id(socket)) do
+      {:ok, draft} ->
+        {:ok, _editor} =
+          EditorSession.mark_saved(editor.token,
+            stage: :draft,
+            draft_id: draft.id,
+            draft_label: draft.label
+          )
 
-      {:noreply,
-       socket
-       |> put_flash(:info, gettext("Kept as “{$label}”.", label: draft.label))
-       |> go(to)}
-    else
+        {:noreply,
+         socket
+         |> put_flash(:info, gettext("Kept as “{$label}”.", label: draft.label))
+         |> go(to)}
+
       _unsaved ->
         {:noreply,
          socket
@@ -5474,9 +5561,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # SAVE MEANS SAVE THE DRAFT. It used to write the live page and enqueue a compile — under a button
   # called "Save draft now", with the stage chip reading Draft — so a keystroke meant for safekeeping
   # published half-built work to visitors. Publishing is the other button, and says so.
-  def handle_event("save", _params, socket) do
-    {:noreply, socket |> save_draft_now() |> flash_drafted()}
-  end
+  def handle_event("save", _params, socket), do: {:noreply, keep_draft(socket)}
+
+  # THE TWO ANSWERS TO A DRAFT THAT IS GONE. The first puts what is on the canvas in a new draft of the
+  # same name; the second is the live page, and Undo still brings the canvas back.
+  def handle_event("save_lost_draft", _params, socket), do: {:noreply, save_lost(socket)}
+
+  def handle_event("leave_lost_draft", _params, socket), do: {:noreply, leave_lost(socket)}
 
   def handle_event("publish", _params, socket), do: {:noreply, save(socket, :published)}
 
@@ -5531,18 +5622,24 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     end
   end
 
+  # IN THE SESSION'S TURN: a write that came between the delete and the move would find the draft gone
+  # and make it again.
   def handle_event("delete_draft", %{"id" => id}, socket) do
-    case Drafts.discard(section(socket), id, socket.assigns.current_user) do
-      {:error, reason} ->
-        {:noreply, put_flash(socket, :error, human(reason))}
+    new_socket =
+      Keeper.turn(socket.assigns.token, fn ->
+        case Drafts.discard(section(socket), id, socket.assigns.current_user) do
+          {:error, reason} ->
+            put_flash(socket, :error, human(reason))
 
-      _deleted ->
-        {:noreply,
-         socket
-         |> refresh_drafts()
-         |> forget_deleted(id)
-         |> put_flash(:info, gettext("Draft deleted."))}
-    end
+          _deleted ->
+            socket
+            |> put_flash(:info, gettext("Draft deleted."))
+            |> refresh_drafts()
+            |> forget_deleted(id)
+        end
+      end)
+
+    {:noreply, new_socket}
   end
 
   # KEEP GOING. Nothing to do but stop asking — the session is already pointed at that draft, which
@@ -5553,6 +5650,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # so this is the step that actually moves.
   def handle_event("continue_draft", _params, socket) do
     case socket.assigns.inherited_draft do
+      %{id: :live, source: answered} ->
+        {:noreply, start_fresh(socket, answered)}
+
       %{id: id, source: answered} when is_binary(id) ->
         {:noreply, open_draft(socket, id, answered)}
 
@@ -5584,35 +5684,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # draft is not: it is still the author's, and unlike the markup it has no row to be still in. It
   # keeps showing in the box and on the canvas, and the flash says so rather than letting it look
   # like the live page's own styling.
-  def handle_event("start_fresh", _params, socket) do
-    %{token: token, record: record} = socket.assigns
-
-    with {:ok, tree} <-
-           Tree.parse(Section.template(section(socket), record, status: socket.assigns.status)),
-         {:ok, _editor} <- EditorSession.put_tree(token, tree, reason: :restore, dirty?: false),
-         {:ok, editor} <-
-           EditorSession.mark_saved(token, stage: :draft, draft_id: nil, draft_label: nil) do
-      {:noreply,
-       socket
-       |> busy_frames(gettext("Reloading the live page…"), editor)
-       |> assign(:inherited_draft, nil)
-       |> assign(draft: nil, draft_opened?: false, drafts?: true)
-       |> assign(:draft_label, session_draft_label())
-       |> assign(:drafted_revision, nil)
-       |> sync_session(token)
-       |> refresh_drafts()
-       |> put_flash(:info, back_on_live_page(editor))}
-    else
-      _unavailable ->
-        {:noreply,
-         socket
-         |> assign(:inherited_draft, nil)
-         |> put_flash(
-           :error,
-           gettext("Could not reload the live page — you are still in the draft.")
-         )}
-    end
-  end
+  #
+  # AND THE DRAFT HAS THE LAST CHANGE BEFORE IT IS LEFT (`let_go/3`), as when another one is opened. A
+  # change still on its way to it went with the tree this puts away.
+  def handle_event("start_fresh", _params, socket), do: {:noreply, start_fresh(socket)}
 
   def handle_event("resume_autosave", _params, socket) do
     case socket.assigns.resumable do
@@ -6691,24 +6766,114 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   defp draft_template(socket, draft),
     do: Section.template(section(socket), draft, status: socket.assigns[:status])
 
-  # A deleted draft cannot go on being the save target or the thing the resume bar offers.
-  defp forget_deleted(%{assigns: %{editor: %{draft_id: id}}} = socket, id) do
-    {:ok, _editor} =
-      EditorSession.mark_saved(socket.assigns.token, draft_id: nil, draft_label: nil)
+  defp start_fresh(%{assigns: %{token: token}} = socket, answered \\ nil) do
+    with {:ok, session} <- EditorSession.fetch(token),
+         {:ok, _written, _kept} <- let_go_live(session, sitting(socket), answered),
+         {:ok, editor, new_socket} <- onto_live_page(socket) do
+      put_flash(new_socket, :info, back_on_live_page(editor))
+    else
+      {:ask, reason, _session} ->
+        assign(socket,
+          resumable: nil,
+          inherited_draft: %{id: :live, label: nil, source: reason}
+        )
 
-    assign(socket, :resumable, nil)
+      _unavailable ->
+        socket
+        |> assign(:inherited_draft, nil)
+        |> put_flash(
+          :error,
+          gettext("Could not reload the live page — you are still in the draft.")
+        )
+    end
   end
+
+  # A session that is on the live page already has nothing to let go of, whoever else is in it.
+  defp let_go_live(%{draft_id: nil, lost_draft: nil, dirty?: false} = session, _work, _answered),
+    do: {:ok, nil, session}
+
+  defp let_go_live(session, work, answered), do: let_go(session, work, answered)
+
+  # `as_of:` is the revision of the live page's own tree: a change made on the canvas right after it came
+  # is not called saved.
+  defp onto_live_page(%{assigns: %{token: token, record: record, status: status}} = socket) do
+    with {:ok, tree} <- Tree.parse(Section.template(section(socket), record, status: status)),
+         {:ok, %{revision: revision}} <-
+           EditorSession.put_tree(token, tree, reason: :restore, dirty?: false),
+         {:ok, editor} <-
+           EditorSession.mark_saved(token,
+             stage: :draft,
+             draft_id: nil,
+             draft_label: nil,
+             as_of: revision
+           ) do
+      EditorSession.announce(token, {:layout, :live})
+
+      new_socket =
+        socket
+        |> busy_frames(gettext("Reloading the live page…"), editor)
+        |> assign(:inherited_draft, nil)
+        |> assign(draft: nil, draft_asked: nil, draft_opened?: false, settings_on: nil)
+        |> assign(:draft_label, session_draft_label())
+        |> assign(:drafted_revision, nil)
+        |> sync_session(token)
+        |> recount_drafts()
+        |> refresh_drafts()
+
+      {:ok, editor, new_socket}
+    end
+  end
+
+  # A deleted draft cannot go on being the save target, the document on the canvas or the thing the
+  # resume bar offers.
+  defp forget_deleted(%{assigns: %{editor: %{draft_id: id}}} = socket, id),
+    do: leave_deleted(socket)
+
+  defp forget_deleted(%{assigns: %{editor: %{lost_draft: %{id: id}}}} = socket, id),
+    do: leave_deleted(socket)
 
   defp forget_deleted(%{assigns: %{editor: %{draft_id: nil}}} = socket, id),
     do: socket |> recount_drafts() |> forget_offer(id)
 
   defp forget_deleted(socket, id), do: forget_offer(socket, id)
 
-  defp forget_offer(socket, id) do
-    case socket.assigns.resumable do
-      %{id: ^id} -> assign(socket, :resumable, nil)
-      _other -> socket
+  # BACK TO THE LIVE PAGE with the one who deleted it, and the element CSS held for the draft goes with
+  # it. Kept on the canvas, the next change saved the deleted draft again under another name.
+  #
+  # NOT OVER WORK THE DRAFT DID NOT HOLD: a change made in Publish mode, or somebody else's hands on the
+  # same canvas. Those stay where they are, and the delete's own notice says the draft is gone
+  # (`lose_draft/2`).
+  defp leave_deleted(%{assigns: %{token: token, current_user: actor}} = socket) do
+    with {:ok, session} <- EditorSession.fetch(token),
+         false <- shared?(session, actor) or match?(%{stage: :published, dirty?: true}, session),
+         {:ok, new_socket} <- without_draft(socket) do
+      put_flash(new_socket, :info, gettext("Draft deleted. This is the live page."))
+    else
+      _kept_on_the_canvas -> assign(socket, :resumable, nil)
     end
+  end
+
+  defp leave_lost(socket) do
+    case without_draft(socket) do
+      {:ok, new_socket} ->
+        put_flash(new_socket, :info, gettext("This is the live page."))
+
+      _unavailable ->
+        put_flash(socket, :error, gettext("Could not reload the live page."))
+    end
+  end
+
+  defp without_draft(%{assigns: %{token: token}} = socket) do
+    with {:ok, _unstaged} <- EditorSession.unstage_element_css(token),
+         {:ok, _editor, new_socket} <- onto_live_page(socket),
+         do: {:ok, assign(new_socket, :resumable, nil)}
+  end
+
+  defp forget_offer(socket, id) do
+    socket.assigns
+    |> Map.take([:resumable, :inherited_draft])
+    |> Enum.filter(&match?({_bar, %{id: ^id}}, &1))
+    |> Enum.reduce(socket, fn {bar, _offer}, socket -> assign(socket, bar, nil) end)
   end
 
   defp back_on_live_page(%{staged_element_css: nil}),
@@ -6726,14 +6891,17 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   defp show_history_tab(socket, tab), do: assign(socket, :history_tab, tab)
 
   defp open_draft(socket, id, answered \\ nil) do
-    %{record: record, current_user: actor, draft_label: label} = socket.assigns
-    work = %{section: section(socket), record: record, actor: actor, label: label}
+    work = sitting(socket)
 
     case pending_draft(id, work) do
       {:ok, draft} -> move_to_draft(socket, draft, work, answered)
       :gone -> put_flash(socket, :error, gettext("That draft is no longer there."))
     end
   end
+
+  # What `let_go/3` writes the session with: this document, as this person, under the sitting's name.
+  defp sitting(%{assigns: %{record: record, current_user: actor, draft_label: label}} = socket),
+    do: %{section: section(socket), record: record, actor: actor, label: label}
 
   defp move_to_draft(%{assigns: %{token: token}} = socket, draft, work, answered) do
     with {:ok, session} <- EditorSession.fetch(token),
@@ -7291,14 +7459,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     with heex <- Events.serialize(serialized, %{section: editor.section, stage: stage}),
          :ok <- gate(stage, editor, heex),
          {:ok, record} <- persist(socket, heex, written_with(socket, stage)) do
-      published_draft_is_spent(socket, stage, editor)
+      spent = spend_draft(socket, stage, editor, record, heex)
       css = prune_element_css(socket, editor, record)
       announce(stage, record, editor)
 
       socket
       |> collect_history(stage, editor, record, heex)
       |> assign_written(record)
-      |> forget_spent_draft()
+      |> forget_spent_draft(spent)
       |> assign(:stage, next_stage(stage))
       |> assign(:applied, {stage, editor.revision})
       |> assign(:applied_stage, stage)
@@ -7310,6 +7478,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
         stage
         |> saved_message(socket.assigns.section)
         |> saved_flash(css)
+        |> spent_flash(spent)
         |> hidden_note(stage, editor.tree)
       )
     else
@@ -7333,7 +7502,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # summary row before it sweeps anything: leaving the builder mid-cleanup costs weight, never the
   # row that says the page was published.
   #
-  # `editor.draft_id` is read here rather than by the task, because `published_draft_is_spent/3` has
+  # `editor.draft_id` is read here rather than by the task, because `spend_draft/5` has
   # already spent the session's copy by now — what this collects is the branch the publish shipped.
   defp collect_history(socket, :published, editor, record, heex) do
     actor = socket.assigns.current_user
@@ -7480,26 +7649,43 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     end
   end
 
-  defp published_draft_is_spent(socket, :published, %{draft_id: id} = _editor)
-       when is_binary(id) do
-    Drafts.discard(section(socket), id, socket.assigns.current_user)
+  # The draft a publish shipped is deleted, unless it is an error page's and holds changes for another
+  # status: one status was published, and the rest of that work is nowhere else
+  # (`MishkaCmsBuilder.SpentDraft`). The session then goes on in it.
+  defp spend_draft(socket, :published, editor, record, heex) do
+    spent =
+      SpentDraft.spend(section(socket), editor.draft_id, %{
+        before: socket.assigns.record,
+        now: record,
+        status: editor.status,
+        heex: heex,
+        actor: socket.assigns.current_user
+      })
+
     {:ok, _editor} = EditorSession.set_stage(socket.assigns.token, :draft)
 
     {:ok, _editor} =
-      EditorSession.mark_saved(socket.assigns.token,
-        stage: :published,
-        draft_id: nil,
-        draft_label: nil
+      EditorSession.mark_saved(socket.assigns.token, [{:stage, :published} | goes_on_in(spent)])
+
+    spent
+  end
+
+  defp spend_draft(socket, stage, _editor, _record, _heex) do
+    {:ok, _editor} = EditorSession.mark_saved(socket.assigns.token, stage: stage)
+    :spent
+  end
+
+  defp goes_on_in({:kept, draft}), do: [draft_id: draft.id, draft_label: draft.label]
+  defp goes_on_in(:spent), do: [draft_id: nil, draft_label: nil]
+
+  defp spent_flash(saved, :spent), do: saved
+
+  defp spent_flash(saved, {:kept, _draft}),
+    do:
+      gettext(
+        "{$saved} The draft stays open: it still holds changes for another status of this error page.",
+        saved: saved
       )
-  end
-
-  defp published_draft_is_spent(socket, :published, _editor) do
-    {:ok, _editor} = EditorSession.set_stage(socket.assigns.token, :draft)
-    {:ok, _editor} = EditorSession.mark_saved(socket.assigns.token, stage: :published)
-  end
-
-  defp published_draft_is_spent(socket, stage, _editor),
-    do: {:ok, _editor} = EditorSession.mark_saved(socket.assigns.token, stage: stage)
 
   defp gate(:published, editor, heex),
     do:
@@ -7543,7 +7729,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   # THE DRAFT'S SETTINGS, WHEN THEY ARE THE ONES THE EDITOR SHOWS. In Draft mode the settings dialog
   # and the canvas's layout are the draft's (`settings_draft/2`), and the publish that follows deletes
-  # that draft (`published_draft_is_spent/3`) — so its layout, SEO, address, title and permissions
+  # that draft (`spend_draft/5`) — so its layout, SEO, address, title and permissions
   # reach the page now or never. They never did: the dialog said "The page takes them when the draft
   # is published", the publish wrote the markup alone, and the draft went with everything else in
   # it. In Publish mode both are the page's own, and the page keeps them.
@@ -7572,10 +7758,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # THE DRAFT A PUBLISH SPENT IS GONE, and so is what pointed at it: its shareable link, whose token
   # now answers 404, and the settings dialog, which went on loading a row that no longer exists. The
   # next change makes the next draft, and both come back with it. Only a publish reaches `write/3`.
-  defp forget_spent_draft(%{assigns: %{draft: nil}} = socket),
+  defp forget_spent_draft(socket, {:kept, draft}),
+    do: assign(socket, draft: draft, settings_on: nil)
+
+  defp forget_spent_draft(%{assigns: %{draft: nil}} = socket, :spent),
     do: assign(socket, :settings_on, nil)
 
-  defp forget_spent_draft(socket), do: released(socket)
+  defp forget_spent_draft(socket, :spent), do: released(socket)
 
   defp persist(socket, heex, extra) do
     %{editor: editor} = socket.assigns

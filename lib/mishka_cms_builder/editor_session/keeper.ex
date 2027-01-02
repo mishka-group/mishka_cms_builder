@@ -88,6 +88,28 @@ defmodule MishkaCmsBuilder.EditorSession.Keeper do
   end
 
   @doc """
+  Writes what is on the canvas of a session whose draft is gone
+  (`MishkaCmsBuilder.EditorSession.lose_draft/2`) with `write`, changed since or not, in the session's turn
+  and in the caller's own process. Answers as `keep/4` does, and `{:clean, session}` when another page of
+  the session has answered already.
+  """
+  @spec keep_lost(String.t(), (struct() -> {:ok, term()} | term())) :: outcome()
+  def keep_lost(token, write) when is_binary(token) and is_function(write, 1) do
+    turn(token, fn ->
+      case EditorSession.fetch(token) do
+        {:ok, %{lost_draft: %{}} = session} ->
+          session |> write.() |> settled(token, session.revision, EditorSession)
+
+        {:ok, session} ->
+          {:clean, session}
+
+        :error ->
+          :error
+      end
+    end)
+  end
+
+  @doc """
   Reads `token`'s session once the write running for it, if any, is over: the next turn of the
   session's lock, the one `keep/4` writes in.
   """
@@ -111,18 +133,24 @@ defmodule MishkaCmsBuilder.EditorSession.Keeper do
 
   `label` names the draft when the session has none yet; a draft the session already writes keeps
   its own name. `who` is the id of the person the write is announced for.
+
+  A session whose draft is gone (`MishkaCmsBuilder.EditorSession.lose_draft/2`) is written into a new one
+  under the same name, made from the one that is gone, so its settings come back with the markup.
   """
   @spec write_draft(EditorSession.t(), String.t(), map(), map() | nil, String.t() | nil, term()) ::
           {:ok, struct()} | :unsupported | {:error, term()}
   def write_draft(editor, section, record, actor, label, who) do
     case editor.tree |> Tree.saved(editor.components || []) |> Serializer.to_heex() do
       {:ok, heex} ->
-        save_draft(section, record, heex, actor, editor, editor.draft_label || label, who)
+        save_draft(section, record, heex, actor, editor, name(editor) || label, who)
 
       _unserializable ->
         {:error, :unserializable}
     end
   end
+
+  defp name(%{lost_draft: %{label: label}}), do: label
+  defp name(%{draft_label: label}), do: label
 
   @doc """
   Writes `heex` into the draft `editor` writes to (`MishkaCmsCore.Runtime.Authoring.Drafts.autosave/8`),
@@ -155,11 +183,7 @@ defmodule MishkaCmsBuilder.EditorSession.Keeper do
 
     case Events.before_draft_save(payload) do
       :ok ->
-        result =
-          Drafts.autosave(section, record, heex, actor, editor.draft_id, label, editor.status,
-            element_css: editor.staged_element_css
-          )
-
+        result = put_draft(section, record, heex, actor, editor, label)
         announce_draft(result, payload)
         result
 
@@ -167,6 +191,28 @@ defmodule MishkaCmsBuilder.EditorSession.Keeper do
         {:error, message}
     end
   end
+
+  defp put_draft(section, record, heex, actor, %{lost_draft: %{} = lost} = editor, label),
+    do:
+      Drafts.save_as(
+        section,
+        record,
+        held(lost, editor),
+        heex,
+        actor,
+        nil,
+        label || Drafts.autosave_label(),
+        editor.status
+      )
+
+  defp put_draft(section, record, heex, actor, editor, label),
+    do:
+      Drafts.autosave(section, record, heex, actor, editor.draft_id, label, editor.status,
+        element_css: editor.staged_element_css
+      )
+
+  defp held(source, %{staged_element_css: nil}), do: source
+  defp held(source, %{staged_element_css: held}), do: Map.put(source, :element_css, held)
 
   defp announce_draft({:ok, draft}, payload),
     do: Events.after_draft_save(%{payload | draft_id: Map.get(draft, :id, payload.draft_id)})

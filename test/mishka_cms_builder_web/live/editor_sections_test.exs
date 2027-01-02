@@ -1065,6 +1065,8 @@ defmodule MishkaCmsBuilderWeb.Live.EditorSectionsTest do
       render_click(view, "save_as_draft", %{"label" => "Sitting"})
       assert editor(view).draft_id, "the sitting never got a draft to be detached from"
 
+      # The page that reloads is gone first, as in a browser.
+      GenServer.stop(view.pid)
       reloaded = open_record(conn, :page, ctx.record)
 
       assert editor(reloaded).staged_element_css, "the reload threw the held style away"

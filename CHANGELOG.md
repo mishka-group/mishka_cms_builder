@@ -1,5 +1,18 @@
 # Changelog for MishkaCmsBuilder 0.0.6
 
+- "Start from the live page" writes the last change into its draft first, and asks when it cannot: the write failed, the change was
+  made in Publish mode, or somebody else works there too. A change still on its way to the draft was lost
+- The editor says when the draft that is open was deleted from somewhere else. What is on the canvas stays, nothing is saved until
+  the person chooses, and "Save it as a new draft" makes it again under its name, with its own settings. Closing the page with
+  changes in it does the same. The next change made a new draft from the live page, and nobody was told
+- Deleting the draft that is open brings back the live page, in every tab of its session. Its content stayed on the canvas, and the
+  next change saved it again. Changes made in Publish mode, and a page somebody else works on too, stay and are asked about
+- The same page opened in a second tab has a session of its own while the first one is in a draft, and offers that draft by name.
+  The first tab was taken to the live page
+- The status strip of an error page, and "+ Status", stay in the open draft. Publishing one status keeps a draft that holds changes
+  for another, and says so; the whole draft was deleted
+- The line from a card of the graph canvas to itself goes over the card wherever the card stands. It went under the card near the
+  top of the stage. `Graph.Layout.bounds/2` counts the room such a line takes
 - A card on the graph canvas (a workflow's group) goes as far left and up as it goes right and down, by pointer, touch or arrow keys, and
   stays there. The server put it back at the stage's 8 px edge, which looked like the card came back by itself. Saved places are not
   changed. `Graph.Layout.bounds/2` says with `left` and `top` how far the stage reaches there, and `Graph.Layout.clamp/2` lets a negative
