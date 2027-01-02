@@ -182,6 +182,15 @@ defmodule MishkaCmsBuilder.HistoryTimelineTest do
       refute html =~ "System administrator"
     end
 
+    test "a publish a person pressed names them, as the rows above it do", _context do
+      who = person(@site, "editor@site.test")
+
+      record =
+        row(%{author_type: :system, op: :publish, kind: :publish, author: who, author_id: who.id})
+
+      assert record |> render_row(tenant()) |> author_of() == "editor@site.test"
+    end
+
     test "the assistant is named as the assistant, not as the person who asked", _context do
       html =
         render_row(

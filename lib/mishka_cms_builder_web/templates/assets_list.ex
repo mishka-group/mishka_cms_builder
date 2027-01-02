@@ -71,7 +71,10 @@ defmodule MishkaCmsBuilderWeb.Templates.AssetsList do
 
   @impl true
   def render(assigns) do
-    assigns = Shared.assign_card_flags(assigns)
+    assigns =
+      assigns
+      |> Map.update!(:static, &AssetsChrome.permitted(&1, assigns.state))
+      |> Shared.assign_card_flags()
 
     ~H"""
     <div id={@static.id} data-role="pb-assets-list" class="flex flex-col gap-3">
