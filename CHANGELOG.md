@@ -13,6 +13,12 @@
   for another, and says so; the whole draft was deleted
 - The line from a card of the graph canvas to itself goes over the card wherever the card stands. It went under the card near the
   top of the stage. `Graph.Layout.bounds/2` counts the room such a line takes
+- "Fit" on the graph canvas zooms out until every card is in view. It stopped at 60% and said that some are off screen, also where the
+  canvas goes smaller. It says so now only where the smallest zoom (`zoom`'s `min`) cannot show them all
+- The tip beside a card held on the graph canvas goes on over more lines instead of being cut off, and says "Lands on the dashed
+  outline"
+- While a document cannot be changed (a try runs, an old version is open, somebody else edits) the Inspector is pale and says the
+  canvas's reason over its fields, and it still scrolls. Its buttons looked ready and did nothing
 - A card on the graph canvas (a workflow's group) goes as far left and up as it goes right and down, by pointer, touch or arrow keys, and
   stays there. The server put it back at the stage's 8 px edge, which looked like the card came back by itself. Saved places are not
   changed. `Graph.Layout.bounds/2` says with `left` and `top` how far the stage reaches there, and `Graph.Layout.clamp/2` lets a negative

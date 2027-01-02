@@ -1,6 +1,6 @@
 # Handoff: drafts between tabs, and a card's line to itself
 
-The six points of [#128](https://github.com/mishka-group/mishka_cms_builder/issues/128).
+The nine points of [#128](https://github.com/mishka-group/mishka_cms_builder/issues/128).
 
 ## Done
 
@@ -15,6 +15,8 @@ The six points of [#128](https://github.com/mishka-group/mishka_cms_builder/issu
 - `MishkaCmsBuilder.SpentDraft` deletes the draft a publish shipped, or keeps an error page's draft that holds changes for another
   status.
 - `Graph.Route.SelfLoop` has one shape, over the top; `side` and the mirrored arc are gone.
+- `fit(ids, { say: true })` of the graph canvas goes down to the stage's `data-min`; a fit that comes by itself keeps `FIT_LEAST`.
+- The drop pill wraps. `KindChrome.inspector/1` shows `locked` over a pale body, and the box that scrolls is no longer the inert one.
 
 ## Checks
 
