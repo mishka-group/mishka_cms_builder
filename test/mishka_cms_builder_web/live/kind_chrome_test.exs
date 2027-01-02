@@ -128,18 +128,23 @@ defmodule MishkaCmsBuilderWeb.Live.KindChromeTest do
       refute has_element?(view, "#pb-lefttab-inspector-mark")
     end
 
-    test "the Inspector's tab is handed editable?, and its body is inert while a preview runs",
+    test "the Inspector's tab is handed editable?, and its body is pale and inert while a preview runs",
          %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
       view |> element("#pb-lefttab-inspector") |> render_click()
 
       assert attribute(view, "#chrome-kind-body", "data-editable") == "true"
       refute has_element?(view, "#pb-kind-inspector-body[inert]")
+      refute has_element?(view, "#pb-kind-inspector-body.opacity-50")
+      refute has_element?(view, "#pb-kind-inspector-locked")
 
       view |> element("#pb-kind-preview") |> render_click()
 
       assert attribute(view, "#chrome-kind-body", "data-editable") == "false"
-      assert has_element?(view, "#pb-kind-inspector-body[inert]")
+      assert has_element?(view, "#pb-kind-inspector-body.opacity-50[inert]")
+
+      reason = attribute(view, "#pb-graph", "data-note-watching")
+      assert has_element?(view, "#pb-kind-inspector-locked", reason)
     end
 
     test "picking an entry, then pressing the group it goes in, keeps the Library open",

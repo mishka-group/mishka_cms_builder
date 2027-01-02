@@ -82,10 +82,11 @@
 //     are mixed in.
 //   * "Fit" asks for the zoom at which the whole stage fits the viewport: only the browser knows the
 //     viewport's size, so the server sends `pb:graph-fit` and the hook answers `graph_zoom` with
-//     the percent, inside the stage's `data-min`..`data-max` and never below `FIT_LEAST`, where
-//     the cards can still be read; a stage that does not fit then opens on its first cards and
-//     the view scrolls over the rest; a fit the person asked for (`say`, not the one after a tidy
-//     up) says in the canvas's note that some are off screen (`data-note-fit-least`).
+//     the percent, inside the stage's `data-min`..`data-max`. A fit the person asked for (`say`)
+//     goes as far out as it takes to show them all, and only where the smallest zoom cannot does
+//     the canvas's note say that some are off screen (`data-note-fit-least`). One that comes by
+//     itself (the page opened, a tidy up) never goes below `FIT_LEAST`, where the cards can still
+//     be read: a stage that does not fit then opens on its first cards and the view scrolls.
 //   * A press or a drag in the minimap scrolls the viewport there, live, and the minimap's frame
 //     shows what is in view as the view pans and zooms.
 //   * The stage sits in one view of air on every side (`data-graph-air`, padded by the viewport's
@@ -198,8 +199,9 @@ const ROOM = 160;
 const EDGE = 8;
 // The screen px kept round the cards a fit shows.
 const FIT_PAD = 32;
-// The smallest zoom a fit goes to, in percent, the core's default smallest zoom: below it a card's
-// words cannot be read, so a stage bigger than the view is shown at it and the view scrolls.
+// The smallest zoom a fit nobody asked for goes to, in percent, the core's default smallest zoom:
+// below it a card's words cannot be read, so a stage bigger than the view is shown at it and the
+// view scrolls.
 const FIT_LEAST = 60;
 
 // How far past the size the server drew a drag may grow the stage, in stage px: the viewport's
@@ -2222,9 +2224,10 @@ const PbGraph = {
   },
 
   // The containers `ids` (every card on the stage when none are named) fill the view: the zoom
-  // that fits them, never below `FIT_LEAST`, is drawn at once and told to the server, and the view
-  // is centred on them, or opens on their first cards when they are bigger than it. A fit the
-  // person asked for (`say`) that still leaves some of them out says so in the canvas's note.
+  // that fits them is drawn at once and told to the server, and the view is centred on them, or
+  // opens on their first cards when they are bigger than it. A fit the person asked for (`say`)
+  // goes down to the canvas's smallest zoom, and says in its note when that still leaves some of
+  // them out; any other never goes below `FIT_LEAST`.
   fit(ids, { most, say = false } = {}) {
     const viewport = this.viewport();
     const stage = this.stage();
@@ -2245,7 +2248,7 @@ const PbGraph = {
       max: Math.min(Number(stage.dataset.max), most ?? Infinity),
       step: Number(stage.dataset.step) || 10,
       pad: FIT_PAD,
-      least: FIT_LEAST,
+      least: say ? undefined : FIT_LEAST,
     });
 
     if (zoom !== null && zoom !== Math.round(this.zoom() * 100)) {

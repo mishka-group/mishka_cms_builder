@@ -642,7 +642,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
   The Inspector: the tab that follows what is chosen (`MishkaCmsBuilderWeb.Live.KindParts.follows?/1`),
   the one whose `selection` names the chosen part's type, or, with nothing chosen, the kind's tab
   for that (`config.empty`), else the first of them. While the page may not change the document
-  (`editable?` false) its body is `inert`: nothing in it takes a press or the keyboard. A head
+  (`editable?` false) its body is pale and `inert`: nothing in it takes a press or the keyboard, it
+  still scrolls, and the reason the canvas gives (`locked`) stands over it. A head
   names what it shows: the tab's icon, the part's kind in the tab's words ("Step") and the part's
   name (the document's `label/2`; an edge with no name is named by the parts it joins,
   "Collect → Decide", from the canvas's `tree/1`), or the document's own name while nothing is
@@ -719,17 +720,30 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
           />
         </span>
       </header>
-      <div id="pb-kind-inspector-body" class="min-h-0 flex-1 overflow-y-auto" inert={!@editable?}>
-        <.rail_body
-          tab={@tab}
-          session={@session}
-          kind={@kind}
-          findings={@findings}
-          current_user={@current_user}
-          overlay={@overlay}
-          editable?={@editable?}
-          locked={@locked}
-        />
+      <p
+        :if={@locked}
+        id="pb-kind-inspector-locked"
+        role="note"
+        class="mx-4 mb-0 mt-3 flex-none text-[12px] font-semibold text-(--pb-warning-6)"
+      >
+        {@locked}
+      </p>
+      <div
+        class={["min-h-0 flex-1 overflow-y-auto", !@editable? && "cursor-not-allowed"]}
+        title={@locked}
+      >
+        <div id="pb-kind-inspector-body" class={!@editable? && "opacity-50"} inert={!@editable?}>
+          <.rail_body
+            tab={@tab}
+            session={@session}
+            kind={@kind}
+            findings={@findings}
+            current_user={@current_user}
+            overlay={@overlay}
+            editable?={@editable?}
+            locked={@locked}
+          />
+        </div>
       </div>
     </div>
     """

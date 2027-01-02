@@ -549,7 +549,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
                view,
                "#pb-graph",
                "data-note-fit-least",
-               "Some groups are off screen at the smallest readable size. Tidy up or scroll."
+               "Some groups are off screen at the smallest size. Tidy up or scroll."
              )
     end
 

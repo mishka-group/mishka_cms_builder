@@ -317,11 +317,12 @@ describe("PbGraph opening on a graph larger than the view", () => {
       return el;
     };
 
-    const { hook } = mount(say(large(1200, 3000)));
+    const { hook } = mount(say(large(1200, 9000)));
+    const least = $("stage").dataset.min;
     hook.fit();
     expect(document.querySelector("[data-graph-note]").dataset.shown).toBeUndefined();
     hook.fit(null, { say: true });
-    expect($("stage").dataset.zoom).toBe("60");
+    expect($("stage").dataset.zoom).toBe(least);
     expect(document.querySelector("[data-graph-note]").textContent).toBe("Some groups are off screen.");
     expect(document.querySelector("[data-graph-note]").dataset.shown).toBe("true");
 
@@ -329,6 +330,31 @@ describe("PbGraph opening on a graph larger than the view", () => {
     const fits = mount(say(markup()));
     fits.hook.fit(null, { say: true });
     expect(document.querySelector("[data-graph-note]").dataset.shown).toBeUndefined();
+  });
+
+  it("a fit asked for goes below the readable zoom to show every card, and says nothing", () => {
+    const el = large(600, 900);
+    $("stage").dataset.min = "10";
+    el.dataset.noteFitLeast = "Some groups are off screen.";
+    const note = document.createElement("p");
+    note.dataset.graphNote = "";
+    el.append(note);
+    const { hook } = mount(el);
+    const viewport = $("viewport");
+
+    hook.fit();
+    expect($("stage").dataset.zoom).toBe("60");
+
+    hook.fit(null, { say: true });
+    const zoom = Number($("stage").dataset.zoom) / 100;
+    expect(zoom).toBeLessThan(0.6);
+    for (const [x, y, w, h] of [[100, 40, 262, 120], [600, 900, 262, 120]]) {
+      expect(AIR + x * zoom).toBeGreaterThanOrEqual(viewport.scrollLeft);
+      expect(AIR + y * zoom).toBeGreaterThanOrEqual(viewport.scrollTop);
+      expect(AIR + (x + w) * zoom).toBeLessThanOrEqual(viewport.scrollLeft + 600);
+      expect(AIR + (y + h) * zoom).toBeLessThanOrEqual(viewport.scrollTop + 400);
+    }
+    expect(note.dataset.shown).toBeUndefined();
   });
 
   it("keeps the zoom it had when every card already fits", () => {

@@ -15,7 +15,8 @@
 //     one that does not: "Can't connect here: " and the kind's reason, red.
 //
 // The words are the server's (`data-say-*` on the canvas, `{name}` and `{reason}` filled here);
-// the pill is `role="status"`, so a screen reader hears it too. It is drawn with inline styles,
+// the pill is `role="status"`, so a screen reader hears it too. A sentence longer than the pill is
+// wide goes on over more lines, so it is read whole in every language. It is drawn with inline styles,
 // as the insert line is, and goes when the carry ends.
 
 const fill = (template, values) =>
@@ -57,13 +58,14 @@ export const Pill = {
         position: "fixed",
         left: "0px",
         top: "0px",
-        maxWidth: "280px",
+        boxSizing: "border-box",
+        width: "max-content",
+        maxWidth: "min(280px, calc(100vw - 32px))",
         padding: "4px 10px",
-        borderRadius: "999px",
+        borderRadius: "12px",
         font: "600 11.5px/1.35 system-ui, sans-serif",
-        whiteSpace: "nowrap",
-        overflow: "hidden",
-        textOverflow: "ellipsis",
+        whiteSpace: "normal",
+        overflowWrap: "anywhere",
         pointerEvents: "none",
         zIndex: "2147483001",
         boxShadow: "0 6px 18px rgba(20,18,26,.22)",
