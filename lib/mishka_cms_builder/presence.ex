@@ -309,18 +309,24 @@ defmodule MishkaCmsBuilder.Presence do
   defp fallback(""), do: "?"
   defp fallback(initials), do: initials
 
-  @doc ~S"""
-  A display name for a review byline: the local part of the address, `"Someone"` with no user.
-
-  Accounts carry no separate name field, so the address is what there is. The domain is dropped
-  because a comment thread reads better as "ada.love" than as a full address.
+  @doc """
+  A short byline for the person at the keyboard: their name, else the local part of their address,
+  `"Someone"` with neither. Not for another person's account: `name/2` asks what the viewer may read.
   """
   @spec display_name(map() | nil) :: String.t()
-  def display_name(%{email: email}) when not is_nil(email) do
-    email |> to_string() |> String.split("@") |> hd() |> named()
+  def display_name(%{name: name} = user) when is_binary(name) do
+    case String.trim(name) do
+      "" -> address_name(user)
+      trimmed -> trimmed
+    end
   end
 
-  def display_name(_user), do: gettext("Someone")
+  def display_name(user), do: address_name(user)
+
+  defp address_name(%{email: email}) when not is_nil(email),
+    do: email |> to_string() |> String.split("@") |> hd() |> named()
+
+  defp address_name(_user), do: gettext("Someone")
 
   defp named(""), do: gettext("Someone")
   defp named(name), do: name

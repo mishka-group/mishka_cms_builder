@@ -11,6 +11,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.EditorFindsTest do
 
   import ExUnit.CaptureLog
 
+  alias MishkaCmsBuilder.Presence
   alias MishkaCmsCore.Runtime.Authoring.Drafts
 
   defp drafts(page, view), do: Drafts.list("page", page, actor(view))
@@ -24,27 +25,63 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.EditorFindsTest do
     |> Ash.update!(authorize?: false)
   end
 
+  defp named!(user, name), do: Ash.Seed.update!(user, %{name: name})
+
+  defp site_admin_conn(site),
+    do: log_in(build_conn_for_host(), create_admin("site.admin@example.com", site.id))
+
+  defp question(view), do: view |> element("[data-pb-modal]") |> render()
+
   defp live_title(page),
     do: Ash.get!(page.__struct__, page.id, tenant: page.site_id, authorize?: false).title
 
   describe "publishing a draft made before the live page changed" do
-    test "asks once, says who changed it, and publishes on the answer", %{conn: conn, page: page} do
+    test "asks once, says who changed it by name, and publishes on the answer", %{
+      conn: conn,
+      page: page
+    } do
       {:ok, view, _html} = open_builder(conn, page)
       autosave!(view)
-      change_live!(page, actor: actor(view))
+      change_live!(page, actor: named!(actor(view), "Ada Lovelace"))
 
       render_click(view, "publish", %{})
 
-      name = actor(view).email |> to_string() |> String.split("@") |> hd()
-      assert render(view) =~ "changed after this draft was made"
-      assert render(view) =~ name
+      assert question(view) =~ "changed after this draft was made"
+      assert question(view) =~ "Ada Lovelace"
+      assert question(view) =~ "changed it on"
+      refute question(view) =~ "boss"
       assert has_element?(view, "button", "See the live page")
-
       assert has_element?(view, "button", "Publish mine")
       render_submit(view, "question_confirm", %{})
 
       refute has_element?(view, "button", "Publish mine")
       assert drafts(page, view) == []
+    end
+
+    test "a site's admin is not told a master's name or address", %{site: site, page: page} do
+      master = "zed.master@example.com" |> create_admin() |> named!("Zed Master")
+      {:ok, view, _html} = open_builder(site_admin_conn(site), page)
+      autosave!(view)
+      change_live!(page, actor: master)
+
+      render_click(view, "publish", %{})
+
+      assert question(view) =~ "It was changed on"
+      refute question(view) =~ "zed"
+      refute question(view) =~ "Zed"
+    end
+
+    test "a site's admin is told another admin of the site by name", %{site: site, page: page} do
+      other = "kit.colleague@example.com" |> create_admin(site.id) |> named!("Grace Hopper")
+      {:ok, view, _html} = open_builder(site_admin_conn(site), page)
+      autosave!(view)
+      change_live!(page, actor: other)
+
+      render_click(view, "publish", %{})
+
+      assert question(view) =~ "Grace Hopper"
+      assert question(view) =~ "changed it on"
+      refute question(view) =~ "kit.colleague"
     end
 
     test "See the live page publishes nothing and keeps the draft", %{conn: conn, page: page} do
@@ -70,6 +107,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.EditorFindsTest do
       refute has_element?(view, "button", "Publish mine")
       assert drafts(page, view) == []
     end
+  end
+
+  test "a person's byline is their name, else the start of their address" do
+    assert Presence.display_name(%{name: " Ada ", email: "a.l@example.com"}) == "Ada"
+    assert Presence.display_name(%{name: nil, email: "a.l@example.com"}) == "a.l"
   end
 
   describe "a component that cannot be drawn" do

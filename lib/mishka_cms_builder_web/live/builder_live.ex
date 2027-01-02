@@ -7470,7 +7470,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   defp ask_over(socket, live) do
     confirm = [
       title: gettext("The live page changed after this draft was made"),
-      body: changed_words(live),
+      body: changed_words(live, socket.assigns.current_user),
       tone: :warn,
       confirm_label: gettext("Publish mine"),
       cancel_label: gettext("See the live page"),
@@ -7490,10 +7490,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     end
   end
 
-  defp changed_words(%{updated_at: at} = live) do
+  defp changed_words(%{updated_at: at} = live, viewer) do
     time = Localized.datetime(at, :yMMMdHm)
 
-    case changed_by(live) do
+    case changed_by(live, viewer) do
       nil ->
         gettext("It was changed on {$time}. Publishing your draft writes over that.", time: time)
 
@@ -7505,20 +7505,36 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     end
   end
 
-  # Who wrote the newest version, where the document keeps versions.
-  defp changed_by(%resource{id: id} = live) do
+  # Who wrote the newest version, where the document keeps versions, named as `viewer` may read it:
+  # the account's own name under its field policies, never its address.
+  defp changed_by(%resource{id: id} = live, viewer) do
     with %{destination: versions} <-
            Ash.Resource.Info.relationship(resource, :paper_trail_versions),
-         {:ok, %{user: %{} = user}} <-
+         {:ok, %{user_id: user_id}} when is_binary(user_id) <-
            versions
            |> Ash.Query.filter(version_source_id == ^id)
            |> Ash.Query.sort(version_inserted_at: :desc)
            |> Ash.Query.limit(1)
-           |> Ash.Query.load(:user)
+           |> Ash.Query.select([:user_id])
            |> Ash.read_one(tenant: Map.get(live, :site_id), authorize?: false) do
-      Presence.display_name(user)
+      person_name(user_id, viewer)
     else
       _unknown -> nil
+    end
+  end
+
+  # The viewer's own site is the tenant: a site's admin finds no master's account, a master any.
+  defp person_name(user_id, %{site_id: site_id} = viewer) do
+    with {:ok, %{name: name}} when is_binary(name) <-
+           MishkaCmsCore.Accounts.User
+           |> Ash.Query.for_read(:related, %{}, actor: viewer, tenant: site_id)
+           |> Ash.Query.filter(id == ^user_id)
+           |> Ash.Query.select([:name])
+           |> Ash.read_one(),
+         trimmed when trimmed != "" <- String.trim(name) do
+      trimmed
+    else
+      _unreadable -> nil
     end
   end
 
