@@ -48,7 +48,7 @@ defmodule MishkaCmsBuilder.ComponentNotes do
           site_name: scope[:site_name]
         }
 
-        asked(question, node.id)
+        kept(question, fn -> Events.component_notes(Map.put(question, :node_id, node.id)) end)
 
       _unnamed ->
         []
@@ -95,19 +95,24 @@ defmodule MishkaCmsBuilder.ComponentNotes do
     end
   end
 
-  defp asked(question, node_id) do
+  @doc """
+  `ask`'s answer to `question`, kept in this process as a component's notes are, for a check that
+  reads something on every draw. `forget/0` drops it too.
+  """
+  @spec kept(term(), (-> answer)) :: answer when answer: term()
+  def kept(question, ask) do
     now = System.monotonic_time(:millisecond)
-    kept = Process.get(@memo, %{})
+    answers = Process.get(@memo, %{})
 
-    case kept do
+    case answers do
       %{^question => {notes, at}} when now - at < @fresh_ms ->
         notes
 
       _stale_or_new ->
-        notes = Events.component_notes(Map.put(question, :node_id, node_id))
+        notes = ask.()
 
         fresh =
-          for {key, {_notes, at} = answer} <- kept,
+          for {key, {_notes, at} = answer} <- answers,
               now - at < @fresh_ms,
               into: %{},
               do: {key, answer}

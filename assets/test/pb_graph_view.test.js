@@ -248,6 +248,40 @@ describe("PbGraph's view", () => {
     expect([viewport.scrollLeft, viewport.scrollTop]).toEqual([300, 400]);
   });
 
+  it("says once that the person moved the view by hand, by the stage or the minimap", () => {
+    const el = markup();
+    el.dataset.panEvent = "map_moved";
+    const { pushed } = mount(el);
+
+    $("stage").dispatchEvent(pointer("pointerdown", 300, 200));
+    window.dispatchEvent(pointer("pointerup", 300, 200));
+    expect(pushed).toEqual([]);
+
+    $("stage").dispatchEvent(pointer("pointerdown", 300, 200));
+    window.dispatchEvent(pointer("pointermove", 260, 200));
+    window.dispatchEvent(pointer("pointermove", 220, 200));
+    window.dispatchEvent(pointer("pointerup", 220, 200));
+    expect(pushed).toEqual([["map_moved", {}]]);
+
+    $("map").dispatchEvent(pointer("pointerdown", 1075, 550));
+    window.dispatchEvent(pointer("pointermove", 1000, 500));
+    window.dispatchEvent(pointer("pointerup", 1000, 500));
+    expect(pushed).toEqual([
+      ["map_moved", {}],
+      ["map_moved", {}],
+    ]);
+  });
+
+  it("says nothing of a moved view to a page that did not ask", () => {
+    const { pushed } = mount(markup());
+
+    $("stage").dispatchEvent(pointer("pointerdown", 300, 200));
+    window.dispatchEvent(pointer("pointermove", 220, 200));
+    window.dispatchEvent(pointer("pointerup", 220, 200));
+
+    expect(pushed).toEqual([]);
+  });
+
   it("fits the selected card on ⇧2, drawing the zoom at once and telling the server", () => {
     const { pushed } = mount(markup());
 

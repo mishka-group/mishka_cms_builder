@@ -17,8 +17,16 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.MediaVariantsTest do
 
   @picture_attrs ~w(src width height srcset sizes)
 
-  defp picture!(site, file, dimensions \\ %{width: 1600, height: 1067}) do
+  defp picture!(site, file, given \\ []) do
+    {description, dimensions} =
+      case given do
+        [description: description] -> {description, %{width: 1600, height: 1067}}
+        [] -> {nil, %{width: 1600, height: 1067}}
+        dimensions -> {nil, dimensions}
+      end
+
     create_media!(
+      description: description,
       site_id: site.id,
       name: Path.rootname(file),
       type: :images,
@@ -146,6 +154,51 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.MediaVariantsTest do
              }
     end
 
+    test "an empty alt gets the file's description, and one undo takes both back", %{
+      conn: conn,
+      site: site
+    } do
+      page = create_page!(site_id: site.id, template: ~s(<div id="root"><img alt="" /></div>))
+      media = picture!(site, "lighthouse.jpg", description: ~s(The "old" lighthouse at dawn))
+
+      {:ok, view, _html} = open_builder(conn, page)
+      img = node_with_tag(view, "img")
+      use_media(view, img.id, "src", media)
+
+      assert attrs_of(view, img.id, ["alt"]) == %{"alt" => ~s(The "old" lighthouse at dawn)}
+
+      undo!(view)
+
+      assert attrs_of(view, img.id, ["src", "alt"]) == %{"src" => nil, "alt" => ""}
+    end
+
+    test "an <img> with no alt gets one, typed words stay, and no description adds none", %{
+      conn: conn,
+      site: site
+    } do
+      page =
+        create_page!(
+          site_id: site.id,
+          template: ~s(<div id="root"><img /><img alt="Our own words" /><img /></div>)
+        )
+
+      described = picture!(site, "quay.jpg", description: "The quay")
+      bare = picture!(site, "crane.jpg")
+
+      {:ok, view, _html} = open_builder(conn, page)
+
+      [none, typed, undescribed] =
+        view |> editor() |> Map.fetch!(:tree) |> Tree.walk() |> Enum.filter(&(&1.tag == "img"))
+
+      use_media(view, none.id, "src", described)
+      use_media(view, typed.id, "src", described)
+      use_media(view, undescribed.id, "src", bare)
+
+      assert attrs_of(view, none.id, ["alt"]) == %{"alt" => "The quay"}
+      assert attrs_of(view, typed.id, ["alt"]) == %{"alt" => "Our own words"}
+      assert attrs_of(view, undescribed.id, ["alt"]) == %{"alt" => nil}
+    end
+
     test "a video's poster gets the address alone", %{conn: conn, site: site} do
       page =
         create_page!(
@@ -210,6 +263,26 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.MediaVariantsTest do
       })
 
       assert has_element?(view, "#{thumb}[src='https://example.com/a.jpg']")
+    end
+
+    test "the Edit button focuses the sheet's own form, so a scrolled sheet comes to it", %{
+      conn: conn,
+      page: page,
+      site: site
+    } do
+      picture!(site, "pier.jpg")
+
+      {:ok, view, _html} = open_builder(conn, page)
+      render_click(view, "open_sheet", %{"sheet" => "assets"})
+      html = view |> settled() |> render() |> LazyHTML.from_fragment()
+
+      assert [click | _more] =
+               html
+               |> LazyHTML.query(~s(#pb-assets-gallery [title="Edit"]))
+               |> LazyHTML.attribute("phx-click")
+
+      assert click =~ ~s("focus",{"to":"#media-upload-card"})
+      assert has_element?(view, "#pb-media-upload #media-upload-card[tabindex='-1']")
     end
 
     test "the preview modal draws the large variant", %{conn: conn, page: page, site: site} do

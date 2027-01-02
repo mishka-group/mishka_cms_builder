@@ -56,6 +56,17 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   looked at) a press, a drag and an arrow key move nothing, and the canvas's note says that
   sentence, with the button out of it when `way_out` names one.
 
+  A drawing may choose three things of its own. `canvas/1`'s `ends` (`:arrow` or `:dots`) takes
+  the place of the kind's `ends` for that drawing, so a map that is only read can draw arrowheads
+  while the editor keeps its ports. The overlay's `walked` map marks each line `data-walked`:
+  `true` is `"yes"` (a little thicker), `:now` is `"now"` (a line into the step that runs, drawn as
+  dashes that move along it) and anything else, or no entry, is `"no"` (dulled). The dashes move
+  by a `<style>` of the canvas's own under the page's `csp_nonce`, which the page hands in as
+  `csp_nonce`; with `prefers-reduced-motion`, or without the nonce, they stand still. `pan_event`
+  names an event the `PbGraph` hook pushes once each time the person moves the view by hand, by
+  dragging the stage or the minimap, so a page that follows the running step can let go; with no
+  name, nothing is pushed. A wheel scroll and a zoom push no such event (a zoom has `graph_zoom`).
+
   An edge is drawn as the kind's `graph edge` says: its `width` (one more when chosen), and its
   `ends` — `:arrow`, an arrowhead where it enters, or `:dots`, no arrowhead and an 11 px ringed
   port at each end, always shown, above the cards. Its line, ends and badge take its tone's
@@ -1735,6 +1746,22 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
 
   attr(:scene, Scene, default: nil, doc: "the `MishkaCmsBuilder.Graph.Scene` the host built")
 
+  attr(:ends, :atom,
+    values: [nil, :arrow, :dots],
+    default: nil,
+    doc: "the ends of the lines in this drawing, instead of the kind's `graph edge` `ends`"
+  )
+
+  attr(:pan_event, :string,
+    default: nil,
+    doc: "the event pushed when the person moves the view by hand; `nil` pushes nothing"
+  )
+
+  attr(:csp_nonce, :string,
+    default: nil,
+    doc: "the page's CSP nonce, for the `<style>` that moves the dashes of a running line"
+  )
+
   @doc "The stage: containers, their nodes and the edges between them."
   @impl MishkaCmsBuilderWeb.Canvas
   def canvas(%{session: session} = assigns) do
@@ -1765,7 +1792,8 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
         edge_flags: flagged(assigns.problems, :edge),
         minimap?: Info.graph_minimap!(assigns.kind),
         tones: Info.edge_tones(assigns.kind),
-        line: Info.graph_edge!(assigns.kind),
+        line: drawn_line(Info.graph_edge!(assigns.kind), assigns.ends),
+        walking?: walking?(assigns.overlay),
         snap: Info.graph_snap!(assigns.kind),
         edge_ends: edge_ends(assigns.editable?, session.selection, scene, session.document),
         edge_bend:
@@ -1787,6 +1815,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       data-snap-guides={@snap[:guides]}
       data-sides={Enum.join(@sides, " ")}
       data-port-y={@port_y}
+      data-pan-event={@pan_event}
       data-snap-grid={@snap[:grid]}
       data-note-watching={@watching || gettext("You are only watching: nothing here can be moved.")}
       data-note-fit-least={
@@ -1838,6 +1867,12 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       }
       class="@container/graph relative flex min-h-0 flex-1 flex-col"
     >
+      <style :if={@walking? and @csp_nonce != nil} id="pb-graph-walk" nonce={@csp_nonce}>
+        @media (prefers-reduced-motion: no-preference) {
+          #pb-graph-edges path[data-walked="now"] { animation: pb-graph-walk .6s linear infinite; }
+        }
+        @keyframes pb-graph-walk { to { stroke-dashoffset: -12; } }
+      </style>
       <div
         id="pb-graph-quick"
         data-graph-quick
@@ -2003,7 +2038,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
                 stroke-dasharray={if edge.tone == :loop, do: "5 4"}
                 marker-end={@line[:ends] == :arrow && "url(##{arrow_id(edge.tone)})"}
                 style={"--pb-edge-w:#{@line[:width]}px"}
-                class="transition-[stroke-width,opacity] data-[splice]:[stroke-width:calc(var(--pb-edge-w)+2.25px)] data-[splice]:stroke-(--pb-focus) data-[splice]:[filter:drop-shadow(0_0_1.5px_var(--pb-focus-glow))_drop-shadow(0_0_3px_var(--pb-focus-glow))] data-[walked=yes]:[stroke-width:calc(var(--pb-edge-w)+1.25px)] data-[walked=no]:opacity-55 data-[hover-preview]:stroke-(--pb-focus) data-[hover-preview]:opacity-100! data-[hover-preview]:[stroke-width:calc(var(--pb-edge-w)+1.5px)]!"
+                class="transition-[stroke-width,opacity] data-[splice]:[stroke-width:calc(var(--pb-edge-w)+2.25px)] data-[splice]:stroke-(--pb-focus) data-[splice]:[filter:drop-shadow(0_0_1.5px_var(--pb-focus-glow))_drop-shadow(0_0_3px_var(--pb-focus-glow))] data-[walked=yes]:[stroke-width:calc(var(--pb-edge-w)+1.25px)] data-[walked=no]:opacity-55 data-[walked=now]:[stroke-width:calc(var(--pb-edge-w)+1.25px)] data-[walked=now]:[stroke-dasharray:7_5] data-[hover-preview]:stroke-(--pb-focus) data-[hover-preview]:opacity-100! data-[hover-preview]:[stroke-width:calc(var(--pb-edge-w)+1.5px)]!"
               />
               <path
                 :for={{{a, b}, ids} <- @trunks}
@@ -3049,11 +3084,18 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
   defp walked(%{walked: walked}, id) when is_map(walked) do
     case Map.fetch(walked, id) do
       {:ok, true} -> "yes"
+      {:ok, :now} -> "now"
       _not_walked -> "no"
     end
   end
 
   defp walked(_overlay, _id), do: nil
+
+  defp walking?(%{walked: walked}) when is_map(walked), do: :now in Map.values(walked)
+  defp walking?(_overlay), do: false
+
+  defp drawn_line(line, nil), do: line
+  defp drawn_line(line, ends), do: Keyword.put(line, :ends, ends)
 
   # An arc from a box to itself carries its "+" on its outer leg, just under its label on the far
   # leg and level with the box's corner, clear of the lines that leave the box's side lower down.

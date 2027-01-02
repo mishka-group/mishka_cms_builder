@@ -59,7 +59,8 @@ errors, processes, telemetry, testing and performance.
   [wave 0 and 1, the contracts and the arrows](handoffs/2026-12-02-editor-wave-0-1.md),
   [wave 2, routing and layout](handoffs/2026-12-02-editor-wave-2-route-layout.md),
   [track H](handoffs/2026-12-02-editor-track-h.md) and [gaps E and K](handoffs/2026-12-02-editor-gaps-ek.md).
-  Of 2027-01-02: [drafts between tabs](handoffs/2027-01-02-drafts-between-tabs.md).
+  Of 2027-01-02: [drafts between tabs](handoffs/2027-01-02-drafts-between-tabs.md) and
+  [the run map and editor finds](handoffs/2027-01-02-run-map-and-editor-finds.md).
   Of 2027-01-01: [the address opens its draft](handoffs/2027-01-01-the-address-opens-its-draft.md),
   [a card stays where it is dropped](handoffs/2027-01-01-a-card-stays-where-it-is-dropped.md).
   Of 2026-12-28: [leaving the window that names a new document](handoffs/2026-12-28-leave-a-new-document.md),

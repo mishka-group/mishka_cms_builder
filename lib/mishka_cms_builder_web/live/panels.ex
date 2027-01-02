@@ -27,6 +27,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   alias MishkaCmsBuilder.AttrChoices
   alias MishkaCmsBuilder.Collection
   alias MishkaCmsBuilder.ComponentNotes
+  alias MishkaCmsCore.Runtime.LiveViewHelpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Builder.Literal
   alias MishkaCmsCore.Builder.Events
@@ -8276,6 +8277,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   attr(:element_css_error, :string, default: nil)
   attr(:element_css_advice, :string, default: nil)
   attr(:heex_error, :string, default: nil)
+  attr(:current_user, :any, default: nil, doc: "who looks, for a bar that says \"You\"")
 
   def center(assigns) do
     ~H"""
@@ -8481,7 +8483,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             <.icon name={:alert} size={12} />
           </span>
           <span class="min-w-[220px] flex-1 text-[11.5px] font-semibold text-[#8a2f2f]">
-            {lost_words(@editor.lost_draft)}
+            {lost_words(@editor.lost_draft, @current_user)}
           </span>
           <button
             type="button"
@@ -8720,7 +8722,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           data-role="pb-viewnote"
           class="whitespace-nowrap text-[11px] font-semibold text-[#6d6a63]"
         >
-          {device_label(@device)} · <span data-zoom-label="single">{@zoom}%</span>
+          {device_label(@device)} ·
+          <span id="pb-viewscale" phx-hook="PbScale" data-width={single_width(@device)}>{@zoom}%</span>
         </span>
       </div>
 
@@ -15879,14 +15882,21 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   # job is to say which document a save lands on. The section already names itself.
   defp live_label(section), do: gettext("Live {$section}", section: doc_noun(section))
 
-  defp lost_words(%{status: :published} = lost),
+  defp lost_words(%{status: :published} = lost, _me),
     do:
       gettext(
         "“{$label}” was published somewhere else while you had it open, so it is no draft any more. What you see here is still yours, but your changes are not being saved.",
         label: MishkaCmsCore.Runtime.Authoring.Drafts.name(lost)
       )
 
-  defp lost_words(lost),
+  defp lost_words(%{__metadata__: %{deleted_by: id}} = lost, %{id: id}),
+    do:
+      gettext(
+        "You deleted “{$label}” while it was open here. What you see here is still yours, but it is in no draft, so your changes are not being saved.",
+        label: MishkaCmsCore.Runtime.Authoring.Drafts.name(lost)
+      )
+
+  defp lost_words(lost, _me),
     do:
       gettext(
         "“{$label}” was deleted or published somewhere else while you had it open. What you see here is still yours, but it is in no draft, so your changes are not being saved.",
@@ -16943,7 +16953,9 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           structure_findings(tree, editor) ++
           FormChecks.findings(tree, record, editor) ++
           seo_findings(record) ++
-          component_findings(nodes, editor) ++ Demo.audit_findings()
+          layout_findings(record) ++
+          component_findings(nodes, editor) ++
+          undrawable_findings(tree, editor) ++ Demo.audit_findings()
       )
       |> Descriptor.for_editor(MishkaCmsCore.Runtime.Authoring.Section.normalize(editor.section))
 
@@ -16955,6 +16967,48 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         %{outline?: outline_owned?(editor), seo?: seo_capable?(record)}
       ) ++
       performance_checks(editor)
+  end
+
+  @doc """
+  The components of `tree` the site cannot draw, each node with its name: switched off, removed or
+  not compiling. The canvas and the page show an error line in their place. A name written as an
+  expression, or another site's, is not judged.
+  """
+  @spec undrawable(Tree.t(), map()) :: [{Node.t(), String.t()}]
+  def undrawable(tree, editor) do
+    site = Map.get(editor, :site_name)
+
+    for %Node{kind: :component, tag: ".component"} = node <- Tree.walk(tree),
+        name = Node.component_name(node),
+        is_binary(name),
+        scope = drawn_for(node, site),
+        scope in [nil, "Global", site],
+        not LiveViewHelpers.ensure_component_loaded(name, scope),
+        do: {node, name}
+  end
+
+  defp drawn_for(node, fallback) do
+    case Node.attr(node, "site") do
+      {:string, value} -> value
+      _other -> fallback
+    end
+  end
+
+  defp undrawable_findings(tree, editor) do
+    for {node, name} <- undrawable(tree, editor) do
+      %{
+        node_id: node.id,
+        group: :content,
+        severity: :warning,
+        rule: "component-undrawable",
+        message: gettext("The component {$name} cannot be drawn", name: name),
+        detail:
+          gettext(
+            "Visitors see an error line in its place. Repair or switch on the component, or take it off."
+          ),
+        fixes: []
+      }
+    end
   end
 
   # WHAT THE EXTENSIONS SAY ABOUT THE BLOCKS THEY SHIP, one finding per note, each pointing at its
@@ -16982,6 +17036,40 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     do: %{
       site_id: Map.get(editor || %{}, :site_id),
       site_name: Map.get(editor || %{}, :site_name)
+    }
+
+  # A layout that is switched off is not drawn: visitors get the site's default one and only the
+  # server log says so. Kept a few seconds, as a component's notes are, since the panel draws again
+  # on every move of the pointer.
+  defp layout_findings(%MishkaCmsCore.Runtime.Page{layout_id: id}) when is_binary(id) do
+    case ComponentNotes.kept({:layout_off, id}, fn -> layout_off(id) end) do
+      nil -> []
+      name -> [layout_off_finding(name)]
+    end
+  end
+
+  defp layout_findings(_no_page), do: []
+
+  defp layout_off(id) do
+    case Ash.get(MishkaCmsCore.Runtime.Layout, id, authorize?: false) do
+      {:ok, %{active: false, name: name}} -> name
+      _on_or_gone -> nil
+    end
+  end
+
+  defp layout_off_finding(name),
+    do: %{
+      node_id: nil,
+      group: :structure,
+      severity: :warning,
+      rule: "layout-off",
+      message: gettext("This page’s layout is switched off"),
+      detail:
+        gettext(
+          "Visitors get the default layout instead of “{$name}”. Switch it on, or choose another layout in the page settings.",
+          name: name
+        ),
+      fixes: [%{fix: "layout", label: gettext("Open the layout")}]
     }
 
   # THE ONE CHECK THAT IS ABOUT WHAT THE DOCUMENT IS FOR. A layout exists to wrap a page, and it does

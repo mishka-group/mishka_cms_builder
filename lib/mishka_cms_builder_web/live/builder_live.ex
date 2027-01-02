@@ -395,6 +395,41 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     Enum.each(@folder_topics, &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
   end
 
+  # A component made, changed or removed anywhere else (another tab, the assistant) reaches the
+  # palette of an editor that is open. The site-less topics, as the folders' are.
+  @component_topics ~w(component:created component:updated component:destroyed)
+
+  defp subscribe_components,
+    do: Enum.each(@component_topics, &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
+
+  # ONE READ AT A TIME. A kit installed elsewhere announces every row, and the palette is a large
+  # read: what arrives while one runs asks for exactly one more after it. Another site's component
+  # is not this document's to list.
+  defp component_changed(%{assigns: %{editor: %{site_id: mine}}} = socket, theirs)
+       when is_binary(mine) and is_binary(theirs) and mine != theirs,
+       do: socket
+
+  defp component_changed(%{assigns: %{palette_reading: running}} = socket, _site_id)
+       when running != nil,
+       do: assign(socket, :palette_reading, :again)
+
+  defp component_changed(socket, _site_id), do: read_palette_again(socket)
+
+  defp read_palette_again(%{assigns: %{editor: editor} = assigns} = socket) do
+    actor = assigns[:current_user]
+
+    socket
+    |> assign(:palette_reading, :once)
+    |> MishkaGervaz.Messages.start_async(:palette_again, fn ->
+      palette_components(actor, editor)
+    end)
+  end
+
+  defp palette_read(%{assigns: %{palette_reading: :again}} = socket),
+    do: read_palette_again(socket)
+
+  defp palette_read(socket), do: assign(socket, :palette_reading, nil)
+
   # A BUNDLE THAT DID NOT BUILD, said where the author works. The canvas and the live site keep the
   # last bundle that built, so nothing on screen looks broken, which is exactly why the author has to
   # be told the latest change is not live. A site's document hears its own bundles and the shared
@@ -519,6 +554,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       Presence.join(editor.token, actor)
       subscribe_review(actor)
       subscribe_folders()
+      subscribe_components()
       subscribe_asset_builds(editor)
       tick_review_clock()
     end
@@ -2782,6 +2818,17 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     {:noreply, new_socket}
   end
 
+  def handle_info(
+        %Phoenix.Socket.Broadcast{
+          payload: %Ash.Notifier.Notification{
+            resource: MishkaCmsCore.Runtime.Component,
+            data: %{site_id: site_id}
+          }
+        },
+        socket
+      ),
+      do: {:noreply, component_changed(socket, site_id)}
+
   # A DRAFT WAS PUBLISHED FROM A LIST: its row stays and is no draft any more, so for an editor it is as
   # gone as a deleted one (the clause after the next).
   def handle_info(
@@ -2819,13 +2866,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
           payload: %Ash.Notifier.Notification{
             resource: resource,
             action: %{type: :destroy},
-            data: draft
+            data: draft,
+            actor: actor
           }
         },
         socket
       )
       when resource in @draft_resources and is_struct(draft, resource),
-      do: {:noreply, draft_is_gone(socket, draft)}
+      do: {:noreply, draft_is_gone(socket, deleted_by(draft, actor))}
 
   # Somebody else's document, our own write coming back to us, a row the forwarder has already
   # handed to its table (`MishkaGervaz.Table.Realtime.attach/2` with `halt: false`), or one of the
@@ -3098,6 +3146,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     |> PageAgents.draft_gone(draft.id)
   end
 
+  # Who deleted it goes with the draft, so the bar can say "You" to that person and to nobody else.
+  defp deleted_by(draft, %{id: id}), do: Ash.Resource.put_metadata(draft, :deleted_by, id)
+  defp deleted_by(draft, _no_actor), do: draft
+
   # THE ROW THIS PAGE READ IS THE ONE KEPT, when it has it: a list that deletes or publishes a draft may
   # have read only the columns it draws. In the session's turn, so a write running for it is over, and one
   # that found the draft gone and made another is not taken for the one that was deleted.
@@ -3107,7 +3159,12 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
        )
        when is_binary(token) do
     kept = Enum.find([socket.assigns[:draft]], draft, &match?(%{id: ^id}, &1))
-    lost = %{kept | status: status}
+
+    lost = %{
+      kept
+      | status: status,
+        __metadata__: Map.merge(kept.__metadata__, draft.__metadata__)
+    }
 
     Keeper.turn(token, fn -> EditorSession.lose_draft(token, lost) end)
     sync_session(socket, token)
@@ -3155,6 +3212,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # Nothing to assign — the point of warming is that the canvas found the modules loaded. Both
   # clauses exist so a result or a crash cannot reach the LiveView's catch-all as an unhandled
   # message; a failure means the canvas compiles on demand exactly as it always did.
+  def handle_async(:palette_again, {:ok, {:ok, components}}, socket) do
+    {:ok, _editor} = EditorSession.put_components(socket.assigns.token, components)
+    {:noreply, socket |> sync_session(socket.assigns.token) |> palette_read()}
+  end
+
+  # The read logs its own failure, and the palette keeps the list it has.
+  def handle_async(:palette_again, _failed, socket), do: {:noreply, palette_read(socket)}
+
   def handle_async(:warm_components, {:ok, _count}, socket), do: {:noreply, socket}
   def handle_async(:warm_components, {:exit, _reason}, socket), do: {:noreply, socket}
 
@@ -4946,7 +5011,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     %{leave_to: to, record: before} = socket.assigns
     published = save(socket, :published)
 
-    case published.assigns.record != before do
+    case published.assigns.record != before and is_nil(published.assigns[:question]) do
       true -> {:noreply, go(published, to)}
       false -> {:noreply, assign(published, :leave_to, nil)}
     end
@@ -5183,6 +5248,16 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # title, no heading, a bundle over budget — has no node, and HEEx omits an attribute whose value is
   # `nil`, so those clicks arrive without an `id` at all and used to fall through to the catch-all.
   # Which meant the Fix button did nothing on exactly the findings that fire on every page.
+  def handle_event("audit_fix", %{"rule" => "layout-off"}, %{assigns: assigns} = socket) do
+    case audited(assigns.record, assigns[:settings_on]) do
+      %{layout_id: id} when is_binary(id) ->
+        {:noreply, push_navigate(socket, to: Paths.builder_path("layout", id))}
+
+      _no_layout ->
+        {:noreply, socket}
+    end
+  end
+
   def handle_event("audit_fix", %{"rule" => rule} = params, socket) do
     cond do
       PageAudit.settings_fix?(params) ->
@@ -6957,6 +7032,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     end
   end
 
+  # The layout a publish would give the page is the open draft's, so the Audit asks about that one.
+  defp audited(%{layout_id: _live} = record, %{layout_id: drafted})
+       when is_binary(drafted) or is_nil(drafted),
+       do: %{record | layout_id: drafted}
+
+  defp audited(record, _no_draft), do: record
+
   # A deleted draft cannot go on being the save target, the document on the canvas or the thing the
   # resume bar offers.
   defp forget_deleted(%{assigns: %{editor: %{draft_id: id}}} = socket, id),
@@ -7344,10 +7426,133 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   defp save(socket, stage) do
     case publish_check(socket.assigns.editor) do
-      {:ok, heex} -> write(socket, stage, heex)
+      {:ok, heex} -> publish_or_ask(socket, stage, heex)
       {:refused, problems} -> refuse_publish(socket, problems)
     end
   end
+
+  # A DRAFT MADE BEFORE SOMEBODY'S PUBLISH WRITES OVER IT. The bar above the canvas compares with the
+  # record this page read when it opened, so a publish made since (another tab, another person) was
+  # never seen. Read again at the press, and asked once: "Publish mine" goes on, the other way opens
+  # the live document and leaves the draft as it is.
+  defp publish_or_ask(%{assigns: %{editor: %{draft_id: id}}} = socket, :published, heex)
+       when is_binary(id) do
+    case changed_since(socket, Section.normalize(section(socket)), id) do
+      nil -> write(socket, :published, heex)
+      live -> ask_over(socket, live)
+    end
+  end
+
+  defp publish_or_ask(socket, stage, heex), do: write(socket, stage, heex)
+
+  # An error page's publish writes the one status that is open, and the fingerprint covers all of
+  # them, so a publish of another status would ask for nothing.
+  defp changed_since(_socket, "error-page", _draft_id), do: nil
+
+  defp changed_since(
+         %{assigns: %{record: %{id: record_id}} = assigns} = socket,
+         _section,
+         draft_id
+       ) do
+    actor = assigns.current_user
+
+    with {:ok, draft} <- Drafts.get(section(socket), draft_id, actor),
+         {:ok, live} <- load_record(section(socket), record_id, actor),
+         true <- Drafts.original_changed?(section(socket), live, draft) do
+      live
+    else
+      _unchanged -> nil
+    end
+  end
+
+  defp changed_since(_no_record, _section, _draft_id), do: nil
+
+  defp ask_over(socket, live) do
+    confirm = [
+      title: gettext("The live page changed after this draft was made"),
+      body: changed_words(live, socket.assigns.current_user),
+      tone: :warn,
+      confirm_label: gettext("Publish mine"),
+      cancel_label: gettext("See the live page"),
+      cancel_event: "start_fresh"
+    ]
+
+    socket
+    |> assign_written(live)
+    |> Ask.ask(confirm, nil, &publish_over/1)
+  end
+
+  # The same checks as the first press: the tree may have moved while the question stood.
+  defp publish_over(socket) do
+    case publish_check(socket.assigns.editor) do
+      {:ok, heex} -> write(socket, :published, heex)
+      {:refused, problems} -> refuse_publish(socket, problems)
+    end
+  end
+
+  defp changed_words(%{updated_at: at} = live, viewer) do
+    time = Localized.datetime(at, :yMMMdHm)
+
+    case changed_by(live, viewer) do
+      nil ->
+        gettext("It was changed on {$time}. Publishing your draft writes over that.", time: time)
+
+      name ->
+        gettext("{$name} changed it on {$time}. Publishing your draft writes over that.",
+          name: name,
+          time: time
+        )
+    end
+  end
+
+  # Who wrote the newest version, where the document keeps versions, named as `viewer` may read it:
+  # the account's own name under its field policies, never its address.
+  defp changed_by(%resource{id: id} = live, viewer) do
+    with %{destination: versions} <-
+           Ash.Resource.Info.relationship(resource, :paper_trail_versions),
+         {:ok, %{user_id: user_id}} when is_binary(user_id) <-
+           versions
+           |> Ash.Query.filter(version_source_id == ^id)
+           |> Ash.Query.sort(version_inserted_at: :desc)
+           |> Ash.Query.limit(1)
+           |> Ash.Query.select([:user_id])
+           |> Ash.read_one(tenant: Map.get(live, :site_id), authorize?: false) do
+      person_name(user_id, viewer)
+    else
+      _unknown -> nil
+    end
+  end
+
+  # The viewer's own site is the tenant: a site's admin finds no master's account, a master any.
+  defp person_name(user_id, %{site_id: site_id} = viewer) do
+    with {:ok, %{name: name}} when is_binary(name) <-
+           MishkaCmsCore.Accounts.User
+           |> Ash.Query.for_read(:related, %{}, actor: viewer, tenant: site_id)
+           |> Ash.Query.filter(id == ^user_id)
+           |> Ash.Query.select([:name])
+           |> Ash.read_one(),
+         trimmed when trimmed != "" <- String.trim(name) do
+      trimmed
+    else
+      _unreadable -> nil
+    end
+  end
+
+  # PUBLISHING IS NEVER HELD BACK FOR THIS: the Audit says it before, and the log says it once after.
+  defp warn_undrawable(:published, record, editor) do
+    case editor.tree |> Panels.undrawable(editor) |> Enum.map(&elem(&1, 1)) |> Enum.uniq() do
+      [] ->
+        :ok
+
+      names ->
+        Logger.warning(
+          "[MishkaCmsBuilder] published #{editor.section} #{record.id} with components " <>
+            "that cannot be drawn: #{Enum.join(names, ", ")}"
+        )
+    end
+  end
+
+  defp warn_undrawable(_draft, _record, _editor), do: :ok
 
   @doc """
   What stops this document being published, as a list the editor shows and Publish refuses with.
@@ -7598,6 +7803,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       spent = spend_draft(socket, stage, editor, record, heex)
       css = prune_element_css(socket, editor, record)
       announce(stage, record, editor)
+      warn_undrawable(stage, record, editor)
 
       socket
       |> collect_history(stage, shipped(editor, spent), record, heex)
@@ -9178,6 +9384,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
           />
           <Panels.center
             editor={@editor}
+            current_user={@current_user}
             tree={@tree}
             token={@token}
             record={@record}
@@ -9237,7 +9444,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
             agent_about={@agent_about}
             agent_now={@agent_now}
             agent_connect={@agent_connect}
-            record={@record}
+            record={audited(@record, @settings_on)}
             section={@section}
             current_user={@current_user}
           />
@@ -9679,14 +9886,16 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # `Derivatives.attributes/2` of the row in one undo step: the `medium` variant as `src`, and
   # `width`, `height`, `srcset` and `sizes`, each only where the target takes it (every one on an
   # `<img>`, the ones a component declares). One of those the picture has no value for (a row with
-  # no dimensions) is taken off, so a later pick replaces them together. Any other attribute (a
-  # `poster`, a component's `image_url`) gets the stored address alone.
-  @picture_attrs ~w(width height srcset sizes)
+  # no dimensions) is taken off, so a later pick replaces them together. An `alt` the target takes
+  # and holds nothing in gets the file's description, the library's words for a picture; words
+  # already there are never replaced or taken off. Any other attribute (a `poster`, a component's
+  # `image_url`) gets the stored address alone.
+  @picture_attrs ~w(width height srcset sizes alt)
 
   defp picture_ops(socket, node_id, "src", media) do
     case Tree.get(socket.assigns.editor.tree, node_id) do
       %Node{} = node ->
-        attributes = Derivatives.attributes(media)
+        attributes = media |> Derivatives.attributes() |> Map.put("alt", media.description)
 
         rest =
           for name <- picture_attrs(socket, node),
@@ -9702,6 +9911,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   defp picture_ops(_socket, node_id, name, media),
     do: [%{kind: :set_attr, node_id: node_id, name: name, value: media.relative_path}]
+
+  defp picture_op(node, "alt", description) do
+    case is_binary(description) and Node.attr(node, "alt") in [nil, :boolean, {:string, ""}] do
+      true -> %{kind: :set_attr, node_id: node.id, name: "alt", value: description}
+      false -> nil
+    end
+  end
 
   defp picture_op(node, name, nil) do
     case Node.attr(node, name) do

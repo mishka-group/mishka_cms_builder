@@ -606,7 +606,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DraftAddressTest do
     end
 
     test "is said, and what is typed waits for an answer", %{view: view, page: page, newer: newer} do
-      assert has_text?(view, "#pb-lost-bar", "“Without a title” was deleted or published")
+      assert has_text?(view, "#pb-lost-bar", "You deleted “Without a title”")
       refute node_with_tag(view, "h1")
       assert draft_in_address(view) == nil
       refute has_element?(view, "#pb-preview-tab")
@@ -794,6 +794,25 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DraftAddressTest do
 
       assert node_with_tag(view, "h1")
       refute has_element?(view, "#pb-lost-bar")
+    end
+
+    test "says you deleted it to you", %{conn: conn, page: page} do
+      {older, _newer} = two_drafts(conn, page)
+      mine = on_draft(conn, page, older)
+      :ok = Drafts.discard("page", older, actor(mine))
+
+      assert has_text?(mine, "#pb-lost-bar", "You deleted")
+      assert has_element?(mine, "#pb-lost-bar [phx-click='save_lost_draft']")
+    end
+
+    test "somebody else's delete is not said to be yours", %{conn: conn, page: page} do
+      {older, _newer} = two_drafts(conn, page)
+      mine = on_draft(conn, page, older)
+      other = at(colleague(conn), builder("page", page))
+      :ok = Drafts.discard("page", older, actor(other))
+
+      assert has_text?(mine, "#pb-lost-bar", "somewhere else")
+      refute has_text?(mine, "#pb-lost-bar", "You deleted")
     end
 
     test "leaves work of Publish mode where it is", %{conn: conn, page: page} do
