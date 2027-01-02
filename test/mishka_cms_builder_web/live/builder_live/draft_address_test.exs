@@ -9,14 +9,16 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DraftAddressTest do
 
   Work is never lost on the way: the draft being left is written first, and where it cannot be, the
   bar above the canvas asks and nothing has moved. That holds between tabs too, and when the open draft is
-  deleted, here or by somebody else.
+  deleted, here or by somebody else, or published from the list of pages.
   """
   use MishkaCmsBuilder.LiveCase
 
+  alias MishkaCmsBuilder.HistoryEvent
   alias MishkaCmsBuilderWeb.Live.BuilderLive
   alias MishkaCmsBuilderWeb.Paths
   alias MishkaCmsCore.Runtime.PageDraft
 
+  require Ash.Query
   require Ecto.Query
 
   @query [:mishka_cms_builder, :repo, :query]
@@ -81,6 +83,17 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DraftAddressTest do
   defp delete_elsewhere(view, id) do
     :ok = Drafts.discard("page", id, actor(view))
     settled(view)
+  end
+
+  # Published as the preview window of the Pages list does it: the row stays, as a published one.
+  defp publish_elsewhere(id, %{site_id: site_id} = actor) do
+    {action, opts} =
+      if site_id, do: {:publish, [tenant: site_id]}, else: {:master_publish, []}
+
+    "page"
+    |> row(id, actor)
+    |> Ash.Changeset.for_update(action, %{}, [{:actor, actor} | opts])
+    |> Ash.update!()
   end
 
   defp close(view) do
@@ -677,6 +690,82 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DraftAddressTest do
     end
   end
 
+  describe "the open draft, published from the list of pages" do
+    setup %{conn: conn, page: page} do
+      {older, newer} = two_drafts(conn, page)
+      view = on_draft(conn, page, older)
+      %{view: view, older: older, newer: newer, actor: actor(view)}
+    end
+
+    test "is said, and nothing more is written to it", ctx do
+      %{conn: conn, view: view, page: page, older: older, newer: newer, actor: actor} = ctx
+      beside = at(conn, builder("page", page))
+      published = publish_elsewhere(older, actor)
+
+      for each <- [view, beside], do: settled(each)
+      assert has_text?(view, "#pb-lost-bar", "“Without a title” was published somewhere else")
+      refute has_element?(beside, "#pb-lost-bar")
+      refute has_element?(beside, "#pb-elsewhere-bar")
+
+      remove(view, "p")
+
+      refute node_with_tag(view, "p")
+      assert row("page", older, actor).template == published.template
+      assert [%{id: ^newer}] = drafts(page, view)
+    end
+
+    test "is saved as a new draft that is in step with the live page", ctx do
+      %{view: view, page: page, older: older, newer: newer, actor: actor} = ctx
+      publish_elsewhere(older, actor)
+      settled(view)
+      remove(view, "p")
+      view |> element("#pb-lost-save") |> render_click()
+      settled(view)
+
+      refute has_element?(view, "#pb-lost-bar")
+      refute has_element?(view, "#pb-original-changed")
+      assert [saved] = Enum.reject(drafts(page, view), &(&1.id == newer))
+      assert %{label: "Without a title", status: :draft} = saved
+      refute saved.template =~ "<p"
+      assert draft_in_address(view) == saved.id
+    end
+
+    test "is left for the live page as it is now", ctx do
+      %{view: view, older: older, actor: actor} = ctx
+      publish_elsewhere(older, actor)
+      settled(view)
+      view |> element("#pb-lost-live") |> render_click()
+      settled(view)
+
+      refute has_element?(view, "#pb-lost-bar")
+      assert node_with_tag(view, "p")
+      refute node_with_tag(view, "h1"), "the live page from before the publish came back"
+    end
+
+    test "keeps a change no page had written yet, in a new draft", ctx do
+      %{conn: conn, view: view, page: page, older: older, newer: newer, actor: actor} = ctx
+      unwritten(view, "p")
+      publish_elsewhere(older, actor)
+
+      again = at(conn, builder("page", page))
+      assert [kept] = Enum.reject(drafts(page, again), &(&1.id == newer))
+      refute kept.template =~ "<p"
+      assert has_text?(again, "#pb-inherited-bar", "Without a title")
+
+      again |> element("#pb-inherited-continue") |> render_click()
+      assert editor(settled(again)).draft_id == kept.id
+    end
+  end
+
+  test "Save in a draft with a name says that name", %{conn: conn, page: page} do
+    {older, _newer} = two_drafts(conn, page)
+    view = on_draft(conn, page, older)
+    remove(view, "p")
+    save!(view)
+
+    assert MishkaCmsCore.Test.Text.unmarked(render(view)) =~ "Saved to “Without a title”."
+  end
+
   describe "the open draft, deleted here" do
     test "is off the canvas in every tab of its session", %{conn: conn, page: page} do
       {older, newer} = two_drafts(conn, page)
@@ -784,6 +873,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DraftAddressTest do
 
     defp templates(%{error_pages: entries}), do: Map.new(entries, &{&1[:status], &1[:template]})
 
+    defp restorable(record) do
+      HistoryEvent
+      |> Ash.Query.filter(source_id == ^record.id and op != :publish and not is_nil(snapshot_id))
+      |> Ash.read!(action: :read_any, authorize?: false)
+      |> MapSet.new(& &1.id)
+    end
+
     defp live_templates(record) do
       record |> Ash.reload!(action: :read_any, authorize?: false) |> templates()
     end
@@ -833,6 +929,23 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DraftAddressTest do
       refute live_templates(record)[404] =~ "<p"
       assert editor(four).draft_id == nil
       assert {:error, _gone} = Drafts.get("error-page", draft, actor)
+    end
+
+    test "keeps the steps of another status to go back to, until the draft is spent", ctx do
+      %{conn: conn, view: view, record: record} = ctx
+      steps = restorable(record)
+      assert MapSet.size(steps) > 0
+
+      five = press_status(conn, view, "#pb-status-500")
+      remove(five, "h1")
+      publish!(five)
+      settled(five)
+      assert MapSet.subset?(steps, restorable(record))
+
+      four = press_status(conn, five, "#pb-status-404")
+      publish!(four)
+      settled(four)
+      assert MapSet.size(restorable(record)) == 0
     end
   end
 

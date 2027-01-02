@@ -82,8 +82,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindSheet do
       phx-key="Escape"
     >
       <section
-        phx-click-away={Shell.close_outside("##{@id} > section", "close_sheet")}
-        data-close={JS.push("close_sheet")}
+        phx-click-away={close_sheet(@id)}
         class={[
           "flex h-full w-[440px] max-w-[94vw] flex-col border-l border-(--pb-border-strong) bg-(--pb-float) shadow-[-18px_0_50px_rgba(20,18,26,.18)]",
           Shell.full_bleed(:box)

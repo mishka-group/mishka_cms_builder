@@ -133,15 +133,13 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       refute has_element?(view, "#pb-kind-sheet")
     end
 
-    test "a press beside the sheet keeps a tab with a field and closes one without",
+    test "a press beside the sheet closes it, on any tab",
          %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
 
       render_hook(view, "open_sheet", %{"tab" => "drafts"})
-      press_outside(view, "#pb-kind-sheet > section")
       assert has_element?(view, "#stage-drafts-name")
-
-      view |> element("#pb-kind-sheet-close") |> render_click()
+      press_outside(view, "#pb-kind-sheet > section")
       refute has_element?(view, "#pb-kind-sheet")
 
       render_hook(view, "open_sheet", %{"tab" => "versions"})
@@ -467,18 +465,21 @@ defmodule MishkaCmsBuilderWeb.Live.KindHostFlowsTest do
       refute_received {:published, _document, _params}
     end
 
-    test "a press beside the window keeps it and the note typed in it, and its Cancel closes it",
+    test "a press beside the window and its Cancel ask before the note typed in it is lost",
          %{conn: conn} do
       {:ok, view, _html} = live(conn, @path)
       render_hook(view, "stage_publish", %{})
       view |> form("#pb-kind-window-body", %{"note" => "First version"}) |> render_change()
 
       press_outside(view)
-
+      press_outside(view)
+      view |> element("#admin-question-dialog [phx-click=question_cancel]") |> render_click()
+      refute has_element?(view, "#admin-question-dialog"), "a press on the question is its own"
       assert has_element?(view, "#pb-kind-window-body textarea", "First version")
       refute_received {:published, _document, _params}
 
       view |> element("#pb-kind-window-body button", "Cancel") |> render_click()
+      view |> element("#admin-question-dialog") |> render_submit()
       refute has_element?(view, "#pb-kind-window")
     end
 

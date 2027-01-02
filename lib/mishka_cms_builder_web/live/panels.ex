@@ -72,7 +72,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   alias MishkaCmsCore.Runtime.Authoring.Tree.Node
   alias MishkaCmsBuilder.Demo
   alias MishkaCmsCore.Runtime.States.AssetsState
-  alias MishkaCmsCoreWeb.Live.Admin.Ask
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaCmsCore.Runtime.Authoring.Tree.Serializer
   alias MishkaCmsBuilder.Tokens
   alias MishkaCmsCore.Runtime.Authoring.Interactions
@@ -8469,7 +8469,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           </button>
         </div>
 
-        <%!-- THE OPEN DRAFT IS GONE, deleted from a list or with another tab's publish. What is on the
+        <%!-- THE OPEN DRAFT IS GONE, deleted or published from a list, or with another tab's publish. What is on the
             canvas is in no draft then, so nothing is saved until the person has said where it goes. --%>
         <div
           :if={@editor.lost_draft && is_nil(@inherited_draft)}
@@ -8481,10 +8481,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             <.icon name={:alert} size={12} />
           </span>
           <span class="min-w-[220px] flex-1 text-[11.5px] font-semibold text-[#8a2f2f]">
-            {gettext(
-              "“{$label}” was deleted or published somewhere else while you had it open. What you see here is still yours, but it is in no draft, so your changes are not being saved.",
-              label: MishkaCmsCore.Runtime.Authoring.Drafts.name(@editor.lost_draft)
-            )}
+            {lost_words(@editor.lost_draft)}
           </span>
           <button
             type="button"
@@ -10842,6 +10839,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     doc: "the stored handler names a pending rename moves onto its form's tagged names"
   )
 
+  attr(:question, :map, default: nil, doc: "the page's `@question`, which has Escape to itself")
+
   def source_modal(assigns) do
     ~H"""
     <div
@@ -10849,13 +10848,14 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       class="fixed inset-0 z-[92] flex items-center justify-center bg-[#17161a]/[.42] px-5 py-[4vh]"
       phx-mounted={modal_in("#pb-source-modal > section")}
       phx-remove={modal_out("#pb-source-modal > section")}
-      phx-window-keydown="close_source"
+      phx-window-keydown={is_nil(@question) && close_typed("pb-source-modal", "close_source")}
       phx-key="escape"
       data-pb-modal
     >
-      <%!-- Always a form, so a press beside it keeps the code typed in it: X, Cancel or Escape
-            closes it. --%>
-      <section class="flex h-[min(92vh,860px)] w-full max-w-[1100px] flex-col overflow-hidden rounded-[18px] bg-white shadow-[0_30px_80px_rgba(20,18,26,.4)]">
+      <section
+        phx-click-away={close_typed("pb-source-modal", "close_source")}
+        class="flex h-[min(92vh,860px)] w-full max-w-[1100px] flex-col overflow-hidden rounded-[18px] bg-white shadow-[0_30px_80px_rgba(20,18,26,.4)]"
+      >
         <header class="flex items-center gap-3 border-b border-[#ecebe6] px-5 py-4">
           <span class="grid size-[34px] flex-none place-items-center rounded-[10px] bg-[#f2f1fc] text-[#4f4bcc]">
             <.icon name={:code} size={17} />
@@ -10885,7 +10885,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           <button
             type="button"
             id="pb-source-close"
-            phx-click="close_source"
+            phx-click={close_typed("pb-source-modal", "close_source")}
             title={gettext("Close")}
             class="grid size-8 flex-none place-items-center rounded-[9px] text-[#6d6a63] hover:bg-[#f4f3ee]"
           >
@@ -10931,6 +10931,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           :if={@tab == :template}
           id="pb-source-form"
           phx-auto-recover="ignore"
+          phx-change="code_typed"
           phx-submit="apply_source"
           class="flex min-h-0 flex-1 flex-col"
         >
@@ -10952,6 +10953,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
               id={"pb-source-text-#{:erlang.phash2(@source)}"}
               data-role="pb-source-text"
               name="source"
+              phx-debounce="blur"
               spellcheck="false"
               class="h-full w-full resize-none border-0 bg-transparent font-['Space_Grotesk'] text-[12.5px] leading-[1.7] text-[#c9c7d1] outline-none"
             >{@source}</textarea>
@@ -10963,7 +10965,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             </span>
             <button
               type="button"
-              phx-click="close_source"
+              phx-click={close_typed("pb-source-modal", "close_source")}
               class="flex-none rounded-[9px] border border-[#ecebe6] bg-white px-3.5 py-2 text-[12px] font-bold text-[#5c5a54]"
             >
               {gettext("Cancel")}
@@ -11035,9 +11037,10 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   # would: LiveView does not patch an input's value back, so the last tab clicked stayed in it and
   # the next press of Save switched tabs instead of saving.
   #
-  # Not `phx-change`: the editor's element id contains a hash of the code — which is how a
-  # server-side change reaches a box that is `phx-update="ignore"` — so feeding every keystroke back
-  # would give the element a new id on every keystroke and remount CodeMirror under the cursor.
+  # The form's `phx-change` says only that something is typed, as a field is left, so that closing the
+  # window asks first. It feeds nothing back: the editor's element id contains a hash of the code —
+  # which is how a server-side change reaches a box that is `phx-update="ignore"` — so text fed back
+  # would give the element a new id and remount CodeMirror under the cursor.
   defp leaving(from, to) when from in [:state, :events, :infos, :helpers],
     do: [type: "submit", form: "pb-code-form", name: "go", value: to]
 
@@ -11271,6 +11274,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         record_id={@record_id}
         current_user={@current_user}
         hidden_fields={interface_hidden_fields(@resource)}
+        notify_dirty
       />
     </div>
     """
@@ -11389,6 +11393,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     <form
       id="pb-code-form"
       phx-auto-recover="ignore"
+      phx-change="code_typed"
       phx-submit="save_code"
       class="flex min-h-0 flex-1 flex-col"
     >
@@ -11456,6 +11461,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
                 type="text"
                 name={"entry[#{index}][name]"}
                 value={entry["name"]}
+                phx-debounce="blur"
                 placeholder={name_placeholder(@tab)}
                 spellcheck="false"
                 class="h-8 min-w-0 flex-1 rounded-[8px] border border-[#ecebe6] bg-white px-2.5 font-['Space_Grotesk'] text-[12px] font-bold text-[#17161a] outline-none focus:border-[#c3c1f0]"
@@ -11465,6 +11471,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
                 type="text"
                 name={"entry[#{index}][args]"}
                 value={entry["args"]}
+                phx-debounce="blur"
                 placeholder="name, size"
                 spellcheck="false"
                 class="h-8 w-[180px] flex-none rounded-[8px] border border-[#ecebe6] bg-white px-2.5 font-['Space_Grotesk'] text-[12px] text-[#3a382f] outline-none focus:border-[#c3c1f0]"
@@ -11515,6 +11522,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             >
               <textarea
                 name={"entry[#{index}][code]"}
+                phx-debounce="blur"
                 spellcheck="false"
                 rows={(@tab == :state && "2") || "6"}
                 class="w-full resize-none border-0 bg-transparent py-1 font-['Space_Grotesk'] text-[12.5px] leading-[1.7] text-[#c9c7d1] outline-none"
@@ -12606,6 +12614,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       |> assign(:examples?, examples?(assigns.entry))
       |> assign_new(:preset?, fn -> false end)
       |> assign_new(:components, fn -> [] end)
+      |> assign_new(:question, fn -> nil end)
 
     ~H"""
     <div
@@ -12613,7 +12622,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       class="fixed inset-0 z-[90] flex items-center justify-center bg-[#17161a]/[.42] px-5 py-[5vh]"
       phx-mounted={modal_in("#pb-examples > section")}
       phx-remove={modal_out("#pb-examples > section")}
-      phx-window-keydown="close_examples"
+      phx-window-keydown={is_nil(@question) && "close_examples"}
       phx-key="escape"
       data-pb-modal
     >
@@ -12623,7 +12632,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             what was left — the same component previewed at a third of the size depending on which
             tab you were on. Fixed height, capped so it does not tower on a large monitor. --%>
       <section
-        phx-click-away={@wizard == %{} && "close_examples"}
+        phx-click-away="close_examples"
         class="flex h-[min(88vh,760px)] w-full max-w-[900px] flex-col overflow-hidden rounded-[18px] bg-white shadow-[0_30px_80px_rgba(20,18,26,.4)]"
       >
         <%!-- THE TITLE KEEPS ITS ROW. Docs and the tabs drop beneath it when both do not fit, and
@@ -13027,6 +13036,10 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
 
   defp requires(_example), do: nil
 
+  # What closes a box that holds fields: `event`, after the last letters typed in one of them, so the
+  # page knows that they would be lost.
+  defp close_typed(id, event), do: id |> Windows.send_typing() |> JS.push(event)
+
   @doc """
   The overlay sheets — Studio, Assets, Review and Record history. Escape closes it through
   `shortcut("escape", …)`; `data-pb-over` keeps the editor's other keys off the canvas behind it.
@@ -13042,8 +13055,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       phx-remove={overlay_out("#pb-sheet > section")}
     >
       <section
-        phx-click-away={Shell.close_outside("#pb-sheet > section", "close_sheet")}
-        data-close={JS.push("close_sheet")}
+        phx-click-away={close_typed("pb-sheet", "close_sheet")}
         class={[
           "flex h-full max-w-[94vw] flex-col border-l border-[#e6e4de] bg-white shadow-[-18px_0_50px_rgba(20,18,26,.18)]",
           sheet_width_class(@sheet),
@@ -13056,7 +13068,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           </h2>
           <button
             type="button"
-            phx-click="close_sheet"
+            id="pb-sheet-close"
+            phx-click={close_typed("pb-sheet", "close_sheet")}
             title={gettext("Close")}
             class="grid size-[30px] flex-none place-items-center rounded-[9px] text-[#6d6a63] hover:bg-[#f7f6f3] hover:text-[#1b1a18]"
           >
@@ -13643,6 +13656,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         resource={MishkaCmsBuilder.Snippet}
         current_user={@current_user}
         defaults={@snippet_defaults}
+        notify_dirty
       />
 
       <.live_component
@@ -14266,13 +14280,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           class="flex-none px-[18px] pt-3.5"
         >
           <.live_component
-            module={MishkaGervaz.Form.Web.Live}
-            id={MishkaGervaz.Resource.Info.Form.component_id(Media)}
-            resource={Media}
+            module={MishkaCmsBuilderWeb.Live.MediaForm}
+            id="pb-media-form"
+            site_id={@editor.site_id}
+            category_id={@assets_category}
             current_user={@current_user}
-            hidden_fields={(@editor.site_id && [:site_id]) || []}
-            submit={false}
-            defaults={%{site_id: @editor.site_id, media_category_id: @assets_category}}
           />
         </div>
 
@@ -14496,7 +14508,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   attr(:tab, :atom, default: :general, doc: "`:general` or `:seo`")
   attr(:seo_form?, :boolean, default: false, doc: "whether the SEO tab's form is mounted")
   attr(:hidden?, :boolean, default: false, doc: "whether a sheet the SEO tab opened is over it")
-  attr(:question, :map, default: nil, doc: "the page's `@question`, drawn over this window")
+  attr(:question, :map, default: nil, doc: "the page's `@question`, which has Escape to itself")
 
   def settings_modal(assigns) do
     resource =
@@ -14614,7 +14626,6 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           />
         </div>
       </section>
-      <Ask.window question={@question} />
     </div>
     """
   end
@@ -14709,7 +14720,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   attr(:site_id, :string, default: nil)
   attr(:parent_id, :string, default: nil)
   attr(:current_user, :map, required: true)
-  attr(:question, :map, default: nil, doc: "the page's `@question`, drawn over this window")
+  attr(:question, :map, default: nil, doc: "the page's `@question`, which has Escape to itself")
 
   def folder_modal(assigns) do
     ~H"""
@@ -14761,7 +14772,6 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           />
         </div>
       </section>
-      <Ask.window question={@question} />
     </div>
     """
   end
@@ -15076,6 +15086,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           resource={PageComment}
           current_user={@current_user}
           defaults={Review.compose_defaults(review_scope(assigns))}
+          notify_dirty
         />
 
         <%!-- WHO `@` COULD MEAN.
@@ -15265,7 +15276,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           id="pb-draft-name"
           name="label"
           phx-debounce="blur"
-          value={typed_over(@typed, "pb-draft-form", "label", @editor.draft_label)}
+          value={typed_over(@typed, "pb-draft-form", "label", @editor.draft_label || "")}
           placeholder={gettext("Name this draft")}
           autocomplete="off"
           class="h-8 min-w-0 flex-1 rounded-[9px] border border-[#e6e4de] bg-white px-2.5 font-['Space_Grotesk'] text-[12px] font-medium text-[#1b1a18] placeholder:text-[#a8a5a0] focus:border-[#c3c1f0] focus:outline-none"
@@ -15868,7 +15879,27 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   # job is to say which document a save lands on. The section already names itself.
   defp live_label(section), do: gettext("Live {$section}", section: doc_noun(section))
 
+  defp lost_words(%{status: :published} = lost),
+    do:
+      gettext(
+        "“{$label}” was published somewhere else while you had it open, so it is no draft any more. What you see here is still yours, but your changes are not being saved.",
+        label: MishkaCmsCore.Runtime.Authoring.Drafts.name(lost)
+      )
+
+  defp lost_words(lost),
+    do:
+      gettext(
+        "“{$label}” was deleted or published somewhere else while you had it open. What you see here is still yours, but it is in no draft, so your changes are not being saved.",
+        label: MishkaCmsCore.Runtime.Authoring.Drafts.name(lost)
+      )
+
   # The draft chip's words: which draft a save lands on, and how long ago it last did.
+  defp draft_chip_label(%{lost_draft: %{status: :published} = lost}, _section),
+    do:
+      gettext("{$label}, published",
+        label: MishkaCmsCore.Runtime.Authoring.Drafts.name(lost)
+      )
+
   defp draft_chip_label(%{lost_draft: %{} = lost}, _section),
     do:
       gettext("{$label}, gone",

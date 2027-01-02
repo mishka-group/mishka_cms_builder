@@ -143,6 +143,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   alias MishkaCmsCore.Runtime.Authoring.Tree.Serializer
   alias MishkaCmsCore.Sidebar
   alias MishkaCmsBuilderWeb.Live.AgentConnect
+  alias MishkaGervaz.Resource.Info
   alias MishkaCmsBuilderWeb.Live.KindAudit
   alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsBuilderWeb.Live.PageAgents
@@ -167,6 +168,12 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # window on it, one switches to it while it is open — and both have to agree about which names are
   # real, because `tab_atom/2` falls back to the head of this list for anything it does not know.
   @source_tabs [:template, :interface, :state, :events, :infos, :helpers, :styles]
+
+  # The forms of a window or a sheet, by the name `Windows` counts what is typed in them under.
+  @interface_form "pb-interface-form"
+  @code_forms ["pb-source-form", "pb-code-form", @interface_form]
+  @snippet_form "pb-snippet-form-component"
+  @wizard_form "pb-wizard"
 
   # The shortcuts that act on the selected element, and so have to say which one the author saw —
   # see `selection_shortcut/3`.
@@ -1119,12 +1126,75 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   defp new_document_guarded(socket, _params),
     do: Leave.attach(socket, changed?: &Windows.dirty?/1)
 
-  # What closes a window takes what is typed in it. A press that arrives while the question is open
-  # was one on the question, which is drawn over the window.
-  defp closing_window(%{assigns: %{question: %{}}} = socket, _close), do: socket
+  # What closes a window or a sheet takes what is typed in its `forms`, so that is asked about first.
+  # Only its own forms count, unlike `Windows.before_loss/3`: Page settings waits, half typed, under the
+  # Media sheet it opened. It is decided one message later, once a form has said that a change made
+  # right before the press holds. A press that arrives while the question is open was one on the
+  # question, which is drawn over the window.
+  defp closing_window(%{assigns: %{question: %{}}} = socket, _forms, _close), do: socket
 
-  defp closing_window(socket, close),
-    do: Windows.before_loss(socket, gettext("What you typed in this window is lost."), close)
+  defp closing_window(socket, forms, close) do
+    send(self(), {:closing_window, forms, close})
+    socket
+  end
+
+  defp typed_first(socket, forms, close) do
+    case Enum.any?(forms, &Windows.dirty?(socket.assigns, &1)) do
+      true -> Ask.discard(socket, lost(forms), &(&1 |> forget_typed(forms) |> close.()))
+      false -> close.(socket)
+    end
+  end
+
+  defp lost([@wizard_form]), do: gettext("What you typed or chose in this form is lost.")
+  defp lost(_forms), do: gettext("What you typed in this window is lost.")
+
+  defp mark_typed(socket, form, typed? \\ true) do
+    send(self(), {:form_dirty, form, typed?})
+    socket
+  end
+
+  defp forget_typed(socket, forms), do: Enum.reduce(forms, socket, &mark_typed(&2, &1, false))
+
+  defp closing_settings(%{assigns: %{section: section}} = socket) do
+    forms = ["pb-settings-#{section}", "pb-settings-#{section}-draft", "pb-seo-settings"]
+    closing_window(socket, forms, &assign(&1, settings_open?: false, seo_form?: false))
+  end
+
+  defp folder_forms, do: [Info.Form.component_id(MediaCategory)]
+
+  defp sheet_forms do
+    library = Enum.map([Media, Translation], &Info.Form.component_id/1)
+    folder_forms() ++ library ++ [@snippet_form, "pb-review-composer"]
+  end
+
+  defp studio_tab(socket, tab) do
+    tabs = Enum.map(Panels.studio_tabs(socket.assigns[:current_user]), & &1.key)
+
+    socket
+    |> assign(studio_tab: tab_atom(tab, tabs), studio_cat: "all")
+    |> reload_studio_if_filtered()
+  end
+
+  defp drop_sheet(socket),
+    do: socket |> forget_typed(sheet_forms()) |> assign(sheet: :none, media_target: nil)
+
+  # CLOSING FORGETS WHAT WAS NOT SAVED. `add_code` puts a blank entry straight into `fragments`, and
+  # closing used to leave it there — so an empty handler somebody added and then cancelled went on
+  # being part of the page for the rest of the session, and `CodeCheck` went on refusing it. Reading
+  # the fragments back off the record is what "cancel" has always meant everywhere else.
+  defp close_source(socket),
+    do:
+      assign(socket,
+        source_modal: false,
+        source_error: nil,
+        code_fault: nil,
+        code_focus: nil,
+        source_draft: nil,
+        fragments: code_fragments(socket.assigns[:record])
+      )
+
+  defp source_tab(socket, tab),
+    do: assign(socket, source_tab: tab_atom(tab, @source_tabs), code_fault: nil, code_focus: nil)
 
   defp leave_new_document(%{assigns: %{section: section}} = socket),
     do: redirect(socket, to: Section.list_path(section))
@@ -2561,6 +2631,9 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     end
   end
 
+  def handle_info({:closing_window, forms, close}, socket),
+    do: {:noreply, typed_first(socket, forms, close)}
+
   # THE SETTINGS MODAL SAVED, and the editor takes the new name and path.
   #
   # RE-READ RATHER THAN TAKEN FROM THE FORM. What a Gervaz save answers with is the row the action
@@ -2589,7 +2662,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       do: {:noreply, settings_saved(socket, record)}
 
   def handle_info({:form_cancelled, _resource}, %{assigns: %{settings_open?: true}} = socket),
-    do: {:noreply, closing_window(socket, &assign(&1, settings_open?: false, seo_form?: false))}
+    do: {:noreply, closing_settings(socket)}
 
   def handle_info({:builder_session, token, {:selection, id, :canvas}}, socket)
       when is_binary(id) do
@@ -2709,6 +2782,21 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     {:noreply, new_socket}
   end
 
+  # A DRAFT WAS PUBLISHED FROM A LIST: its row stays and is no draft any more, so for an editor it is as
+  # gone as a deleted one (the clause after the next).
+  def handle_info(
+        %Phoenix.Socket.Broadcast{
+          payload: %Ash.Notifier.Notification{
+            resource: resource,
+            action: %{type: :update},
+            data: %{status: :published} = draft
+          }
+        },
+        socket
+      )
+      when resource in @draft_resources and is_struct(draft, resource),
+      do: {:noreply, draft_is_gone(socket, draft)}
+
   # A DRAFT OF THIS DOCUMENT THAT ANOTHER SESSION WRITES CHANGED: one line, with the way into it.
   def handle_info(
         %Phoenix.Socket.Broadcast{
@@ -2737,9 +2825,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
         socket
       )
       when resource in @draft_resources and is_struct(draft, resource),
-      do:
-        {:noreply,
-         socket |> lose_draft(draft) |> forget_offer(draft.id) |> PageAgents.draft_gone(draft.id)}
+      do: {:noreply, draft_is_gone(socket, draft)}
 
   # Somebody else's document, our own write coming back to us, a row the forwarder has already
   # handed to its table (`MishkaGervaz.Table.Realtime.attach/2` with `halt: false`), or one of the
@@ -3004,21 +3090,44 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       |> assign(draft: nil, draft_asked: nil, draft_opened?: false, settings_on: nil)
       |> recount_drafts()
 
-  # THE ROW THIS PAGE READ IS THE ONE KEPT, when it has it: a list that deletes a draft may have read only
-  # the columns it draws. In the session's turn, so a write running for it is over, and one that found
-  # the draft gone and made another is not taken for the one that was deleted.
+  defp draft_is_gone(socket, draft) do
+    socket
+    |> lose_draft(draft)
+    |> read_published(draft)
+    |> forget_offer(draft.id)
+    |> PageAgents.draft_gone(draft.id)
+  end
+
+  # THE ROW THIS PAGE READ IS THE ONE KEPT, when it has it: a list that deletes or publishes a draft may
+  # have read only the columns it draws. In the session's turn, so a write running for it is over, and one
+  # that found the draft gone and made another is not taken for the one that was deleted.
   defp lose_draft(
          %{assigns: %{editor: %{draft_id: id}, token: token}} = socket,
-         %{id: id} = draft
+         %{id: id, status: status} = draft
        )
        when is_binary(token) do
-    lost = Enum.find([socket.assigns[:draft]], draft, &match?(%{id: ^id}, &1))
+    kept = Enum.find([socket.assigns[:draft]], draft, &match?(%{id: ^id}, &1))
+    lost = %{kept | status: status}
 
     Keeper.turn(token, fn -> EditorSession.lose_draft(token, lost) end)
     sync_session(socket, token)
   end
 
   defp lose_draft(socket, _another_draft), do: socket
+
+  # THE LIVE PAGE IS WHAT THAT DRAFT HELD, and this page read it before: read again, so "Go to the live
+  # page" shows it as it is now and a draft saved from here is in step with it.
+  defp read_published(
+         %{assigns: %{editor: %{lost_draft: %{id: id}}, record: %{id: record_id}}} = socket,
+         %{id: id, status: :published}
+       ) do
+    case load_record(section(socket), record_id, socket.assigns.current_user) do
+      {:ok, record} -> assign_written(socket, record)
+      _unreadable -> socket
+    end
+  end
+
+  defp read_published(socket, _draft), do: socket
 
   defp recount_drafts(socket), do: assign(socket, :drafts?, draft_list(socket) != [])
 
@@ -3277,8 +3386,14 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       put_flash(
         socket,
         :info,
-        gettext("Saved to “{$label}”.", label: socket.assigns.draft_label)
+        gettext("Saved to “{$label}”.", label: written_label(socket.assigns))
       )
+
+  # THE DRAFT'S OWN NAME, and the sitting's for the draft this press is about to make.
+  defp written_label(%{editor: %{draft_label: label}}) when is_binary(label),
+    do: Drafts.display_label(label)
+
+  defp written_label(%{draft_label: label}), do: label
 
   defp session_draft_label do
     gettext("Draft · {$time}", time: Localized.datetime(DateTime.utc_now(), :yMMMdHm))
@@ -3647,21 +3762,16 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     end
   end
 
-  # CLOSING FORGETS WHAT WAS NOT SAVED. `add_code` puts a blank entry straight into `fragments`, and
-  # closing used to leave it there — so an empty handler somebody added and then cancelled went on
-  # being part of the page for the rest of the session, and `CodeCheck` went on refusing it. Reading
-  # the fragments back off the record is what "cancel" has always meant everywhere else.
-  def handle_event("close_source", _params, socket) do
-    {:noreply,
-     assign(socket,
-       source_modal: false,
-       source_error: nil,
-       code_fault: nil,
-       code_focus: nil,
-       source_draft: nil,
-       fragments: code_fragments(socket.assigns[:record])
-     )}
-  end
+  def handle_event("close_source", _params, socket),
+    do: {:noreply, closing_window(socket, @code_forms, &close_source/1)}
+
+  # The Code window's own forms post what they hold only when they are applied or saved, so this says
+  # that something is typed, and keeps none of it.
+  def handle_event("code_typed", %{"tab" => _code_tab}, socket),
+    do: {:noreply, mark_typed(socket, "pb-code-form")}
+
+  def handle_event("code_typed", _markup, socket),
+    do: {:noreply, mark_typed(socket, "pb-source-form")}
 
   # THE PAGE'S OWN ELIXIR, in the window that already holds its markup. `events`, `infos` and
   # `helpers` have been Page attributes since the resource was written, and
@@ -3771,17 +3881,23 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       when tab in ~w(events infos helpers),
       do: {:noreply, put_flash(socket, :error, CodeAccess.refusal())}
 
-  def handle_event("source_tab", %{"tab" => tab}, socket) do
-    {:noreply,
-     socket
-     |> assign(:source_tab, tab_atom(tab, @source_tabs))
-     |> assign(:code_fault, nil)
-     |> assign(:code_focus, nil)}
-  end
+  # The markup and the interface are typed in forms another tab takes off the page; what a code tab
+  # holds goes along (`save_code` with `go`).
+  def handle_event("source_tab", %{"tab" => tab}, %{assigns: %{source_tab: :interface}} = socket)
+      when tab != "interface",
+      do: {:noreply, closing_window(socket, [@interface_form], &source_tab(&1, tab))}
+
+  def handle_event("source_tab", %{"tab" => tab}, %{assigns: %{source_tab: :template}} = socket)
+      when tab != "template",
+      do: {:noreply, typed_first(socket, ["pb-source-form"], &source_tab(&1, tab))}
+
+  def handle_event("source_tab", %{"tab" => tab}, socket),
+    do: {:noreply, source_tab(socket, tab)}
 
   # The Styles tab lists rules, and a rule is only editable where its element is — so the way out of
   # the index is the same click that would have taken you there: select the element, close the
-  # window, and land in the Inspector with its Custom CSS in front of you.
+  # window, and land in the Inspector with its Custom CSS in front of you. Code that was not saved is
+  # kept for when the window opens again.
   def handle_event("select_from_code", %{"id" => node_id}, socket) do
     EditorSession.select(socket.assigns.token, node_id)
 
@@ -3816,7 +3932,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     {:noreply,
      socket
      |> assign(:fragments, Map.put(socket.assigns.fragments, key, entries))
-     |> assign(:code_fault, nil)}
+     |> assign(:code_fault, nil)
+     |> mark_typed("pb-code-form")}
   end
 
   def handle_event("remove_code", %{"tab" => tab, "index" => index}, socket) do
@@ -3827,7 +3944,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
      socket
      |> assign(:fragments, Map.put(socket.assigns.fragments, key, entries))
      |> assign(:code_fault, nil)
-     |> assign(:code_focus, nil)}
+     |> assign(:code_focus, nil)
+     |> mark_typed("pb-code-form")}
   end
 
   # Customize: keeps what was typed, then adds the form event's default code as a new entry and
@@ -4029,14 +4147,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # `Events.collect(:studio_tabs, …)`, so an extension can add one — and this list was written out
   # again by hand. `tab_atom/2` falls back to the head of what it is given, so a plugin's tab drew a
   # button that silently landed on Tokens, with no error to notice.
-  def handle_event("studio_tab", %{"tab" => tab}, socket) do
-    tabs = Enum.map(Panels.studio_tabs(socket.assigns[:current_user]), & &1.key)
+  def handle_event("studio_tab", %{"tab" => tab}, %{assigns: %{studio_tab: :snippets}} = socket)
+      when tab != "snippets",
+      do: {:noreply, closing_window(socket, [@snippet_form], &studio_tab(&1, tab))}
 
-    {:noreply,
-     socket
-     |> assign(studio_tab: tab_atom(tab, tabs), studio_cat: "all")
-     |> reload_studio_if_filtered()}
-  end
+  def handle_event("studio_tab", %{"tab" => tab}, socket), do: {:noreply, studio_tab(socket, tab)}
 
   # Inserting a snippet is the ordinary insert op, so it is undoable and containment-checked.
   def handle_event("pick_example", %{"index" => index}, socket),
@@ -4087,11 +4202,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   end
 
   # CLICKS ONLY. Escape belongs to `shortcut("escape", …)`, which is the editor's one keyboard
-  # authority; this closes the sheet when its X is pressed or when a click lands outside one with no
-  # field (`Shell.close_outside/2`). The folder form is DRAWN inside the sheet: `phx-click-away`
-  # reads the DOM, so a click in the form is not a click away from the sheet.
+  # authority; this closes the sheet when its X is pressed or when a click lands outside it. The
+  # folder form is DRAWN inside the sheet: `phx-click-away` reads the DOM, so a click in the form is
+  # not a click away from the sheet.
   def handle_event("close_sheet", _params, socket),
-    do: {:noreply, socket |> assign(:sheet, :none) |> assign(:media_target, nil)}
+    do: {:noreply, closing_window(socket, sheet_forms(), &drop_sheet/1)}
 
   def handle_event("translation_pick", %{"id" => id}, socket),
     do: {:noreply, TranslationGroup.pick(socket, id)}
@@ -4099,8 +4214,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   def handle_event("translation_add_language", %{"language" => language}, socket),
     do: {:noreply, TranslationGroup.add_language(socket, language)}
 
-  def handle_event("translation_back", _params, socket),
-    do: {:noreply, TranslationGroup.close(socket)}
+  def handle_event("translation_back", _params, socket) do
+    forms = [Info.Form.component_id(Translation)]
+    {:noreply, closing_window(socket, forms, &TranslationGroup.close/1)}
+  end
 
   # THE NAME AND THE PATH, over the editor rather than back on the list. The modal is the resource's
   # own Gervaz form, so everything after the click belongs to the resource — see
@@ -4127,7 +4244,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   end
 
   def handle_event("close_settings", _params, socket),
-    do: {:noreply, closing_window(socket, &assign(&1, settings_open?: false, seo_form?: false))}
+    do: {:noreply, closing_settings(socket)}
 
   # THE SETTINGS MODAL'S TABS. The SEO tab's form mounts the first time the tab opens and stays,
   # hidden, until the modal closes, so moving between the tabs loses nothing typed in either.
@@ -4237,10 +4354,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     case id |> Review.fetch(scope) |> Review.locate(socket.assigns.editor.tree) do
       {:ok, node_id} ->
         EditorSession.select(socket.assigns.token, node_id, :panel)
-
-        {:noreply,
-         socket
-         |> assign(sheet: :none, left_hidden: false, left_tab: :inspector)}
+        shown = &(&1 |> drop_sheet() |> assign(left_hidden: false, left_tab: :inspector))
+        {:noreply, closing_window(socket, sheet_forms(), shown)}
 
       :page ->
         {:noreply, put_flash(socket, :info, gettext("That note is about the whole document."))}
@@ -4292,7 +4407,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
     {:noreply,
      socket
-     |> assign(mob_panel: panel, sheet: :none)
+     |> drop_sheet()
+     |> assign(:mob_panel, panel)
      |> assign_panel_tab(panel)}
   end
 
@@ -4381,8 +4497,10 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
      end)}
   end
 
-  def handle_event("close_examples", _params, socket),
-    do: {:noreply, socket |> set_wizard(%{}) |> assign(examples_for: nil, sheet: :none)}
+  def handle_event("close_examples", _params, socket) do
+    closed = &(&1 |> set_wizard(%{}) |> assign(examples_for: nil, sheet: :none))
+    {:noreply, closing_window(socket, [@wizard_form], closed)}
+  end
 
   # An example is inserted as its PARSED SUBTREE — every attribute and child the example
   # demonstrates, not just its outermost tag — with each component's `site` bound to the scope that
@@ -4500,7 +4618,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # Each pick goes through the SESSION as well as the socket: the preview is a second LiveView in an
   # iframe, and the session is how the two share anything.
   def handle_event("wizard_pick", %{"name" => name, "value" => value}, socket),
-    do: {:noreply, set_wizard(socket, Map.put(socket.assigns.wizard, name, value))}
+    do:
+      {:noreply,
+       socket
+       |> set_wizard(Map.put(socket.assigns.wizard, name, value))
+       |> mark_typed(@wizard_form)}
 
   # Back to the KIT'S defaults, not to this site's preset — "reset" has meant the component as it
   # ships since there was a wizard, and forgetting the preset is the button next to it.
@@ -5004,7 +5126,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     do: {:noreply, assign(socket, :folder_form?, true)}
 
   def handle_event("close_folder", _params, socket),
-    do: {:noreply, closing_window(socket, &assign(&1, :folder_form?, false))}
+    do: {:noreply, closing_window(socket, folder_forms(), &assign(&1, :folder_form?, false))}
 
   def handle_event("close_media_preview", _params, socket),
     do: {:noreply, assign(socket, :preview_media, nil)}
@@ -7071,13 +7193,16 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   defp shortcut("escape", %{assigns: %{folder_form?: true}} = socket),
     do: handle_event("close_folder", %{}, socket)
 
-  defp shortcut("escape", socket) do
-    {:ok, _editor} = EditorSession.select(socket.assigns.token, nil)
-    {:ok, _editor} = EditorSession.pick(socket.assigns.token, nil)
-    {:noreply, assign(socket, command_open: false, sheet: :none)}
-  end
+  defp shortcut("escape", socket),
+    do: {:noreply, closing_window(socket, sheet_forms(), &nothing_held/1)}
 
   defp shortcut(_key, socket), do: {:noreply, socket}
+
+  defp nothing_held(socket) do
+    {:ok, _editor} = EditorSession.select(socket.assigns.token, nil)
+    {:ok, _editor} = EditorSession.pick(socket.assigns.token, nil)
+    socket |> drop_sheet() |> assign(:command_open, false)
+  end
 
   # A KEY ACTS ON THE ELEMENT THE AUTHOR CAN SEE, OR ON NOTHING.
   #
@@ -7475,7 +7600,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       announce(stage, record, editor)
 
       socket
-      |> collect_history(stage, editor, record, heex)
+      |> collect_history(stage, shipped(editor, spent), record, heex)
       |> assign_written(record)
       |> forget_spent_draft(spent)
       |> assign(:stage, next_stage(stage))
@@ -7514,7 +7639,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # row that says the page was published.
   #
   # `editor.draft_id` is read here rather than by the task, because `spend_draft/5` has
-  # already spent the session's copy by now — what this collects is the branch the publish shipped.
+  # already spent the session's copy by now — what this collects is the branch the publish shipped
+  # (`shipped/2`).
   defp collect_history(socket, :published, editor, record, heex) do
     actor = socket.assigns.current_user
     section = Section.to_atom!(editor.section)
@@ -7538,6 +7664,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   end
 
   defp collect_history(socket, _draft, _editor, _record, _heex), do: socket
+
+  # A DRAFT THAT IS KEPT HAS NOT SHIPPED: it still holds another status of the error page, and its steps
+  # are what the author goes back to there. They are collected by the publish that spends it.
+  defp shipped(editor, {:kept, _draft}), do: %{editor | draft_id: nil}
+  defp shipped(editor, :spent), do: editor
 
   defp publish_detail(%{tree: tree}) do
     gettext(
@@ -7950,7 +8081,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   # still composing from choices nobody could see any more.
   defp set_wizard(socket, choices) do
     {:ok, _session} = EditorSession.put_wizard(socket.assigns.token, choices)
-    assign(socket, :wizard, choices)
+    socket |> assign(:wizard, choices) |> forget_typed([@wizard_form])
   end
 
   # A design-system plugin gets a say before a token changes: it can normalise the value — snap a
@@ -7993,19 +8124,25 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
   defp apply_source(socket, source) do
     case source == stored_source(socket.assigns.editor) do
       true ->
-        {:noreply, assign(socket, source_modal: false, source_error: nil, source_draft: nil)}
+        {:noreply, applied_source(socket)}
 
       false ->
         replace_source(socket, source)
     end
   end
 
+  defp applied_source(socket),
+    do:
+      socket
+      |> forget_typed(["pb-source-form"])
+      |> assign(source_modal: false, source_error: nil, source_draft: nil)
+
   defp replace_source(socket, source) do
     with {:ok, tree} <- Tree.parse(source),
          :ok <- placement_ok(socket, source),
          :ok <- compiles(socket, tree) do
       EditorSession.put_tree(socket.assigns.token, tree, reason: :source_edit)
-      {:noreply, assign(socket, source_modal: false, source_error: nil, source_draft: nil)}
+      {:noreply, applied_source(socket)}
     else
       {:error, reason} ->
         {:noreply,
@@ -8447,6 +8584,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
         |> assign(:retagged, %{})
         |> assign(:code_fault, nil)
         |> assign(:code_focus, nil)
+        |> forget_typed(["pb-code-form"])
         |> put_flash(:info, gettext("Saved to the {$noun}.", noun: noun(section)))
 
       {:error, reason} ->
@@ -8671,6 +8809,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       {:ok, _value} ->
         socket
         |> refresh_presets()
+        |> forget_typed([@wizard_form])
         |> put_flash(
           :info,
           gettext("Every {$name} placed here will start this way.", name: entry.name)
@@ -9136,11 +9275,13 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
           current_user={@current_user}
           code_focus={@code_focus}
           retagged={@retagged}
+          question={@question}
         />
         <Panels.examples_modal
           :if={examples_entry(assigns)}
           entry={examples_entry(assigns)}
           token={@token}
+          question={@question}
           example_index={@example_index}
           example_device={@example_device}
           example_tab={@example_tab}
@@ -9178,6 +9319,11 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
           hidden?={@sheet != :none}
           question={@question}
         />
+        <%!-- Over whichever window or sheet asks, and a modal of its own, so Escape is the question's
+              alone. The box that names a new document draws it itself. --%>
+        <div :if={@question && @record} data-pb-modal class="relative z-[99]">
+          <Ask.window question={@question} />
+        </div>
       </div>
     </Shell.theme>
     """
@@ -9455,7 +9601,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       media ->
         socket
         |> push_event("pb-seo-set", %{id: "pb-seo-image", value: media.relative_path})
-        |> assign(media_target: nil, sheet: :none)
+        |> drop_sheet()
     end
   end
 
@@ -9484,7 +9630,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
           value: "url(#{media.relative_path}) center/cover no-repeat"
         })
 
-        socket |> assign(:media_target, nil) |> assign(:sheet, :none)
+        drop_sheet(socket)
     end
   end
 
@@ -9509,7 +9655,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
             &Collection.put_in_item(&1, item.index, item.key, media.relative_path)
           )
 
-        socket |> assign(:media_target, nil) |> assign(:sheet, :none)
+        drop_sheet(socket)
     end
   end
 
@@ -9525,7 +9671,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
           gettext("Chose a picture")
         )
 
-        socket |> assign(:media_target, nil) |> assign(:sheet, :none)
+        drop_sheet(socket)
     end
   end
 

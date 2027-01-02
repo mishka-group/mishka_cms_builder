@@ -18,6 +18,21 @@ The nine points of [#128](https://github.com/mishka-group/mishka_cms_builder/iss
 - `fit(ids, { say: true })` of the graph canvas goes down to the stage's `data-min`; a fit that comes by itself keeps `FIT_LEAST`.
 - The drop pill wraps. `KindChrome.inspector/1` shows `locked` over a pale body, and the box that scrolls is no longer the inert one.
 
+## Published drafts, after that
+
+- A draft published from a list is heard as an update to `status: :published` and lost like a deleted one (`draft_is_gone/2`). The page
+  reads the live record again (`read_published/2`).
+- The steps of an error page's kept draft are not collected by the publish of another status (`shipped/2`).
+
+## Windows and sheets that hold fields
+
+- `closing_window/3` in `BuilderLive` names the forms a box takes with it and asks only for those. `Windows.before_loss/3` counts every
+  form of the page, and Page settings may wait under the Media sheet.
+- The Code window's forms post nothing until Apply or Save, so their `phx-change` (`code_typed`) only marks them, as a field is left.
+- The question is drawn once, last on the page, as a modal of its own: a sheet is no `data-pb-modal`, and its Escape comes from the
+  keyboard hook.
+- An editor kind's window asks when its form tells the page (`notify_dirty`). `Shell.close_outside/2` is gone.
+
 ## Checks
 
 The results are in the pull request. The whole suite runs on GitHub. Dialyzer was not run: the CI has it off. Not opened in a browser.
@@ -30,6 +45,7 @@ The results are in the pull request. The whole suite runs on GitHub. Dialyzer wa
 
 ## Next
 
-- A draft published from the list of pages, not by an editor, stays as a published row: an editor open on it goes on writing to it.
+- `Drafts.autosave/8` in the core writes into a published row when it is handed its id. `Keeper.put_draft/6` sees the answer and makes a
+  new draft, so nothing is lost, but the published row has the change too.
 - A kept draft of an error page that was behind the error page before the publish may hold an older entry of another status. It is kept
   too, since nothing says which of the two is the person's work.

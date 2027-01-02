@@ -207,15 +207,14 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
 
   A window a `{:window, module}` or `{:drawer, module}` button opened closes itself once its work
   is done with `close_window/0`. A rail tab opens one of its own with `open_window/2`, so nothing
-  draws a window beside this one. Escape closes any of them, and a press outside closes one that
-  only shows something (`watching?/0`) and one with no field to fill in. One with a field stays, so
-  nothing typed is lost by a press beside it: it draws a Cancel or an X of its own, a button with
-  `phx-click="close_window"`. One that draws none closes by a press outside too.
+  draws a window beside this one. Escape and a press outside close any of them, and so does a button
+  of its own with `phx-click="close_window"`.
 
-  Escape, the X and Cancel ask "Discard your changes?" first while something typed would go with
-  the window, and so does the History sheet. The page keeps `MishkaCmsCoreWeb.Live.Admin.Windows`:
-  mount the form of a window or a sheet tab with `notify_dirty` and it is counted; `leave_window/0`
-  is the `phx-click` that sends a field's last letters first. A form in either that has a Cancel of
+  Each of these asks "Discard your changes?" first while something typed would go with the window,
+  and so does the History sheet. The page keeps `MishkaCmsCoreWeb.Live.Admin.Windows`: mount the
+  form of a window or a sheet tab with `notify_dirty` and it is counted; a form of another kind
+  sends the page `{:form_dirty, id, true}` itself, or what is typed in it is lost without a word.
+  `leave_window/0` is the `phx-click` that sends a field's last letters first. A form in either that has a Cancel of
   its own hands what it does to `Windows.before_loss/3`, which runs it on the page, after the
   question when there is one. A box that asks something inside a window or the sheet, such as why a
   version is rolled back, marks its Cancel button with `data-pb-cancel`: Escape presses it and the
@@ -1260,8 +1259,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_event("shortcut", %{"key" => "command"}, socket),
     do: {:halt, assign(socket, command_open: true, command_query: "")}
 
-  def handle_event("shortcut", %{"key" => "escape"} = params, socket),
-    do: {:halt, socket |> assign(:command_open, false) |> leaving(params, &drop_window/1)}
+  def handle_event("shortcut", %{"key" => "escape"}, socket),
+    do: {:halt, socket |> assign(:command_open, false) |> leaving(&drop_window/1)}
 
   def handle_event("shortcut", %{"key" => key}, socket) when key in ~w(undo redo),
     do: step(socket, key)
@@ -1337,8 +1336,8 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     end
   end
 
-  def handle_event("close_window", params, socket),
-    do: {:halt, leaving(socket, params, &drop_window/1)}
+  def handle_event("close_window", _params, socket),
+    do: {:halt, leaving(socket, &drop_window/1)}
 
   def handle_event("toast_action", _params, %{assigns: %{toast_action: %{} = action}} = socket) do
     next =
@@ -1439,8 +1438,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   def handle_event("open_sheet", _params, socket),
     do: {:halt, open_sheet(socket, "history", nil)}
 
-  def handle_event("close_sheet", params, socket),
-    do: {:halt, leaving(socket, params, &drop_sheet/1)}
+  def handle_event("close_sheet", _params, socket), do: {:halt, leaving(socket, &drop_sheet/1)}
 
   def handle_event("toggle_code", _params, socket) do
     next =
@@ -2044,7 +2042,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
     do: put_sheet(socket, tab, entry)
 
   defp open_sheet(socket, tab, entry),
-    do: leaving(socket, %{}, &(&1 |> drop_sheet() |> put_sheet(tab, entry)))
+    do: leaving(socket, &(&1 |> drop_sheet() |> put_sheet(tab, entry)))
 
   defp put_sheet(socket, tab, entry),
     do:
@@ -2055,11 +2053,11 @@ defmodule MishkaCmsBuilderWeb.Live.KindHost do
   defp drop_sheet(%{assigns: %{sheet: nil}} = socket), do: socket
   defp drop_sheet(socket), do: Windows.close(socket, @kind_sheet)
 
-  # What closes a window or the sheet takes what is typed in it. The window keeps its own Escape
-  # under the question, so that press belongs to the question.
-  defp leaving(%{assigns: %{question: %{}}} = socket, %{"key" => _escape}, _run), do: socket
+  # What closes a window or the sheet takes what is typed in it. While the question is open, an Escape
+  # and a press outside the window are the question's.
+  defp leaving(%{assigns: %{question: %{}}} = socket, _run), do: socket
 
-  defp leaving(socket, _params, run),
+  defp leaving(socket, run),
     do: Windows.before_loss(socket, gettext("What you typed in this window is lost."), run)
 
   # Another page has the draft now: a window left open here would later save over what is done there.
