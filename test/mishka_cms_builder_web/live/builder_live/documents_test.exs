@@ -837,6 +837,35 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DocumentsTest do
       refute has_element?(view, "#pb-seo-share-card")
     end
 
+    test "a chosen share image stands where the drawn card would, until its field is emptied", %{
+      conn: conn,
+      site: site
+    } do
+      page = create_page!(site_id: site.id, title: "Chosen picture", template: @template)
+      {:ok, view, _html} = open_builder(conn, page)
+      open_seo(view)
+      settled(view)
+
+      refute has_element?(view, "#pb-seo-share-chosen")
+
+      chosen = fn path ->
+        view
+        |> element("#pb-seo-form")
+        |> render_change(%{"seo" => %{"image" => path}, "_target" => ["seo", "image"]})
+      end
+
+      chosen.("/uploads/cover.png")
+
+      assert has_element?(view, "#pb-seo-share-chosen img[src='/uploads/cover.png']")
+      refute has_element?(view, "#pb-seo-share-card-field")
+
+      chosen.("")
+      settled(view)
+
+      refute has_element?(view, "#pb-seo-share-chosen")
+      assert has_element?(view, "#pb-seo-share-card-field")
+    end
+
     test "opens on a page beside General, its previews drawn from the page", %{
       conn: conn,
       site: site

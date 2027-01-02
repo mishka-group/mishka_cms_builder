@@ -235,11 +235,15 @@ defmodule MishkaCmsBuilderWeb.Templates.SeoForm do
   # source. A page that shows records leaves each record its own, in that record's modal.
   defp seo_share_card(assigns) do
     document = assigns.seo.document
+    chosen = Seo.tag_value(assigns.seo.tags, "og:image")
 
     assigns =
       assign(assigns,
         page_id: share_page_id(document),
-        site_id: Map.get(document, :site_id)
+        site_id: Map.get(document, :site_id),
+        chosen:
+          chosen not in [nil, ""] &&
+            share_thumb(chosen, assigns.seo.head.image, assigns.seo.base)
       )
 
     ~H"""
@@ -251,7 +255,20 @@ defmodule MishkaCmsBuilderWeb.Templates.SeoForm do
       <span class="text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#6d6a63]">
         {gettext("Share image")}
       </span>
+      <div :if={@chosen} id="pb-seo-share-chosen" class="flex min-w-0 flex-col gap-2">
+        <img
+          src={@chosen}
+          alt=""
+          class="max-h-[126px] w-[240px] max-w-full rounded-[10px] border border-[#ecebe6] object-cover"
+        />
+        <p class="m-0 text-[11.5px] font-medium text-[#6d6a63]">
+          {gettext(
+            "Links show the image in the Share image field. Empty that field to use the drawn card."
+          )}
+        </p>
+      </div>
       <.live_component
+        :if={!@chosen}
         module={ShareCardField}
         id="pb-seo-share-card-field"
         site_id={@site_id}

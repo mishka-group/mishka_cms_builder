@@ -1322,6 +1322,43 @@ export function overflowBar(bar) {
   return left;
 }
 
+// How large the single canvas frame is really drawn, in percent of its device: a column narrower
+// than the device shrinks it to fit, and the zoom alone would say 100% of a desktop drawn at a
+// third. `null` while nothing is laid out.
+export function shownScale(drawn, width, zoom) {
+  if (!drawn || !width) return null;
+  return Math.round(Math.min(zoom, drawn / width) * 100);
+}
+
+const PbScale = {
+  mounted() {
+    if (typeof ResizeObserver !== "undefined") {
+      this.observer = new ResizeObserver(() => this.paint());
+    }
+    this.paint();
+  },
+  updated() {
+    this.paint();
+  },
+  destroyed() {
+    this.observer?.disconnect();
+  },
+  paint() {
+    const box = document.querySelector('[data-role="pb-single-frame"]');
+    if (!box) return;
+
+    if (box !== this.box) {
+      this.observer?.disconnect();
+      this.observer?.observe(box);
+      this.box = box;
+    }
+
+    const zoom = Number(getComputedStyle(box).getPropertyValue("--pb-single-zoom")) || 1;
+    const shown = shownScale(box.clientWidth, Number(this.el.dataset.width), zoom);
+    if (shown !== null) this.el.textContent = `${shown}%`;
+  },
+};
+
 const fit = (el) => ("overflow" in el.dataset ? overflowBar(el) : fitStrip(el));
 
 const PbFit = {
@@ -4464,6 +4501,7 @@ export default {
   PbGrip,
   PbPanes,
   PbFit,
+  PbScale,
   PbCount,
   PbZoom,
   PbShortcuts,

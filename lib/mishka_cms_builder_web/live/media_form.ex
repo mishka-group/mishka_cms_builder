@@ -13,6 +13,10 @@ defmodule MishkaCmsBuilderWeb.Live.MediaForm do
   person changed, so the details stay while they are typed.
 
   It tells the page when it holds changes (`notify_dirty`).
+
+  The form stands at the top of the sheet's one scrolling column. Core's Edit action focuses
+  `#media-upload-card`, the Media page's own card, so the form carries that id here too: a person
+  far down the files is brought up to the form their press filled.
   """
   use Phoenix.LiveComponent
 
@@ -23,16 +27,18 @@ defmodule MishkaCmsBuilderWeb.Live.MediaForm do
   def render(assigns) do
     ~H"""
     <div id={@id}>
-      <.live_component
-        module={MishkaGervaz.Form.Web.Live}
-        id={Info.Form.component_id(Media)}
-        resource={Media}
-        current_user={@current_user}
-        hidden_fields={(@site_id && [:site_id]) || []}
-        submit={false}
-        defaults={%{site_id: @site_id, media_category_id: @category_id}}
-        notify_dirty
-      />
+      <div id="media-upload-card" tabindex="-1" class="scroll-mt-3 focus:outline-none">
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={Info.Form.component_id(Media)}
+          resource={Media}
+          current_user={@current_user}
+          hidden_fields={(@site_id && [:site_id]) || []}
+          submit={false}
+          defaults={%{site_id: @site_id, media_category_id: @category_id}}
+          notify_dirty
+        />
+      </div>
     </div>
     """
   end
