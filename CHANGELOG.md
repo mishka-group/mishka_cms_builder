@@ -13,6 +13,9 @@
 - The note under the canvas says how large the frame is really drawn. A desktop shrunk to fit a phone said 100%
 - A component made or changed elsewhere appears in an open editor's Components list without a reload
 - The Audit warns when the page's layout is switched off, with a button that opens the layout
+- Publishing a draft made before the live page changed asks once: publish yours, or see the live page. It wrote over the
+  other publish without a word
+- The Audit names a component that cannot be drawn, and publishing a page with one logs a warning with its name
 - The Code window, the component wizard and the sheets (Studio, Media, Review, Versions, Translations) close by a press beside them,
   and ask "Discard your changes?" first while something typed or chosen would go with them, by their X, Cancel and Escape too, which
   dropped it without a word. Another tab of the Code window or of Studio asks the same

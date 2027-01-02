@@ -14,10 +14,15 @@
 - `PbScale` writes how large the single frame is really drawn.
 - The editor hears `component:*` and reads its palette again, one read at a time.
 - The Audit warns of a switched off layout (`layout-off`), memoised through `ComponentNotes.kept/2`.
+- Publish of a draft reads the live document again and, when it changed after the draft was made, asks once
+  (`Ask`): "Publish mine" or "See the live page". Who is the newest version's user, where versions are kept.
+- `Panels.undrawable/2` names components the site cannot load: an Audit warning (`component-undrawable`) and one
+  log warning at publish.
 
 ## Not done
 
 - The right rail's open tab is kept by the LiveView alone, so a reload or remount opens on Layers.
+- An error page's publish is not asked about: its fingerprint covers every status, and a publish writes one.
 
 ## Checks
 

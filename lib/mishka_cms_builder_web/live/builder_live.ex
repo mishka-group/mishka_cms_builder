@@ -5011,7 +5011,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
     %{leave_to: to, record: before} = socket.assigns
     published = save(socket, :published)
 
-    case published.assigns.record != before do
+    case published.assigns.record != before and is_nil(published.assigns[:question]) do
       true -> {:noreply, go(published, to)}
       false -> {:noreply, assign(published, :leave_to, nil)}
     end
@@ -7426,10 +7426,117 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
 
   defp save(socket, stage) do
     case publish_check(socket.assigns.editor) do
-      {:ok, heex} -> write(socket, stage, heex)
+      {:ok, heex} -> publish_or_ask(socket, stage, heex)
       {:refused, problems} -> refuse_publish(socket, problems)
     end
   end
+
+  # A DRAFT MADE BEFORE SOMEBODY'S PUBLISH WRITES OVER IT. The bar above the canvas compares with the
+  # record this page read when it opened, so a publish made since (another tab, another person) was
+  # never seen. Read again at the press, and asked once: "Publish mine" goes on, the other way opens
+  # the live document and leaves the draft as it is.
+  defp publish_or_ask(%{assigns: %{editor: %{draft_id: id}}} = socket, :published, heex)
+       when is_binary(id) do
+    case changed_since(socket, Section.normalize(section(socket)), id) do
+      nil -> write(socket, :published, heex)
+      live -> ask_over(socket, live)
+    end
+  end
+
+  defp publish_or_ask(socket, stage, heex), do: write(socket, stage, heex)
+
+  # An error page's publish writes the one status that is open, and the fingerprint covers all of
+  # them, so a publish of another status would ask for nothing.
+  defp changed_since(_socket, "error-page", _draft_id), do: nil
+
+  defp changed_since(
+         %{assigns: %{record: %{id: record_id}} = assigns} = socket,
+         _section,
+         draft_id
+       ) do
+    actor = assigns.current_user
+
+    with {:ok, draft} <- Drafts.get(section(socket), draft_id, actor),
+         {:ok, live} <- load_record(section(socket), record_id, actor),
+         true <- Drafts.original_changed?(section(socket), live, draft) do
+      live
+    else
+      _unchanged -> nil
+    end
+  end
+
+  defp changed_since(_no_record, _section, _draft_id), do: nil
+
+  defp ask_over(socket, live) do
+    confirm = [
+      title: gettext("The live page changed after this draft was made"),
+      body: changed_words(live),
+      tone: :warn,
+      confirm_label: gettext("Publish mine"),
+      cancel_label: gettext("See the live page"),
+      cancel_event: "start_fresh"
+    ]
+
+    socket
+    |> assign_written(live)
+    |> Ask.ask(confirm, nil, &publish_over/1)
+  end
+
+  # The same checks as the first press: the tree may have moved while the question stood.
+  defp publish_over(socket) do
+    case publish_check(socket.assigns.editor) do
+      {:ok, heex} -> write(socket, :published, heex)
+      {:refused, problems} -> refuse_publish(socket, problems)
+    end
+  end
+
+  defp changed_words(%{updated_at: at} = live) do
+    time = Localized.datetime(at, :yMMMdHm)
+
+    case changed_by(live) do
+      nil ->
+        gettext("It was changed on {$time}. Publishing your draft writes over that.", time: time)
+
+      name ->
+        gettext("{$name} changed it on {$time}. Publishing your draft writes over that.",
+          name: name,
+          time: time
+        )
+    end
+  end
+
+  # Who wrote the newest version, where the document keeps versions.
+  defp changed_by(%resource{id: id} = live) do
+    with %{destination: versions} <-
+           Ash.Resource.Info.relationship(resource, :paper_trail_versions),
+         {:ok, %{user: %{} = user}} <-
+           versions
+           |> Ash.Query.filter(version_source_id == ^id)
+           |> Ash.Query.sort(version_inserted_at: :desc)
+           |> Ash.Query.limit(1)
+           |> Ash.Query.load(:user)
+           |> Ash.read_one(tenant: Map.get(live, :site_id), authorize?: false) do
+      Presence.display_name(user)
+    else
+      _unknown -> nil
+    end
+  end
+
+  # PUBLISHING IS NEVER HELD BACK FOR THIS: the Audit says it before, and the log says it once after.
+  defp warn_undrawable(:published, record, editor) do
+    case editor.tree |> Panels.undrawable(editor) |> Enum.map(&elem(&1, 1)) |> Enum.uniq() do
+      [] ->
+        :ok
+
+      names ->
+        Logger.warning(
+          "[MishkaCmsBuilder] published #{editor.section} #{record.id} with components " <>
+            "that cannot be drawn: #{Enum.join(names, ", ")}"
+        )
+    end
+  end
+
+  defp warn_undrawable(_draft, _record, _editor), do: :ok
 
   @doc """
   What stops this document being published, as a list the editor shows and Publish refuses with.
@@ -7680,6 +7787,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive do
       spent = spend_draft(socket, stage, editor, record, heex)
       css = prune_element_css(socket, editor, record)
       announce(stage, record, editor)
+      warn_undrawable(stage, record, editor)
 
       socket
       |> collect_history(stage, shipped(editor, spent), record, heex)

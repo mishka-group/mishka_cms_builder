@@ -27,6 +27,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   alias MishkaCmsBuilder.AttrChoices
   alias MishkaCmsBuilder.Collection
   alias MishkaCmsBuilder.ComponentNotes
+  alias MishkaCmsCore.Runtime.LiveViewHelpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Builder.Literal
   alias MishkaCmsCore.Builder.Events
@@ -16953,7 +16954,8 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
           FormChecks.findings(tree, record, editor) ++
           seo_findings(record) ++
           layout_findings(record) ++
-          component_findings(nodes, editor) ++ Demo.audit_findings()
+          component_findings(nodes, editor) ++
+          undrawable_findings(tree, editor) ++ Demo.audit_findings()
       )
       |> Descriptor.for_editor(MishkaCmsCore.Runtime.Authoring.Section.normalize(editor.section))
 
@@ -16965,6 +16967,48 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         %{outline?: outline_owned?(editor), seo?: seo_capable?(record)}
       ) ++
       performance_checks(editor)
+  end
+
+  @doc """
+  The components of `tree` the site cannot draw, each node with its name: switched off, removed or
+  not compiling. The canvas and the page show an error line in their place. A name written as an
+  expression, or another site's, is not judged.
+  """
+  @spec undrawable(Tree.t(), map()) :: [{Node.t(), String.t()}]
+  def undrawable(tree, editor) do
+    site = Map.get(editor, :site_name)
+
+    for %Node{kind: :component, tag: ".component"} = node <- Tree.walk(tree),
+        name = Node.component_name(node),
+        is_binary(name),
+        scope = drawn_for(node, site),
+        scope in [nil, "Global", site],
+        not LiveViewHelpers.ensure_component_loaded(name, scope),
+        do: {node, name}
+  end
+
+  defp drawn_for(node, fallback) do
+    case Node.attr(node, "site") do
+      {:string, value} -> value
+      _other -> fallback
+    end
+  end
+
+  defp undrawable_findings(tree, editor) do
+    for {node, name} <- undrawable(tree, editor) do
+      %{
+        node_id: node.id,
+        group: :content,
+        severity: :warning,
+        rule: "component-undrawable",
+        message: gettext("The component {$name} cannot be drawn", name: name),
+        detail:
+          gettext(
+            "Visitors see an error line in its place. Repair or switch on the component, or take it off."
+          ),
+        fixes: []
+      }
+    end
   end
 
   # WHAT THE EXTENSIONS SAY ABOUT THE BLOCKS THEY SHIP, one finding per note, each pointing at its

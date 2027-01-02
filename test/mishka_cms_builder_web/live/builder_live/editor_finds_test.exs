@@ -9,6 +9,97 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.EditorFindsTest do
   """
   use MishkaCmsBuilder.LiveCase
 
+  import ExUnit.CaptureLog
+
+  alias MishkaCmsCore.Runtime.Authoring.Drafts
+
+  defp drafts(page, view), do: Drafts.list("page", page, actor(view))
+
+  defp change_live!(page, opts \\ []) do
+    page
+    |> Ash.Changeset.for_update(:update, %{title: "Changed elsewhere"}, [
+      {:tenant, page.site_id},
+      {:authorize?, false} | opts
+    ])
+    |> Ash.update!(authorize?: false)
+  end
+
+  defp live_title(page),
+    do: Ash.get!(page.__struct__, page.id, tenant: page.site_id, authorize?: false).title
+
+  describe "publishing a draft made before the live page changed" do
+    test "asks once, says who changed it, and publishes on the answer", %{conn: conn, page: page} do
+      {:ok, view, _html} = open_builder(conn, page)
+      autosave!(view)
+      change_live!(page, actor: actor(view))
+
+      render_click(view, "publish", %{})
+
+      name = actor(view).email |> to_string() |> String.split("@") |> hd()
+      assert render(view) =~ "changed after this draft was made"
+      assert render(view) =~ name
+      assert has_element?(view, "button", "See the live page")
+
+      assert has_element?(view, "button", "Publish mine")
+      render_submit(view, "question_confirm", %{})
+
+      refute has_element?(view, "button", "Publish mine")
+      assert drafts(page, view) == []
+    end
+
+    test "See the live page publishes nothing and keeps the draft", %{conn: conn, page: page} do
+      {:ok, view, _html} = open_builder(conn, page)
+      draft_id = autosave!(view)
+      change_live!(page)
+
+      render_click(view, "publish", %{})
+      view |> element("button", "See the live page") |> render_click()
+      settled(view)
+
+      assert live_title(page) == "Changed elsewhere"
+      assert Enum.any?(drafts(page, view), &(&1.id == draft_id))
+      assert editor(view).draft_id == nil
+    end
+
+    test "with no change in between one press publishes", %{conn: conn, page: page} do
+      {:ok, view, _html} = open_builder(conn, page)
+      autosave!(view)
+
+      render_click(view, "publish", %{})
+
+      refute has_element?(view, "button", "Publish mine")
+      assert drafts(page, view) == []
+    end
+  end
+
+  describe "a component that cannot be drawn" do
+    test "is in the Audit, does not hold publishing back, and is logged once", %{
+      conn: conn,
+      site: site
+    } do
+      create_component!(site_id: site.id, name: "zz-switched-off", active: false)
+
+      page =
+        create_page!(
+          site_id: site.id,
+          template:
+            ~s(<div id="root"><.component component_name="zz-switched-off" site="localhost" /></div>)
+        )
+
+      {:ok, view, _html} = open_builder(conn, page)
+      render_click(view, "set_right_tab", %{"tab" => "audit"})
+      audit_read(view)
+
+      assert has_element?(view, "#pb-audit", "cannot be drawn")
+      assert has_element?(view, "#pb-audit", "zz-switched-off")
+
+      log = capture_log(fn -> render_click(view, "publish", %{}) end)
+
+      assert [_one] = Regex.scan(~r/cannot be drawn: zz-switched-off/, log)
+      refute has_element?(view, "button", "Publish mine")
+    end
+  end
+
   describe "a component made elsewhere" do
     test "appears in the open editor's Components list, another site's does not", %{
       conn: conn,
