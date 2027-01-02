@@ -163,7 +163,7 @@ defmodule MishkaCmsBuilder.Graph.Route do
     end)
     |> Map.merge(
       Map.new(arcs, fn {id, arc} ->
-        {id, line(arc.points, :right, arc.side, :self, arc.label, opts)}
+        {id, line(arc.points, :right, :top, :self, arc.label, opts)}
       end)
     )
   end

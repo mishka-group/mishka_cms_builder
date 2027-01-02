@@ -192,14 +192,16 @@ defmodule MishkaCmsBuilder.Graph.RouteTest do
       assert tops == Enum.sort(tops, :desc), "each next arc runs higher"
     end
 
-    test "a box with no stage above it for its arc takes it round the bottom right corner" do
-      box = %{@box | y: 8}
-      route = Route.routes(%{boxes: %{"a" => box}, edges: [loop("l", "a", "again")]})["l"]
+    test "goes over the top wherever the box stands, the stage having no upper edge" do
+      for y <- [400, 8, 0, -300] do
+        box = %{@box | y: y}
+        route = Route.routes(%{boxes: %{"a" => box}, edges: [loop("l", "a", "again")]})["l"]
 
-      assert %{shape: :self, to_side: :bottom} = route
-      assert Enum.all?(route.points, fn {_x, y} -> y >= 0 end)
-      assert route.points |> List.last() |> elem(1) == box.y + box.h
-      refute meets?(label_pill(route.label, "again"), rect(box))
+        assert %{shape: :self, to_side: :top} = route
+        assert route.points |> List.last() |> elem(1) == y
+        assert route.points |> Enum.map(&elem(&1, 1)) |> Enum.min() < y
+        refute meets?(label_pill(route.label, "again"), rect(box))
+      end
     end
 
     test "another edge's label keeps off the arc's label" do

@@ -421,6 +421,20 @@ defmodule MishkaCmsBuilder.Graph.LayoutTest do
       assert %{left: 0, top: 0} = Layout.bounds(right)
     end
 
+    test "the bounds hold a container's arcs to itself, over its top and beside it" do
+      {:ok, bare} = Graph.builder(%{containers: [%{id: "a", x: 300, y: 8}]})
+
+      {:ok, looped} =
+        Graph.builder(%{
+          containers: [%{id: "a", x: 300, y: 8}],
+          edges: [%{id: "again", from: "a", to: "a"}]
+        })
+
+      %{top: top, right: right} = SelfLoop.room(1)
+      assert %{top: 0, w: w, h: h, left: 0} = Layout.bounds(bare)
+      assert Layout.bounds(looped) == %{top: top, w: w + right, h: h, left: 0}
+    end
+
     test "one let go on another settles at the nearest free place, left of it or above it too" do
       {:ok, graph} =
         Graph.builder(%{containers: [%{id: "a", x: 8, y: 8}, %{id: "b", x: 900, y: 8}]})

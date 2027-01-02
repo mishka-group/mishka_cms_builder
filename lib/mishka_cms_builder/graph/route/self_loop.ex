@@ -13,9 +13,10 @@ defmodule MishkaCmsBuilder.Graph.Route.SelfLoop do
   Several arcs on one box are nested, the n-th one (in edge id order) 12 px further out, 28 px
   higher (a label's height and its air) and entering left of the arc and label inside it, so
   neither the arcs nor their labels meet. An arc's far leg also moves out past the level legs of
-  the other lines near it, so its label never lies on one. A box with too little stage above it
-  for its arcs takes them round its bottom right corner instead, mirrored. `room/1` is the room
-  they take round the box, which Tidy up keeps (`MishkaCmsBuilder.Graph.Layout.tidy/2`).
+  the other lines near it, so its label never lies on one. The stage has no upper edge, so a box
+  at its top, or above it, has its arcs there too. `room/1` is the room they take round the box, which
+  Tidy up keeps (`MishkaCmsBuilder.Graph.Layout.tidy/2`) and the stage's size counts
+  (`MishkaCmsBuilder.Graph.Layout.bounds/2`).
   """
   alias MishkaCmsBuilder.Graph.Layout
   alias MishkaCmsBuilder.Graph.Route.Label
@@ -26,7 +27,6 @@ defmodule MishkaCmsBuilder.Graph.Route.SelfLoop do
   @step_out 12
   @step_over 28
   @step_down 8
-  @below 24
   @past 46
   @char 7
   @pad 38
@@ -39,9 +39,8 @@ defmodule MishkaCmsBuilder.Graph.Route.SelfLoop do
   def self?(_edge), do: false
 
   @doc """
-  The arcs of `edges` (all from a box to itself), by edge id: each one's `points`, the `side` it
-  enters (`:top`, or `:bottom` when mirrored) and where its `label` sits, its words read from
-  `texts` (by edge id). `lines` are the points of every other line: an arc's far leg moves further
+  The arcs of `edges` (all from a box to itself), by edge id: each one's `points` and where its
+  `label` sits, its words read from `texts` (by edge id). `lines` are the points of every other line: an arc's far leg moves further
   out, #{@nudge} px at a time, until it and its label's pill are #{@clear} px clear of every level
   leg of theirs and #{@step_over} px clear of the far leg of each arc inside it. An edge whose box
   is not in `boxes` is left out.
@@ -52,7 +51,6 @@ defmodule MishkaCmsBuilder.Graph.Route.SelfLoop do
           %{
             String.t() => %{
               points: [{integer(), integer()}],
-              side: :top | :bottom,
               label: {integer(), integer()}
             }
           }
@@ -65,7 +63,6 @@ defmodule MishkaCmsBuilder.Graph.Route.SelfLoop do
     |> Enum.flat_map(fn {box_id, loops} ->
       box = Map.fetch!(boxes, box_id)
       count = length(loops)
-      side = if box.y - room(count).top >= 0, do: :top, else: :bottom
 
       {arcs, _inner} =
         loops
@@ -73,14 +70,14 @@ defmodule MishkaCmsBuilder.Graph.Route.SelfLoop do
         |> Enum.with_index()
         |> Enum.map_reduce({[], nil}, fn {edge, nth}, {inner, limit} ->
           text = texts[edge.id]
-          points = box |> points(nth, side) |> within(limit, box)
+          points = box |> points(nth) |> within(limit, box)
           x = points |> label(text, nth == count - 1) |> elem(0)
           {left, _right} = span = span(points, x, text)
-          points = cleared(points, side, span, legs, inner, 0)
+          points = cleared(points, span, legs, inner, 0)
           far = points |> Enum.at(2) |> elem(1)
           into = points |> Enum.at(3) |> elem(0)
 
-          {{edge.id, %{points: points, side: side, label: {x, far}}},
+          {{edge.id, %{points: points, label: {x, far}}},
            {[{span, far} | inner], min(into - @step_out, left - 8)}}
         end)
 
@@ -100,31 +97,21 @@ defmodule MishkaCmsBuilder.Graph.Route.SelfLoop do
     [start, out_start, {out, far}, {into, far}, {into, edge}]
   end
 
-  # The arc with its far leg moved out (up for `:top`, down for `:bottom`) until it is clear.
-  defp cleared(points, _side, _span, _legs, _inner, @nudges), do: points
+  # The arc with its far leg moved up until it is clear.
+  defp cleared(points, _span, _legs, _inner, @nudges), do: points
 
-  defp cleared(
-         [start, {out, sy}, {out, far}, {into, far}, stop] = points,
-         side,
-         span,
-         legs,
-         inner,
-         n
-       ) do
+  defp cleared([start, {out, sy}, {out, far}, {into, far}, stop] = points, span, legs, inner, n) do
     near? =
       Enum.any?(legs, fn {leg, y} -> abs(y - far) < @clear and meets?(leg, span) end) or
         Enum.any?(inner, fn {other, y} -> abs(y - far) < @step_over and meets?(other, span) end)
 
-    case {near?, side} do
-      {false, _side} ->
+    case near? do
+      false ->
         points
 
-      {true, :top} when far - @nudge - 12 < 0 ->
-        points
-
-      {true, side} ->
-        far = if side == :top, do: far - @nudge, else: far + @nudge
-        cleared([start, {out, sy}, {out, far}, {into, far}, stop], side, span, legs, inner, n + 1)
+      true ->
+        far = far - @nudge
+        cleared([start, {out, sy}, {out, far}, {into, far}, stop], span, legs, inner, n + 1)
     end
   end
 
@@ -148,31 +135,21 @@ defmodule MishkaCmsBuilder.Graph.Route.SelfLoop do
   defp half(_text), do: 0
 
   @doc """
-  The n-th (from 0) arc's points on `box`: out of the right side, round the corner, into the
-  `side` (`:top` or `:bottom`).
+  The n-th (from 0) arc's points on `box`: out of the right side, round the corner, into the top.
   """
-  @spec points(Layout.box(), non_neg_integer(), :top | :bottom) :: [{integer(), integer()}]
-  def points(box, nth, side \\ :top) do
+  @spec points(Layout.box(), non_neg_integer()) :: [{integer(), integer()}]
+  def points(box, nth) do
     right = box.x + box.w
     out = right + @out + @step_out * nth
     into = max(right - @inward - @step_out * nth, box.x + 6)
+    start = min(box.y + Layout.metrics().header + @step_down * nth, box.y + box.h - 6)
+    over = box.y - @over - @step_over * nth
 
-    case side do
-      :top ->
-        start = min(box.y + Layout.metrics().header + @step_down * nth, box.y + box.h - 6)
-        over = box.y - @over - @step_over * nth
-        [{right, start}, {out, start}, {out, over}, {into, over}, {into, box.y}]
-
-      :bottom ->
-        bottom = box.y + box.h
-        start = max(bottom - @below - @step_down * nth, box.y + Layout.metrics().header)
-        under = bottom + @over + @step_over * nth
-        [{right, start}, {out, start}, {out, under}, {into, under}, {into, bottom}]
-    end
+    [{right, start}, {out, start}, {out, over}, {into, over}, {into, box.y}]
   end
 
   @doc """
-  Where the label of an arc sits: on its far leg (above or under the box), with its pill kept
+  Where the label of an arc sits: on its far leg, above the box, with its pill kept
   from running more than #{@past} px past the arc's outer leg, or past the next arc's when it is
   not the `outermost`, so it never lies over another arc. A line of another shape has it at the
   middle of its longest leg.
@@ -197,7 +174,7 @@ defmodule MishkaCmsBuilder.Graph.Route.SelfLoop do
   def label(points, _text, _outermost?), do: Label.middle(points)
 
   @doc """
-  The room `count` arcs take round a box: `top` above it (or under it, when mirrored), to the
+  The room `count` arcs take round a box: `top` above it, to the
   far edge of the highest label's pill, and `right` beside it, to the outermost leg.
   """
   @spec room(non_neg_integer()) :: %{top: non_neg_integer(), right: non_neg_integer()}
