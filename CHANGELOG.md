@@ -8,6 +8,8 @@
   page that follows a running step can let go
 - Edit on a file of the Media sheet brings the sheet up to the form. Far down the files, the press seemed to do nothing
 - A library picture chosen for an image fills an empty alt text with the file's description, in the same undo step
+- The Assets sheet shows Edit, Archive, Feature and the checkboxes only to a person the media library lets use them
+- Record history names the person who pressed Publish, where it said "System"
 - The SEO tab shows the chosen share image under "Share image". It said there was no share image while one was chosen
 - The bar over a draft you deleted yourself says you deleted it, not that it happened somewhere else
 - The note under the canvas says how large the frame is really drawn. A desktop shrunk to fit a phone said 100%

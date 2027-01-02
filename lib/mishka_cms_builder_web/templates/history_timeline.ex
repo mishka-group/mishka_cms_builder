@@ -376,7 +376,11 @@ defmodule MishkaCmsBuilderWeb.Templates.HistoryTimeline do
 
   # Branch on `author_type` first: an assistant's row carries the human who ran the prompt.
   defp author(%{author_type: :ai} = record, reader), do: assistant_label(record, reader)
-  defp author(%{author_type: :system}, _reader), do: dgettext("mishka_gervaz", "System")
+
+  # A publish's summary row is filed as the system's so no later publish takes its copy, and it still
+  # carries who pressed Publish: only a row with nobody is the system's.
+  defp author(%{author_type: :system, author_id: nil}, _reader),
+    do: dgettext("mishka_gervaz", "System")
 
   # THE AGENT AND THE PERSON IT ACTS AS, "Claude Code, as sam@site.test", as its avatar is named.
   # Its name is its key's, so a reader who may not see that person's account reads "Agent".

@@ -2399,6 +2399,41 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.CanvasAndSheetsTest do
       end
     end
 
+    test "Assets draws only the presses the resource lets the person run, on cards and rows",
+         %{page: page, site: site} do
+      create_media!(site_id: site.id, name: "brochure", type: :images)
+
+      for {permissions, writes?} <- [
+            {["admin:dashboard:runtime:page"], false},
+            {["admin:dashboard:runtime:page", "admin:dashboard:runtime:media"], true}
+          ] do
+        {:ok, view, _html} = site |> narrow_conn(permissions) |> open_builder(page)
+        render_click(view, "open_sheet", %{"sheet" => "assets"})
+        settled(view)
+
+        for view_name <- [:grid, :list] do
+          gallery = ~s([data-role="pb-assets-#{view_name}"])
+
+          assert has_element?(view, ~s(#{gallery} button[title="Preview"]))
+
+          for title <- ["Edit", "Archive", "Toggle Featured"] do
+            assert has_element?(view, ~s(#{gallery} button[title="#{title}"])) == writes?,
+                   "#{title} on the #{view_name}"
+          end
+
+          assert has_element?(view, ~s(#{gallery} input[type="checkbox"])) == writes?
+
+          if view_name == :grid do
+            view
+            |> element(~s([phx-click="switch_template"][phx-value-template="assets_list"]))
+            |> render_click()
+
+            settled(view)
+          end
+        end
+      end
+    end
+
     # THE SHEET'S SORT IS THE SHEET'S. `Runtime.Media`'s table writes its sort, filters and page
     # into the address on its own admin page; mounted inside the editor it wrote them into the
     # EDITOR's — opening Assets turned the builder's URL into `…?sort=inserted_at%3Adesc` before the

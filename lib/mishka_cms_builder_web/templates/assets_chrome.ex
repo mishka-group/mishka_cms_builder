@@ -33,6 +33,44 @@ defmodule MishkaCmsBuilderWeb.Templates.AssetsChrome do
   alias MishkaGervaz.Table.Templates.Shared
   alias Phoenix.LiveView.JS
 
+  # Each press that writes a file, as the resource names it for a site's own account and a master's.
+  @writes %{
+    edit: {:update, :master_update},
+    toggle_featured: {:toggle_featured, :master_toggle_featured},
+    delete: {:destroy, :master_destroy},
+    archive: {:destroy, :master_destroy},
+    restore: {:unarchive, :master_unarchive},
+    unarchive: {:unarchive, :master_unarchive},
+    permanent_delete: {:permanent_destroy, :master_permanent_destroy},
+    permanent_destroy: {:permanent_destroy, :master_permanent_destroy}
+  }
+
+  @doc """
+  `static` with only the presses the reader may use: a row or bulk action that writes is kept when
+  the resource's own policy lets them run it. With no bulk action left the files have no checkbox.
+  """
+  @spec permitted(map(), map()) :: map()
+  def permitted(static, state) do
+    may = &may?(&1, static.resource, state.current_user)
+
+    %{
+      static
+      | row_actions: Enum.filter(static.row_actions, may),
+        bulk_actions: Enum.filter(static.bulk_actions, may)
+    }
+  end
+
+  defp may?(%{name: name}, resource, %{site_id: site_id} = user) do
+    case @writes do
+      %{^name => {action, master_action}} ->
+        action = if site_id, do: action, else: master_action
+        Ash.can?({resource, action}, user, tenant: site_id)
+
+      _only_reads ->
+        true
+    end
+  end
+
   attr :static, :map, required: true
   attr :state, :map, required: true
   attr :myself, :any, required: true
