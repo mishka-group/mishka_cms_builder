@@ -1790,7 +1790,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
       data-snap-grid={@snap[:grid]}
       data-note-watching={@watching || gettext("You are only watching: nothing here can be moved.")}
       data-note-fit-least={
-        gettext("Some groups are off screen at the smallest readable size. Tidy up or scroll.")
+        gettext("Some groups are off screen at the smallest size. Tidy up or scroll.")
       }
       data-note-offline={
         gettext("The move was not saved: the page lost its connection. The card went back.")
@@ -1801,7 +1801,7 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvas do
           container: @words.container
         )
       }
-      data-say-lands={gettext("Lands on the dashed outline, clear of the others")}
+      data-say-lands={gettext("Lands on the dashed outline")}
       data-say-add={gettext("Add to {$name}", name: "{name}")}
       data-say-move={gettext("Move to {$name}", name: "{name}")}
       data-say-splice={gettext("Insert on this {$edge}", edge: @words.edge)}

@@ -210,6 +210,11 @@ defmodule MishkaCmsBuilder.EditorSession do
     # this: an editor that silently writes somewhere you did not choose is the thing to avoid, so
     # every save target is named on screen.
     field(:draft_label, String.t())
+
+    # THE DRAFT THAT WENT AWAY UNDER THIS SESSION: the row as it was, when it was deleted or published
+    # from somewhere else while it was open (`lose_draft/2`). What is on the canvas is then in no draft,
+    # and it is the person who says where it goes.
+    field(:lost_draft, any())
     field(:locked, any())
     field(:hidden, any())
 
@@ -2943,7 +2948,8 @@ defmodule MishkaCmsBuilder.EditorSession do
         | dirty?: overtaken?(session, Keyword.get(opts, :as_of)),
           saved_at: DateTime.utc_now(),
           draft_id: Keyword.get(opts, :draft_id, session.draft_id),
-          draft_label: Keyword.get(opts, :draft_label, session.draft_label)
+          draft_label: Keyword.get(opts, :draft_label, session.draft_label),
+          lost_draft: if(!Keyword.has_key?(opts, :draft_id), do: session.lost_draft)
       }
 
       {:store, next, {:saved, Keyword.get(opts, :stage, :draft)}}
@@ -2952,6 +2958,23 @@ defmodule MishkaCmsBuilder.EditorSession do
 
   defp overtaken?(_session, nil), do: false
   defp overtaken?(session, revision), do: session.revision != revision
+
+  @doc """
+  Says that `draft`, the one this session writes, is gone: it was deleted or published from somewhere
+  else. The canvas keeps what it holds and the session keeps the draft as `lost_draft`, until its
+  content is saved again or another document is opened (`mark_saved/2` with a `:draft_id`,
+  `edit_draft/3`). A session that writes another draft is answered as it is.
+  """
+  @spec lose_draft(String.t(), struct()) :: {:ok, t()} | {:error, term()}
+  def lose_draft(token, %{id: id} = draft) do
+    commit(token, fn
+      %{draft_id: ^id} = session ->
+        {:store, %{session | draft_id: nil, draft_label: nil, lost_draft: draft}, {:draft, :lost}}
+
+      session ->
+        {:ok, session}
+    end)
+  end
 
   @doc """
   Switches what the editor is editing to a draft: its content becomes the working tree, and every
@@ -3003,6 +3026,7 @@ defmodule MishkaCmsBuilder.EditorSession do
         step_run: nil,
         draft_id: id,
         draft_label: label,
+        lost_draft: nil,
         staged_element_css: draft_css(draft, session),
         # OPENING A DRAFT *IS* BEING IN THE DRAFT STAGE, and the caller used to say so in a
         # second call. Two calls meant two ETS reads of the session — each one copying the whole

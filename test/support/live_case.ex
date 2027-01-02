@@ -449,13 +449,16 @@ defmodule MishkaCmsBuilder.LiveCase do
   defp commands("[" <> _json = js), do: JSON.decode!(js)
   defp commands(event), do: [["push", %{"event" => event}]]
 
-  defp pressed(view, _page, "push", %{"event" => event}), do: render_hook(view, event, %{})
+  defp pressed(view, _page, "push", %{"event" => event} = args),
+    do: render_hook(view, event, Map.get(args, "value", %{}))
 
   defp pressed(view, page, "exec", %{"attr" => attr, "to" => to}) do
     for js <- page |> LazyHTML.query(to) |> LazyHTML.attribute(attr),
         [name, args] <- commands(js),
         do: pressed(view, page, name, args)
   end
+
+  defp pressed(_view, _page, _moves_only, _args), do: :ok
 
   defp rendered(html) when is_binary(html), do: html
   defp rendered(view), do: render(view)

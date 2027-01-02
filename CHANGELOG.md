@@ -1,5 +1,24 @@
 # Changelog for MishkaCmsBuilder 0.0.6
 
+- "Start from the live page" writes the last change into its draft first, and asks when it cannot: the write failed, the change was
+  made in Publish mode, or somebody else works there too. A change still on its way to the draft was lost
+- The editor says when the draft that is open was deleted from somewhere else. What is on the canvas stays, nothing is saved until
+  the person chooses, and "Save it as a new draft" makes it again under its name, with its own settings. Closing the page with
+  changes in it does the same. The next change made a new draft from the live page, and nobody was told
+- Deleting the draft that is open brings back the live page, in every tab of its session. Its content stayed on the canvas, and the
+  next change saved it again. Changes made in Publish mode, and a page somebody else works on too, stay and are asked about
+- The same page opened in a second tab has a session of its own while the first one is in a draft, and offers that draft by name.
+  The first tab was taken to the live page
+- The status strip of an error page, and "+ Status", stay in the open draft. Publishing one status keeps a draft that holds changes
+  for another, and says so; the whole draft was deleted
+- The line from a card of the graph canvas to itself goes over the card wherever the card stands. It went under the card near the
+  top of the stage. `Graph.Layout.bounds/2` counts the room such a line takes
+- "Fit" on the graph canvas zooms out until every card is in view. It stopped at 60% and said that some are off screen, also where the
+  canvas goes smaller. It says so now only where the smallest zoom (`zoom`'s `min`) cannot show them all
+- The tip beside a card held on the graph canvas goes on over more lines instead of being cut off, and says "Lands on the dashed
+  outline"
+- While a document cannot be changed (a try runs, an old version is open, somebody else edits) the Inspector is pale and says the
+  canvas's reason over its fields, and it still scrolls. Its buttons looked ready and did nothing
 - A card on the graph canvas (a workflow's group) goes as far left and up as it goes right and down, by pointer, touch or arrow keys, and
   stays there. The server put it back at the stage's 8 px edge, which looked like the card came back by itself. Saved places are not
   changed. `Graph.Layout.bounds/2` says with `left` and `top` how far the stage reaches there, and `Graph.Layout.clamp/2` lets a negative
@@ -9,6 +28,8 @@
 - While a try runs, an old version is looked at or somebody else edits, a press, a drag and an arrow key on the canvas say so in a true
   sentence, with "Back to editing" or "Back to the draft" beside it. During a try a press said that nobody was editing, and the arrow keys
   said nothing
+- Fix in an extension's Audit tells the site's assistant which rule was broken and every part it holds for, groups and
+  pipes too. Only the first step was named, so for a group or a pipe the assistant did not know which one was meant
 - An address with `draft_id` opens that draft in the editor at once, for a page, a layout and an error page: the draft picked in
   the preview window, a refresh and Back all come to it. It opened the live page and asked whether to open the draft
 - The address of the editor always names the draft that is open, and none on the live page: the first change, a draft opened,
@@ -22,6 +43,9 @@
 - The way back from a component's editor leads to the draft it was opened from
 - The Assets sheet draws its upload box and "+ Folder" only for a person who may add media. Who edits pages without that
   permission still picks any file, and a line says whom to ask; the box was there for everybody and the file was refused
+- Page settings, a new folder and "Connect an agent" close by a press beside them. Page settings and the new folder ask
+  "Discard your changes?" first while something typed would go with them, by their X and Escape too, which dropped it
+  without a word; "Connect an agent" stays once it shows a key, which is shown once
 - A draft that another tab of the same session wrote, or an assistant, is the page's own from then on: its title,
   description, share picture, address and layout go live when this tab publishes. They were left out, and the draft was
   removed with them in it

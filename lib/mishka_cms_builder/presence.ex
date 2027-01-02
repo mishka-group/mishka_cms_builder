@@ -40,7 +40,8 @@ defmodule MishkaCmsBuilder.Presence do
   @doc """
   Announces a user as editing `token`. Safe to call with no user — an anonymous mount tracks nothing.
 
-  The entry carries the user's id, initials and whether it is a master, never its email.
+  The entry carries the user's id, initials and whether it is a master, never its email, and the page
+  it stands for (`page`, the caller's pid), which `open?/1` asks.
   """
   @spec join(String.t(), map() | nil) :: {:ok, binary()} | {:error, term()} | :ignore
   def join(_token, nil), do: :ignore
@@ -50,9 +51,28 @@ defmodule MishkaCmsBuilder.Presence do
       id: user.id,
       master?: Helper.master_user?(user),
       initials: initials(user),
+      page: self(),
       at: System.system_time(:second)
     })
   end
+
+  @doc """
+  Whether a page has the session `token` open now, the caller's own left out.
+
+  A page that has just closed can still be listed for a moment, so each one of this node is asked whether
+  it is alive: a refresh is not taken for a second tab. One of another node counts while it is listed.
+  """
+  @spec open?(String.t()) :: boolean()
+  def open?(token) do
+    token
+    |> EditorSession.topic()
+    |> list()
+    |> Enum.flat_map(fn {_id, %{metas: metas}} -> Enum.map(metas, & &1[:page]) end)
+    |> Enum.any?(&(is_pid(&1) and &1 != self() and here?(&1)))
+  end
+
+  defp here?(page) when node(page) == node(), do: Process.alive?(page)
+  defp here?(_page_of_another_node), do: true
 
   @doc """
   The key everyone with one document open meets on, whichever session each one has: the section

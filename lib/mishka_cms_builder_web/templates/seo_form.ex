@@ -183,10 +183,26 @@ defmodule MishkaCmsBuilderWeb.Templates.SeoForm do
 
   defp edit(socket, change) do
     case draft(socket) do
-      nil -> {:noreply, socket}
-      seo -> {:noreply, assign(socket, :seo, change.(seo))}
+      nil ->
+        {:noreply, socket}
+
+      seo ->
+        edited = change.(seo)
+        {:noreply, socket |> tell_dirty(edited) |> assign(:seo, edited)}
     end
   end
+
+  # What is typed here is held in `seo`, not in the Gervaz form, so the page is told from here what
+  # `notify_dirty` tells it about another form.
+  defp tell_dirty(%{assigns: %{form_state: %{form: %{source: %{data: opened}}}}} = socket, edited) do
+    send(self(), {:form_dirty, socket.assigns.id, written(edited) != written(opened)})
+    socket
+  end
+
+  defp tell_dirty(socket, _edited), do: socket
+
+  # What Save would write, and a JSON-LD text with a mistake, which is typed and written nowhere yet.
+  defp written(seo), do: {SeoSettings.params(seo), seo.json_error && seo.json}
 
   # The draft as edited, else as the form opened on it; nil until the record has loaded.
   defp draft(%{assigns: %{seo: %SeoSettings{} = seo}}), do: seo

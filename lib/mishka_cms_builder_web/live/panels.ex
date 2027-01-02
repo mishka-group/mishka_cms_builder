@@ -8351,7 +8351,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
               session, so switching has to re-mount rather than swap assigns under a live tree. --%>
           <.link
             :for={status <- @statuses}
-            navigate={Paths.builder_path("error-page", @record.id, status)}
+            navigate={status_path(@record, status, @editor)}
             id={"pb-status-#{status}"}
             class={[
               "h-7 rounded-[8px] px-2.5 font-['Space_Grotesk'] text-[11.5px] font-bold leading-7",
@@ -8370,7 +8370,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             <div class="absolute left-0 top-8 z-30 flex max-h-72 w-56 flex-col overflow-y-auto rounded-[10px] border border-[#ecebe6] bg-white p-1 shadow-[0_12px_30px_rgba(20,18,26,.12)]">
               <.link
                 :for={status <- Section.offered_statuses() -- @statuses}
-                navigate={Paths.builder_path("error-page", @record.id, status)}
+                navigate={status_path(@record, status, @editor)}
                 id={"pb-status-add-#{status}"}
                 class="rounded-[7px] px-2.5 py-1.5 text-[11.5px] font-semibold text-[#3a382f] hover:bg-[#f6f5f2]"
               >
@@ -8431,7 +8431,10 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         </div>
 
         <div
-          :if={@resumable && is_nil(@editor.draft_id) && is_nil(@inherited_draft)}
+          :if={
+            @resumable && is_nil(@editor.draft_id) && is_nil(@editor.lost_draft) &&
+              is_nil(@inherited_draft)
+          }
           id="pb-resume-bar"
           class="flex flex-none flex-wrap items-center gap-2.5 border-b border-[#f0e3c9] bg-[#fbf1df] px-4 py-[9px]"
         >
@@ -8463,6 +8466,41 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             class="h-7 flex-none rounded-[8px] border border-[#e8d9bb] bg-white px-2.5 font-['Space_Grotesk'] text-[11px] font-bold text-[#8a5514] hover:bg-[#fdf7ec]"
           >
             {gettext("Discard")}
+          </button>
+        </div>
+
+        <%!-- THE OPEN DRAFT IS GONE, deleted from a list or with another tab's publish. What is on the
+            canvas is in no draft then, so nothing is saved until the person has said where it goes. --%>
+        <div
+          :if={@editor.lost_draft && is_nil(@inherited_draft)}
+          id="pb-lost-bar"
+          role="alert"
+          class="flex flex-none flex-wrap items-center gap-2.5 border-b border-[#f0d9d9] bg-[#fdf1f1] px-4 py-[9px]"
+        >
+          <span class="grid size-[22px] flex-none place-items-center rounded-[7px] bg-[#f9e2e2] text-[#a33a3a]">
+            <.icon name={:alert} size={12} />
+          </span>
+          <span class="min-w-[220px] flex-1 text-[11.5px] font-semibold text-[#8a2f2f]">
+            {gettext(
+              "“{$label}” was deleted or published somewhere else while you had it open. What you see here is still yours, but it is in no draft, so your changes are not being saved.",
+              label: MishkaCmsCore.Runtime.Authoring.Drafts.name(@editor.lost_draft)
+            )}
+          </span>
+          <button
+            type="button"
+            id="pb-lost-save"
+            phx-click="save_lost_draft"
+            class="h-7 flex-none rounded-[8px] bg-[linear-gradient(140deg,#6d69e6,#4f4bcc)] px-2.5 font-['Space_Grotesk'] text-[11px] font-bold text-white hover:opacity-95"
+          >
+            {gettext("Save it as a new draft")}
+          </button>
+          <button
+            type="button"
+            id="pb-lost-live"
+            phx-click="leave_lost_draft"
+            class="h-7 flex-none rounded-[8px] border border-[#f0d9d9] bg-white px-2.5 font-['Space_Grotesk'] text-[11px] font-bold text-[#a33a3a] hover:bg-[#fef7f7]"
+          >
+            {gettext("Go to the live page")}
           </button>
         </div>
 
@@ -14264,6 +14302,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         site_id={@editor.site_id}
         parent_id={@assets_category}
         current_user={@current_user}
+        question={@question}
       />
 
       <.media_preview :if={@preview_media} media={@preview_media} />
@@ -14457,6 +14496,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   attr(:tab, :atom, default: :general, doc: "`:general` or `:seo`")
   attr(:seo_form?, :boolean, default: false, doc: "whether the SEO tab's form is mounted")
   attr(:hidden?, :boolean, default: false, doc: "whether a sheet the SEO tab opened is over it")
+  attr(:question, :map, default: nil, doc: "the page's `@question`, drawn over this window")
 
   def settings_modal(assigns) do
     resource =
@@ -14482,14 +14522,17 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       ]}
       phx-mounted={modal_in("#pb-settings-modal > section")}
       phx-remove={modal_out("#pb-settings-modal > section")}
-      phx-window-keydown={!@hidden? && "close_settings"}
+      phx-window-keydown={!@hidden? && is_nil(@question) && "close_settings"}
       phx-key="escape"
       data-pb-modal={!@hidden?}
     >
-      <section class={[
-        "max-w-[94vw] rounded-[16px] border border-[#ecebe6] bg-white shadow-[0_30px_80px_rgba(20,18,26,.3)]",
-        settings_width(@tab, @seo_mode)
-      ]}>
+      <section
+        phx-click-away="close_settings"
+        class={[
+          "max-w-[94vw] rounded-[16px] border border-[#ecebe6] bg-white shadow-[0_30px_80px_rgba(20,18,26,.3)]",
+          settings_width(@tab, @seo_mode)
+        ]}
+      >
         <div class="flex items-start gap-3 border-b border-[#f0efea] px-5 py-[15px]">
           <span class="grid size-9 flex-none place-items-center rounded-[11px] bg-[#f2f1fc] text-[#4f4bcc]">
             <.icon name={:sliders} size={16} />
@@ -14556,6 +14599,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             record_id={@target.id}
             current_user={@current_user}
             hidden_fields={settings_hidden_fields(@section, @resource)}
+            notify_dirty
           />
         </div>
 
@@ -14566,9 +14610,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             resource={SeoSettings}
             record_id={SeoSettings.id(@section, @target)}
             current_user={@current_user}
+            notify_dirty
           />
         </div>
       </section>
+      <Ask.window question={@question} />
     </div>
     """
   end
@@ -14663,6 +14709,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   attr(:site_id, :string, default: nil)
   attr(:parent_id, :string, default: nil)
   attr(:current_user, :map, required: true)
+  attr(:question, :map, default: nil, doc: "the page's `@question`, drawn over this window")
 
   def folder_modal(assigns) do
     ~H"""
@@ -14671,11 +14718,14 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
       class="fixed inset-0 z-[97] flex items-center justify-center bg-[#17161a]/40 p-6"
       phx-mounted={modal_in("#pb-folder-modal > section")}
       phx-remove={modal_out("#pb-folder-modal > section")}
-      phx-window-keydown="close_folder"
+      phx-window-keydown={is_nil(@question) && "close_folder"}
       phx-key="escape"
       data-pb-modal
     >
-      <section class="w-[440px] max-w-[94vw] overflow-hidden rounded-[16px] border border-[#ecebe6] bg-white shadow-[0_30px_80px_rgba(20,18,26,.3)]">
+      <section
+        phx-click-away="close_folder"
+        class="w-[440px] max-w-[94vw] overflow-hidden rounded-[16px] border border-[#ecebe6] bg-white shadow-[0_30px_80px_rgba(20,18,26,.3)]"
+      >
         <div class="flex items-center gap-3 border-b border-[#f0efea] px-5 py-[14px]">
           <span class="grid size-9 flex-none place-items-center rounded-[11px] bg-[#f2f1fc] text-[#4f4bcc]">
             <.icon name={:folder} size={16} />
@@ -14707,9 +14757,11 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
             current_user={@current_user}
             hidden_fields={(@site_id && [:site_id]) || []}
             defaults={%{site_id: @site_id, parent_id: @parent_id}}
+            notify_dirty
           />
         </div>
       </section>
+      <Ask.window question={@question} />
     </div>
     """
   end
@@ -15405,11 +15457,37 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
 
   defp recent?(at), do: DateTime.diff(DateTime.utc_now(), at, :second) < 172_800
 
-  # ONE BAR, FOUR REASONS. `:session` is news: the address named no draft, so the canvas is the live
+  # ONE BAR, FIVE REASONS. `:session` is news: the address named no draft, so the canvas is the live
   # page (`leave_draft/2` in `BuilderLive`), and the last sitting was in this draft.
   #
-  # The other three are a draft somebody asked for that is NOT open yet (`let_go/3` there), since
-  # opening it would take something with it. The sentence says what, and the canvas has not moved.
+  # The others are a draft somebody asked for that is NOT open yet (`let_go/3` there), since
+  # opening it would take something with it. The sentence says what, and the canvas has not moved. Asked
+  # for the live page instead (`id: :live`), the same bar asks about that.
+  defp inherited_question(%{id: :live, source: :shared}),
+    do:
+      gettext(
+        "Somebody else is working here too. Starting from the live page changes the page for both of you. Do it?"
+      )
+
+  defp inherited_question(%{id: :live, source: :publish_mode}),
+    do:
+      gettext(
+        "Changes you made in Publish mode are in no draft yet. Starting from the live page drops them. Do it?"
+      )
+
+  defp inherited_question(%{id: :live}),
+    do:
+      gettext(
+        "Your last changes could not be saved into their draft. Starting from the live page drops them. Do it?"
+      )
+
+  defp inherited_question(%{source: :deleted, label: label}),
+    do:
+      gettext(
+        "The draft you had open is gone, so what you see here is in no draft. Opening “{$label}” drops it. Open it?",
+        label: label
+      )
+
   defp inherited_question(%{source: :shared, label: label}),
     do:
       gettext(
@@ -15438,6 +15516,7 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
         label: label
       )
 
+  defp inherited_action(%{id: :live}), do: gettext("Start from the live page")
   defp inherited_action(%{source: :session}), do: gettext("Carry on")
   defp inherited_action(_asked), do: gettext("Open it")
 
@@ -15766,6 +15845,10 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
     end
   end
 
+  # ANOTHER STATUS OF THE SAME DRAFT: an error page's draft holds every entry, so the strip stays in it.
+  defp status_path(%{id: id}, status, editor),
+    do: "error-page" |> Paths.builder_path(id, status) |> Paths.on_draft(editor.draft_id)
+
   defp editor_status(%{status: status}), do: status
   defp editor_status(_editor), do: nil
 
@@ -15786,6 +15869,12 @@ defmodule MishkaCmsBuilderWeb.Live.Panels do
   defp live_label(section), do: gettext("Live {$section}", section: doc_noun(section))
 
   # The draft chip's words: which draft a save lands on, and how long ago it last did.
+  defp draft_chip_label(%{lost_draft: %{} = lost}, _section),
+    do:
+      gettext("{$label}, gone",
+        label: MishkaCmsCore.Runtime.Authoring.Drafts.name(lost)
+      )
+
   defp draft_chip_label(%{draft_label: label} = editor, section) do
     name =
       (label && MishkaCmsCore.Runtime.Authoring.Drafts.display_label(label)) ||

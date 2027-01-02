@@ -62,6 +62,7 @@ defmodule MishkaCmsBuilderWeb.Live.AgentConnect do
     >
       <.focus_wrap
         id="pb-connect-box"
+        phx-click-away={is_nil(@connect.key) && close()}
         role="dialog"
         aria-modal="true"
         aria-labelledby="pb-connect-title"

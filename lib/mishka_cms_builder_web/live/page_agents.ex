@@ -101,7 +101,7 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
   alias MishkaCmsCore.Runtime.Authoring.{Drafts, Section}
 
   @connect_event "builder:agent:connect"
-  @draft_events ["created", "updated"]
+  @draft_events ["created", "updated", "destroyed"]
   @default_settle 4_000
   @clock :timer.seconds(30)
   @shown 2
@@ -744,6 +744,11 @@ defmodule MishkaCmsBuilderWeb.Live.PageAgents do
     line = %{draft_id: draft.id, label: Drafts.display_label(Map.get(draft, :label))}
     assign(socket, :elsewhere, line)
   end
+
+  @doc "The draft `draft_id` was deleted: the line that offers the session writing it goes."
+  @spec draft_gone(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
+  def draft_gone(%{assigns: %{elsewhere: %{draft_id: id}}} = socket, id), do: dismiss(socket)
+  def draft_gone(socket, _draft_id), do: socket
 
   @doc """
   Joins the session writing the draft `draft_id` of this document: the page opens again on it,

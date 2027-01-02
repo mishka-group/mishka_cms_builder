@@ -8,7 +8,8 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DraftAddressTest do
   the draft on the canvas, and Preview's menu shares the same one.
 
   Work is never lost on the way: the draft being left is written first, and where it cannot be, the
-  bar above the canvas asks and nothing has moved.
+  bar above the canvas asks and nothing has moved. That holds between tabs too, and when the open draft is
+  deleted, here or by somebody else.
   """
   use MishkaCmsBuilder.LiveCase
 
@@ -19,6 +20,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DraftAddressTest do
   require Ecto.Query
 
   @query [:mishka_cms_builder, :repo, :query]
+  @event [:phoenix, :live_view, :handle_event, :start]
 
   setup do
     Process.flag(:trap_exit, true)
@@ -71,6 +73,20 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DraftAddressTest do
     {:ok, _session} = EditorSession.apply_op(token, %{"kind" => "delete", "node_id" => node.id})
     leave(view)
     token
+  end
+
+  defp drafts(page, view), do: Drafts.list("page", page, actor(view))
+
+  # Deleted from another window: this editor only hears of it.
+  defp delete_elsewhere(view, id) do
+    :ok = Drafts.discard("page", id, actor(view))
+    settled(view)
+  end
+
+  defp close(view) do
+    ref = Process.monitor(view.pid)
+    GenServer.stop(view.pid)
+    assert_receive {:DOWN, ^ref, :process, _pid, _reason}
   end
 
   defp address(view), do: view |> settled() |> live_assigns() |> Map.fetch!(:address)
@@ -475,6 +491,348 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.DraftAddressTest do
 
       assert draft_in_address(one) == newer
       assert shared_link(one) == shared_link(two)
+    end
+  end
+
+  describe "starting from the live page" do
+    test "writes the change that waits for the one being saved", %{conn: conn, page: page} do
+      {older, _newer} = two_drafts(conn, page)
+      view = on_draft(conn, page, older)
+      section = node_with_tag(view, "section")
+      :telemetry_test.attach_event_handlers(self(), [@event])
+
+      pause_draft_writes()
+      render_click(view, "op", %{"kind" => "delete", "node_id" => node_with_tag(view, "p").id})
+      assert_receive {:draft_write_paused, writing}
+
+      change = %{"node_id" => section.id, "name" => "title", "value" => "waited"}
+      render_click(view, "op", Map.put(change, "kind", "set_attr"))
+
+      pressed = Task.async(fn -> render_click(view, "start_fresh", %{}) end)
+      assert_receive {@event, _ref, _measurements, %{event: "start_fresh"}}
+      release_writes(writing, pressed)
+      settled(view)
+
+      assert node_with_tag(view, "h1"), "the live page did not come"
+      assert draft_in_address(view) == nil
+      assert row("page", older, actor(view)).template =~ "waited"
+    end
+
+    test "asks when the change cannot be saved, and nothing has moved", %{conn: conn, page: page} do
+      {older, _newer} = two_drafts(conn, page)
+      view = on_draft(conn, page, older)
+      refuse_draft_writes()
+      remove(view, "p")
+
+      render_click(view, "start_fresh", %{})
+      assert has_text?(view, "#pb-inherited-bar", "Your last changes could not be saved")
+      assert has_text?(view, "#pb-inherited-continue", "Start from the live page")
+      assert editor(view).draft_id == older
+      refute node_with_tag(view, "h1")
+
+      view |> element("#pb-inherited-fresh") |> render_click()
+      refute has_element?(view, "#pb-inherited-bar")
+      assert editor(view).draft_id == older
+
+      render_click(view, "start_fresh", %{})
+      view |> element("#pb-inherited-continue") |> render_click()
+      assert node_with_tag(view, "h1")
+      assert editor(view).draft_id == nil
+    end
+
+    test "asks about work of Publish mode", %{conn: conn, page: page} do
+      {older, _newer} = two_drafts(conn, page)
+      view = on_draft(conn, page, older)
+      render_click(view, "set_stage", %{"stage" => "published"})
+      remove(view, "p")
+      render_click(view, "start_fresh", %{})
+
+      assert has_text?(view, "#pb-inherited-bar", "Changes you made in Publish mode")
+      refute node_with_tag(view, "p")
+    end
+
+    test "asks when somebody else works there too", %{conn: conn, page: page} do
+      {_older, newer} = two_drafts(conn, page)
+      host = on_draft(conn, page, newer)
+      guest = at(colleague(conn), BuilderLive.share_url(live_assigns(host)))
+      render_click(host, "start_fresh", %{})
+
+      assert has_text?(host, "#pb-inherited-bar", "Somebody else is working here too")
+      assert editor(guest).draft_id == newer
+    end
+  end
+
+  # Every write goes on until the press has its answer, one paused after the other.
+  defp release_writes(writing, pressed) do
+    send(writing, :release)
+
+    case Task.yield(pressed, 0) do
+      {:ok, html} ->
+        html
+
+      nil ->
+        receive do
+          {:draft_write_paused, next} -> release_writes(next, pressed)
+          {ref, html} when ref == pressed.ref -> html
+        end
+    end
+  end
+
+  describe "the open draft, deleted by somebody else" do
+    setup %{conn: conn, page: page} do
+      {older, newer} = two_drafts(conn, page)
+
+      {1, _rows} =
+        PageDraft
+        |> Ecto.Query.where(id: ^older)
+        |> MishkaCmsBuilder.Repo.update_all(set: [title: "The draft's own title"])
+
+      view = on_draft(conn, page, older)
+      delete_elsewhere(view, older)
+      %{view: view, older: older, newer: newer}
+    end
+
+    test "is said, and what is typed waits for an answer", %{view: view, page: page, newer: newer} do
+      assert has_text?(view, "#pb-lost-bar", "“Without a title” was deleted or published")
+      refute node_with_tag(view, "h1")
+      assert draft_in_address(view) == nil
+      refute has_element?(view, "#pb-preview-tab")
+
+      remove(view, "p")
+
+      assert has_element?(view, "#pb-lost-bar")
+      refute node_with_tag(view, "p")
+      assert [%{id: ^newer}] = drafts(page, view)
+    end
+
+    test "is saved as a new draft with its own settings", %{view: view, page: page, newer: newer} do
+      remove(view, "p")
+      view |> element("#pb-lost-save") |> render_click()
+      settled(view)
+
+      refute has_element?(view, "#pb-lost-bar")
+      assert [saved] = Enum.reject(drafts(page, view), &(&1.id == newer))
+      assert saved.label == "Without a title"
+      assert saved.title == "The draft's own title"
+      refute saved.template =~ "<p"
+      assert draft_in_address(view) == saved.id
+    end
+
+    test "is saved with no change made since, by Save too", ctx do
+      %{view: view, page: page, newer: newer} = ctx
+      save!(view)
+
+      refute has_element?(view, "#pb-lost-bar")
+      assert [saved] = Enum.reject(drafts(page, view), &(&1.id == newer))
+      assert saved.template =~ "<p"
+      assert editor(view).draft_id == saved.id
+    end
+
+    test "is left for the live page", %{view: view, page: page, newer: newer} do
+      view |> element("#pb-lost-live") |> render_click()
+      settled(view)
+
+      refute has_element?(view, "#pb-lost-bar")
+      assert node_with_tag(view, "h1")
+      assert [%{id: ^newer}] = drafts(page, view)
+    end
+
+    test "is asked about before another draft opens", %{view: view, newer: newer} do
+      render_click(view, "open_draft", %{"id" => newer})
+      assert has_text?(view, "#pb-inherited-bar", "The draft you had open is gone")
+      assert node_with_tag(view, "p")
+
+      view |> element("#pb-inherited-continue") |> render_click()
+      assert editor(view).draft_id == newer
+      refute has_element?(view, "#pb-lost-bar")
+    end
+
+    test "is asked about again after a refresh, in every tab", ctx do
+      %{conn: conn, view: view, page: page, newer: newer} = ctx
+      close(view)
+
+      one = at(conn, builder("page", page))
+      two = at(conn, builder("page", page))
+      assert has_element?(one, "#pb-lost-bar")
+      assert has_element?(two, "#pb-lost-bar")
+      assert node_with_tag(one, "p")
+      assert [%{id: ^newer}] = drafts(page, one)
+
+      two |> element("#pb-lost-save") |> render_click()
+      settled(one)
+      refute has_element?(one, "#pb-lost-bar")
+      assert draft_in_address(one) == draft_in_address(two)
+    end
+
+    test "is in a new draft when the page closes with a change in it", ctx do
+      %{conn: conn, view: view, page: page, newer: newer} = ctx
+      remove(view, "p")
+      close(view)
+
+      again = at(conn, builder("page", page))
+      assert [kept] = Enum.reject(drafts(page, again), &(&1.id == newer))
+      assert kept.title == "The draft's own title"
+      refute kept.template =~ "<p"
+      assert has_text?(again, "#pb-inherited-bar", "Without a title")
+    end
+  end
+
+  describe "the open draft, deleted here" do
+    test "is off the canvas in every tab of its session", %{conn: conn, page: page} do
+      {older, newer} = two_drafts(conn, page)
+      {one, two} = {on_draft(conn, page, older), on_draft(conn, page, older)}
+
+      html = render_click(one, "delete_draft", %{"id" => older})
+      settled(one)
+
+      assert html =~ "Draft deleted. This is the live page."
+
+      for view <- [one, two] do
+        assert node_with_tag(view, "h1"), "the deleted draft is still on the canvas"
+        assert draft_in_address(view) == nil
+        refute has_element?(view, "#pb-lost-bar")
+      end
+
+      assert [%{id: ^newer}] = drafts(page, one)
+    end
+
+    test "is off the canvas from its row in the list", %{conn: conn, page: page} do
+      {older, _newer} = two_drafts(conn, page)
+      view = on_draft(conn, page, older)
+      :ok = Drafts.discard("page", older, actor(view))
+      send(view.pid, {:draft_row_action, "delete_draft", older})
+      settled(view)
+
+      assert node_with_tag(view, "h1")
+      refute has_element?(view, "#pb-lost-bar")
+    end
+
+    test "leaves work of Publish mode where it is", %{conn: conn, page: page} do
+      {older, _newer} = two_drafts(conn, page)
+      view = on_draft(conn, page, older)
+      render_click(view, "set_stage", %{"stage" => "published"})
+      remove(view, "p")
+      render_click(view, "delete_draft", %{"id" => older})
+      settled(view)
+
+      refute node_with_tag(view, "p")
+      assert has_element?(view, "#pb-lost-bar")
+    end
+
+    test "leaves the canvas to somebody else who works on it", %{conn: conn, page: page} do
+      {_older, newer} = two_drafts(conn, page)
+      host = on_draft(conn, page, newer)
+      guest = at(colleague(conn), BuilderLive.share_url(live_assigns(host)))
+      render_click(host, "delete_draft", %{"id" => newer})
+      settled(guest)
+
+      refute node_with_tag(guest, "h1")
+      assert has_element?(guest, "#pb-lost-bar")
+      assert has_element?(settled(host), "#pb-lost-bar")
+    end
+  end
+
+  describe "the same page in a second tab" do
+    test "opens on the live page and leaves the first in its draft", %{conn: conn, page: page} do
+      {older, _newer} = two_drafts(conn, page)
+      one = on_draft(conn, page, older)
+      two = at(conn, builder("page", page))
+
+      assert token(one) != token(two)
+      assert editor(one).draft_id == older
+      assert draft_in_address(one) == older
+      refute node_with_tag(one, "h1")
+
+      assert node_with_tag(two, "h1")
+      assert draft_in_address(two) == nil
+      assert has_text?(two, "#pb-inherited-bar", "Without a title")
+    end
+
+    test "takes the session up again once the first is closed", %{conn: conn, page: page} do
+      {older, _newer} = two_drafts(conn, page)
+      one = on_draft(conn, page, older)
+      token = token(one)
+      leave(one)
+
+      again = at(conn, builder("page", page))
+      assert token(again) == token
+      assert has_text?(again, "#pb-inherited-bar", "Without a title")
+    end
+  end
+
+  describe "an error page's draft" do
+    setup %{conn: conn, site: site} do
+      entry = &%{"status" => &1, "template" => "<h1>#{&1}</h1><p>Live</p>", "layout" => %{}}
+      record = create_error_page!(site_id: site.id, error_pages: [entry.(404), entry.(500)])
+      view = at(conn, Paths.builder_path("error-page", record.id, 404))
+      remove(view, "p")
+      %{record: record, view: view, draft: editor(view).draft_id}
+    end
+
+    # Follows a link of the strip, as the browser does: the page it leaves is gone.
+    defp press_status(conn, view, id) do
+      [href] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query(id)
+        |> LazyHTML.attribute("href")
+
+      close(view)
+      at(conn, href)
+    end
+
+    defp templates(%{error_pages: entries}), do: Map.new(entries, &{&1[:status], &1[:template]})
+
+    defp live_templates(record) do
+      record |> Ash.reload!(action: :read_any, authorize?: false) |> templates()
+    end
+
+    test "stays open from one status to another, and to a new one", ctx do
+      %{conn: conn, view: view, draft: draft} = ctx
+      five = press_status(conn, view, "#pb-status-500")
+
+      assert editor(five).draft_id == draft
+      assert editor(five).status == 500
+      assert node_with_tag(five, "p")
+      refute has_element?(five, "#pb-inherited-bar")
+
+      added = press_status(conn, five, "#pb-status-add-403")
+      assert editor(added).draft_id == draft
+
+      back = press_status(conn, added, "#pb-status-404")
+      assert editor(back).draft_id == draft
+      refute node_with_tag(back, "p"), "the 404 of the draft was not the one opened"
+    end
+
+    test "is kept by a publish while it holds changes for another status", ctx do
+      %{conn: conn, view: view, draft: draft, record: record} = ctx
+      five = press_status(conn, view, "#pb-status-500")
+      remove(five, "h1")
+      publish!(five)
+      settled(five)
+
+      live = live_templates(record)
+      refute live[500] =~ "<h1"
+      assert live[404] =~ "<p", "a status nobody published went live"
+
+      assert render(five) =~ "The draft stays open"
+      assert editor(five).draft_id == draft
+      assert draft_in_address(five) == draft
+      refute has_element?(five, "#pb-original-changed")
+
+      kept = templates(row("error-page", draft, actor(five)))
+      refute kept[404] =~ "<p"
+      refute kept[500] =~ "<h1"
+
+      four = press_status(conn, five, "#pb-status-404")
+      actor = actor(four)
+      publish!(four)
+      settled(four)
+
+      refute live_templates(record)[404] =~ "<p"
+      assert editor(four).draft_id == nil
+      assert {:error, _gone} = Drafts.get("error-page", draft, actor)
     end
   end
 

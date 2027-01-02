@@ -283,7 +283,10 @@ describe("PbGraph shows where a card lands while it is held", () => {
     expect(landing().style.top).toBe("260px");
     expect(landing().style.width).toBe("262px");
     expect(landing().style.height).toBe("120px");
-    expect(document.querySelector("[data-graph-pill]").textContent).toBe("Lands on the outline");
+    const pill = document.querySelector("[data-graph-pill]");
+    expect(pill.textContent).toBe("Lands on the outline");
+    expect(pill.style.whiteSpace).toBe("normal");
+    expect(pill.style.textOverflow).toBe("");
 
     window.dispatchEvent(pointer("pointerup", x + 310, y + 210));
     patch(hook, { work: [730, 260] }, [0, 0]);

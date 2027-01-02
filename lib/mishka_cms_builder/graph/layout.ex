@@ -243,16 +243,19 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   @doc """
   The box every container fits in, which is the stage's size: `w` and `h` right of and under its
   zero point, `left` and `top` how far it reaches left of and above it, 0 while nothing stands
-  there. An empty graph is the edge alone. In place of `opts` it takes the graph's `boxes/2`,
+  there. A container's arcs to itself count with it (`MishkaCmsBuilder.Graph.Route.SelfLoop.room/1`), so
+  the stage holds them too. An empty graph is the edge alone. In place of `opts` it takes the graph's `boxes/2`,
   already worked out.
   """
   @spec bounds(Graph.t(), keyword() | %{String.t() => box()}) :: bounds()
   def bounds(graph, opts_or_boxes \\ [])
 
   def bounds(%Graph{} = graph, boxes) when is_map(boxes) do
+    loops = loops(graph)
+
     graph
     |> Graph.top()
-    |> Enum.flat_map(&List.wrap(boxes[&1.id]))
+    |> Enum.flat_map(&(boxes[&1.id] |> with_arcs(loops[&1.id]) |> List.wrap()))
     |> Enum.reduce(%{w: @edge, h: @edge, left: 0, top: 0}, fn box, acc ->
       %{
         w: max(acc.w, box.x + box.w + @edge),
@@ -264,6 +267,13 @@ defmodule MishkaCmsBuilder.Graph.Layout do
   end
 
   def bounds(%Graph{} = graph, opts), do: bounds(graph, boxes(graph, opts))
+
+  defp with_arcs(%{} = box, count) when is_integer(count) do
+    %{top: top, right: right} = SelfLoop.room(count)
+    %{box | y: box.y - top, h: box.h + top, w: box.w + right}
+  end
+
+  defp with_arcs(box, _no_arcs), do: box
 
   @doc """
   Where a new container lands, `{x, y}`: at the point `opts[:at]` when it is given (a drop or a

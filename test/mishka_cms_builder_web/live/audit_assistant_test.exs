@@ -3,11 +3,13 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaCmsBuilderWeb.Live.AuditAssistantTest.Checks do
-  @moduledoc "A check without a fix on each step labelled \"Twin\", and a note, in the kind `test.audit`."
+  @moduledoc "A check without a fix on each step labelled \"Twin\" and on each empty group, and a note, in the kind `test.audit`."
   use MishkaInstaller.Event.Hook, event: "builder:audit:checks"
 
   @impl true
-  def call(%{checks: checks, editor: "test.audit", document: %{nodes: nodes}} = payload) do
+  def call(%{checks: checks, editor: "test.audit", document: document} = payload) do
+    %{nodes: nodes, containers: containers} = document
+
     wordy =
       for %{id: id, label: "Twin"} <- nodes,
           do: %{
@@ -19,8 +21,18 @@ defmodule MishkaCmsBuilderWeb.Live.AuditAssistantTest.Checks do
             editors: ["test.audit"]
           }
 
+    unsaid =
+      for %{id: "empty" <> _n = id} <- containers,
+          do: %{
+            rule: "unsaid",
+            message: "Nobody knows what it is for.",
+            level: :warning,
+            container: id,
+            editors: ["test.audit"]
+          }
+
     note = %{rule: "aside", message: "By the way.", level: :note, editors: ["test.audit"]}
-    {:reply, %{payload | checks: checks ++ [note | wordy]}}
+    {:reply, %{payload | checks: checks ++ [note | wordy ++ unsaid]}}
   end
 
   def call(payload), do: {:reply, payload}
@@ -110,10 +122,25 @@ defmodule MishkaCmsBuilderWeb.Live.AuditAssistantTest do
       assert has_element?(view, "#pb-rail-assistant[aria-selected=true]")
       assert has_element?(view, "#fake-assistant-helper")
 
-      assert %{"twin1" => "Fix this: The name says nothing. Say what it does." <> more} =
-               labels(session("a1"))
+      assert %{
+               "twin1" => "wordy: Fix this: The name says nothing. Say what it does." <> more,
+               "twin2" => "wordy: Fix this:" <> _both
+             } = labels(session("a1"))
 
       assert more == " It is so in 2 places: fix each of them."
+    end
+
+    test "Fix names the group a finding is about, and its rule", %{conn: conn} do
+      install(Assistants.Helper)
+      view = kind_audit(conn)
+      view |> element("#pb-kind-checks-fix-unsaid-empty2") |> render_click()
+
+      assert ["empty2"] =
+               for(
+                 %{label: "unsaid: Fix this: Nobody knows" <> _more, id: id} <-
+                   session("a1").document.containers,
+                 do: id
+               )
     end
 
     test "an assistant that takes no wish leaves it at Show me", %{conn: conn} do

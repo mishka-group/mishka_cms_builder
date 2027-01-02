@@ -76,6 +76,9 @@ defmodule MishkaCmsBuilder.Assistant do
         end
       end
 
+  From an editor kind's Audit the wish also names the finding's `rule` and, as `targets`, every part its
+  row stands for (`t:wish/0`).
+
   It is called in the person's own editor page, so it may open an ask there (`ask/3`), and answers
   at once: `:ok` when it works on it, and the editor shows the Assistant tab, or `{:error, sentence}`,
   which the person reads. An assistant with neither takes no wish (`takes?/1`), and such a finding offers
@@ -200,10 +203,17 @@ defmodule MishkaCmsBuilder.Assistant do
         }
 
   @typedoc """
-  What the editor asks for the person (`take/4`): the sentence to send, the part it is about, and where it
-  was pressed.
+  What the editor asks for the person (`take/4`): the sentence to send, the node it is about, and where it
+  was pressed. From an editor kind's Audit it has the finding's `rule` and as `targets` every part the
+  pressed row stands for, containers and edges too, none for a finding about the whole document.
   """
-  @type wish :: %{text: String.t(), node_id: String.t() | nil, reason: :audit}
+  @type wish :: %{
+          required(:text) => String.t(),
+          required(:node_id) => String.t() | nil,
+          required(:reason) => :audit,
+          optional(:rule) => String.t(),
+          optional(:targets) => [{:node | :container | :edge, String.t()}]
+        }
 
   @doc "The child spec of the registry the open asks live in, for the builder's application."
   @spec child_spec(term()) :: Supervisor.child_spec()
