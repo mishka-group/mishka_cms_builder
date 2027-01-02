@@ -218,8 +218,10 @@ defmodule MishkaCmsBuilder.Test.StageKind.PublishWindow do
   use Phoenix.LiveComponent
 
   @impl true
-  def handle_event("noted", %{"note" => note}, socket),
-    do: {:noreply, assign(socket, :note, note)}
+  def handle_event("noted", %{"note" => note}, socket) do
+    send(self(), {:form_dirty, socket.assigns.id, note != ""})
+    {:noreply, assign(socket, :note, note)}
+  end
 
   @impl true
   def render(assigns) do

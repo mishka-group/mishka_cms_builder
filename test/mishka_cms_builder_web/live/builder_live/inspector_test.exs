@@ -1071,6 +1071,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.InspectorTest do
       assert view |> editor() |> Map.fetch!(:wizard) == %{"variant" => "outline"}
 
       render_click(view, "close_examples", %{})
+      view |> element("#admin-question-dialog") |> render_submit()
 
       assert view |> editor() |> Map.fetch!(:wizard) == %{},
              "the session kept choices the closed modal made"

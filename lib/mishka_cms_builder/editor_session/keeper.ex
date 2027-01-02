@@ -135,7 +135,9 @@ defmodule MishkaCmsBuilder.EditorSession.Keeper do
   its own name. `who` is the id of the person the write is announced for.
 
   A session whose draft is gone (`MishkaCmsBuilder.EditorSession.lose_draft/2`) is written into a new one
-  under the same name, made from the one that is gone, so its settings come back with the markup.
+  under the same name, made from the one that is gone, so its settings come back with the markup. So is
+  one whose draft was published while no page had the session open to hear of it. A new draft made from a
+  published one is in step with the document as `record` has it.
   """
   @spec write_draft(EditorSession.t(), String.t(), map(), map() | nil, String.t() | nil, term()) ::
           {:ok, struct()} | :unsupported | {:error, term()}
@@ -197,7 +199,7 @@ defmodule MishkaCmsBuilder.EditorSession.Keeper do
       Drafts.save_as(
         section,
         record,
-        held(lost, editor),
+        lost |> held(editor) |> in_step(section, record),
         heex,
         actor,
         nil,
@@ -205,11 +207,31 @@ defmodule MishkaCmsBuilder.EditorSession.Keeper do
         editor.status
       )
 
-  defp put_draft(section, record, heex, actor, editor, label),
-    do:
-      Drafts.autosave(section, record, heex, actor, editor.draft_id, label, editor.status,
-        element_css: editor.staged_element_css
-      )
+  defp put_draft(section, record, heex, actor, editor, label) do
+    opts = [element_css: editor.staged_element_css]
+
+    case Drafts.autosave(
+           section,
+           record,
+           heex,
+           actor,
+           editor.draft_id,
+           label,
+           editor.status,
+           opts
+         ) do
+      {:ok, %{status: :published} = published} ->
+        put_draft(section, record, heex, actor, %{editor | lost_draft: published}, label)
+
+      written ->
+        written
+    end
+  end
+
+  defp in_step(%{status: :published} = source, section, record),
+    do: %{source | source_hash: Drafts.hash(section, record)}
+
+  defp in_step(source, _section, _record), do: source
 
   defp held(source, %{staged_element_css: nil}), do: source
   defp held(source, %{staged_element_css: held}), do: Map.put(source, :element_css, held)

@@ -188,7 +188,7 @@ defmodule MishkaCmsBuilderWeb.Live.BuilderLive.KeyboardTest do
   # the hook's push left the modal's backdrop over the editor, blocking every click.
   describe "a modal that closes itself on escape" do
     defp marked?(view, id, event),
-      do: has_element?(view, ~s(##{id}[data-pb-modal][phx-window-keydown="#{event}"]))
+      do: has_element?(view, ~s(##{id}[data-pb-modal][phx-window-keydown*="#{event}"]))
 
     test "the Code window and Find carry the mark", %{conn: conn, page: page} do
       {:ok, view, _html} = open_builder(conn, page)

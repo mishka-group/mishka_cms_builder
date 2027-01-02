@@ -1,5 +1,21 @@
 # Changelog for MishkaCmsBuilder 0.0.6
 
+- The Code window, the component wizard and the sheets (Studio, Media, Review, Versions, Translations) close by a press beside them,
+  and ask "Discard your changes?" first while something typed or chosen would go with them, by their X, Cancel and Escape too, which
+  dropped it without a word. Another tab of the Code window or of Studio asks the same
+- A window and the History sheet of an editor kind close by a press beside them as by their X, asking first while their form says it
+  holds changes. A form mounted without `notify_dirty` has to send the page `{:form_dirty, id, true}` itself
+  (`MishkaCmsBuilderWeb.Live.KindHost`), or what is typed in it goes without a question
+- Page settings left half typed under the Media sheet is no longer what that sheet or a new folder asks about
+- The details of a file being edited in the Media sheet stay open while the page changes. Any change in the editor took the form
+  back to the upload box
+- A name typed for a new draft is still there when Versions opens again, also while no draft is open
+- The editor says when the draft that is open was published from the Pages list, and asks as it does for a deleted one. It went on
+  writing into the published row, where nobody finds the changes. "Go to the live page" shows the page as it was published, and a draft
+  saved from there is in step with it. A change that no open page had written yet goes into a new draft
+- "Save" in a draft says that draft's own name. It said the name a new draft of this visit would get
+- Publishing one status of an error page keeps the steps of the draft that stays open for another status, so they can still be restored.
+  They go with the publish that ships the last of it
 - "Start from the live page" writes the last change into its draft first, and asks when it cannot: the write failed, the change was
   made in Publish mode, or somebody else works there too. A change still on its way to the draft was lost
 - The editor says when the draft that is open was deleted from somewhere else. What is on the canvas stays, nothing is saved until
@@ -145,8 +161,6 @@
 - "Open to agents" finds a page by its title too, and shows the title with the short name under it; its document picker names both. A search or a filter that keeps no row says "No document open to agents matches", where it said that none is open. The picker says "Pick a kind first." and stays shut until one is picked, then "No document matches" for a search and "No document of this kind is left to open" when all are open (`MishkaCmsBuilderWeb.Live.OpenToAgents`)
 - The message of a refused publish of an editor kind counts what the Audit and the top bar count: beside an error, each warning that holds the publish (`holds: true`) too. It said "Fix 1 thing first" and opened an Audit with four
 - A fix button of the Audit grows with its words: a label of two lines ran over the edge of the button
-- A press beside a window of an editor kind no longer closes one with a field, such as "Publish": it closed without a word and lost what was typed. Cancel, its X and Escape close it; a press outside still closes a window that only shows something, and a yes or no
-- The page editor's windows follow the same rule: a press beside "Page settings" with its SEO tab, the Code window, a new folder, the component wizard once an option is chosen, or a sheet with a field on it (Studio, Assets, Review, Drafts, Translations) no longer closes it and loses what was typed. Find keeps its words, so it still closes
 - The Audit of both editors has the look of the design: a card with the score (the checks that passed out of all of them), how many blockers and warnings are open and Re-run; each finding a tinted card with its Fix beside the words, and each check that passed a green card with its reason. A Fix with a long name, or one of several, stands under the words
 - A finding nobody has a fix for offers a Fix that the site's assistant makes, in the page editor and in every editor kind: the assistant is handed the finding and its part, the Assistant tab opens and shows the work. An assistant that draws its own tab offers it with `config.take`, a `{module, function}` called with the session, the wish and the person (`MishkaCmsBuilder.Assistant.take/4` and `takes?/1`); one that answers in the page editor's chat is asked there, as before. A refusal is said under the row. With no assistant that takes a finding it stays at "Show me"
 - Fix on a page's title, description and share image opens the settings where each is set, with or without an assistant. The size of the site's stylesheet offers no Fix, since no edit of a page changes it

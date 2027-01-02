@@ -1025,16 +1025,12 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
 
   # A kind's `{:window, module}` or `{:drawer, module}` button: its LiveComponent, over the page. A
   # window is the kind's `chrome` `window` box (its width and corners), in the middle of the page
-  # and never taller than the screen; below 680px it takes the whole screen. Escape closes it, and
-  # so does a press outside it unless that would lose what is typed (`outside/1`). Escape is its own
+  # and never taller than the screen; below 680px it takes the whole screen. Escape and a press
+  # outside it close it, asking first when that would lose what is typed. Escape is its own
   # (`data-pb-modal`), as the sheet's is: the editor's keys stand back in a field, and a window's
   # form puts the focus in its first one.
   defp window(assigns) do
-    assigns =
-      assign(assigns,
-        box: Info.chrome_window!(assigns.kind),
-        outside: outside(assigns.window)
-      )
+    assigns = assign(assigns, :box, Info.chrome_window!(assigns.kind))
 
     ~H"""
     <div
@@ -1051,8 +1047,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       <div
         id="pb-kind-window-box"
         data-pb-island={Shell.island?(@kind)}
-        phx-click-away={@outside}
-        data-close={JS.push("close_window")}
+        phx-click-away={KindHost.leave_window()}
         style={
           @window.as != :drawer && "max-width:#{@box[:width]}px; border-radius:#{@box[:radius]}px"
         }
@@ -1080,15 +1075,6 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
       </div>
     </div>
     """
-  end
-
-  # A press beside a window or a drawer closes one that only shows something, and otherwise asks the
-  # box (`Shell.close_outside/2`), so a kind says nothing about its windows.
-  defp outside(%{module: module}) do
-    case KindHost.watching?(module) do
-      true -> JS.push("close_window")
-      false -> Shell.close_outside("#pb-kind-window-box", "close_window")
-    end
   end
 
   defp footer(kind) do
