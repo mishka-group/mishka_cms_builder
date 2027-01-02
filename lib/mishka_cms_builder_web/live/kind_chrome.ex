@@ -338,6 +338,7 @@ defmodule MishkaCmsBuilderWeb.Live.KindChrome do
             problems={@findings}
             overlay={@overlay}
             marks={@marks}
+            csp_nonce={assigns[:csp_nonce]}
           />
           <div
             :if={@footer && @session.view in [:canvas, :outline]}

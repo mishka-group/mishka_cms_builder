@@ -1030,4 +1030,59 @@ defmodule MishkaCmsBuilderWeb.Live.GraphCanvasTest do
       assert class =~ "var(--pb-edge-w)"
     end
   end
+
+  describe "a drawing of its own" do
+    defp drawn(conn, assigns) do
+      {:ok, _view, _html} = live(conn, @path)
+
+      (&GraphCanvas.canvas/1)
+      |> render_component([session: session(), kind: GraphDemo] ++ assigns)
+      |> LazyHTML.from_fragment()
+    end
+
+    defp found(html, selector), do: html |> LazyHTML.query(selector) |> Enum.count()
+
+    test "the lines end as this drawing says", %{conn: conn} do
+      dots = drawn(conn, ends: :dots)
+
+      assert found(dots, "path[data-edge][marker-end]") == 0
+      assert found(dots, "[data-graph-dots]") == 1
+    end
+
+    test "with no ends given, the kind's own stay", %{conn: conn} do
+      own = drawn(conn, [])
+
+      assert found(own, "path[data-edge][marker-end]") == 4
+      assert found(own, "[data-graph-dots]") == 0
+    end
+
+    test "a line into the step that runs is marked and moves its dashes", %{conn: conn} do
+      overlay = %{walked: %{"p1" => true, "p2" => :now}}
+      html = drawn(conn, overlay: overlay, csp_nonce: "abc")
+
+      assert found(html, ~s(path[data-edge="p1"][data-walked="yes"])) == 1
+      assert found(html, ~s(path[data-edge="p2"][data-walked="now"])) == 1
+      assert found(html, ~s(path[data-edge="p3"][data-walked="no"])) == 1
+      assert found(html, ~s(style#pb-graph-walk[nonce="abc"])) == 1
+
+      css = html |> LazyHTML.query("style#pb-graph-walk") |> LazyHTML.text()
+      assert css =~ "prefers-reduced-motion: no-preference"
+    end
+
+    test "no style is drawn with nothing running, or without the page's nonce", %{conn: conn} do
+      walked = drawn(conn, overlay: %{walked: %{"p1" => true}}, csp_nonce: "abc")
+      assert found(walked, "style") == 0
+
+      bare = drawn(conn, overlay: %{walked: %{"p1" => :now}})
+      assert found(bare, "style") == 0
+      assert found(bare, ~s(path[data-walked="now"])) == 1
+    end
+
+    test "the event for a view moved by hand is named only when asked for", %{conn: conn} do
+      assert found(drawn(conn, pan_event: "map_moved"), ~s(#pb-graph[data-pan-event="map_moved"])) ==
+               1
+
+      assert found(drawn(conn, []), "#pb-graph[data-pan-event]") == 0
+    end
+  end
 end

@@ -93,7 +93,8 @@
 //     own size in CSS), so the view pans any way, past the content, and opens on all of it, zoomed
 //     out as far as that takes when it does not fit the view at the zoom it had. The
 //     bare stage is dragged to pan, by mouse, pen or one finger; Space held, or the middle button,
-//     pans from anywhere, over a card too; a plain wheel or two fingers on a trackpad scroll it.
+//     pans from anywhere, over a card too (a page that names `data-pan-event` is pushed that event
+//     once per drag of the stage or the minimap); a plain wheel or two fingers on a trackpad scroll it.
 //     Ctrl or ⌘ with the wheel, a trackpad's pinch (which the browser sends as such a wheel) and
 //     two fingers zoom about the pointer: the stage's zoom changes at once on the page, the scroll
 //     keeps the point under the pointer where it was, and once the wheel rests the hook pushes
@@ -2048,6 +2049,12 @@ const PbGraph = {
     viewport.dataset.panning = "true";
   },
 
+  // Tells a page that asked (`data-pan-event`) that the person moved the view by hand.
+  sayPanned() {
+    const event = this.el.dataset.panEvent;
+    if (event) this.pushEvent(event, {});
+  },
+
   panFrom(pan, [x, y]) {
     const viewport = this.viewport();
     pan.from = [x, y];
@@ -2073,6 +2080,7 @@ const PbGraph = {
     const dx = event.clientX - pan.from[0];
     const dy = event.clientY - pan.from[1];
     if (!pan.moved && Math.hypot(dx, dy) < TRAVEL) return;
+    if (!pan.moved) this.sayPanned();
     pan.moved = true;
 
     const viewport = this.viewport();
@@ -2283,6 +2291,7 @@ const PbGraph = {
     if (!map || event.button !== 0) return;
     event.preventDefault();
     this.mini = { map };
+    this.sayPanned();
     this.miniTo(event);
     window.addEventListener("pointermove", this.onMiniMove);
     window.addEventListener("pointerup", this.onMiniUp);

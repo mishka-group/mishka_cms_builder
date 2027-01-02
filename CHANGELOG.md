@@ -1,5 +1,18 @@
 # Changelog for MishkaCmsBuilder 0.0.6
 
+- `GraphCanvas.canvas/1` takes `ends` (`:arrow` or `:dots`) for one drawing, in place of the kind's own, so a map that is
+  only read can draw arrowheads
+- The graph overlay's `walked` takes `:now` besides `true`: a line into the step that runs is drawn as moving dashes, still
+  with reduced motion. The dashes move only when the page hands the canvas its `csp_nonce`
+- `GraphCanvas.canvas/1` takes `pan_event`: the `PbGraph` hook pushes it when the person drags the view or the minimap, so a
+  page that follows a running step can let go
+- Edit on a file of the Media sheet brings the sheet up to the form. Far down the files, the press seemed to do nothing
+- A library picture chosen for an image fills an empty alt text with the file's description, in the same undo step
+- The SEO tab shows the chosen share image under "Share image". It said there was no share image while one was chosen
+- The bar over a draft you deleted yourself says you deleted it, not that it happened somewhere else
+- The note under the canvas says how large the frame is really drawn. A desktop shrunk to fit a phone said 100%
+- A component made or changed elsewhere appears in an open editor's Components list without a reload
+- The Audit warns when the page's layout is switched off, with a button that opens the layout
 - The Code window, the component wizard and the sheets (Studio, Media, Review, Versions, Translations) close by a press beside them,
   and ask "Discard your changes?" first while something typed or chosen would go with them, by their X, Cancel and Escape too, which
   dropped it without a word. Another tab of the Code window or of Studio asks the same
